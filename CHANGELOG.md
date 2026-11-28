@@ -18,13 +18,15 @@ is below 1.0, a minor release may change behavior.
 
 ### Changed
 
+- On Android TV, **Press Back twice to leave** is now on by default so a single
+  Back press on the main menu does not leave Patina by accident. You can turn it
+  off in **Settings → General**.
 - Picture in picture on the desktop now shrinks the window you're in, the same
   way in the main window and in windows from **Open in new window**. No second
   window opens and the main window no longer shows a "Playing in
   picture-in-picture" placeholder. The small window has previous and next
   channel buttons; its ✕ stops playback and the main window comes back on
   its guide.
-
 - A channel opened with **Open in new window** (Linux and macOS) now has its
   own TV guide. Back, G or **TV guide** shows it instead of closing the
   window, and a channel picked there or in its channel list plays in that

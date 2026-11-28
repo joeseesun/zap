@@ -611,16 +611,16 @@ own Escape rule ([Closing](#closing)).
   nothing playing behind the overlay layout; the first-run welcome; library
   recovery with details closed), the app registers no Back handler, unless a
   channel number or a pending Long Back release is active.
-- **Now (Android):** top-level Back goes to the system by default, returning home
+- **Now (Android handhelds):** top-level Back goes to the system, returning home
   in one press, with the system predictive preview where available (Android 13/14
   needs the developer animation option; 15+ enables it by default for opted-in
-  apps). Handhelds keep predictive back.
-- **Now (Android TV):** viewers can enable **Press Back twice to leave**
-  (**Settings → General**, `general.double_back_to_exit`, off by default). The app
-  then keeps the handler on the guide's rail: the first Back shows an exit
-  message, and Back again while the message is visible returns to the launcher.
-  The message normally lasts two seconds and follows longer Android
-  accessibility timeouts.
+  apps).
+- **Now (Android TV):** **Press Back twice to leave** (**Settings → General**,
+  `general.double_back_to_exit`) is on by default. While enabled, the app keeps
+  the handler on the guide's rail: the first Back shows an exit message, and Back
+  again while the message is visible returns to the launcher. Turning it off
+  returns to single-press exit. The message normally lasts two seconds and
+  follows longer Android accessibility timeouts.
 - **Now (desktop):** Escape at a root does nothing; the window
   [closes](#closing) the operating system's way.
 - **Now (Samsung Tizen):** Return at the top level opens **Close Patina?**
