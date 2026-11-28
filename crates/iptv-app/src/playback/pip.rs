@@ -65,7 +65,8 @@ pub fn fills_app(playback: crate::PlaybackUi) -> bool {
     playback.pip.with(|p| p.active)
 }
 
-/// Whether the app's layers over the video show: not in Android's window.
+/// Whether the app's layers over the video show: not in Android's window,
+/// nor in a desktop's compact one.
 pub fn ui_shown(playback: crate::PlaybackUi) -> bool {
     playback.pip.with(|p| p.ui_shown())
 }

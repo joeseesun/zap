@@ -291,6 +291,8 @@ fn bind_pip(
     use nsh_core::desktop::{WindowFrame, WindowMode};
     let saved = std::cell::Cell::new(None);
     let was_compact = std::cell::Cell::new(false);
+    let compacting = crate::playback::pip_window::Compacting::default();
+    compacting.watch(&window);
     let key_window = window.clone();
     on_key("escape", move |_| {
         if crate::playback::pip::exit(local, iptv_presentation::pip_window::Exit::BackToApp) {
@@ -329,18 +331,22 @@ fn bind_pip(
                 .playback
                 .player_windows
                 .update(|w| w.set_compact(id, compact));
-            window.set(window_attributes(compact));
             if compact {
                 saved.set(window.state().map(|s| s.placement));
                 let (w, h) =
                     crate::playback::pip_window::size_for(local.playback.player.main().size.get());
-                window.set_mode(WindowMode::Normal);
-                window.set_bounds(WindowFrame {
-                    width: Some(px(w)),
-                    height: Some(px(h)),
-                    ..Default::default()
-                });
+                compacting.enter(
+                    &window,
+                    window_attributes(true),
+                    WindowFrame {
+                        width: Some(px(w)),
+                        height: Some(px(h)),
+                        ..Default::default()
+                    },
+                );
             } else {
+                compacting.cancel();
+                window.set(window_attributes(false));
                 if let Some(placement) = saved.take() {
                     window.set_placement(placement);
                 }

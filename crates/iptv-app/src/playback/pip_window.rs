@@ -28,7 +28,8 @@
 
 use crate::kit::i18n::tr;
 
-use std::cell::Cell;
+use std::cell::{Cell, RefCell};
+use std::rc::Rc;
 use std::time::Duration;
 
 use iptv_player_mpv::pip_window::{TITLE, WIDTH};
@@ -36,7 +37,7 @@ use iptv_presentation::pip_window::{self as pw, Exit, Hover};
 use nsh_core::desktop::{
     WindowAttributes, WindowFrame, WindowFrameStyle, WindowLevel, WindowMode, Workspaces,
 };
-use nsh_core::element::desktop::display;
+use nsh_core::element::desktop::{WindowRef, display};
 use nsh_core::prelude::*;
 
 use crate::Ui;
@@ -86,6 +87,54 @@ pub(crate) fn window_attributes(
     attributes
 }
 
+/// A window's compact presentation, applied once it is out of the
+/// operating system's full screen: at once when it is not in it, else when
+/// it has left it. macOS leaves full screen asynchronously, and a style or
+/// frame set on the way is lost (AppKit restores the frame it had before).
+#[derive(Clone, Default)]
+pub(crate) struct Compacting(Rc<RefCell<Option<(WindowAttributes, WindowFrame)>>>);
+
+impl Compacting {
+    /// Applies what waits once `window` reports leaving full screen.
+    pub(crate) fn watch(&self, window: &WindowRef) {
+        let pending = self.clone();
+        let target = window.clone();
+        window.on_mode_change(move |mode, _| {
+            if mode != WindowMode::FullScreen
+                && let Some((attributes, frame)) = pending.0.borrow_mut().take()
+            {
+                target.set(attributes);
+                target.set_bounds(frame);
+            }
+        });
+    }
+
+    /// `window` turns compact with `attributes` at `frame`.
+    pub(crate) fn enter(
+        &self,
+        window: &WindowRef,
+        attributes: WindowAttributes,
+        frame: WindowFrame,
+    ) {
+        if window
+            .state()
+            .is_some_and(|s| s.mode == WindowMode::FullScreen)
+        {
+            *self.0.borrow_mut() = Some((attributes, frame));
+            window.set_mode(WindowMode::Normal);
+            return;
+        }
+        window.set(attributes);
+        window.set_mode(WindowMode::Normal);
+        window.set_bounds(frame);
+    }
+
+    /// Leaving compact before it was applied: nothing waits any more.
+    pub(crate) fn cancel(&self) {
+        self.0.borrow_mut().take();
+    }
+}
+
 /// The main window turns into the compact window while its player is in
 /// picture in picture, and back where and as it was (maximized or full
 /// screen too) when it leaves.
@@ -95,6 +144,8 @@ pub fn bind_main(ui: Ui) {
     }
     let saved = Cell::new(None);
     let was = Cell::new(false);
+    let compacting = Compacting::default();
+    crate::wiring::navigation::with_window(|window| compacting.watch(window));
     effect(move || {
         let compact = crate::playback::pip::in_window(ui.playback);
         if was.replace(compact) == compact {
@@ -106,18 +157,22 @@ pub fn bind_main(ui: Ui) {
                 let mut attributes = window_attributes(compact, None);
                 attributes.title = Some(if compact { TITLE } else { MAIN_TITLE }.to_owned());
                 if compact {
-                    saved.set(window.state().map(|s| s.placement));
-                    let at = corner(size);
-                    window.set(attributes);
-                    window.set_mode(WindowMode::Normal);
-                    window.set_bounds(WindowFrame {
-                        x: at.map(|(x, _)| px(x)),
-                        y: at.map(|(_, y)| px(y)),
-                        width: Some(px(size.0)),
-                        height: Some(px(size.1)),
-                        ..Default::default()
-                    });
+                    let state = window.state();
+                    saved.set(state.as_ref().map(|s| s.placement));
+                    let at = corner(state.as_ref(), size);
+                    compacting.enter(
+                        window,
+                        attributes,
+                        WindowFrame {
+                            x: at.map(|(x, _)| px(x)),
+                            y: at.map(|(_, y)| px(y)),
+                            width: Some(px(size.0)),
+                            height: Some(px(size.1)),
+                            ..Default::default()
+                        },
+                    );
                 } else {
+                    compacting.cancel();
                     window.set(attributes);
                     if let Some(placement) = saved.take() {
                         window.set_placement(placement);
@@ -132,8 +187,8 @@ pub fn bind_main(ui: Ui) {
 
 /// Where a compact main window of `size` goes: the bottom right corner of
 /// its display, where the platform reports displays.
-fn corner(size: (f32, f32)) -> Option<(f32, f32)> {
-    let state = crate::wiring::navigation::with_window(|m| m.state()).flatten()?;
+fn corner(state: Option<&nsh_core::desktop::WindowState>, size: (f32, f32)) -> Option<(f32, f32)> {
+    let state = state?;
     let area = display(state.display?)?.visible_bounds;
     let x = area.origin.x.0 + area.size.width.0 - size.0 - MARGIN;
     let y = area.origin.y.0 + area.size.height.0 - size.1 - MARGIN;
@@ -144,7 +199,9 @@ fn corner(size: (f32, f32)) -> Option<(f32, f32)> {
 /// they come and go.
 pub(crate) fn chrome(ui: Ui) -> impl IntoElement {
     // Escape in the main window while it is compact brings it back (a
-    // player window binds its own, `player_windows.rs`).
+    // player window binds its own, `player_windows.rs`). The key is this
+    // binding's: no Back goes on to the window it restores
+    // (`pip_control.rs` checks the video is still full screen).
     if ui.playback.player_surface == 0 {
         on_key("escape", move |_| {
             crate::playback::pip::exit(ui, Exit::BackToApp);

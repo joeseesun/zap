@@ -95,9 +95,9 @@ pub(super) fn compact_main_window(compact: bool) {
     });
     if let Some(window) = window {
         super::x11::set_keep_above(&window, compact);
-        if compact {
-            super::gtk_placement::arrange();
-        }
+        // Leaving too, so the next compact presentation is arranged afresh
+        // (as `gtk_pip::window_hints` does for player windows).
+        super::gtk_placement::arrange();
     }
 }
 

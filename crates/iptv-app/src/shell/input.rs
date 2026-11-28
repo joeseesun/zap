@@ -360,6 +360,10 @@ pub(crate) fn bind(ui: Ui) -> InputScope {
     });
     if crate::shell::desktop::DESKTOP {
         on_key("shift+f10", move |_| {
+            // A compact window has no menus to show.
+            if crate::playback::pip::in_window(ui.playback) {
+                return;
+            }
             if context(&ui) == Context::Groups && ui.guide.focus.with(|f| f.pane == Pane::Groups) {
                 ui.chrome.input.set(Input::Keys);
                 let entry = ui.guide.focus.with_untracked(|f| f.group);
@@ -396,9 +400,8 @@ pub(crate) fn bind(ui: Ui) -> InputScope {
         });
     }
     // Spike shortcuts for the view modes, in every window (each has its
-    // guide). A compact player window has no guide to show.
-    let view_keys =
-        move || ui.playback.player_surface == 0 || !crate::playback::pip::in_window(ui.playback);
+    // guide). A compact window, the main one too, has no guide to show.
+    let view_keys = move || !crate::playback::pip::in_window(ui.playback);
     on_key("o", move |_| {
         if untracked(view_keys) {
             ui.chrome

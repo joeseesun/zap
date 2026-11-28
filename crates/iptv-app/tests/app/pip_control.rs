@@ -91,6 +91,12 @@ fn back_in_app(app: &mut Headless) {
     assert_eq!(attributes.title.as_deref(), Some("Patina"));
     assert_eq!(attributes.frame, Some(WindowFrameStyle::Default));
     assert!(iptv_app::player_has_source(0), "playing on");
+    // Back as it was: the video full screen, not the guide (no Back went
+    // on to the window it restored).
+    assert!(
+        crate::desktop_workflows::video_full_screen(app),
+        "full screen again, not the guide"
+    );
 }
 
 #[test]
