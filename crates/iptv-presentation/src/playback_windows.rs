@@ -378,6 +378,14 @@ mod tests {
         assert_eq!(w.open_auxiliary("a"), Some(playing));
         w.open_idle("b").unwrap();
         assert_eq!(w.open_idle("c"), None, "every surface taken");
+        // The other order: an idle window on a channel is not the window
+        // that plays it, so opening that channel opens one that plays.
+        let mut w = Workspace::default();
+        let idle = w.open_idle("a").unwrap();
+        let playing = w.open_auxiliary("a").unwrap();
+        assert_ne!(playing, idle);
+        assert!(w.on_surface(2).unwrap().playing);
+        assert!(!w.on_surface(1).unwrap().playing);
     }
     #[test]
     fn auxiliary_players_reserve_the_main_surface_and_enforce_the_limit() {

@@ -11,7 +11,8 @@ is below 1.0, a minor release may change behavior.
 
 - **New window** on Linux and macOS: a play bar button, or Ctrl+N (Cmd+N or
   File ▸ New window on macOS), opens another Patina window on its own guide,
-  at the channel you are watching. Nothing plays there until you pick a
+  at the channel playing in the window you are in (or the one its guide
+  focuses when nothing plays). Nothing plays there until you pick a
   channel.
 
 ### Changed

@@ -75,9 +75,12 @@ pub fn open_window(playback: crate::PlaybackUi, guide: crate::GuideUi) {
     if !untracked(|| can_open_window(playback)) {
         return;
     }
+    // The channel this window plays, else its guide's focused one, else
+    // its list's first, else the catalog's first (an empty group shown).
     let channel = playback.playing.get_untracked().or_else(|| {
         let row = guide.focus.with_untracked(|f| f.channel);
-        untracked(|| crate::guide::lists::view(guide)).channel(row)
+        let view = untracked(|| crate::guide::lists::view(guide));
+        view.channel(row).or_else(|| view.channel(0)).or(Some(0))
     });
     let Some(key) = channel.and_then(|ch| crate::wiring::runtime_owner::schedule().channel_key(ch))
     else {
