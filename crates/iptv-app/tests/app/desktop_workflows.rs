@@ -886,6 +886,21 @@ fn new_window_opens_a_window_on_its_own_guide_playing_nothing() {
     )));
     assert!(!iptv_app::player_has_source(3));
     assert_eq!(iptv_app::player_opens(0), main_opens);
+    // A compact window takes only the transport keys and Back: the shortcut
+    // opens nothing from it, though a player surface is free again.
+    step(app.press_window_close("player-window-3"));
+    app.idle(Duration::from_millis(300)).unwrap();
+    let pip = "id:auxiliary-player-1 >> label:Picture in picture";
+    step(app.hover("id:auxiliary-player-1 >> label:Video"));
+    if !app.screen().matches(pip).unwrap() {
+        step(app.press("id:auxiliary-player-1 >> label:Video"));
+    }
+    step(app.press(pip));
+    step(app.wait_for("id:auxiliary-player-1 >> id:pip-video"));
+    step(app.press("id:auxiliary-player-1 >> id:pip-video"));
+    step(app.press_key(new_window));
+    app.idle(Duration::from_millis(300)).unwrap();
+    assert!(app.window_state("player-window-4").unwrap().is_none());
 }
 
 // Player windows ("Open in new window") exist on Linux and macOS only.

@@ -72,7 +72,9 @@ pub fn open_window_from_focused(playback: crate::PlaybackUi, guide: crate::Guide
 /// window on its own guide, focused on the channel this window plays (else
 /// the one its guide focuses), playing nothing until the viewer picks one.
 pub fn open_window(playback: crate::PlaybackUi, guide: crate::GuideUi) {
-    if !untracked(|| can_open_window(playback)) {
+    // A compact window takes only the transport keys and Back: its shortcut
+    // and the macOS menu open nothing from it.
+    if untracked(|| !can_open_window(playback) || crate::playback::pip::in_window(playback)) {
         return;
     }
     // The channel this window plays, else its guide's focused one, else
@@ -544,7 +546,11 @@ fn player_content(
             });
         }
     });
-    // The window the viewer is in, for the app-wide New window (`FOCUSED`).
+    // The window the viewer is in, for the app-wide New window (`FOCUSED`):
+    // as it opens (it opens focused, which is no change), then each change.
+    if window.state().is_some_and(|s| s.focused) {
+        FOCUSED.with(|f| f.set(Some((surface, local.playback, local.guide))));
+    }
     window.on_focus_change(move |focused| {
         FOCUSED.with(|f| {
             if focused {
