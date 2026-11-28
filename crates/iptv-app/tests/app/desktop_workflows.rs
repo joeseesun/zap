@@ -835,7 +835,7 @@ fn closing_the_main_window_during_recordings_ends_every_viewing_window() {
         }),
     );
     assert!(app.window_state("player-window-1").unwrap().is_some());
-    // The main player in its own picture-in-picture window too.
+    // The main window in picture in picture too: it is the compact window.
     step(app.press(&format!("id:guide-ui >> text:{}", channel(3))));
     assert_eq!(
         iptv_app::player_opens(0),
@@ -845,7 +845,21 @@ fn closing_the_main_window_during_recordings_ends_every_viewing_window() {
     show_controls(app, "id:app-ui >> label:Picture in picture");
     step(app.press("id:app-ui >> label:Picture in picture"));
     app.settle();
-    assert!(app.window_state("pip").unwrap().is_some());
+    assert!(app.screen().matches("id:pip-video").unwrap());
+    assert!(
+        app.window_state("pip").unwrap().is_none(),
+        "no window of its own"
+    );
+
+    // The system closing the compact window does what its ✕ does: its
+    // playback stops and the window comes back on its guide; nothing hides
+    // and the player window plays on.
+    step(app.press_window_close("main"));
+    app.idle(Duration::from_millis(300)).unwrap();
+    assert!(app.window_state("main").unwrap().unwrap().visible);
+    assert!(!app.screen().matches("id:pip-video").unwrap());
+    assert!(!iptv_app::player_has_source(0));
+    assert!(app.window_state("player-window-1").unwrap().is_some());
 
     // Closing keeps the app running in the background, so a recording can
     // go on: the main window hides, and every viewing window closes with it.
@@ -855,10 +869,6 @@ fn closing_the_main_window_during_recordings_ends_every_viewing_window() {
     assert!(
         app.window_state("player-window-1").unwrap().is_none(),
         "a player window does not outlive the main window"
-    );
-    assert!(
-        app.window_state("pip").unwrap().is_none(),
-        "nor does the picture-in-picture window"
     );
     assert!(!iptv_app::player_has_source(0));
     assert!(

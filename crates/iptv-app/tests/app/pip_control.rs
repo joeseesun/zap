@@ -1,19 +1,19 @@
 //! The control strip's Picture in picture, run headless as a desktop app
 //! (keys as on a TV): Menu over full-screen video shows the button; OK on
-//! it opens a second window titled "Picture-in-Picture" (`pip.rs`,
-//! `desktop/pip_window.rs`) showing the same player (no stream opens for
-//! it), while the main window stays as it was, usable, with a placeholder
-//! where the video was. Back to the app (the placeholder's button, the
-//! window's control, Escape in it, a double click on it) closes the window
-//! and the player is full screen again; its ✕ or the system's close stops
-//! playback. Android's system window is checked on a device.
+//! it turns the main window itself into the compact window titled
+//! "Picture-in-Picture" (`pip.rs`, `playback/pip_window.rs`): small,
+//! frameless and floating, only its video (the same player, no stream
+//! opens) and the compact controls. Back (its ⇱, Escape, a double click)
+//! brings the window back where it was, the player full screen; its ✕ or
+//! the system's close stops playback and the window comes back on its
+//! guide. Android's system window is checked on a device.
 //!
 //! Synthetic data only: a two-channel playlist "picked" from a file.
 
 use std::time::Duration;
 
 use crate::headless::Headless;
-use nsh_core::desktop::{DesktopCommand, OpenWindow};
+use nsh_core::desktop::{DesktopCommand, WindowAttributes, WindowFrameStyle, WindowLevel};
 use nsh_core::picker::PickedFile;
 use nsh_core::platform::{Idiom, Os};
 use nsh_core::{Command, ImageData, Size, element::Root, prelude::*};
@@ -28,15 +28,21 @@ http://stream.example.test/two.m3u8
 
 const STRIP: &str = "text:/M or Esc hide/";
 const PIP: &str = "text:Picture in picture";
-const PLACEHOLDER: &str = "text:Playing in picture-in-picture";
+/// The compact window's video, under its controls.
+const COMPACT: &str = "id:pip-video";
 
 fn step(r: Result<(), String>) {
     r.unwrap_or_else(|e| panic!("{e}"));
 }
 
-/// Whether the picture-in-picture window is open.
+/// Whether the main window is the compact picture-in-picture window now:
+/// no other window opens for it, and its compact controls show.
 fn pip_open(app: &mut Headless) -> bool {
-    app.window_state("pip").unwrap().is_some()
+    assert!(
+        app.window_state("pip").unwrap().is_none(),
+        "no window of its own"
+    );
+    app.screen().matches(COMPACT).unwrap()
 }
 
 /// The main window's size.
@@ -45,20 +51,20 @@ fn main_size(app: &mut Headless) -> (f32, f32) {
     (state.bounds.size.width.0, state.bounds.size.height.0)
 }
 
-/// The last window the app opened.
-fn opened(app: &Headless) -> OpenWindow {
+/// The last attributes the app gave a window that set its title.
+fn last_titled_attributes(app: &Headless) -> WindowAttributes {
     app.screen()
         .commands()
         .iter()
         .rev()
         .find_map(|(_, c)| match c {
             Command::Desktop(d) => match &**d {
-                DesktopCommand::OpenWindow(open) => Some((**open).clone()),
+                DesktopCommand::SetAttributes(a) if a.title.is_some() => Some((**a).clone()),
                 _ => None,
             },
             _ => None,
         })
-        .expect("a window opened")
+        .expect("the window's attributes changed")
 }
 
 /// Menu over full-screen video, then OK on the strip's Picture in
@@ -72,16 +78,18 @@ fn enter(app: &mut Headless) {
     }
     step(app.press_key("enter"));
     app.idle(Duration::from_millis(300)).unwrap();
-    assert!(pip_open(app), "the picture-in-picture window opened");
-    step(app.wait_for(PLACEHOLDER));
+    step(app.wait_for(COMPACT));
+    assert!(pip_open(app), "the main window is the compact window");
 }
 
 /// Back in the main window, the player full screen: the strip comes
 /// again.
 fn back_in_app(app: &mut Headless) {
     app.idle(Duration::from_millis(300)).unwrap();
-    assert!(!pip_open(app), "the window closed");
-    assert!(!app.screen().shows("Playing in picture-in-picture"));
+    assert!(!pip_open(app), "the window is itself again");
+    let attributes = last_titled_attributes(app);
+    assert_eq!(attributes.title.as_deref(), Some("Patina"));
+    assert_eq!(attributes.frame, Some(WindowFrameStyle::Default));
     assert!(iptv_app::player_has_source(0), "playing on");
 }
 
@@ -171,7 +179,7 @@ fn native_pip_reports_remove_and_restore_the_control_without_reopening_playback(
         );
     }
     step(app.press(PIP));
-    step(app.wait_for(PLACEHOLDER));
+    step(app.wait_for(COMPACT));
     assert!(
         pip_open(app),
         "a fresh supported report restores action admission"
@@ -180,7 +188,7 @@ fn native_pip_reports_remove_and_restore_the_control_without_reopening_playback(
 }
 
 #[test]
-fn picture_in_picture_opens_a_window_of_its_own_on_the_same_player() {
+fn picture_in_picture_turns_the_main_window_into_the_compact_window_on_the_same_player() {
     let Some(_home) = isolated!() else { return };
     let mut config = EngineConfig {
         viewport: Size::new(px(960.0), px(540.0)),
@@ -217,47 +225,52 @@ fn picture_in_picture_opens_a_window_of_its_own_on_the_same_player() {
     let before = main_size(&mut app);
     let opens = iptv_app::player_opens(0);
 
-    // A second window, titled as browsers title theirs, 600 wide in 16:9;
-    // the main window as it was, a placeholder where the video was, and
-    // no stream opened for the window.
+    // The main window itself turns compact: titled as browsers title
+    // theirs, frameless and floating, 600 wide in 16:9; only its video and
+    // the compact controls; no other window, and no stream opened for it.
     enter(&mut app);
-    let open = opened(&app);
-    assert_eq!(open.options.id, "pip");
-    assert_eq!(
-        open.options.attributes.title.as_deref(),
-        Some("Picture-in-Picture")
-    );
-    assert_eq!(
-        open.options.default_size,
-        Some(Size::new(px(600.0), px(338.0)))
-    );
-    assert_eq!(main_size(&mut app), before, "the main window stays");
+    let attributes = last_titled_attributes(&app);
+    assert_eq!(attributes.title.as_deref(), Some("Picture-in-Picture"));
+    assert_eq!(attributes.frame, Some(WindowFrameStyle::None));
+    assert_eq!(attributes.level, Some(WindowLevel::Floating));
+    assert_eq!(attributes.taskbar, Some(false));
+    assert_eq!(main_size(&mut app), (600.0, 338.0));
     assert_eq!(iptv_app::player_opens(0), opens, "no second stream");
-    assert!(app.screen().matches("id:pip-video").unwrap());
 
-    // The main window stays usable: Back goes to the guide, where the
-    // placeholder takes the preview's place; the window plays on. Another
-    // channel chosen there plays in the window (one open: its stream).
-    step(app.back());
-    app.idle(Duration::from_millis(300)).unwrap();
-    assert!(pip_open(&mut app));
-    assert!(app.screen().shows("Playing in picture-in-picture"));
-    step(app.press_key("down"));
-    step(app.press_key("enter"));
-    // It tunes after the switch delay.
+    // Its previous and next channel change the channel it shows (each the
+    // new channel's stream only), as the play bar's do.
+    step(app.hover(COMPACT));
+    step(app.wait_for("id:pip-next"));
+    step(app.press("id:pip-next"));
     let tuned = std::time::Instant::now();
     while iptv_app::player_opens(0) == opens
         && tuned.elapsed() < crate::isolated::scaled_duration(Duration::from_secs(5))
     {
         app.idle(Duration::from_millis(100)).unwrap();
     }
-    assert!(pip_open(&mut app), "the window shows the new channel");
-    assert_eq!(iptv_app::player_opens(0), opens + 1, "the new channel only");
-    let opens = opens + 1;
+    assert_eq!(
+        iptv_app::player_opens(0),
+        opens + 1,
+        "the next channel only"
+    );
+    assert!(pip_open(&mut app), "still compact");
+    step(app.hover(COMPACT));
+    step(app.wait_for("id:pip-previous"));
+    step(app.press("id:pip-previous"));
+    let tuned = std::time::Instant::now();
+    while iptv_app::player_opens(0) == opens + 1
+        && tuned.elapsed() < crate::isolated::scaled_duration(Duration::from_secs(5))
+    {
+        app.idle(Duration::from_millis(100)).unwrap();
+    }
+    assert_eq!(iptv_app::player_opens(0), opens + 2);
+    let opens = opens + 2;
 
-    // Its "Back to the app": the window closes, the player full screen.
-    step(app.press("id:pip-return"));
+    // Back (the remote's, Escape on a keyboard): the window as it was, the
+    // player full screen, the same stream.
+    step(app.back());
     back_in_app(&mut app);
+    assert_eq!(main_size(&mut app), before);
     assert_eq!(iptv_app::player_opens(0), opens, "the same stream");
 
     // The window's own controls show while the pointer moves over it.
@@ -275,9 +288,8 @@ fn picture_in_picture_opens_a_window_of_its_own_on_the_same_player() {
     step(app.press("id:pip-back"));
     back_in_app(&mut app);
 
-    // Escape in the window (a click gives it the keys).
+    // Escape in the window.
     enter(&mut app);
-    step(app.press("id:pip-video"));
     step(app.press_key("escape"));
     back_in_app(&mut app);
 
@@ -289,20 +301,32 @@ fn picture_in_picture_opens_a_window_of_its_own_on_the_same_player() {
     assert_eq!(main_size(&mut app), before);
     assert_eq!(iptv_app::player_opens(0), opens, "never reopened");
 
-    // Its ✕: closed, and playback stops.
+    // Its ✕: playback stops and the window comes back on its guide, as it
+    // was; Patina goes on.
     enter(&mut app);
     step(app.hover("id:pip-video"));
     step(app.press("id:pip-close"));
     app.idle(Duration::from_millis(300)).unwrap();
     assert!(!pip_open(&mut app));
     assert!(!iptv_app::player_has_source(0), "playback stopped");
+    step(app.wait_for("id:guide-ui >> text:Test Channel One"));
+    assert_eq!(main_size(&mut app), before);
+    assert!(
+        app.window_state("main").unwrap().is_some(),
+        "Patina goes on"
+    );
 
-    // The system closing it (Super+W) does the same.
+    // The system closing it (Super+W) does the same, and never quits.
     crate::browse_fixture::choose_fullscreen(&mut app);
     step(app.wait_for("id:player-banner"));
     enter(&mut app);
-    step(app.press_window_close("pip"));
+    step(app.press_window_close("main"));
     app.idle(Duration::from_millis(300)).unwrap();
     assert!(!pip_open(&mut app));
     assert!(!iptv_app::player_has_source(0), "playback stopped");
+    step(app.wait_for("id:guide-ui >> text:Test Channel One"));
+    assert!(
+        app.window_state("main").unwrap().is_some(),
+        "Patina goes on"
+    );
 }

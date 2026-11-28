@@ -179,6 +179,7 @@ fn ready_app(input: Stored<Option<input::InputScope>>) -> impl IntoElement {
     lists::bind(ui);
     multiview::bind(ui);
     pip::bind(ui);
+    pip_window::bind_main(ui);
     player_windows::bind(ui);
     bind_back(ui);
     #[cfg(feature = "test-support")]
@@ -221,8 +222,18 @@ fn ready_app(input: Stored<Option<input::InputScope>>) -> impl IntoElement {
             )
         }))
         .child(ui_layers(ui))
-        // The desktops' picture-in-picture window, while it is open.
-        .child(pip_window::window(ui))
+        // A desktop's picture in picture: this window made compact, its
+        // controls over the video (the UI above is hidden meanwhile).
+        .child(when(
+            move || pip::in_window(ui.playback),
+            move || {
+                view()
+                    .test_id("main-pip")
+                    .absolute()
+                    .inset_0()
+                    .child(pip_window::chrome(ui))
+            },
+        ))
         .child(player_windows::windows(ui, go_back))
 }
 
@@ -265,9 +276,6 @@ fn ui_layers(ui: Ui) -> View {
             .otherwise(move || video_catcher(ui, false, gesture)),
         )
         .child(touch_zap::layer(ui))
-        // Where the video was while the desktops' picture-in-picture
-        // window shows it.
-        .child(pip_window::placeholder(ui))
         .child(player_panels::status(ui))
         .child(player_panels::layer(ui))
         .child(multiview_view::layer(ui))
@@ -483,8 +491,11 @@ pub(crate) fn pointer_moved(ui: Ui, e: &MouseEvent) {
     if desktop::pointer_traveled(ui.playback.player_surface, x, y) {
         pointer_input(ui.chrome);
     }
+    // The compact window's own controls follow the pointer there
+    // (`pip_window.rs`); the play bar stays as it was under them.
     if ui.chrome.mode.get_untracked() != ViewMode::Fullscreen
         || open
+        || untracked(|| pip::in_window(ui.playback))
         || !desktop::pointer_moved(x, y, ui.now_ms())
     {
         return;

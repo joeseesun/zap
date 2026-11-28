@@ -96,19 +96,16 @@ pub fn rect(ui: Ui) -> (f32, f32, f32, f32) {
 }
 
 /// Surface `surface`'s rectangle; empty for a surface with nothing to show.
-/// While the desktops' picture-in-picture window shows surface 0 it
-/// shrinks to nothing in the main window, where a placeholder takes its
-/// place (`desktop/pip_window.rs`).
+/// In picture in picture surface 0 fills the window, which is the compact
+/// one (`pip_window.rs`).
 pub fn surface_rect(ui: Ui, surface: usize) -> (f32, f32, f32, f32) {
-    if surface == 0 && crate::playback::pip::in_window(ui.playback) {
-        return (0.0, 0.0, 0.0, 0.0);
-    }
     layout_rect(ui, surface)
 }
 
 /// Where the view mode puts surface `surface`.
 pub fn layout_rect(ui: Ui, surface: usize) -> (f32, f32, f32, f32) {
-    // Android's picture-in-picture window: surface 0 fills it (`pip.rs`).
+    // Picture in picture (Android's window, a desktop's compact one):
+    // surface 0 fills the window (`pip.rs`).
     if crate::playback::pip::fills_app(ui.playback) {
         let w = window();
         return match surface {

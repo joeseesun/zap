@@ -24,21 +24,17 @@
 //! window yet: where the host has none the control strip and the play bar
 //! leave the control out rather than show it disabled.
 //!
-//! **The desktops** (Linux, macOS) open a window of the app's own, as
-//! browsers do (`desktop/pip_window.rs`, `iptv_presentation::pip_window`), from
-//! the same buttons (leaving the app opens nothing there): the full-screen
-//! player shows in it, the same player and stream (surface 0's `pip` prop
-//! says `{window: true}`, `mpv/pip.rs`), while the main window stays
-//! usable with a placeholder where the video was. Changing the channel
-//! there changes the window's. Back to the app (the window's control, a
-//! double click on it, Escape in it, the placeholder's button) closes the
-//! window and the video plays full screen in the main window again;
-//! closing it (its ✕, the system's close) stops playback. Multiview, or
-//! nothing playing any more, closes it too.
-//!
-//! Auxiliary desktop players use the same core PiP state and compact controls,
-//! changing their own existing window's presentation. Returning restores that
-//! player's window; closing stops only its session, never surface zero.
+//! **The desktops** (Linux, macOS, Windows), from the same buttons (leaving
+//! the app opens nothing there): the window the viewer is in becomes the
+//! compact picture-in-picture window (`pip_window.rs`,
+//! `iptv_presentation::pip_window`), the main one and every player window
+//! alike. Only its video shows, filling it, with the compact controls over
+//! it: the same player and stream, nothing left behind. Back (its ⇱, a
+//! double click on it, Escape or Back in it) brings the window back where
+//! and as it was, the video full screen; its ✕, or the system closing it,
+//! stops its playback: the main window comes back on its guide, a player
+//! window closes (never surface zero). Multiview, or nothing playing any
+//! more, ends it too.
 //!
 //! As the window opens, the panels, the play bar, the channel list and
 //! any chooser or menu close, and multiview leaves to its active tile,
@@ -63,10 +59,10 @@ pub fn in_window(playback: crate::PlaybackUi) -> bool {
     playback.pip.with(|p| p.in_window())
 }
 
-/// Whether Android's window is the app's own: it then shows only the
-/// video, filling it.
+/// Whether the window is the picture-in-picture window now (Android's,
+/// or a desktop's compact one): it then shows only the video, filling it.
 pub fn fills_app(playback: crate::PlaybackUi) -> bool {
-    playback.pip.with(|p| p.active && !p.separate)
+    playback.pip.with(|p| p.active)
 }
 
 /// Whether the app's layers over the video show: not in Android's window.
@@ -149,8 +145,9 @@ pub fn enter(ui: Ui) {
     }
 }
 
-/// The desktops' window closes: back to the app (the video full screen in
-/// the main window) or closed (playback stops). False when none is open.
+/// A desktop's compact window ends: back as it was (the video full screen)
+/// or closed (its playback stops; the main window comes back on its
+/// guide). False when the window is not compact.
 pub fn exit(ui: Ui, how: Exit) -> bool {
     if !ui.playback.pip.with_untracked(|p| p.in_window()) {
         return false;
@@ -187,9 +184,9 @@ fn report(ui: Ui, active: bool) {
     on_state(ui, true, false, active);
 }
 
-/// Surface `surface`'s `pip` prop: `{auto, enter, window}` for surface 0
-/// (`window`: the desktops' window shows it), null for the others (the
-/// window shows surface 0).
+/// Surface `surface`'s `pip` prop: `{auto, enter, window}` for surface 0,
+/// null for the others. `window` is always false now: a desktop's compact
+/// window is the player's own, so no other view draws it.
 pub fn prop(ui: Ui, surface: usize) -> Option<iptv_player_mpv::PipProps> {
     if surface != 0 {
         return None;
@@ -197,14 +194,14 @@ pub fn prop(ui: Ui, surface: usize) -> Option<iptv_player_mpv::PipProps> {
     ui.app.settings.get();
     let on_leave = OnLeave::from_key(crate::wiring::settings::choice(PIP_ON_LEAVE));
     let playing = playing(ui);
-    let (auto, enter, window) = ui
+    let (auto, enter) = ui
         .playback
         .pip
-        .with(|p| (p.auto_enter(on_leave, playing), p.requests, p.in_window()));
+        .with(|p| (p.auto_enter(on_leave, playing), p.requests));
     Some(iptv_player_mpv::PipProps {
         auto,
         enter,
-        window,
+        window: false,
     })
 }
 

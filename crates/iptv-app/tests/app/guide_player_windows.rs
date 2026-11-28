@@ -498,8 +498,8 @@ fn guide_context_menu_opens_auxiliary_players_and_browsing_keeps_main_playback()
     assert_eq!(iptv_app::player_opens(1), b_opens);
     step(app.press_key("space"));
     assert!(
-        app.window_state("pip").unwrap().is_none(),
-        "primary PiP is independent"
+        !app.screen().matches("id:main-pip").unwrap(),
+        "the main window is independent"
     );
     assert_eq!(
         app.window_state("player-window-2").unwrap().unwrap().bounds,
@@ -568,7 +568,8 @@ fn guide_context_menu_opens_auxiliary_players_and_browsing_keeps_main_playback()
     );
     step(app.press("id:auxiliary-player-1 >> id:play-bar-fullscreen"));
 
-    // The primary PiP remains independent while C is already compact.
+    // The main window's picture in picture is the same compact window,
+    // independent of C's, already compact.
     step(app.press("id:guide-ui >> label:Local A"));
     step(app.hover("id:app-ui >> label:Video"));
     if !app
@@ -580,12 +581,16 @@ fn guide_context_menu_opens_auxiliary_players_and_browsing_keeps_main_playback()
     }
     step(app.press("id:app-ui >> label:Picture in picture"));
     app.settle();
-    assert!(app.window_state("pip").unwrap().is_some());
+    step(app.wait_for("id:main-pip >> id:pip-video"));
+    assert!(
+        app.window_state("pip").unwrap().is_none(),
+        "no window of its own"
+    );
     assert_eq!(compact_prop(&props, 2), json!(true));
-    step(app.hover("id:primary-pip >> id:pip-video"));
-    step(app.press("id:primary-pip >> id:pip-back"));
+    step(app.hover("id:main-pip >> id:pip-video"));
+    step(app.press("id:main-pip >> id:pip-back"));
     app.settle();
-    assert!(app.window_state("pip").unwrap().is_none());
+    assert!(!app.screen().matches("id:main-pip").unwrap());
     assert_eq!(compact_prop(&props, 2), json!(true));
     step(app.hover("id:app-ui >> label:Video"));
     if !app.screen().matches("id:app-ui >> label:TV guide").unwrap() {

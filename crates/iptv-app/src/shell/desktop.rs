@@ -58,6 +58,12 @@ pub fn bind(ui: Ui) {
         if QUITTING.with(Cell::get) {
             return;
         }
+        // The compact window closed by the system (Super+W, Alt+F4) does
+        // what its ✕ does: playback stops and the window comes back on its
+        // guide. Patina goes on.
+        if crate::playback::pip::exit(ui, iptv_presentation::pip_window::Exit::Close) {
+            return;
+        }
         let recording = reason != nsh_core::desktop::CloseReason::System
             && crate::wiring::runtime_owner::runtime().recording_background_needed();
         // Windows and Linux ask first, so no recorder runs without a

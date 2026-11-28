@@ -275,35 +275,10 @@ fn player_window(ui: Ui, surface: usize, back_action: fn(Ui) -> bool) -> impl In
 }
 
 fn window_attributes(compact: bool) -> nsh_core::desktop::WindowAttributes {
-    use nsh_core::desktop::{WindowAttributes, WindowFrameStyle, WindowLevel, Workspaces};
-    let mut attributes = WindowAttributes::default();
-    attributes.frame = Some(if compact {
-        WindowFrameStyle::None
-    } else {
-        WindowFrameStyle::Default
-    });
-    attributes.level = Some(if compact {
-        WindowLevel::Floating
-    } else {
-        WindowLevel::Normal
-    });
-    attributes.workspaces = Some(if compact {
-        Workspaces::All
-    } else {
-        Workspaces::Current
-    });
-    attributes.taskbar = Some(!compact);
-    attributes.minimizable = Some(!compact);
-    attributes.maximizable = Some(!compact);
-    // A window-local key binding restores compact mode on Escape.
-    attributes.close_on_escape = Some(false);
-    let (w, h) = if compact {
-        (240.0, 135.0)
-    } else {
-        (640.0, 360.0)
-    };
-    attributes.min_size = Some(Some(nsh_core::Size::new(px(w), px(h))));
-    attributes
+    crate::playback::pip_window::window_attributes(
+        compact,
+        Some(nsh_core::Size::new(px(640.0), px(360.0))),
+    )
 }
 
 fn bind_pip(

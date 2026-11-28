@@ -302,6 +302,7 @@ iptv-app/src/shell/desktop.rs	Patina
 iptv-app/src/main.rs	Patina
 iptv-app/src/kit/ui_kit.rs	Patina
 iptv-app/src/playback/player_windows.rs	Patina
+iptv-app/src/playback/pip_window.rs	Patina
 # What an edit or an effect is called in the log.
 iptv-app/src/library_ui/epg_sources_view.rs	add (named {})
 iptv-app/src/library_ui/epg_sources_view.rs	move {} by {step}

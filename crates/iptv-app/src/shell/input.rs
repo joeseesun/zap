@@ -375,11 +375,6 @@ pub(crate) fn bind(ui: Ui) -> InputScope {
         if number::backspace(ui) {
             return;
         }
-        if ui.playback.player_surface != 0
-            && crate::playback::pip::exit(ui, iptv_presentation::pip_window::Exit::BackToApp)
-        {
-            return;
-        }
         crate::shell::back::go_back(ui);
     });
     // Desktop sound keys (remotes and tablets use the system volume). F11
@@ -422,14 +417,23 @@ pub(crate) fn bind(ui: Ui) -> InputScope {
 }
 
 fn key_event(ui: Ui, nav: &Rc<RefCell<Nav>>, key: RemoteKey, phase: Phase) {
-    if ui.playback.player_surface != 0
-        && crate::playback::pip::in_window(ui.playback)
-        && !matches!(
+    // A compact window (any window's picture in picture) takes only the
+    // transport keys, and Back (Escape on a keyboard), which brings it back
+    // as it was.
+    if crate::playback::pip::in_window(ui.playback) {
+        if key == RemoteKey::Back {
+            // On release, so that no Back reaches the window it restores.
+            if phase == Phase::Up {
+                crate::playback::pip::exit(ui, iptv_presentation::pip_window::Exit::BackToApp);
+            }
+            return;
+        }
+        if !matches!(
             key,
             RemoteKey::PlayPause | RemoteKey::Play | RemoteKey::Pause | RemoteKey::Stop
-        )
-    {
-        return;
+        ) {
+            return;
+        }
     }
     if phase != Phase::Up {
         if key != RemoteKey::Back {

@@ -854,11 +854,11 @@ window beside the main one; they all follow the one-heard rule.
 - **Now: one player has the sound** (#135). A new player window opens
   muted, and opening one never takes the sound. Its title says so ("Music
   05 · muted"); the title is the channel's name alone in the window that
-  has the sound. A compact window keeps the title "Picture-in-Picture"
-  (window managers' rules match it), so it, and the main player's
-  picture-in-picture window, always show a speaker or a muted speaker in
-  the bottom left corner while other players are open. The main player
-  shows its sound in its play bar's Mute control.
+  has the sound. A compact window (any window's picture in picture,
+  the main one's too) keeps the title "Picture-in-Picture" (window
+  managers' rules match it), so it always shows a speaker or a muted
+  speaker in the bottom left corner while other players are open. The
+  main player shows its sound in its play bar's Mute control.
 - **Now: Listen to this.** Every player that is not heard offers **Listen
   to this**: in its play bar beside Mute (the main player's too, while a
   window has the sound), and among a compact window's controls (bottom
@@ -871,9 +871,29 @@ window beside the main one; they all follow the one-heard rule.
   main player whose own Mute is on stays muted: only its Mute or Listen to
   this turns it on again.
 - **Now:** each window shows its own channel and keeps its own pause,
-  volume, audio delay and channel list. A window's compact
-  picture-in-picture is that window made small and floating; its player and
-  stream stay the same.
+  volume, audio delay and channel list.
+
+### Picture in picture on the desktops
+
+- **Now: picture in picture shrinks the window you're in** (#459), the
+  same in the main window and every player window, on Linux, macOS and
+  Windows. The window itself becomes the compact window: small (600 points
+  wide in the stream's shape), frameless and floating above the others on
+  every workspace, titled "Picture-in-Picture", showing only its video. No
+  other window opens and nothing is left behind; its player and stream
+  stay the same. The main window's goes to the bottom right corner of its
+  display where the platform places windows (macOS, Windows); a player
+  window's stays where it was; on Hyprland each compact window gets a slot
+  of its own.
+- **Now:** while the pointer moves over it, its controls show: ⇱ back to
+  the window, ✕, the previous channel, play/pause and the next channel,
+  and **Listen to this** while it is not heard. Dragging it moves it. It
+  takes the transport keys and Back; other keys do nothing there.
+- **Now:** ⇱, Escape, Back or a double click bring the window back where
+  and as it was (maximized or full screen too), the video full screen.
+  Its ✕, or the system closing it (Super+W, Alt+F4), stops its playback:
+  the main window comes back on its guide and Patina goes on; a player
+  window closes. Stop, multiview or the channel going away end it too.
 
 ## Closing
 
@@ -887,13 +907,12 @@ quitting.
 | A player window's Stop | Its player stops; the window stays on its own guide |
 | A player window's G or "TV guide" | Its own guide shows, its player playing on in the preview |
 | Escape in a player window | Leaves compact, else closes its dialog, else leaves the operating system's full screen, else steps back as Back does (to its guide, then towards its rail); it never closes the window |
-| A compact window's ⇱, Escape or double click | Back to its normal window, still playing |
-| A compact window's ✕ | That window closes and its stream stops |
-| The main window's picture-in-picture: ⇱, Escape or double click | The video comes back to the main window, full screen |
-| The main window's picture-in-picture: ✕ | Playback stops |
+| A compact window's ⇱, Escape, Back or double click | Back to its normal window, where and as it was, still playing |
+| A player window's compact ✕, or the system closing it | That window closes and its stream stops |
+| The main window's compact ✕, or the system closing it | Playback stops; the main window comes back on its guide. Patina never quits from it |
 | Minimizing the main window | Everything keeps playing |
 | Closing the main window, no recording running | Patina quits: every window closes |
-| Closing the main window while a recording runs, on macOS | The main window hides and **every** player stops: main, multiview, picture-in-picture and player windows. The recorder runs on with the Dock icon; opening Patina again shows the main window. Nothing plays meanwhile, and guide autoplay waits until the viewer moves to another channel |
+| Closing the main window while a recording runs, on macOS | The main window hides and **every** player stops: main, multiview and player windows. The recorder runs on with the Dock icon; opening Patina again shows the main window. Nothing plays meanwhile, and guide autoplay waits until the viewer moves to another channel |
 | Closing the main window while a recording runs, on Windows and Linux | Patina asks "Patina is recording": **Stop recording and quit** ends each recording as Stop does (what it holds is kept) and quits; **Keep recording** or Back leaves the window and everything in it as it was. No recorder runs without a window |
 | Quit (the menu's Quit or the platform's quit key) while recordings run | The same question first, the window shown again if it was hidden |
 | The system ending the session | Recordings stop with the recorder; what they hold is kept. The next start resumes one whose program is still on and finishes the others as partial recordings |
@@ -926,9 +945,9 @@ system menu may first say that Patina is recording.
 
 | Host | Window positions | Compact window above others | After a display goes away | Fallback |
 |---|---|---|---|---|
-| macOS | Read and set | Floating level | Patina moves the main window, its picture-in-picture window and player windows when unreachable (above) | — |
-| Windows | Read and set for the main window and its picture-in-picture window | Floating level requested for the picture-in-picture window (not checked on Windows) | Patina moves the main window and its picture-in-picture window | Separate player windows (**Open in new window**) are offered on Linux and macOS only |
-| Linux, X11 | Not available: GTK 4 neither reports nor sets positions | Left to the window manager | The window manager keeps windows on screen | The compact window is titled "Picture-in-Picture", so window-manager rules written for browsers' picture-in-picture apply |
+| macOS | Read and set | Floating level | Patina moves the main window and player windows when unreachable (above) | — |
+| Windows | Read and set for the main window | Floating level (topmost) requested for a compact window (not checked on Windows) | Patina moves the main window | Separate player windows (**Open in new window**) are offered on Linux and macOS only |
+| Linux, X11 | Not available: GTK 4 neither reports nor sets positions | Keep-above and sticky asked of the window manager (EWMH) | The window manager keeps windows on screen | The compact window is titled "Picture-in-Picture", so window-manager rules written for browsers' picture-in-picture apply |
 | Linux, Wayland (Hyprland) | Not through GTK; Patina places a window only when it first becomes compact, through Hyprland's IPC, and never moves one the viewer arranged | Hyprland rules that match the title | The compositor moves windows off removed outputs | As X11 |
 | Linux, other Wayland compositors | Not available | Compositor policy | The compositor | As X11 |
 

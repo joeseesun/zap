@@ -3,7 +3,7 @@
 //! when GTK renders it, and makes its render context when the area is
 //! realized. GTK's main loop runs what mpv's threads ask for.
 
-use std::rc::Rc;
+use std::rc::{Rc, Weak};
 
 pub use nsh_platform_linux::ComponentContext;
 use nsh_platform_linux::gtk4::{self as gtk, glib, prelude::*};
@@ -76,6 +76,27 @@ impl Video {
     pub(super) fn make_current(&self) {
         if self.0.is_realized() {
             self.0.make_current();
+        }
+    }
+}
+
+/// The app's main window (where every player view is mounted) is the
+/// compact picture-in-picture window now, or no longer: on X11 it asks to
+/// stay above the others on every workspace, as a player window's compact
+/// presentation does (`gtk_pip.rs`), and Hyprland gives it a slot of its
+/// own (`gtk_placement.rs`).
+pub(super) fn compact_main_window(compact: bool) {
+    let window = super::PLAYERS.with(|players| {
+        players
+            .borrow()
+            .values()
+            .filter_map(Weak::upgrade)
+            .find_map(|player| player.video.0.root().and_downcast::<gtk::Window>())
+    });
+    if let Some(window) = window {
+        super::x11::set_keep_above(&window, compact);
+        if compact {
+            super::gtk_placement::arrange();
         }
     }
 }

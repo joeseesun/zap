@@ -19,4 +19,4 @@ pub use pip_window::PIP_VIEW;
 #[cfg(any(target_os = "linux", target_os = "macos", target_os = "ios", windows))]
 mod mpv;
 #[cfg(any(target_os = "linux", target_os = "macos", target_os = "ios", windows))]
-pub use mpv::register;
+pub use mpv::{compact_main_window, register};

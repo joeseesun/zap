@@ -450,7 +450,7 @@ fn one_of_the_main_player_and_its_windows_is_heard_and_each_shows_it() {
     step(app.press(&format!("id:guide-ui >> text:{}", channel(3))));
     show_controls(app, "id:app-ui >> label:Picture in picture");
     step(app.press("id:app-ui >> label:Picture in picture"));
-    step(app.wait_for("id:primary-pip >> id:pip-heard"));
+    step(app.wait_for("id:main-pip >> id:pip-heard"));
     only_heard(
         app,
         &seen,
@@ -469,7 +469,7 @@ fn one_of_the_main_player_and_its_windows_is_heard_and_each_shows_it() {
     step(app.press(&listen));
     only_heard(app, &seen, 3, 1, "the window's Listen to this");
     assert_eq!(seen.title("player-window-1"), "Desk 05");
-    step(app.wait_for("id:primary-pip >> id:pip-muted"));
+    step(app.wait_for("id:main-pip >> id:pip-muted"));
     assert!(
         app.screen()
             .matches(&format!("{} >> id:pip-muted", aux(2)))
@@ -515,11 +515,11 @@ fn one_of_the_main_player_and_its_windows_is_heard_and_each_shows_it() {
     assert_eq!(seen.title("player-window-1"), "Desk 05");
 
     // Listen to this on the main player's picture-in-picture window.
-    step(app.hover("id:primary-pip >> id:pip-video"));
-    step(app.wait_for("id:primary-pip >> id:pip-listen"));
-    step(app.press("id:primary-pip >> id:pip-listen"));
+    step(app.hover("id:main-pip >> id:pip-video"));
+    step(app.wait_for("id:main-pip >> id:pip-listen"));
+    step(app.press("id:main-pip >> id:pip-listen"));
     only_heard(app, &seen, 2, 0, "the main player's Listen to this");
-    step(app.wait_for("id:primary-pip >> id:pip-heard"));
+    step(app.wait_for("id:main-pip >> id:pip-heard"));
     assert_eq!(seen.title("player-window-1"), "Desk 05 · muted");
 
     // Back in the app, the main play bar's Listen to this, while the
@@ -537,9 +537,9 @@ fn one_of_the_main_player_and_its_windows_is_heard_and_each_shows_it() {
     step(app.wait_for(&listen));
     step(app.press(&listen));
     only_heard(app, &seen, 2, 1, "the window again");
-    step(app.hover("id:primary-pip >> id:pip-video"));
-    step(app.wait_for("id:primary-pip >> id:pip-back"));
-    step(app.press("id:primary-pip >> id:pip-back"));
+    step(app.hover("id:main-pip >> id:pip-video"));
+    step(app.wait_for("id:main-pip >> id:pip-back"));
+    step(app.press("id:main-pip >> id:pip-back"));
     app.settle();
     let main_listen = "id:app-ui >> id:play-bar-listen";
     show_controls(app, main_listen);
