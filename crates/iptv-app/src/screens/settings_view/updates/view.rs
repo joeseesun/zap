@@ -263,10 +263,25 @@ fn acknowledge(screens: crate::ScreensUi) {
 
 fn accept_notice(ui: Ui) {
     crate::wiring::navigation::settings_guarded(ui.screens, move || {
-        update_ui(ui.screens).pending_dismissed.set(true);
-        acknowledge(ui.screens);
-        download(ui);
+        accept_notice_unlocked(ui, host::automatic_install_supported(metadata()));
     });
+}
+
+fn accept_notice_unlocked(ui: Ui, automatic_install: bool) {
+    if download_blocked(ui.screens) {
+        return;
+    }
+    update_ui(ui.screens).pending_dismissed.set(true);
+    acknowledge(ui.screens);
+    if automatic_install {
+        // Native installers (Android Direct APK, Windows setup, Linux AppImage,
+        // macOS Sparkle) check `Prompts::is_open()` before handoff and render
+        // download progress and Cancel download inside the update panel.
+        update_ui(ui.screens).focus.set(0);
+        update_ui(ui.screens).notes_scroll.reset();
+        ui.screens.update_dialog_open.set(true);
+    }
+    download(ui);
 }
 
 fn releases_fallback(screens: crate::ScreensUi) -> bool {

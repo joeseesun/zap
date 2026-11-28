@@ -882,3 +882,50 @@ fn update_notice_accept_requires_the_settings_pin_and_cancellation_keeps_the_not
         |screen| screen.opened_urls() == [expected_url.as_str()],
     ));
 }
+
+#[test]
+fn legacy_weekly_setting_with_recent_check_still_checks_on_launch_and_prompts() {
+    let Some(home) = isolated!() else { return };
+    let api = Api::start();
+    api.serve(200, release("9.8.7", true));
+    let mut settings = Settings::new();
+    settings
+        .set("general.app_update_frequency", Value::choice("weekly"))
+        .unwrap();
+    let recent = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap()
+        .as_secs() as i64
+        - 60;
+    let mut fixture = personalization::launch_prepared(
+        home,
+        settings,
+        false,
+        move |path, _| {
+            let schedule = iptv_runtime::backup::sibling(path.parent().unwrap(), "app-update")
+                .join("schedule.json");
+            std::fs::create_dir_all(schedule.parent().unwrap()).unwrap();
+            std::fs::write(
+                &schedule,
+                serde_json::json!({
+                    "version": 1,
+                    "last_success": recent,
+                    "last_attempt": recent,
+                })
+                .to_string(),
+            )
+            .unwrap();
+        },
+        |_| {},
+        |_| {},
+    );
+    let app = &mut fixture.app;
+    step(app.wait_for(
+        "id:app-update-notice >> text:A new version of Patina is available. Update now?",
+    ));
+    assert_eq!(
+        api.requests(),
+        1,
+        "legacy weekly setting checks on launch even when a check succeeded recently"
+    );
+}

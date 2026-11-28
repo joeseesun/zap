@@ -39,6 +39,7 @@ pub struct Controller {
     error: Option<CheckError>,
     notice: Option<ReleaseCheck>,
     active: Option<CheckToken>,
+    active_startup: bool,
     next_token: u64,
     startup_attempted: bool,
     startup_pending: bool,
@@ -93,6 +94,7 @@ impl Controller {
             if self.startup_pending {
                 self.startup_attempted = true;
                 self.startup_pending = false;
+                self.active_startup = true;
             }
             return None;
         }
@@ -130,7 +132,9 @@ impl Controller {
         self.next_token = self.next_token.wrapping_add(1);
         let token = CheckToken(self.next_token);
         self.active = Some(token);
-        self.startup_attempted |= trigger == Trigger::Startup || self.startup_pending;
+        let startup = trigger == Trigger::Startup || self.startup_pending;
+        self.active_startup = startup;
+        self.startup_attempted |= startup;
         self.startup_pending = false;
         if trigger == Trigger::Manual {
             self.manual_requested = false;
@@ -155,6 +159,7 @@ impl Controller {
             return false;
         }
         self.active = None;
+        let was_startup = std::mem::replace(&mut self.active_startup, false);
         match result {
             Ok(check) => {
                 self.durable.last_success = Some(now);
@@ -187,6 +192,10 @@ impl Controller {
                     _ => 24 * 60 * 60,
                 };
                 self.durable.retry_after = Some(now.saturating_add(delay));
+                if was_startup {
+                    self.startup_attempted = false;
+                    self.startup_pending = true;
+                }
                 // Retain the last successful release and any unacknowledged notice.
             }
         }
