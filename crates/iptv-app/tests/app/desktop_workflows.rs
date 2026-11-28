@@ -752,11 +752,21 @@ fn keys_follow_the_focused_window_and_focus_never_moves_the_sound() {
     assert_eq!(seen.prop(1, "paused"), json!(true));
     assert_eq!(seen.prop(0, "paused"), json!(false));
     step(app.press_key("space"));
-    // The main window's view keys (f, o) do nothing to it from here.
+    // The view keys act on this window only: F shows its own guide and
+    // brings its video back full screen.
     step(app.press_key("f"));
-    step(app.press_key("o"));
+    step(app.wait_for("id:auxiliary-player-1 >> id:guide-ui"));
+    step(app.press_key("f"));
+    step(app.wait_for(aux));
     assert!(
-        app.screen().matches("id:guide-ui >> text:Desk 03").unwrap(),
+        !app.screen()
+            .matches("id:auxiliary-player-1 >> id:guide-ui")
+            .unwrap()
+    );
+    assert!(
+        app.screen()
+            .matches("id:app-ui >> id:guide-ui >> text:Desk 03")
+            .unwrap(),
         "the main window stayed on its guide"
     );
     assert!(app.window_state("player-window-1").unwrap().is_some());

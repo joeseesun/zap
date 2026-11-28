@@ -161,6 +161,15 @@ pub(crate) fn play_pause(ui: Ui, key: RemoteKey, press: Press) {
 /// Long Back (or Stop): nothing plays (multiview's tiles neither); back to
 /// the guide.
 pub(crate) fn stop_playback(ui: Ui) {
+    // A player window stops its own player only. The window leaves
+    // compact and shows its guide, holding no stream, as whenever its
+    // stream ends (`player_windows::player_content`); picking a channel
+    // there plays again.
+    let surface = ui.playback.player_surface;
+    if surface != 0 {
+        crate::playback::player::stop_surface(ui, surface);
+        return;
+    }
     let owner = crate::wiring::runtime_owner::runtime();
     owner.next_cast_intent();
     owner.cancel_stream_resolution(iptv_runtime::model::StreamPurpose::Cast);

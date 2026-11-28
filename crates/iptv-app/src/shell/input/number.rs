@@ -86,6 +86,8 @@ fn arm(ui: Ui) {
     });
 }
 pub(super) fn apply(ui: Ui, action: Action) -> bool {
+    // Typed digits show in the main window's notice line; a player window
+    // has none yet, so it takes no channel numbers.
     if ui.playback.player_surface != 0 {
         return false;
     }

@@ -282,7 +282,6 @@ pub fn layer(ui: Ui, back_action: fn(Ui) -> bool) -> impl IntoElement {
 /// accessibility label says which; a remote's Back and an iPad's swipe
 /// from the left edge hide the bar first).
 fn back(ui: Ui, back_action: fn(Ui) -> bool) -> impl IntoElement {
-    let window = nsh_core::element::desktop::current_window();
     let side = target();
     view()
         .absolute()
@@ -313,10 +312,6 @@ fn back(ui: Ui, back_action: fn(Ui) -> bool) -> impl IntoElement {
                     }
                 },
                 move || {
-                    if !window.is_main() {
-                        window.close();
-                        return;
-                    }
                     ui.touched();
                     log::info!("iptv play bar: back");
                     ui.playback.panels.update(|p| p.hide());

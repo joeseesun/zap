@@ -33,10 +33,33 @@ use crate::{Ui, ViewMode, channel_name, clock, tint};
 /// The panel's width at full size (scaled with the guide).
 const PANEL_W: f32 = 400.0;
 
+/// What only the main window does: a player window plays live streams
+/// only, and has neither Search nor the favorites editor, guide
+/// assignment, parental management or settings screens.
+fn main_window_only(item: MenuItem) -> bool {
+    matches!(
+        item,
+        MenuItem::StartFromBeginning
+            | MenuItem::Search
+            | MenuItem::Settings
+            | MenuItem::GroupSettings
+            | MenuItem::ManageFavorites
+            | MenuItem::AssignEpg
+            | MenuItem::ManageParentalBlocks
+    )
+}
+
+/// A player window's menus leave out what only the main window does.
+fn leave_out_main_window_only(rows: &mut Vec<Row>, surface: usize) {
+    if surface != 0 {
+        rows.retain(|row| !matches!(row, Row::Action { item, .. } if main_window_only(*item)));
+    }
+}
+
 /// The actions this build can perform; the rest show disabled.
 fn implemented(item: MenuItem, surface: usize) -> bool {
-    if item == MenuItem::StartFromBeginning && surface != 0 {
-        return false; // Auxiliary sessions currently play live streams only.
+    if surface != 0 && main_window_only(item) {
+        return false;
     }
     matches!(
         item,
@@ -212,18 +235,7 @@ fn program_rows(ui: Ui, origin: Origin, program: crate::guide::Program, list: &L
         },
     );
     let auxiliary = ui.playback.player_surface != 0;
-    if auxiliary {
-        // Auxiliary player windows play live streams only.
-        rows.retain(|row| {
-            !matches!(
-                row,
-                Row::Action {
-                    item: MenuItem::StartFromBeginning,
-                    ..
-                }
-            )
-        });
-    }
+    leave_out_main_window_only(&mut rows, ui.playback.player_surface);
     if group_target(scope.as_ref()).is_none() {
         rows.retain(|row| {
             !matches!(
@@ -244,7 +256,7 @@ fn program_rows(ui: Ui, origin: Origin, program: crate::guide::Program, list: &L
             3,
             Row::Action {
                 item: MenuItem::WatchInNewWindow,
-                enabled: crate::playback::player_windows::can_open(ui, channel),
+                enabled: crate::playback::player_windows::can_open(ui.playback, channel),
             },
         );
     }
@@ -291,7 +303,7 @@ fn channel_rows(ui: Ui, origin: Origin, list: &ListId, current: bool) -> Vec<Row
     // Only the main window opens player windows.
     let new_window = ((crate::host::LINUX || crate::host::MACOS)
         && ui.playback.player_surface == 0)
-        .then(|| crate::playback::player_windows::can_open(ui, origin.channel));
+        .then(|| crate::playback::player_windows::can_open(ui.playback, origin.channel));
     let scope = channel_scope(ui.app, list);
     let mut rows = channel_menu(
         current
@@ -304,6 +316,7 @@ fn channel_rows(ui: Ui, origin: Origin, list: &ListId, current: bool) -> Vec<Row
             })
         },
     );
+    leave_out_main_window_only(&mut rows, ui.playback.player_surface);
     if !current {
         for row in &mut rows {
             if let Row::Action {
@@ -612,6 +625,7 @@ fn show_group_options(ui: Ui, list: ListId, entry: GroupMenuEntry) -> bool {
             enabled: true,
         });
     }
+    leave_out_main_window_only(&mut rows, ui.playback.player_surface);
     ui.screens
         .menu
         .set(Some(Menu::new(rows, Target::Group, list)));
@@ -620,7 +634,8 @@ fn show_group_options(ui: Ui, list: ListId, entry: GroupMenuEntry) -> bool {
 
 /// An empty named group cannot open preferences through a channel's menu.
 fn empty_group_list(ui: Ui) -> Option<ListId> {
-    if !ui.guide.list.with(|list| list.is_empty()) {
+    // Group settings are the main window's.
+    if ui.playback.player_surface != 0 || !ui.guide.list.with(|list| list.is_empty()) {
         return None;
     }
     ui.guide_data();

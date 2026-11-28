@@ -58,6 +58,9 @@ pub(crate) fn number(guide: crate::GuideUi, channel: usize) -> u32 {
 /// Catalogs stay visible unless every enabled playlist is M3U; discovery
 /// shelves follow enabled playlists with imported movies or shows.
 pub fn rail(ui: Ui) -> Vec<RailItem> {
+    if ui.playback.player_surface != 0 {
+        return PLAYER_WINDOW_RAIL.to_vec();
+    }
     ui.app.library.version.get();
     rail_of(
         VodAvailability {
@@ -69,7 +72,14 @@ pub fn rail(ui: Ui) -> Vec<RailItem> {
     )
 }
 
+/// A player window's rail: its guide is live TV only. Search, Movies,
+/// Shows, Recordings and Settings are the main window's.
+const PLAYER_WINDOW_RAIL: [RailItem; 1] = [RailItem::Tv];
+
 fn rail_untracked(ui: Ui) -> Vec<RailItem> {
+    if ui.playback.player_surface != 0 {
+        return PLAYER_WINDOW_RAIL.to_vec();
+    }
     rail_of(
         VodAvailability {
             shown: ui.app.has_vod.get_untracked(),

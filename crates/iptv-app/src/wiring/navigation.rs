@@ -90,6 +90,7 @@ pub(crate) fn reorder_playlists(ui: Ui) {
 }
 
 // Shell dispatch entry points exposed to feature trees without naming `shell/`.
+pub(crate) use crate::shell::app::guide_layer;
 pub(crate) use crate::shell::app::{guide_chrome_pointer_events, pointer_moved, toggle_panels};
 pub(crate) use crate::shell::back::ask_before_leaving;
 pub(crate) use crate::shell::chooser::{
