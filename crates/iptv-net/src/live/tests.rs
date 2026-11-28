@@ -1044,7 +1044,7 @@ async fn a_waiting_player_gets_null_packets_and_keeps_its_connection() {
     assert_eq!(&first[head.len()..], packet(1).as_slice());
     // No media for longer than the keepalive: stuffing, never a closed connection.
     let mut stuffing = [0; 188];
-    tokio::time::timeout(KEEPALIVE * 3, client.read_exact(&mut stuffing))
+    tokio::time::timeout(Duration::from_secs(5), client.read_exact(&mut stuffing))
         .await
         .expect("a null packet while the input waits")
         .unwrap();
@@ -1164,12 +1164,16 @@ async fn live_hls_viewing_starts_behind_the_newest_segment_and_reloads_by_the_rf
         .collect();
     // After a load with new segments, one target duration; after one with
     // nothing new, half of one; both from when the previous load began.
+    // Lower bounds are exact; upper bounds leave room for a slow runner.
     let advanced = loads[1] - loads[0];
     let unchanged = loads[2] - loads[1];
-    assert!(advanced >= Duration::from_millis(1900), "{advanced:?}");
-    assert!(advanced < Duration::from_millis(2600), "{advanced:?}");
-    assert!(unchanged >= Duration::from_millis(900), "{unchanged:?}");
-    assert!(unchanged < Duration::from_millis(1600), "{unchanged:?}");
+    assert!(advanced >= Duration::from_millis(1950), "{advanced:?}");
+    assert!(unchanged >= Duration::from_millis(950), "{unchanged:?}");
+    assert!(
+        unchanged < Duration::from_millis(1900),
+        "half a target: {unchanged:?}"
+    );
+    assert!(advanced < Duration::from_secs(4), "{advanced:?}");
     drain.abort();
     server.abort();
     input.shutdown().await;

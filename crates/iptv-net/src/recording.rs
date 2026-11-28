@@ -367,8 +367,9 @@ fn playlist(bytes: &[u8]) -> Result<Playlist, Failure> {
             // RFC 8216 §6.3.4: wait one target duration after a playlist
             // changed, half of one after it did not, both measured from when
             // the previous load began.
-            p.wait = Duration::from_secs((secs / 2).clamp(1, 10));
-            p.advanced_wait = Duration::from_secs(secs.clamp(1, 20));
+            // Never sooner than a second; the stall allowance bounds them.
+            p.wait = (p.target_duration / 2).max(Duration::from_secs(1));
+            p.advanced_wait = p.target_duration;
         } else if let Some(attributes) = line.strip_prefix("#EXT-X-MEDIA:") {
             if !crate::playback::in_band_closed_captions(attributes) {
                 return Err(Failure::Unsupported);
@@ -636,9 +637,12 @@ mod tests {
         let ten = playlist(b"#EXTM3U\n#EXT-X-TARGETDURATION:10\na.ts\n").unwrap();
         assert_eq!(ten.advanced_wait, Duration::from_secs(10));
         assert_eq!(ten.wait, Duration::from_secs(5));
+        // Long segments are not reloaded sooner than the RFC allows.
         let long = playlist(b"#EXTM3U\n#EXT-X-TARGETDURATION:60\na.ts\n").unwrap();
-        assert_eq!(long.advanced_wait, Duration::from_secs(20));
-        assert_eq!(long.wait, Duration::from_secs(10));
+        assert_eq!(long.advanced_wait, Duration::from_secs(60));
+        assert_eq!(long.wait, Duration::from_secs(30));
+        let odd = playlist(b"#EXTM3U\n#EXT-X-TARGETDURATION:7\na.ts\n").unwrap();
+        assert_eq!(odd.wait, Duration::from_millis(3500));
         let short = playlist(b"#EXTM3U\n#EXT-X-TARGETDURATION:1\na.ts\n").unwrap();
         assert_eq!(
             (short.advanced_wait, short.wait),
@@ -653,7 +657,7 @@ mod tests {
         // A healthy 60-second segment can be published after the old 30-second
         // cutoff, with publication jitter. Successful unchanged reloads are not
         // media progress and must not reset the overall deadline.
-        for _ in 0..7 {
+        for _ in 0..2 {
             assert_eq!(
                 reload(&p, progress, p.wait, async { Ok(b"unchanged".to_vec()) })
                     .await
@@ -661,7 +665,7 @@ mod tests {
                 b"unchanged"
             );
         }
-        assert_eq!(progress.elapsed(), Duration::from_secs(70));
+        assert_eq!(progress.elapsed(), Duration::from_secs(60));
         assert_eq!(
             reload(&p, progress, p.wait, std::future::pending()).await,
             Err(Failure::Network)

@@ -1530,9 +1530,10 @@ enum Ended {
 /// segment or playlist, and its end interrupts playback.
 const LIVE_RESPONSE: Duration = Duration::from_secs(10);
 
-/// Records why a relayed response ended. Short, complete responses (HLS
-/// segments, playlists) log at debug; live streams and failures at info, so
-/// the diagnostic log shows what interrupted playback. Never logs addresses.
+/// Records why a relayed response ended. Short responses (HLS segments,
+/// playlists, a seek's range request) log at debug; live streams, provider
+/// failures and error statuses at info, so the diagnostic log shows what
+/// interrupted playback. Never logs addresses.
 fn log_response_end(
     session: &Session,
     status: u16,
@@ -1551,7 +1552,12 @@ fn log_response_end(
         }
         Err(Ended::Player(_)) => "the player closed its connection",
     };
-    let level = if outcome.is_ok() && elapsed < LIVE_RESPONSE && (200..300).contains(&status) {
+    // A provider failure or error status always shows. A player hanging up
+    // on a short response (a seek, a zap) is as routine as a completed one.
+    let routine = elapsed < LIVE_RESPONSE
+        && (200..300).contains(&status)
+        && !matches!(outcome, Err(Ended::Provider(_)));
+    let level = if routine {
         log::Level::Debug
     } else {
         log::Level::Info
@@ -2302,7 +2308,8 @@ mod tests {
                 tokio::time::sleep(Duration::from_millis(5)).await;
             }
         });
-        let line = response_end(&relay, log::Level::Info).await;
+        // A player hanging up within seconds (a seek, a zap) is routine.
+        let line = response_end(&relay, log::Level::Debug).await;
         assert!(
             line.ends_with(": the player closed its connection"),
             "{line}"
