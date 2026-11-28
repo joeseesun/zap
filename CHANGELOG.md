@@ -22,6 +22,11 @@ is below 1.0, a minor release may change behavior.
   instead of leaving it showing the cast icon.
 - While Patina connects to a TV, the Cast to TV list marks that TV rather than
   This device.
+### Fixed
+
+- A guide that combines playlists no longer opens partway down the list when a
+  later playlist loads before an earlier one. Until you choose a channel, it
+  stays at the top.
 
 ## [0.1.13] - 2026-11-28
 
