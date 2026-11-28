@@ -689,6 +689,8 @@ impl AirDriver {
 fn active_features() -> Features {
     Features::new(Availability::Unsupported)
         .with(Feature::LoadVideoUrl, Availability::Available)
+        .with(Feature::Play, Availability::Available)
+        .with(Feature::Pause, Availability::Available)
         .with(Feature::Stop, Availability::Available)
 }
 
@@ -745,8 +747,20 @@ impl Driver for AirDriver {
         })
     }
 
-    fn command(&mut self, _command: Command) -> BoxFuture<'_, Result<Confirmation, Error>> {
-        Box::pin(async { Err(failure(ErrorKind::Unsupported, Stage::Control)) })
+    fn command(&mut self, command: Command) -> BoxFuture<'_, Result<Confirmation, Error>> {
+        Box::pin(async move {
+            let rate = match command {
+                Command::Play => 1.0,
+                Command::Pause => 0.0,
+                _ => return Err(failure(ErrorKind::Unsupported, Stage::Control)),
+            };
+            self.video.set_rate(rate).await.map_err(|fault| {
+                video_error(fault, Stage::Control, Delivery::MayHaveReachedReceiver)
+            })?;
+            // The receiver acknowledged the rate change; its playback state
+            // follows on the event channel.
+            Ok(Confirmation::Accepted)
+        })
     }
 
     fn stop(&mut self) -> BoxFuture<'_, Result<StopOutcome, Error>> {

@@ -19,7 +19,7 @@ use std::{
 };
 use tokio::{
     net::UdpSocket,
-    sync::Notify,
+    sync::{Mutex as AsyncMutex, Notify},
     task::JoinHandle,
     time::{self, timeout},
 };
@@ -533,6 +533,9 @@ pub(super) struct Queue {
 
 pub(super) struct Video {
     control: Option<Rtsp>,
+    /// After start, the control transport is shared by liveness feedback and
+    /// playback commands, which take turns on the one connection.
+    playing: Option<(Arc<AsyncMutex<Rtsp>>, String)>,
     addresses: (SocketAddr, SocketAddr),
     item: String,
     dispatched: Arc<AtomicBool>,
@@ -575,6 +578,7 @@ impl Video {
         let control = Rtsp::new(verified, addresses.0)?;
         Ok(Self {
             control: Some(control),
+            playing: None,
             addresses,
             item: hap::uuid()?,
             dispatched: Arc::new(AtomicBool::new(false)),
@@ -689,14 +693,22 @@ impl Video {
             control.command(&queue.stream, &command).await?;
         }
         self.observations.accept();
-        let mut control = self.control.take().expect("control still owned");
+        let control = Arc::new(AsyncMutex::new(
+            self.control.take().expect("control still owned"),
+        ));
+        self.playing = Some((Arc::clone(&control), queue.stream));
         let observations = self.observations.clone();
         self.tasks.push(Task(tokio::spawn(async move {
             loop {
                 time::sleep(FEEDBACK_PERIOD).await;
                 // Some receivers decline feedback. A present reply is enough
                 // to establish liveness of this dedicated control transport.
-                if let Err(error) = control.exchange("POST", Some("/feedback"), &[]).await {
+                let reply = control
+                    .lock()
+                    .await
+                    .exchange("POST", Some("/feedback"), &[])
+                    .await;
+                if let Err(error) = reply {
                     observations.fault(error);
                     break;
                 }
@@ -705,12 +717,24 @@ impl Video {
         Ok(())
     }
 
+    /// Pause (0) or resume (1) the item this session started. The receiver
+    /// reports the resulting state on the event channel.
+    pub(super) async fn set_rate(&self, rate: f64) -> Result<()> {
+        let (control, stream) = self.playing.as_ref().ok_or(VideoFault::Unavailable)?;
+        let body = command_body(dictionary([
+            ("type", "setRate".into()),
+            ("rate", rate.into()),
+        ]))?;
+        control.lock().await.command(stream, &body).await
+    }
+
     pub(super) async fn observe(&mut self) -> Result<Evidence> {
         self.observations.next().await
     }
 
     pub(super) async fn close(&mut self) {
         drop(self.control.take());
+        drop(self.playing.take());
         for task in &self.tasks {
             task.0.abort();
         }

@@ -7,6 +7,10 @@ is below 1.0, a minor release may change behavior.
 
 ## [Unreleased]
 
+### Added
+
+- Pause and resume AirPlay casts from Android, Linux and Windows.
+
 ### Changed
 
 - Picture in picture on the desktop now shrinks the window you're in, the same
