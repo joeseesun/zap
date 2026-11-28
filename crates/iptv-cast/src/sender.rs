@@ -127,9 +127,9 @@ pub(crate) trait Driver: Send {
         Box::pin(async {})
     }
 
-    /// End a session whose load the receiver never acknowledged on a
-    /// receiver application this connection launched, by closing that
-    /// application. `None` when that does not apply or did not succeed.
+    /// End a session whose media never started playing on a receiver
+    /// application this connection launched, by closing that application.
+    /// `None` when that does not apply or did not succeed.
     fn abandon_launch(&mut self) -> BoxFuture<'_, Option<StopOutcome>> {
         Box::pin(async { None })
     }

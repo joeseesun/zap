@@ -204,6 +204,8 @@ struct CastDriver {
     token: String,
     pending: Option<PendingLoad>,
     owned: Option<i64>,
+    /// The owned item has been seen playing or paused.
+    started: bool,
     live: bool,
     idle_since: Option<Instant>,
     poll_after: Instant,
@@ -217,6 +219,7 @@ impl CastDriver {
             token: format!("{token:032x}"),
             pending: None,
             owned: None,
+            started: false,
             live: false,
             idle_since: None,
             poll_after: Instant::now(),
@@ -290,8 +293,14 @@ impl CastDriver {
         }
         let unavailable = || Observation::link(Link::Recovering, None);
         let observed = match super::state(reply, id) {
-            Ok(Status::Playing) => Playback::Playing,
-            Ok(Status::Paused) => Playback::Paused,
+            Ok(Status::Playing) => {
+                self.started = true;
+                Playback::Playing
+            }
+            Ok(Status::Paused) => {
+                self.started = true;
+                Playback::Paused
+            }
             Ok(Status::Buffering) => Playback::Buffering,
             Ok(Status::Finished | Status::Canceled) => Playback::Ended,
             Ok(Status::Failed) => Playback::Failed(Error::new(
@@ -562,11 +571,15 @@ impl Driver for CastDriver {
     fn abandon_launch(&mut self) -> BoxFuture<'_, Option<StopOutcome>> {
         Box::pin(async {
             let wire = self.wire.as_ref()?;
-            if !wire.launched() || self.owned.is_some() {
+            // A receiver may acknowledge LOAD at once, then leave media status
+            // unanswered while it retries a stream it cannot fetch.
+            if !wire.launched() || self.started {
                 return None;
             }
             match timeout(RELEASE_WINDOW, wire.close_app()).await {
-                Ok(Ok(true)) => Some(StopOutcome::StopRequested(Confirmation::Accepted)),
+                Ok(Ok(true)) => Some(StopOutcome::StopRequested(Confirmation::ReceiverConfirmed)),
+                // The receiver acknowledged STOP but still lists the application.
+                Ok(Ok(false)) => Some(StopOutcome::StopRequested(Confirmation::Accepted)),
                 _ => None,
             }
         })

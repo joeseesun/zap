@@ -41,8 +41,8 @@ pub enum Load {
     Immediate,
     FetchRelay,
     Refuse,
-    /// Accept LOAD but never answer it, and leave media status requests
-    /// unanswered meanwhile, like a receiver that cannot fetch the stream.
+    /// Acknowledge LOAD as loading, then leave every later media request
+    /// unanswered, like a receiver that cannot fetch the stream.
     Hang,
 }
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -186,10 +186,6 @@ impl ReceiverState {
                 HEARTBEAT => json!({"type":"PONG"}),
                 _ => return Err(io::ErrorKind::InvalidData.into()),
             };
-            // A hanging LOAD is never answered.
-            if response.is_null() {
-                continue;
-            }
             if let Some(id) = request.get("requestId") {
                 response["requestId"] = id.clone();
             }
@@ -253,7 +249,10 @@ impl ReceiverState {
             Some("LOAD") => {
                 self.note(Event::Load);
                 if self.load == Load::Hang {
-                    return Ok(Value::Null);
+                    // The acknowledgement echoes the item, still loading.
+                    let mut entry = json!({"mediaSessionId":MEDIA_ID, "playerState":"IDLE"});
+                    entry["media"] = request["media"].clone();
+                    return Ok(json!({"type":"MEDIA_STATUS","status":[entry]}));
                 }
                 if self.load == Load::Refuse {
                     return Ok(json!({"type":"LOAD_FAILED"}));

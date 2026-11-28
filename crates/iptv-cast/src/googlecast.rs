@@ -181,7 +181,8 @@ impl Session {
     }
     /// Closes the media receiver application this connection uses, whatever
     /// it is doing. This also abandons a LOAD still in progress, during which
-    /// receivers can leave media status requests unanswered.
+    /// receivers can leave media status requests unanswered. Returns whether
+    /// the receiver's reply shows the application gone.
     pub(crate) async fn close_app(&self) -> Result<bool> {
         match self.app_session().await? {
             Some(session_id) => self.stop_app(session_id).await,
@@ -192,14 +193,16 @@ impl Session {
         let status = self.receiver_status().await?;
         Ok(app_session(&status, &self.transport))
     }
+    /// Whether the reply to STOP no longer lists this connection's application.
     async fn stop_app(&self, session_id: String) -> Result<bool> {
-        self.request(
-            RECEIVER,
-            ROOT,
-            json!({"type":"STOP","sessionId":session_id}),
-        )
-        .await?;
-        Ok(true)
+        let reply = self
+            .request(
+                RECEIVER,
+                ROOT,
+                json!({"type":"STOP","sessionId":session_id}),
+            )
+            .await?;
+        Ok(app_session(&reply, &self.transport).is_none())
     }
     pub(crate) async fn close(mut self) {
         let driver = self.driver.take().and_then(Arc::into_inner);
