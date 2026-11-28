@@ -429,7 +429,7 @@ async fn vod_reports_owned_playback_and_reuses_saved_identity_in_a_fresh_client(
                 &shared,
                 upstream,
                 port,
-                ReceiverEnding::PlayToEnd(gate),
+                ReceiverEnding::PauseResumeThenEnd(gate),
             )
             .await;
             let (mut control, _) = accessory.verify(&public, &id).await.unwrap();
@@ -452,13 +452,31 @@ async fn vod_reports_owned_playback_and_reuses_saved_identity_in_a_fresh_client(
                 assert_eq!(snapshot.position(), Some(Duration::from_millis(5_500)));
                 assert_eq!(
                     snapshot.availability(Feature::Pause),
-                    Availability::Unsupported
+                    Availability::Available
                 );
                 break;
             }
         }
+        // setRate 0/1 pause and resume; the event channel reports each state.
+        for (command, paused) in [(Command::Pause, true), (Command::Play, false)] {
+            assert_eq!(
+                session.command(command).await.unwrap(),
+                Confirmation::Accepted
+            );
+            loop {
+                match updates.next().await.unwrap().playback() {
+                    Playback::Paused if paused => break,
+                    Playback::Playing if !paused => break,
+                    _ => {}
+                }
+            }
+        }
         assert_eq!(
-            session.command(Command::Pause).await.unwrap_err().kind(),
+            session
+                .command(Command::Seek(Duration::ZERO))
+                .await
+                .unwrap_err()
+                .kind(),
             ErrorKind::Unsupported
         );
         finish.send(()).unwrap();

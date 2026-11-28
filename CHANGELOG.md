@@ -14,6 +14,7 @@ is below 1.0, a minor release may change behavior.
   at the channel playing in the window you are in (or the one its guide
   focuses when nothing plays). Nothing plays there until you pick a
   channel.
+- Pause and resume AirPlay casts from Android, Linux and Windows.
 
 ### Changed
 

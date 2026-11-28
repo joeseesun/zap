@@ -1,6 +1,7 @@
 //! An interactive sender for physical checks with generated HLS or MP4.
 use iptv_cast::{
-    Cast, Connect, Connection, Diagnostic, Link, Media, PeerTrust, PinCode, Playback, Route,
+    Cast, Command, Connect, Connection, Diagnostic, Link, Media, PeerTrust, PinCode, Playback,
+    Route, Session, Updates,
 };
 use std::{error::Error, io, num::NonZeroU16, time::Duration};
 use zeroize::Zeroizing;
@@ -36,6 +37,29 @@ async fn connect(cast: &Cast, route: &Route) -> Result<Connection> {
         }
         _ => return Err("The selected route requires an unsupported pairing method".into()),
     })
+}
+
+async fn wait_for(updates: &mut Updates, wanted: fn(&Playback) -> bool) -> Result<()> {
+    tokio::time::timeout(Duration::from_secs(20), async {
+        while let Some(snapshot) = updates.next().await {
+            println!("{:?} {:?}", snapshot.link(), snapshot.playback());
+            if wanted(snapshot.playback()) {
+                return Ok(());
+            }
+        }
+        Err("the session ended".into())
+    })
+    .await?
+}
+
+async fn pause_and_resume(session: &mut Session, updates: &mut Updates) -> Result<()> {
+    wait_for(updates, |playback| matches!(playback, Playback::Playing)).await?;
+    tokio::time::sleep(Duration::from_secs(3)).await;
+    println!("Pause: {:?}", session.command(Command::Pause).await?);
+    wait_for(updates, |playback| matches!(playback, Playback::Paused)).await?;
+    tokio::time::sleep(Duration::from_secs(3)).await;
+    println!("Play: {:?}", session.command(Command::Play).await?);
+    wait_for(updates, |playback| matches!(playback, Playback::Playing)).await
 }
 
 #[tokio::main(flavor = "current_thread")]
@@ -98,11 +122,17 @@ async fn main() -> Result<()> {
         return Err("The receiver did not establish an AirPlay session".into());
     }
     println!("AirPlay connection: {trust:?}");
-    let session = connection.load(media)?;
+    let mut session = connection.load(media)?;
     let mut updates = session.subscribe();
-    let mut playing = false;
+    // PROBE_PAUSE=1: once playing, pause and resume, waiting for each state.
+    if std::env::var_os("PROBE_PAUSE").is_some() {
+        pause_and_resume(&mut session, &mut updates).await?;
+    }
+    // The pause check may already have consumed the first playing update.
+    let current = session.snapshot();
+    let mut playing = matches!(current.playback(), Playback::Playing);
     let mut ended = false;
-    let mut live_playback = false;
+    let mut live_playback = playing && current.link() == Link::Connected;
     let observed = tokio::time::timeout(Duration::from_secs(seconds.get().into()), async {
         while let Some(snapshot) = updates.next().await {
             println!(
