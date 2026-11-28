@@ -472,7 +472,7 @@ Windows and Command on macOS.
 | F | Full screen in Patina's window, and back (in each window) |
 | O | The guide over the video, and back (in each window) |
 | F11 (Linux, Windows), Ctrl+Cmd+F (macOS) | The operating system's full screen for the window |
-| Ctrl+N (Linux), Cmd+N (macOS, also File ▸ New window) | [New window](#several-players) |
+| Ctrl+N (Linux, Windows), Cmd+N (macOS, also File ▸ New window) | [New window](#several-players) |
 | Mod+, (macOS) | Settings |
 
 - **Now:** the set above (`crates/iptv-app/src/kit/input.rs`,

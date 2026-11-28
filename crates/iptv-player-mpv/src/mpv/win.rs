@@ -112,7 +112,7 @@ pub fn register(components: &Components) {
         NAME,
         Rc::new(|ctx| {
             let redraw = ctx.clone();
-            let inner = Inner::new(ctx, |id| Video::new(id, redraw));
+            let inner = Inner::new(ctx, |_| Video::new(redraw));
             inner.create_render();
             Box::new(Player(inner))
         }),
@@ -183,7 +183,6 @@ pub(super) fn pip_sync() {
 }
 
 pub(super) struct Video {
-    id: u64,
     ctx: ComponentContext,
     tick: Cell<Instant>,
     dirty: Cell<bool>,
@@ -200,9 +199,8 @@ struct Frame {
 #[derive(Clone)]
 struct PixelBlock([u8; 64]);
 impl Video {
-    fn new(id: u64, ctx: ComponentContext) -> Self {
+    fn new(ctx: ComponentContext) -> Self {
         Self {
-            id,
             ctx,
             tick: Cell::new(Instant::now()),
             dirty: Cell::new(true),
@@ -211,12 +209,10 @@ impl Video {
     }
     pub(super) fn redraw(&self) {
         self.dirty.set(true);
+        // NSH repaints every window of the app on any component's redraw
+        // (`Surface::invalidate`), so this reaches a player window's
+        // `tv.pip` showing this player too.
         self.ctx.redraw();
-        for host in live_hosts() {
-            if host.shown() == Some(self.id) {
-                host.ctx.redraw();
-            }
-        }
     }
     pub(super) fn make_current(&self) {} // Software contexts have no thread-local GPU state.
 }
