@@ -1,5 +1,8 @@
-//! Desktop guide-menu prototype: auxiliary players belong to the app, independently
-//! of the main guide's navigation and the multiview layout.
+//! Desktop player windows ("Open in new window"): each one is a Patina window
+//! of its own, with its own guide over its own auxiliary player, independent of
+//! the main window's navigation and the multiview layout. Its guide is live TV
+//! only; Stop leaves it open on its guide, and only closing it (its ✕, or its
+//! compact presentation's ✕) ends its session.
 use crate::{Ui, kit::i18n::tr};
 use iptv_presentation::playback_windows::SessionId;
 use nsh_core::prelude::*;
@@ -11,32 +14,35 @@ pub fn mounted(playback: crate::PlaybackUi, surface: usize) -> bool {
             .with(|w| w.on_surface(surface).is_some())
 }
 
-pub fn can_open(ui: Ui, channel: usize) -> bool {
-    if ui.playback.player_surface != 0
+pub fn can_open(playback: crate::PlaybackUi, channel: usize) -> bool {
+    if playback.player_surface != 0
         || !crate::host::PLAYER_POPUPS
-        || crate::playback::multiview::session(ui.playback)
+        || crate::playback::multiview::session(playback)
     {
         return false;
     }
     let Some(key) = crate::wiring::runtime_owner::schedule().channel_key(channel) else {
         return false;
     };
-    if ui
-        .playback
+    // A window playing it already: opening it finds that window.
+    if playback
         .player_windows
-        .with(|w| w.sessions().iter().any(|s| s.channel == key))
+        .with(|w| w.sessions().iter().any(|s| s.playing && s.channel == key))
     {
         return true;
     }
-    let count = ui.playback.player_windows.with(|w| w.sessions().len());
-    count < crate::playback::player::SURFACES - 1
+    let (windows, playing) = playback
+        .player_windows
+        .with(|w| (w.sessions().len(), w.playing()));
+    // Every window holds a surface; only the playing ones hold a stream.
+    windows < crate::playback::player::SURFACES - 1
         && crate::playback::multiview::account_limit().is_none_or(|limit| {
-            count + usize::from(ui.playback.playing.get().is_some()) < limit as usize
+            playing + usize::from(playback.playing.get().is_some()) < limit as usize
         })
 }
 
 pub fn open(ui: Ui, channel: usize) {
-    if !can_open(ui, channel) {
+    if !can_open(ui.playback, channel) {
         return;
     }
     let Some(key) = crate::wiring::runtime_owner::schedule().channel_key(channel) else {
@@ -45,7 +51,7 @@ pub fn open(ui: Ui, channel: usize) {
     if ui
         .playback
         .player_windows
-        .with_untracked(|w| w.sessions().iter().any(|s| s.channel == key))
+        .with_untracked(|w| w.sessions().iter().any(|s| s.playing && s.channel == key))
     {
         return;
     }
@@ -137,6 +143,13 @@ pub fn close(ui: Ui, id: SessionId) {
     }
 }
 
+/// The session of the player window on `surface`, if one is open.
+pub fn session_on(playback: crate::PlaybackUi, surface: usize) -> Option<SessionId> {
+    playback
+        .player_windows
+        .with_untracked(|w| w.on_surface(surface).map(|session| session.id))
+}
+
 pub fn close_all(ui: Ui) {
     let ids: Vec<_> = ui
         .playback
@@ -153,7 +166,7 @@ pub fn bind(ui: Ui) {
         untracked(|| {
             let sessions = ui.playback.player_windows.with(|w| w.sessions().to_vec());
             let schedule = crate::wiring::runtime_owner::schedule();
-            for session in sessions {
+            for session in sessions.into_iter().filter(|s| s.playing) {
                 match schedule.find_channel(&session.channel) {
                     Some(channel) => ui
                         .playback
@@ -196,14 +209,16 @@ fn player_window(ui: Ui, surface: usize, back_action: fn(Ui) -> bool) -> impl In
                 return iptv_player_mpv::pip_window::TITLE.to_owned();
             }
             ui.guide_data();
-            let channel = ui
+            let Some(channel) = ui
                 .playback
                 .player
                 .stream(surface)
                 .channel
                 .get()
                 .map(crate::channel_name)
-                .unwrap_or_default();
+            else {
+                return "Patina".to_owned();
+            };
             // Which window has the sound shows in its title, where the
             // taskbar and window switcher show it too (`docs/interaction.md`).
             if audible(ui.playback, id) {
@@ -284,7 +299,9 @@ fn bind_pip(
             key_window.set_mode(WindowMode::Normal);
             return;
         }
-        key_window.close();
+        // Then as Back in the main window: the video goes back to this
+        // window's guide, and its guide steps back towards the rail.
+        back_action(local);
     });
     effect(move || {
         let compact = crate::playback::pip::in_window(local.playback);
@@ -297,7 +314,7 @@ fn bind_pip(
                 .player_windows
                 .update(|w| w.set_compact(id, compact));
             if local.chrome.mode.get() != crate::ViewMode::Fullscreen {
-                return; // The compact Close action is disposing this session.
+                return; // Compact opens from full screen only.
             }
             window.set(window_attributes(compact));
             if compact {
@@ -426,10 +443,11 @@ fn player_content(
     let input = stored(Some(crate::wiring::navigation::bind_input(local)));
     crate::playback::pip::bind(local);
     bind_pip(parent, local, id, window.clone(), back_action);
-    let back_window = window.clone();
+    // Leaving full screen for its guide closes the panels, as in the main
+    // window.
     effect(move || {
         if local.chrome.mode.get() != crate::ViewMode::Fullscreen {
-            back_window.close();
+            local.playback.panels.update(|p| p.hide());
         }
     });
     crate::playback::browse_playback::bind(local);
@@ -452,6 +470,16 @@ fn player_content(
     let _show = set_timeout(std::time::Duration::from_millis(250), move || {
         crate::playback::play_bar::pointer_moved(local)
     });
+    // Where the window's video shows: all of it while compact, else where
+    // its view mode puts its player (the guide's preview, full screen,
+    // beside the channel list), as in the main window.
+    let video_rect = move || {
+        if crate::playback::pip::in_window(local.playback) {
+            let w = nsh_core::prelude::window();
+            return (0.0, 0.0, w.width.0, w.height.0);
+        }
+        crate::playback::video::layout_rect(local, 0)
+    };
     crate::wiring::navigation::input_window(view().flex_1(), input)
         .test_id(&format!("auxiliary-player-{}", id.0))
         .bg(rgb(0x000000))
@@ -474,6 +502,14 @@ fn player_content(
                 crate::wiring::navigation::pointer_moved(local, event);
             }
         })
+        // Under the video, the guide's region colors (as in the main
+        // window); none in the compact presentation, all video.
+        .child(when(
+            move || !crate::playback::pip::in_window(local.playback),
+            move || crate::playback::panels::backdrop(local),
+        ))
+        // One video view for the window's life: the view mode moves it
+        // (the guide's preview, full screen), never hides or remounts it.
         .child(
             native(iptv_player_mpv::PIP_VIEW)
                 .prop("surface", move || serde_json::json!(surface))
@@ -481,7 +517,10 @@ fn player_content(
                     serde_json::json!(crate::playback::pip::in_window(local.playback))
                 })
                 .absolute()
-                .inset_0(),
+                .left(move || px(video_rect().0))
+                .top(move || px(video_rect().1))
+                .w(move || px(video_rect().2))
+                .h(move || px(video_rect().3)),
         )
         .child(when(
             move || crate::playback::pip::in_window(local.playback),
@@ -491,10 +530,22 @@ fn player_content(
             move || !crate::playback::pip::in_window(local.playback),
             move || {
                 let window = window.clone();
+                let fullscreen = move || local.chrome.mode.get() == crate::ViewMode::Fullscreen;
                 view()
                     .absolute()
                     .inset_0()
-                    .child(
+                    // The window's own guide, over its video's preview.
+                    .child(when(
+                        move || !fullscreen(),
+                        move || {
+                            view()
+                                .absolute()
+                                .inset_0()
+                                .child(crate::wiring::navigation::guide_layer(local))
+                        },
+                    ))
+                    .child(when(fullscreen, move || {
+                        let window = window.clone();
                         view()
                             .absolute()
                             .inset_0()
@@ -512,8 +563,8 @@ fn player_content(
                                         nsh_core::desktop::WindowMode::FullScreen
                                     });
                                 }
-                            }),
-                    )
+                            })
+                    }))
                     .child(crate::playback::player_panels::status(local))
                     .child(crate::playback::player_panels::layer(local))
                     .child(crate::screens::channels_view::layer(local))

@@ -85,10 +85,8 @@ fn arm(ui: Ui) {
         commit(ui, target);
     });
 }
+/// A player window's numbers are its own guide's, and tune its own player.
 pub(super) fn apply(ui: Ui, action: Action) -> bool {
-    if ui.playback.player_surface != 0 {
-        return false;
-    }
     match action {
         Action::Digit(digit) => {
             ui.playback.channel_number.update(|entry| {

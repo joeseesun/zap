@@ -628,19 +628,59 @@ fn guide_context_menu_opens_auxiliary_players_and_browsing_keeps_main_playback()
     assert_ne!(player_node(&props, 1), auxiliary_node);
     assert_eq!(player_node(&props, 2), third_node);
     assert_eq!(iptv_app::player_opens(0), main_opens);
-    // Guide disposes the window-local controls during their own press.
-    step(app.hover("id:auxiliary-player-3 >> label:Video"));
-    step(app.wait_for("id:auxiliary-player-3 >> label:TV guide"));
-    step(app.press("id:auxiliary-player-3 >> label:TV guide"));
+    // Its TV guide is its own: the window stays, its player plays on in
+    // the preview, and the main window's guide and player are untouched.
+    let window = "id:auxiliary-player-3";
+    step(app.hover(&format!("{window} >> label:Video")));
+    step(app.wait_for(&format!("{window} >> label:TV guide")));
+    step(app.press(&format!("{window} >> label:TV guide")));
+    step(app.wait_for(&format!(
+        "{window} >> id:guide-ui >> id:guide-row >> text:Local A"
+    )));
+    assert!(app.window_state("player-window-3").unwrap().is_some());
+    assert!(iptv_app::player_has_source(1));
+    assert!(app.screen().matches("id:app-ui >> id:guide-ui").unwrap());
+    assert_eq!(iptv_app::player_opens(0), main_opens);
+    // Live TV only: the main window keeps Search, Movies, Shows,
+    // Recordings and Settings.
+    assert!(
+        !app.screen()
+            .matches(&format!("{window} >> label:Settings"))
+            .unwrap()
+    );
+    // A channel picked in its guide plays in this window only.
+    let before = iptv_app::player_opens(1);
+    step(app.press(&format!("{window} >> id:guide-row >> text:Local A")));
+    step(app.wait_until(
+        "the window's guide tunes its own player",
+        Duration::from_secs(5),
+        |_| iptv_app::player_opens(1) > before,
+    ));
+    assert_ne!(prop(&props, 1, "source"), auxiliary_source);
+    assert_eq!(prop(&props, 0, "source"), main_source);
+    assert_eq!(iptv_app::player_opens(0), main_opens);
+    // Its preview: back to full screen, still the same stream.
+    let tuned = iptv_app::player_opens(1);
+    step(app.press(&format!("{window} >> id:guide-preview")));
+    step(app.wait_for(&format!("{window} >> label:Video")));
+    assert!(
+        !app.screen()
+            .matches(&format!("{window} >> id:guide-ui"))
+            .unwrap()
+    );
+    assert_eq!(iptv_app::player_opens(1), tuned);
+    step(app.press_window_close("player-window-3"));
     app.idle(Duration::from_millis(300)).unwrap();
     assert!(app.window_state("player-window-3").unwrap().is_none());
-    // Keyboard close actions dispose their local signals during key dispatch.
+    // Stop and G act on this window only, and leave it open on its guide:
+    // Stop with nothing playing, G with its channel in the preview. Keyboard
+    // actions change its presentation during their own key dispatch.
     for session in [4, 5] {
         let root = format!("auxiliary-player-{session}");
-        step(app.right_click("id:guide-row >> text:Local B"));
+        step(app.right_click("id:app-ui >> id:guide-row >> text:Local B"));
         step(app.press("text:Open in new window"));
-        step(app.wait_for(&format!("id:auxiliary-player-{session} >> label:Video")));
-        step(app.press(&format!("id:auxiliary-player-{session} >> label:Video")));
+        step(app.wait_for(&format!("id:{root} >> label:Video")));
+        step(app.press(&format!("id:{root} >> label:Video")));
         // Unsupported keyboard DVR must not open an invisible input overlay.
         step(app.press_remote_in(nsh_tv::RemoteKey::Record, Some(&root)));
         step(app.press_key("space"));
@@ -653,14 +693,25 @@ fn guide_context_menu_opens_auxiliary_players_and_browsing_keeps_main_playback()
         } else {
             step(app.press_key("g"));
         }
-        app.idle(Duration::from_millis(300)).unwrap();
-        assert!(
-            app.window_state(&format!("player-window-{session}"))
-                .unwrap()
-                .is_none()
-        );
+        step(app.wait_for(&format!("id:{root} >> id:guide-ui")));
+        let window = format!("player-window-{session}");
+        assert!(app.window_state(&window).unwrap().is_some());
+        assert_eq!(iptv_app::player_has_source(1), session == 5);
         assert_eq!(iptv_app::player_opens(0), main_opens);
         assert_eq!(player_node(&props, 2), third_node);
+        if session == 4 {
+            // Stopped, its guide plays again.
+            step(app.press(&format!("id:{root} >> id:guide-row >> text:Local A")));
+            step(app.wait_until(
+                "the stopped window plays again",
+                Duration::from_secs(5),
+                |_| iptv_app::player_has_source(1),
+            ));
+            assert_eq!(prop(&props, 0, "source"), main_source);
+        }
+        step(app.press_window_close(&window));
+        app.idle(Duration::from_millis(300)).unwrap();
+        assert!(app.window_state(&window).unwrap().is_none());
     }
     step(app.press_window_close("player-window-2"));
     app.idle(Duration::from_millis(300)).unwrap();

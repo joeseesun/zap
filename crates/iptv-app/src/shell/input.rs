@@ -400,19 +400,24 @@ pub(crate) fn bind(ui: Ui) -> InputScope {
             crate::playback::media::step_volume(ui, false)
         });
     }
-    // Spike shortcuts for the view modes.
-    if ui.playback.player_surface == 0 {
-        on_key("o", move |_| {
+    // Spike shortcuts for the view modes, in every window (each has its
+    // guide). A compact player window has no guide to show.
+    let view_keys =
+        move || ui.playback.player_surface == 0 || !crate::playback::pip::in_window(ui.playback);
+    on_key("o", move |_| {
+        if untracked(view_keys) {
             ui.chrome
                 .mode
                 .apply(crate::kit::mode::Action::ToggleOverlay)
-        });
-        on_key("f", move |_| {
+        }
+    });
+    on_key("f", move |_| {
+        if untracked(view_keys) {
             ui.chrome
                 .mode
                 .apply(crate::kit::mode::Action::ToggleFullscreen)
-        });
-    }
+        }
+    });
     input
 }
 

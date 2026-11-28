@@ -9,6 +9,12 @@
 //! or a window's own sound controls do; closing the heard window hands
 //! it back to the player heard before it that is still open, else to
 //! the main player.
+//!
+//! A window outlives what it plays: each one has its own guide, so Stop
+//! leaves it open with nothing playing ([`Workspace::stop`]) until the
+//! viewer picks another channel there ([`Workspace::retarget`]) or closes
+//! it. A stopped window holds its surface but no stream, and is never
+//! heard.
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct SessionId(pub u64);
@@ -17,7 +23,11 @@ pub struct SessionId(pub u64);
 pub struct Session<C> {
     pub id: SessionId,
     pub surface: usize,
+    /// The channel it plays, or played last while [`Session::playing`]
+    /// is false.
     pub channel: C,
+    /// Whether it plays (holds a stream); false after Stop.
+    pub playing: bool,
     pub separate: bool,
     /// Compact PiP presentation in this session's existing player window.
     pub compact: bool,
@@ -57,11 +67,15 @@ impl<C: Clone + PartialEq> Workspace<C> {
     pub fn on_surface(&self, surface: usize) -> Option<&Session<C>> {
         self.sessions.iter().find(|s| s.surface == surface)
     }
+    /// How many windows play now (each holds one stream).
+    pub fn playing(&self) -> usize {
+        self.sessions.iter().filter(|s| s.playing).count()
+    }
     pub fn browse(&mut self, channel: C) {
         self.browsing = Some(channel);
     }
 
-    /// Reopening a channel finds its existing player, without a new stream.
+    /// Reopening a channel finds the window playing it, without a new stream.
     /// A new one does not take the sound (an auxiliary one opens muted).
     pub fn open(&mut self, channel: C) -> Option<SessionId> {
         self.open_from(channel, 0)
@@ -73,7 +87,11 @@ impl<C: Clone + PartialEq> Workspace<C> {
     }
 
     fn open_from(&mut self, channel: C, first_surface: usize) -> Option<SessionId> {
-        if let Some(session) = self.sessions.iter_mut().find(|s| s.channel == channel) {
+        if let Some(session) = self
+            .sessions
+            .iter_mut()
+            .find(|s| s.playing && s.channel == channel)
+        {
             session.separate = true;
             return Some(session.id);
         }
@@ -85,6 +103,7 @@ impl<C: Clone + PartialEq> Workspace<C> {
             id,
             surface,
             channel,
+            playing: true,
             separate: true,
             compact: false,
             paused: false,
@@ -131,10 +150,22 @@ impl<C: Clone + PartialEq> Workspace<C> {
             session.volume.muted = true;
         }
     }
+    /// Session `id`'s window plays `channel` now (also after Stop).
     pub fn retarget(&mut self, id: SessionId, channel: C) {
         if let Some(s) = self.sessions.iter_mut().find(|s| s.id == id) {
             s.channel = channel;
+            s.playing = true;
         }
+    }
+    /// Stop in session `id`'s window: it stays open with nothing playing.
+    /// When it was heard, the sound goes back as when it closes.
+    pub fn stop(&mut self, id: SessionId) {
+        let Some(session) = self.sessions.iter_mut().find(|s| s.id == id) else {
+            return;
+        };
+        session.playing = false;
+        session.paused = false;
+        self.hand_back(id);
     }
     pub fn set_paused(&mut self, id: SessionId, paused: bool) {
         if let Some(s) = self.sessions.iter_mut().find(|s| s.id == id) {
@@ -167,9 +198,16 @@ impl<C: Clone + PartialEq> Workspace<C> {
     /// main player.
     pub fn close(&mut self, id: SessionId) {
         self.sessions.retain(|s| s.id != id);
+        self.hand_back(id);
+    }
+
+    /// Session `id` no longer plays: when it was heard, the sound goes
+    /// back to the player heard before it that still plays, else to the
+    /// main player.
+    fn hand_back(&mut self, id: SessionId) {
         let sessions = &self.sessions;
         self.heard.gone(Some(id), None, |k| {
-            k.is_none_or(|k| sessions.iter().any(|s| s.id == k))
+            k.is_none_or(|k| sessions.iter().any(|s| s.id == k && s.playing))
         });
         if let Some(heard) = self.heard.current()
             && let Some(s) = self.sessions.iter_mut().find(|s| s.id == heard)
@@ -268,6 +306,34 @@ mod tests {
         assert!(w.on_surface(1).unwrap().volume.muted);
         // Stale identities move nothing.
         w.listen(g);
+        assert_eq!(w.audible(), None);
+    }
+    #[test]
+    fn a_stopped_window_stays_open_unheard_until_it_plays_again() {
+        let mut w = Workspace::default();
+        let a = w.open_auxiliary("a").unwrap();
+        let b = w.open_auxiliary("b").unwrap();
+        w.listen(a);
+        w.listen(b);
+        w.toggle_pause(b);
+        w.stop(b);
+        let stopped = w.on_surface(2).unwrap();
+        assert_eq!(stopped.id, b, "the window and its surface stay");
+        assert!(!stopped.playing && !stopped.paused);
+        assert_eq!(w.audible(), Some(a), "the sound goes back as on close");
+        assert_eq!(w.playing(), 1);
+        // Reopening its last channel opens a window that plays it.
+        let again = w.open_auxiliary("b").unwrap();
+        assert_ne!(again, b);
+        assert_eq!(w.on_surface(3).unwrap().id, again);
+        w.close(again);
+        // Picking a channel in its guide plays there, unheard.
+        w.retarget(b, "c");
+        assert!(w.on_surface(2).unwrap().playing);
+        assert_eq!(w.audible(), Some(a));
+        assert_eq!(w.open_auxiliary("c"), Some(b));
+        // Stopping the heard window with no other playing: the main player.
+        w.stop(a);
         assert_eq!(w.audible(), None);
     }
     #[test]

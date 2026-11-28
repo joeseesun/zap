@@ -478,9 +478,9 @@ Windows and Command on macOS.
   `shell/input.rs`). macOS also has its menu bar (`shell/desktop.rs`); Linux
   and Windows draw none.
 - **Now: a shortcut belongs to the window that has the keyboard focus.**
-  Keys pressed in a second player window control that player only, and the
-  main window's keys its own. The view keys F and O exist in the main
-  window only.
+  Keys pressed in a second player window control that window only (its
+  player and its own guide, the view keys F and O and channel numbers too),
+  and the main window's keys its own.
 - **Now:** text fields keep their keys ([Text entry](#text-entry)).
 
 ## Pointer and wheel
@@ -834,6 +834,15 @@ never moves the sound (#135). The state is the core's
 **Open in new window** in a guide channel's menu (Linux and macOS) opens a player
 window beside the main one; they all follow the one-heard rule.
 
+- **Now: each player window has its own guide** (#459). It opens full screen
+  on its channel; Back, Escape, G and its "TV guide" show its own guide,
+  with its video in the preview, as in the main window. A channel picked
+  there, in its channel list or by its number plays in that window only.
+  Its guide is live TV: its rail has Live TV alone (Search, Movies, Shows,
+  Recordings and Settings stay in the main window), and a past program
+  shows its details rather than a replay. Stop stops its player and leaves
+  the window open on its guide, titled "Patina", until a channel is picked
+  there again; a stopped window holds no stream and never has the sound.
 - **Now: one player has the sound** (#135). A new player window opens
   muted, and opening one never takes the sound. Its title says so ("Music
   05 · muted"); the title is the channel's name alone in the window that
@@ -866,8 +875,10 @@ quitting.
 
 | Action | Result |
 |---|---|
-| A player window's ✕, Stop, G or its "TV guide" | That window closes and its stream stops; the other players play on |
-| Escape in a player window | Leaves compact, else closes its dialog, else leaves the operating system's full screen, else closes the window |
+| A player window's ✕ | That window closes and its stream stops; the other players play on |
+| A player window's Stop | Its player stops; the window stays on its own guide |
+| A player window's G or "TV guide" | Its own guide shows, its player playing on in the preview |
+| Escape in a player window | Leaves compact, else closes its dialog, else leaves the operating system's full screen, else steps back as Back does (to its guide, then towards its rail); it never closes the window |
 | A compact window's ⇱, Escape or double click | Back to its normal window, still playing |
 | A compact window's ✕ | That window closes and its stream stops |
 | The main window's picture-in-picture: ⇱, Escape or double click | The video comes back to the main window, full screen |

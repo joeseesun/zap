@@ -71,8 +71,12 @@ impl Ui {
         let live = (self.playback.playback.get() == Playback::Live)
             .then(|| self.playback.playing.get())
             .flatten();
-        let selection =
+        let mut selection =
             ProgramSelection::for_program(&program, now, view.catchup_days(row), channel, live);
+        // A player window plays live only: a past program shows its details.
+        if self.playback.player_surface != 0 && selection == ProgramSelection::Replay {
+            selection = ProgramSelection::Unavailable;
+        }
         match selection {
             ProgramSelection::AlreadyLive if external_player::maybe_open(*self, channel, None) => {}
             ProgramSelection::AlreadyLive => {
