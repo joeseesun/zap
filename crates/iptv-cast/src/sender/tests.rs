@@ -539,6 +539,47 @@ impl Backend for Scan {
 }
 
 #[tokio::test(start_paused = true)]
+async fn progress_reports_stable_routes_before_the_window_closes() {
+    let fixture = Arc::new(Fixture::default());
+    let cast = Cast::builder()
+        .build_with(vec![
+            Arc::new(Scan {
+                protocol: "partial",
+                status: ScanStatus::Partial,
+            }),
+            Arc::new(fixture.backend()),
+        ])
+        .unwrap();
+    let (tx, mut reports) = tokio::sync::mpsc::unbounded_channel();
+    let started = TokioInstant::now();
+    let scan = cast.discover_with_progress(WINDOW, move |routes| {
+        let _ = tx.send((TokioInstant::now(), routes));
+    });
+    let discovery = scan.await.unwrap();
+    let mut reported = Vec::new();
+    while let Ok((at, routes)) = reports.try_recv() {
+        assert!(
+            at < started + WINDOW,
+            "progress arrived only at the deadline"
+        );
+        assert!(routes.iter().all(Route::has_stable_identity));
+        reported = routes;
+    }
+    let partial = reported
+        .iter()
+        .find(|route| route.protocol().as_str() == "partial")
+        .expect("the still-running backend's receiver was reported");
+    // A reported route is connectable and keeps its identity in the final snapshot.
+    assert!(
+        discovery
+            .routes()
+            .iter()
+            .any(|route| route.id() == partial.id())
+    );
+    assert_eq!(discovery.routes().len(), 3);
+}
+
+#[tokio::test(start_paused = true)]
 async fn discovers_independent_protocols_under_one_deadline() {
     let fixture = Arc::new(Fixture::default());
     let cast = Cast::builder()

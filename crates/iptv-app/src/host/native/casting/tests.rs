@@ -185,7 +185,16 @@ async fn locally_rejected_loads_release_the_relay_port_before_returning() {
         let listener = std::net::TcpListener::bind(listen)
             .expect("returning from a rejected load must make the same relay port reusable");
         drop(listener);
-        assert!(receiver.events().is_empty());
+        // Nothing was loaded. Retiring the connection, explicitly or by drop,
+        // closes the receiver application it launched.
+        timeout(Duration::from_secs(5), async {
+            while receiver.events().is_empty() {
+                tokio::time::sleep(Duration::from_millis(10)).await;
+            }
+        })
+        .await
+        .unwrap();
+        assert_eq!(receiver.events(), [test_support::Event::AppStopped]);
         timeout(Duration::from_secs(5), receiver.finish())
             .await
             .unwrap()

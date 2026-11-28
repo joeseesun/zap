@@ -4,7 +4,9 @@ use iptv_core::{
     cast::{Command, Controls, Error, NetworkProtocol, Receiver, RemoteState},
     playback::PlaySource,
 };
-use iptv_runtime::cast::{Admitted, Authorization, Port, Prepared, Remote, Retirement, Task};
+use iptv_runtime::cast::{
+    Admitted, Authorization, DiscoveryProgress, Port, Prepared, Remote, Retirement, Task,
+};
 use iptv_settings::{Settings, Value};
 use personalization::step;
 use std::{
@@ -33,6 +35,8 @@ struct FakeCast {
     airplay: bool,
     extra_airplay: bool,
     pending_forget: Arc<Mutex<Option<tokio::sync::oneshot::Receiver<()>>>>,
+    held_prepare: Arc<Mutex<Option<tokio::sync::oneshot::Receiver<()>>>>,
+    held_discovery: Arc<Mutex<Option<tokio::sync::oneshot::Receiver<()>>>>,
 }
 
 impl FakeCast {
@@ -89,6 +93,17 @@ impl Port for FakeCast {
             Ok(receivers)
         })
     }
+    fn discover_progress(&self, progress: DiscoveryProgress) -> Task<'_, Vec<Receiver>> {
+        Box::pin(async move {
+            let held = self.held_discovery.lock().unwrap().take();
+            if let Some(held) = held {
+                progress(self.discover().await?);
+                self.events.lock().unwrap().push("scanning");
+                let _ = held.await;
+            }
+            self.discover().await
+        })
+    }
     fn prepare(
         &self,
         receiver: Receiver,
@@ -100,6 +115,11 @@ impl Port for FakeCast {
             "Generated TV" | "Generated AirPlay"
         ));
         Box::pin(async move {
+            let held = self.held_prepare.lock().unwrap().take();
+            if let Some(held) = held {
+                self.events.lock().unwrap().push("connecting");
+                let _ = held.await;
+            }
             if let Some(error) = self.prepare_error.lock().unwrap().take() {
                 return Err(error);
             }
@@ -1046,6 +1066,58 @@ fn native_channel_change_retires_the_old_stream_and_stop_does_not_reopen_locally
 }
 
 #[test]
+fn the_picker_lists_receivers_while_the_scan_continues() {
+    let Some(home) = isolated!() else { return };
+    let fake = FakeCast::default();
+    let (release, held) = tokio::sync::oneshot::channel();
+    *fake.held_discovery.lock().unwrap() = Some(held);
+    let mut fixture = select_generated_tv(home, &fake);
+    let app = &mut fixture.app;
+    // The receiver was selectable from the first report, before the scan ended.
+    assert!(fake.events.lock().unwrap().contains(&"scanning"));
+    step(app.wait_until("handoff", Duration::from_secs(10), |_| {
+        fake.events.lock().unwrap().contains(&"allow")
+    }));
+    release.send(()).unwrap();
+}
+
+#[test]
+fn the_picker_marks_the_receiver_it_is_connecting_to() {
+    let Some(home) = isolated!() else { return };
+    let fake = FakeCast::default();
+    let (release, held) = tokio::sync::oneshot::channel();
+    *fake.held_prepare.lock().unwrap() = Some(held);
+    let mut fixture = select_generated_tv(home, &fake);
+    let app = &mut fixture.app;
+    step(app.wait_until("connecting", Duration::from_secs(10), |_| {
+        fake.events.lock().unwrap().contains(&"connecting")
+    }));
+    // Reopening the picker while connecting marks the chosen receiver.
+    if !app.screen().matches("id:play-bar-back").unwrap() {
+        step(app.press("id:video"));
+    }
+    step(app.wait_for("id:play-bar-back"));
+    step(app.play_bar_option("Cast to TV"));
+    step(app.wait_for("id:chooser-items >> text:✓  Generated TV"));
+    assert!(
+        !app.screen()
+            .matches("id:chooser-items >> text:✓  This device")
+            .unwrap()
+    );
+    release.send(()).unwrap();
+    step(app.wait_until("handoff", Duration::from_secs(10), |_| {
+        fake.events.lock().unwrap().contains(&"allow")
+    }));
+    open_cast(app);
+    step(app.wait_for("id:chooser-items >> text:✓  Generated TV"));
+    assert!(
+        !app.screen()
+            .matches("id:chooser-items >> text:✓  This device")
+            .unwrap()
+    );
+}
+
+#[test]
 fn picking_the_selected_named_receiver_returns_playback_to_this_device() {
     let Some(home) = isolated!() else { return };
     let fake = FakeCast::default();
@@ -1221,9 +1293,16 @@ fn native_cast_admits_the_gated_relay_before_ack_then_stops_the_owned_media() {
             iptv_app::player_has_source(0)
         }),
     );
+    // Returning to this device also closes the receiver application.
     assert_eq!(
         receiver.events(),
-        [Event::Load, Event::FetchedRelay, Event::Paused, Event::Stop]
+        [
+            Event::Load,
+            Event::FetchedRelay,
+            Event::Paused,
+            Event::Stop,
+            Event::AppStopped
+        ]
     );
     runtime.block_on(async {
         tokio::time::timeout(Duration::from_secs(5), receiver.finish())
@@ -1262,7 +1341,8 @@ fn native_cast_refusal_without_a_fetch_reports_the_relay_port_and_keeps_playing_
             })
         },
     ));
-    assert_eq!(receiver.events(), [Event::Load]);
+    // The refused handoff closes the receiver application it launched.
+    assert_eq!(receiver.events(), [Event::Load, Event::AppStopped]);
     assert!(iptv_app::player_has_source(0));
     runtime.block_on(async {
         tokio::time::timeout(Duration::from_secs(5), receiver.finish())

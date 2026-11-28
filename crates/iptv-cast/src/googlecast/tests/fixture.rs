@@ -1,7 +1,7 @@
 //! Isolated Cast receiver and discovery for synthetic integration scenarios.
 use crate::{
     Cast, Delivery, Error, ErrorKind, Stage,
-    googlecast::{APP, CONNECTION, HEARTBEAT, MEDIA, RECEIVER, adapter::GoogleCast},
+    googlecast::{APP, CONNECTION, HEARTBEAT, MEDIA, RECEIVER, ROOT, adapter::GoogleCast},
     wire::{Envelope, MAX_FRAME, send},
 };
 use prost::Message;
@@ -41,6 +41,9 @@ pub enum Load {
     Immediate,
     FetchRelay,
     Refuse,
+    /// Acknowledge LOAD as loading, then leave every later media request
+    /// unanswered, like a receiver that cannot fetch the stream.
+    Hang,
 }
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Event {
@@ -49,6 +52,8 @@ pub enum Event {
     Playing,
     Paused,
     Stop,
+    /// The sender closed the media receiver application.
+    AppStopped,
 }
 
 pub struct Receiver {
@@ -59,7 +64,13 @@ pub struct Receiver {
 
 impl Receiver {
     pub async fn start(load: Load, certificate: Vec<u8>, private_key: Vec<u8>) -> Self {
-        Self::start_inner(load, certificate, private_key, None).await
+        Self::start_inner(load, certificate, private_key, None, false).await
+    }
+
+    /// The media receiver application is already running, as after another
+    /// sender launched it.
+    pub async fn start_running(load: Load, certificate: Vec<u8>, private_key: Vec<u8>) -> Self {
+        Self::start_inner(load, certificate, private_key, None, true).await
     }
 
     pub async fn start_with_rejected_stop(
@@ -67,7 +78,14 @@ impl Receiver {
         private_key: Vec<u8>,
         release: oneshot::Receiver<()>,
     ) -> Self {
-        Self::start_inner(Load::Immediate, certificate, private_key, Some(release)).await
+        Self::start_inner(
+            Load::Immediate,
+            certificate,
+            private_key,
+            Some(release),
+            false,
+        )
+        .await
     }
 
     async fn start_inner(
@@ -75,6 +93,7 @@ impl Receiver {
         certificate: Vec<u8>,
         private_key: Vec<u8>,
         reject_stop: Option<oneshot::Receiver<()>>,
+        running: bool,
     ) -> Self {
         let config = rustls::ServerConfig::builder_with_provider(Arc::new(
             rustls::crypto::ring::default_provider(),
@@ -93,6 +112,7 @@ impl Receiver {
             let socket = TlsAcceptor::from(Arc::new(config)).accept(socket).await?;
             let mut receiver = ReceiverState::new(load, observations);
             receiver.reject_stop = reject_stop;
+            receiver.running = running;
             receiver.serve(socket).await
         });
         Self {
@@ -160,7 +180,22 @@ impl ReceiverState {
             }
             let request: Value = serde_json::from_str(envelope.message.as_deref().unwrap_or(""))
                 .map_err(io::Error::other)?;
+            let kind = request["type"].as_str().unwrap_or_default();
+            // Physical receivers answer GET_STATUS directly but broadcast the
+            // replies to LAUNCH, LOAD and media commands to every sender.
+            let broadcast = match envelope.namespace.as_str() {
+                RECEIVER => matches!(kind, "LAUNCH" | "STOP"),
+                MEDIA => kind != "GET_STATUS",
+                _ => false,
+            };
+            if envelope.namespace == RECEIVER && kind == "LAUNCH" {
+                let ack = json!({"type":"LAUNCH_STATUS","launchRequestId":request["requestId"],"status":"USER_ALLOWED"});
+                send(&mut socket, ROOT, RECEIVER, &envelope.source, ack).await?;
+            }
             let mut response = match envelope.namespace.as_str() {
+                MEDIA if self.load == Load::Hang && self.events().contains(&Event::Load) => {
+                    continue;
+                }
                 MEDIA => self.media(request.clone()).await?,
                 RECEIVER => self.receiver(&request),
                 HEARTBEAT => json!({"type":"PONG"}),
@@ -173,7 +208,7 @@ impl ReceiverState {
                 &mut socket,
                 &envelope.destination,
                 &envelope.namespace,
-                &envelope.source,
+                if broadcast { "*" } else { &envelope.source },
                 response,
             )
             .await;
@@ -206,11 +241,17 @@ impl ReceiverState {
                     self.volume[key] = value.clone();
                 }
             }
+            Some("STOP") => {
+                assert_eq!(request["sessionId"], TRANSPORT);
+                assert!(self.state.is_none(), "closed the app under active media");
+                self.note(Event::AppStopped);
+                self.running = false;
+            }
             Some("GET_STATUS") => {}
             _ => panic!("unexpected receiver request"),
         }
         let applications = if self.running {
-            json!([{"appId":APP,"transportId":TRANSPORT}])
+            json!([{"appId":APP,"transportId":TRANSPORT,"sessionId":TRANSPORT}])
         } else {
             json!([])
         };
@@ -222,6 +263,12 @@ impl ReceiverState {
         match request["type"].as_str() {
             Some("LOAD") => {
                 self.note(Event::Load);
+                if self.load == Load::Hang {
+                    // The acknowledgement echoes the item, still loading.
+                    let mut entry = json!({"mediaSessionId":MEDIA_ID, "playerState":"IDLE"});
+                    entry["media"] = request["media"].clone();
+                    return Ok(json!({"type":"MEDIA_STATUS","status":[entry]}));
+                }
                 if self.load == Load::Refuse {
                     return Ok(json!({"type":"LOAD_FAILED"}));
                 }
@@ -261,6 +308,10 @@ impl ReceiverState {
             })
         });
         Ok(json!({"type":"MEDIA_STATUS","status":entry.into_iter().collect::<Vec<_>>()}))
+    }
+
+    fn events(&self) -> Vec<Event> {
+        self.events.lock().unwrap().clone()
     }
 
     fn note(&self, event: Event) {

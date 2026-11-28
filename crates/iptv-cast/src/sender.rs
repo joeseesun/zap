@@ -114,4 +114,23 @@ pub(crate) trait Driver: Send {
     /// Join local resources without issuing a remote stop command.
     /// Closing must retire resources even if the peer never answers.
     fn close(&mut self) -> BoxFuture<'_, ()>;
+
+    /// Whether this connection started the receiver application that hosts
+    /// its media, so local retirement may also release that application.
+    fn launched(&self) -> bool {
+        false
+    }
+
+    /// Close the receiver application once no media item on it is loading
+    /// or active. Bounded by the driver; failures leave the receiver as is.
+    fn release(&mut self) -> BoxFuture<'_, ()> {
+        Box::pin(async {})
+    }
+
+    /// End a session whose media never started playing on a receiver
+    /// application this connection launched, by closing that application.
+    /// `None` when that does not apply or did not succeed.
+    fn abandon_launch(&mut self) -> BoxFuture<'_, Option<StopOutcome>> {
+        Box::pin(async { None })
+    }
 }

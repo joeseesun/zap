@@ -152,10 +152,9 @@ fn row(ui: Ui, size: Scale, at: Position) -> View {
                     _ => entries(ui, c.kind).0.get(index)?.clone(),
                 };
                 let checked = match c.kind {
-                    Kind::Cast => c
-                        .values
-                        .get(index)
-                        .is_some_and(|value| crate::screens::casting::destination_selected(value)),
+                    Kind::Cast => c.values.get(index).is_some_and(|value| {
+                        crate::screens::casting::destination_selected(ui.cast, value)
+                    }),
                     Kind::History | Kind::AirPlay | Kind::CastEnded | Kind::More | Kind::Leave => {
                         false
                     }

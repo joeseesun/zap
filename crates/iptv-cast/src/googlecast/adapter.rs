@@ -25,6 +25,9 @@ const RECONCILE: Duration = Duration::from_secs(3);
 const POLL_INTERVAL: Duration = Duration::from_millis(750);
 const OUTPUT_PROBE: Duration = Duration::from_millis(500);
 const IDLE_GRACE: Duration = Duration::from_secs(15);
+// Releasing the receiver application is best-effort cleanup after the
+// owned media has already been retired.
+const RELEASE_WINDOW: Duration = Duration::from_secs(4);
 
 #[derive(Default)]
 pub(crate) struct GoogleCast {
@@ -33,19 +36,26 @@ pub(crate) struct GoogleCast {
 }
 
 impl GoogleCast {
+    /// Browse through `deadline`, reporting each change. With `wanted`, stop
+    /// shortly after that identity resolves.
     async fn discover_endpoints(
         &self,
         deadline: Instant,
+        wanted: Option<&str>,
+        changed: impl FnMut(&[discovery::Receiver]) + Send,
     ) -> std::io::Result<Vec<discovery::Receiver>> {
         #[cfg(any(test, feature = "test-support"))]
         if let Some(address) = self.loopback {
-            return Ok(vec![discovery::Receiver {
+            let found = vec![discovery::Receiver {
                 name: "Generated Chromecast".into(),
                 address,
                 id: Some("generated-loopback".into()),
-            }]);
+            }];
+            let mut changed = changed;
+            changed(&found);
+            return Ok(found);
         }
-        discovery::discover_until(deadline).await
+        discovery::browse_until(deadline, wanted, changed).await
     }
 }
 
@@ -61,7 +71,7 @@ impl Endpoint {
         if let Some(id) = &self.id {
             let deadline = Instant::now() + ROUTE_WINDOW;
             let devices = backend
-                .discover_endpoints(deadline)
+                .discover_endpoints(deadline, Some(id), |_| {})
                 .await
                 .map_err(|_| connect_error())?;
             unique_endpoint(id, devices)
@@ -100,6 +110,26 @@ fn selectable_receivers(receivers: Vec<discovery::Receiver>) -> Vec<discovery::R
         .collect()
 }
 
+fn candidates(receivers: Vec<discovery::Receiver>) -> Vec<Candidate> {
+    let scanned = Instant::now();
+    selectable_receivers(receivers)
+        .into_iter()
+        .map(|receiver| {
+            Candidate::new(
+                receiver.name,
+                receiver.id.clone(),
+                Endpoint {
+                    address: receiver.address,
+                    id: receiver.id,
+                    scanned,
+                },
+                Features::new(Availability::Unknown)
+                    .with(Feature::LoadVideoUrl, Availability::Available),
+            )
+        })
+        .collect()
+}
+
 fn unique_endpoint(id: &str, devices: Vec<discovery::Receiver>) -> Result<SocketAddr, Error> {
     let mut devices = devices
         .into_iter()
@@ -123,28 +153,23 @@ impl Backend for GoogleCast {
 
     fn discover(&self, deadline: Instant, sink: ScanSink) -> BoxFuture<'_, Result<(), Error>> {
         Box::pin(async move {
-            let receivers = self.discover_endpoints(deadline).await.map_err(|error| {
-                let kind = if error.kind() == std::io::ErrorKind::TimedOut {
-                    ErrorKind::TimedOut
-                } else {
-                    ErrorKind::Unreachable
-                };
-                Error::new(kind, Stage::Discovery, Delivery::NotSent)
-            })?;
-            let scanned = Instant::now();
-            for receiver in selectable_receivers(receivers) {
-                sink.push(Candidate::new(
-                    receiver.name,
-                    receiver.id.clone(),
-                    Endpoint {
-                        address: receiver.address,
-                        id: receiver.id,
-                        scanned,
-                    },
-                    Features::new(Availability::Unknown)
-                        .with(Feature::LoadVideoUrl, Availability::Available),
-                ));
-            }
+            // Publish each change as it resolves so a picker can list
+            // receivers before the window closes. The final set is authoritative.
+            let publish = |receivers: &[discovery::Receiver]| {
+                sink.replace(candidates(receivers.to_vec()));
+            };
+            let receivers = self
+                .discover_endpoints(deadline, None, publish)
+                .await
+                .map_err(|error| {
+                    let kind = if error.kind() == std::io::ErrorKind::TimedOut {
+                        ErrorKind::TimedOut
+                    } else {
+                        ErrorKind::Unreachable
+                    };
+                    Error::new(kind, Stage::Discovery, Delivery::NotSent)
+                })?;
+            sink.replace(candidates(receivers));
             Ok(())
         })
     }
@@ -179,6 +204,8 @@ struct CastDriver {
     token: String,
     pending: Option<PendingLoad>,
     owned: Option<i64>,
+    /// The owned item has been seen playing or paused.
+    started: bool,
     live: bool,
     idle_since: Option<Instant>,
     poll_after: Instant,
@@ -192,6 +219,7 @@ impl CastDriver {
             token: format!("{token:032x}"),
             pending: None,
             owned: None,
+            started: false,
             live: false,
             idle_since: None,
             poll_after: Instant::now(),
@@ -265,8 +293,14 @@ impl CastDriver {
         }
         let unavailable = || Observation::link(Link::Recovering, None);
         let observed = match super::state(reply, id) {
-            Ok(Status::Playing) => Playback::Playing,
-            Ok(Status::Paused) => Playback::Paused,
+            Ok(Status::Playing) => {
+                self.started = true;
+                Playback::Playing
+            }
+            Ok(Status::Paused) => {
+                self.started = true;
+                Playback::Paused
+            }
             Ok(Status::Buffering) => Playback::Buffering,
             Ok(Status::Finished | Status::Canceled) => Playback::Ended,
             Ok(Status::Failed) => Playback::Failed(Error::new(
@@ -526,6 +560,35 @@ impl Driver for CastDriver {
         Box::pin(async {
             if let Some(wire) = self.wire.take() {
                 wire.close().await;
+            }
+        })
+    }
+
+    fn launched(&self) -> bool {
+        self.wire.as_ref().is_some_and(WireSession::launched)
+    }
+
+    fn abandon_launch(&mut self) -> BoxFuture<'_, Option<StopOutcome>> {
+        Box::pin(async {
+            let wire = self.wire.as_ref()?;
+            // A receiver may acknowledge LOAD at once, then leave media status
+            // unanswered while it retries a stream it cannot fetch.
+            if !wire.launched() || self.started {
+                return None;
+            }
+            match timeout(RELEASE_WINDOW, wire.close_app()).await {
+                Ok(Ok(true)) => Some(StopOutcome::StopRequested(Confirmation::ReceiverConfirmed)),
+                // The receiver acknowledged STOP but still lists the application.
+                Ok(Ok(false)) => Some(StopOutcome::StopRequested(Confirmation::Accepted)),
+                _ => None,
+            }
+        })
+    }
+
+    fn release(&mut self) -> BoxFuture<'_, ()> {
+        Box::pin(async {
+            if let Some(wire) = &self.wire {
+                let _ = timeout(RELEASE_WINDOW, wire.close_idle_app()).await;
             }
         })
     }

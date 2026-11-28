@@ -9,7 +9,7 @@ use std::{
 };
 
 use futures_util::{StreamExt, stream::FuturesUnordered};
-use tokio::{runtime::Handle, time::Instant};
+use tokio::{runtime::Handle, sync::Notify, time::Instant};
 use tokio_util::task::AbortOnDropHandle;
 
 use super::{
@@ -19,6 +19,8 @@ use super::{
 };
 
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(30);
+
+type Progress = Box<dyn Fn(Vec<Route>) + Send>;
 
 /// Stable identifier for the backend of a route.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
@@ -153,16 +155,44 @@ impl Candidate {
 }
 
 #[derive(Clone)]
-pub(crate) struct ScanSink(Arc<Mutex<Option<Vec<Candidate>>>>);
+pub(crate) struct ScanSink(Arc<Mutex<Option<Vec<Candidate>>>>, Arc<Notify>);
 
 impl ScanSink {
+    #[cfg(all(test, feature = "airplay", target_os = "linux", feature = "avahi"))]
     pub(crate) fn new() -> Self {
-        Self(Arc::new(Mutex::new(Some(Vec::new()))))
+        Self::notifying(Arc::new(Notify::new()))
+    }
+
+    fn notifying(changed: Arc<Notify>) -> Self {
+        Self(Arc::new(Mutex::new(Some(Vec::new()))), changed)
+    }
+
+    /// Replace everything this backend published in the current window.
+    #[cfg_attr(
+        not(feature = "googlecast"),
+        expect(dead_code, reason = "used by the Google Cast backend")
+    )]
+    pub(crate) fn replace(&self, candidates: Vec<Candidate>) {
+        if let Some(routes) = self.0.lock().unwrap().as_mut() {
+            *routes = candidates;
+            self.1.notify_one();
+        }
+    }
+
+    fn stable(&self) -> Vec<Candidate> {
+        self.0
+            .lock()
+            .unwrap()
+            .iter()
+            .flatten()
+            .filter(|candidate| candidate.stable_id.is_some())
+            .cloned()
+            .collect()
     }
 
     #[cfg_attr(
-        not(any(test, feature = "googlecast", feature = "airplay")),
-        expect(dead_code, reason = "requires a backend")
+        not(any(test, feature = "airplay")),
+        expect(dead_code, reason = "used by the AirPlay backend")
     )]
     pub(crate) fn push(&self, candidate: Candidate) {
         let mut guard = self.0.lock().unwrap();
@@ -176,6 +206,7 @@ impl ScanSink {
         } else {
             routes.push(candidate);
         }
+        self.1.notify_one();
     }
 
     #[cfg_attr(
@@ -185,6 +216,7 @@ impl ScanSink {
     pub(crate) fn remove(&self, stable_id: &str) {
         if let Some(routes) = self.0.lock().unwrap().as_mut() {
             routes.retain(|candidate| candidate.stable_id.as_deref() != Some(stable_id));
+            self.1.notify_one();
         }
     }
 
@@ -396,6 +428,22 @@ impl Cast {
     }
 
     pub async fn discover(&self, window: Duration) -> Result<Discovery, Error> {
+        self.scan(window, None).await
+    }
+
+    /// Like [`discover`](Self::discover), and also reports the stable-identity
+    /// routes found so far whenever that set changes during the window. A
+    /// reported route can be connected before the scan finishes. The returned
+    /// snapshot is authoritative and may also contain scan-local routes.
+    pub async fn discover_with_progress(
+        &self,
+        window: Duration,
+        progress: impl Fn(Vec<Route>) + Send + 'static,
+    ) -> Result<Discovery, Error> {
+        self.scan(window, Some(Box::new(progress))).await
+    }
+
+    async fn scan(&self, window: Duration, progress: Option<Progress>) -> Result<Discovery, Error> {
         self.inner.runtime.check(Stage::Discovery)?;
         let now = self.inner.runtime.handle.enter();
         let deadline = Instant::now()
@@ -408,7 +456,7 @@ impl Cast {
             .inner
             .runtime
             .handle
-            .spawn(async move { inner.scan(deadline).await });
+            .spawn(async move { inner.scan(deadline, progress).await });
         AbortOnDropHandle::new(scan)
             .await
             .map_err(|_| discovery_error(ErrorKind::Unavailable))?
@@ -476,11 +524,16 @@ impl CastInner {
             .map(Arc::as_ref)
     }
 
-    async fn scan(&self, deadline: Instant) -> Result<Discovery, Error> {
+    async fn scan(
+        &self,
+        deadline: Instant,
+        progress: Option<Progress>,
+    ) -> Result<Discovery, Error> {
+        let changed = Arc::new(Notify::new());
         let windows = ScanWindows(
             self.backends
                 .iter()
-                .map(|backend| (backend.protocol(), ScanSink::new()))
+                .map(|backend| (backend.protocol(), ScanSink::notifying(changed.clone())))
                 .collect(),
         );
         let mut scans = FuturesUnordered::new();
@@ -491,6 +544,7 @@ impl CastInner {
         let mut statuses: Vec<_> = (0..self.backends.len()).map(|_| None).collect();
         let timeout = tokio::time::sleep_until(deadline);
         tokio::pin!(timeout);
+        let mut reported = Vec::new();
         loop {
             tokio::select! {
                 biased;
@@ -499,6 +553,24 @@ impl CastInner {
                     None => break,
                 },
                 _ = &mut timeout => break,
+                () = changed.notified(), if progress.is_some() => {
+                    let routes: Vec<Route> = windows
+                        .0
+                        .iter()
+                        .flat_map(|(protocol, sink)| {
+                            sink.stable().into_iter().map(|candidate| {
+                                candidate.into_route(protocol.clone(), self.owner.clone())
+                            })
+                        })
+                        .collect();
+                    let ids: Vec<RouteId> = routes.iter().map(|route| route.id.clone()).collect();
+                    if ids != reported
+                        && let Some(progress) = &progress
+                    {
+                        reported = ids;
+                        progress(routes);
+                    }
+                }
             }
         }
         drop(scans);

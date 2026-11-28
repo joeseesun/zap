@@ -13,7 +13,8 @@ is below 1.0, a minor release may change behavior.
   own TV guide. Back, G or **TV guide** shows it instead of closing the
   window, and a channel picked there or in its channel list plays in that
   window. Stop leaves the window open on its guide.
-
+- The Cast to TV list shows each TV as soon as it answers instead of waiting
+  for the whole search, and connecting to the chosen TV starts sooner.
 - The play bar groups its buttons by what they do, in the same order on every
   device, with Guide and Favorite either side of the playback controls. Every
   button your device offers shows when there is room: on a phone held
@@ -21,6 +22,16 @@ is below 1.0, a minor release may change behavior.
 
 ### Fixed
 
+- Casting to a Chromecast or Google TV no longer gives up while the TV is
+  already playing and then returns playback to your phone or tablet. Starting
+  a cast when the TV's media receiver isn't running no longer fails after a
+  long wait.
+- Stopping a cast, or a cast that fails, closes the cast screen on the TV
+  instead of leaving it showing the cast icon. If the cast screen was already
+  open before Patina connected, it can stay open while the TV is still trying
+  to load a stream it cannot reach.
+- While Patina connects to a TV, the Cast to TV list marks that TV rather than
+  This device.
 - Live channels no longer stutter or show **Reconnecting** every minute or two
   when a provider delivers the next part of the stream late or a request to it
   briefly fails. Live playback now starts about two segments behind the

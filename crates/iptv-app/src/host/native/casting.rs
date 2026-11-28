@@ -10,10 +10,12 @@ use iptv_core::{
 };
 use iptv_net::playback::{ExternalAdmission, PlaybackRelay};
 use iptv_runtime::cast::{
-    Admitted, AirPlayMode, Authorization, PairingPrompt, Port, Prepared, Remote, Retirement, Task,
+    Admitted, AirPlayMode, Authorization, DiscoveryProgress, PairingPrompt, Port, Prepared, Remote,
+    Retirement, Task,
 };
 #[cfg(any(target_os = "linux", windows))]
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::AtomicBool;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::{
     collections::HashMap,
     ffi::OsStr,
@@ -41,7 +43,9 @@ mod android_events;
 
 pub(super) struct Sender {
     client: tokio::sync::Mutex<Option<Client>>,
-    routes: Mutex<Routes>,
+    /// The generation of the current client, readable from scan callbacks.
+    generation: Arc<AtomicU64>,
+    routes: Arc<Mutex<Routes>>,
     last_peer: Mutex<Option<IpAddr>>,
     #[cfg(feature = "test-support")]
     loopback: Option<SocketAddr>,
@@ -118,7 +122,8 @@ impl Sender {
     pub(super) fn for_loopback(address: SocketAddr) -> Self {
         Self {
             client: tokio::sync::Mutex::new(None),
-            routes: Mutex::default(),
+            generation: Arc::default(),
+            routes: Arc::default(),
             last_peer: Mutex::default(),
             loopback: Some(address),
             #[cfg(any(target_os = "linux", windows))]
@@ -133,7 +138,8 @@ impl Sender {
         let _ = directory;
         Self {
             client: tokio::sync::Mutex::new(None),
-            routes: Mutex::default(),
+            generation: Arc::default(),
+            routes: Arc::default(),
             last_peer: Mutex::default(),
             #[cfg(feature = "test-support")]
             loopback: None,
@@ -157,6 +163,7 @@ impl Sender {
                 airplay: false,
                 generation: 1,
             };
+            self.generation.store(client.generation, Ordering::Release);
             *slot = Some(client.clone());
             return Ok(client);
         }
@@ -207,14 +214,100 @@ impl Sender {
                 generation,
             }
         };
-        if slot.is_some()
-            && let Ok(mut routes) = self.routes.lock()
         {
-            // Routes are bound to the Cast owner that discovered them.
-            *routes = Routes::default();
+            // Routes are bound to the Cast owner that discovered them. Clear
+            // them and advance the generation under the same lock that scans
+            // publish under, so a replaced client's scan cannot repopulate it.
+            let mut routes = self.routes.lock().map_err(|_| Error::Unavailable)?;
+            if slot.is_some() {
+                *routes = Routes::default();
+            }
+            self.generation.store(client.generation, Ordering::Release);
         }
         *slot = Some(client.clone());
         Ok(client)
+    }
+
+    async fn scan(&self, progress: Option<DiscoveryProgress>) -> Result<Vec<Receiver>, Error> {
+        #[cfg(target_os = "android")]
+        let Some(topology) = android::topology()? else {
+            *self.routes.lock().map_err(|_| Error::Unavailable)? = Routes::default();
+            return Ok(Vec::new());
+        };
+        #[cfg(target_os = "android")]
+        let _multicast = android::Multicast::acquire()?;
+        let client = self.client().await?;
+        let discovery = match progress {
+            None => client.cast.discover(DISCOVERY_WINDOW).await,
+            Some(progress) => {
+                // Make each receiver selectable as soon as it is reported. The
+                // final snapshot below replaces these entries.
+                let routes = self.routes.clone();
+                let generation = self.generation.clone();
+                let (owner, airplay) = (client.generation, client.airplay);
+                #[cfg(target_os = "android")]
+                let topology = topology.clone();
+                client
+                    .cast
+                    .discover_with_progress(DISCOVERY_WINDOW, move |found| {
+                        let selectable = selectable(airplay, &found);
+                        let Ok(mut cache) = routes.lock() else {
+                            return;
+                        };
+                        if generation.load(Ordering::Acquire) != owner {
+                            return;
+                        }
+                        #[cfg(target_os = "android")]
+                        if cache.topology.as_ref() != Some(&topology) {
+                            *cache = Routes {
+                                entries: HashMap::new(),
+                                topology: Some(topology.clone()),
+                            };
+                        }
+                        let mut receivers = Vec::with_capacity(selectable.len());
+                        for (receiver, route) in selectable {
+                            cache.entries.insert(receiver.id.clone(), route);
+                            receivers.push(receiver);
+                        }
+                        drop(cache);
+                        progress(receivers);
+                    })
+                    .await
+            }
+        }
+        .map_err(|error| map_error(&error))?;
+        #[cfg(target_os = "android")]
+        let current = android::topology()?;
+        // Do not publish routes from a Cast client that was replaced mid-scan.
+        let current_generation = self
+            .client
+            .lock()
+            .await
+            .as_ref()
+            .map(|active| active.generation);
+        if current_generation != Some(client.generation) {
+            // Not an empty scan: the UI keeps what it last showed.
+            return Err(Error::Cancelled);
+        }
+        let mut route_cache = self.routes.lock().map_err(|_| Error::Unavailable)?;
+        if self.generation.load(Ordering::Acquire) != client.generation {
+            return Err(Error::Cancelled);
+        }
+        *route_cache = Routes::default();
+        #[cfg(target_os = "android")]
+        {
+            if current.as_ref() != Some(&topology) {
+                return Ok(Vec::new());
+            }
+            route_cache.topology = current;
+        }
+        Ok(selectable(client.airplay, discovery.routes())
+            .into_iter()
+            .map(|(receiver, route)| {
+                route_cache.entries.insert(receiver.id.clone(), route);
+                receiver
+            })
+            .collect())
     }
 
     fn route(&self, receiver: &Receiver) -> Result<Route, Error> {
@@ -266,73 +359,11 @@ impl Port for Sender {
     }
 
     fn discover(&self) -> Task<'_, Vec<Receiver>> {
-        Box::pin(async {
-            #[cfg(target_os = "android")]
-            let Some(topology) = android::topology()? else {
-                *self.routes.lock().map_err(|_| Error::Unavailable)? = Routes::default();
-                return Ok(Vec::new());
-            };
-            #[cfg(target_os = "android")]
-            let _multicast = android::Multicast::acquire()?;
-            let client = self.client().await?;
-            let discovery = client
-                .cast
-                .discover(DISCOVERY_WINDOW)
-                .await
-                .map_err(|error| map_error(&error))?;
-            #[cfg(target_os = "android")]
-            let current = android::topology()?;
-            // Do not publish routes from a Cast client that was replaced mid-scan.
-            let current_generation = self
-                .client
-                .lock()
-                .await
-                .as_ref()
-                .map(|active| active.generation);
-            if current_generation != Some(client.generation) {
-                // Not an empty scan: the UI keeps what it last showed.
-                return Err(Error::Cancelled);
-            }
-            let mut route_cache = self.routes.lock().map_err(|_| Error::Unavailable)?;
-            *route_cache = Routes::default();
-            #[cfg(target_os = "android")]
-            {
-                if current.as_ref() != Some(&topology) {
-                    return Ok(Vec::new());
-                }
-                route_cache.topology = current;
-            }
-            Ok(discovery
-                .routes()
-                .iter()
-                .filter_map(|route| {
-                    let protocol = match route.protocol().as_str() {
-                        "googlecast"
-                            if !cfg!(target_os = "android") || route.has_stable_identity() =>
-                        {
-                            NetworkProtocol::GoogleCast
-                        }
-                        "airplay"
-                            if client.airplay
-                                && matches!(
-                                    route.availability(Feature::LoadVideoUrl),
-                                    Availability::Available | Availability::Unknown
-                                ) =>
-                        {
-                            NetworkProtocol::AirPlay
-                        }
-                        _ => return None,
-                    };
-                    let id = route.id().as_str().to_owned();
-                    route_cache.entries.insert(id.clone(), route.clone());
-                    Some(Receiver {
-                        id,
-                        name: route.name().to_owned(),
-                        protocol,
-                    })
-                })
-                .collect())
-        })
+        Box::pin(self.scan(None))
+    }
+
+    fn discover_progress(&self, progress: DiscoveryProgress) -> Task<'_, Vec<Receiver>> {
+        Box::pin(self.scan(Some(progress)))
     }
 
     fn prepare(
@@ -454,6 +485,36 @@ impl Port for Sender {
     }
 }
 
+/// The routes this host can start, paired with what the picker shows.
+fn selectable(airplay: bool, routes: &[Route]) -> Vec<(Receiver, Route)> {
+    routes
+        .iter()
+        .filter_map(|route| {
+            let protocol = match route.protocol().as_str() {
+                "googlecast" if !cfg!(target_os = "android") || route.has_stable_identity() => {
+                    NetworkProtocol::GoogleCast
+                }
+                "airplay"
+                    if airplay
+                        && matches!(
+                            route.availability(Feature::LoadVideoUrl),
+                            Availability::Available | Availability::Unknown
+                        ) =>
+                {
+                    NetworkProtocol::AirPlay
+                }
+                _ => return None,
+            };
+            let receiver = Receiver {
+                id: route.id().as_str().to_owned(),
+                name: route.name().to_owned(),
+                protocol,
+            };
+            Some((receiver, route.clone()))
+        })
+        .collect()
+}
+
 fn relay_listen_addr(mut local: SocketAddr, port: u16) -> Result<SocketAddr, Error> {
     // An IPv6 interface zone belongs to the sender. The shared Media URL
     // validator and the receiver cannot use a sender-local zone identifier.
@@ -519,7 +580,7 @@ impl Pending {
         } = self;
         drop(gate);
         relay.shutdown().await;
-        let _ = stop_remote(session).await;
+        let _ = stop_remote(session, Retire::End).await;
     }
 }
 
@@ -707,7 +768,7 @@ impl Prepared for Handoff {
                 }
                 Err(error) => {
                     relay.shutdown().await;
-                    let _ = stop_remote(session).await;
+                    let _ = stop_remote(session, Retire::End).await;
                     Err(error)
                 }
             }
@@ -794,8 +855,20 @@ fn snapshot_error(snapshot: &Snapshot) -> Error {
     }
 }
 
-async fn stop_remote(session: Session) -> Result<(), Error> {
-    let outcome = session.stop().await;
+/// How far stopping this sender's media goes on the receiver.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Retire {
+    /// Also close the receiver application, unless other media remains on it.
+    End,
+    /// A new load on the same receiver follows and reuses its application.
+    Replace,
+}
+
+async fn stop_remote(session: Session, retire: Retire) -> Result<(), Error> {
+    let outcome = match retire {
+        Retire::End => session.end().await,
+        Retire::Replace => session.stop().await,
+    };
     match outcome {
         Ok(StopOutcome::AlreadyEnded | StopOutcome::CancelledBeforeSend)
         | Ok(StopOutcome::StopRequested(Confirmation::ReceiverConfirmed)) => Ok(()),
@@ -834,7 +907,7 @@ impl Playing {
         }
     }
 
-    async fn stop_owned(&self) -> Result<(), Error> {
+    async fn stop_owned(&self, retire: Retire) -> Result<(), Error> {
         let mut outcome = self
             .stop_result
             .get_or_init(|| {
@@ -851,7 +924,7 @@ impl Playing {
                     retire_relay(&relay).await;
                     let session = session.lock().await.take();
                     let result = match session {
-                        Some(session) => stop_remote(session).await,
+                        Some(session) => stop_remote(session, retire).await,
                         None => Ok(()),
                     };
                     publish.send_replace(Some(result));
@@ -908,7 +981,7 @@ impl Remote for Playing {
     fn command(&self, command: Command) -> Task<'_, ()> {
         Box::pin(async move {
             if command == Command::Stop {
-                return self.stop_owned().await;
+                return self.stop_owned(Retire::End).await;
             }
             let mut slot = self.session.lock().await;
             if self.stop_result.get().is_some() {
@@ -973,12 +1046,16 @@ impl Remote for Playing {
 
     fn stop(&self) -> Retirement<'_> {
         Box::pin(async {
-            let _ = self.stop_owned().await;
+            let _ = self.stop_owned(Retire::End).await;
         })
     }
 
     fn stop_checked(&self) -> Task<'_, ()> {
-        Box::pin(self.stop_owned())
+        Box::pin(self.stop_owned(Retire::End))
+    }
+
+    fn stop_for_replacement(&self) -> Task<'_, ()> {
+        Box::pin(self.stop_owned(Retire::Replace))
     }
 }
 
