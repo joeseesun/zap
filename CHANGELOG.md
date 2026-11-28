@@ -9,8 +9,8 @@ is below 1.0, a minor release may change behavior.
 
 ### Added
 
-- **New window** on Linux and macOS: a play bar button, Ctrl+N (Cmd+N or
-  File ▸ New window on macOS) open another Patina window on its own guide,
+- **New window** on Linux and macOS: a play bar button, or Ctrl+N (Cmd+N or
+  File ▸ New window on macOS), opens another Patina window on its own guide,
   at the channel you are watching. Nothing plays there until you pick a
   channel.
 

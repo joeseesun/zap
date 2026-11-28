@@ -8,8 +8,8 @@
 //!   (Guide just before the transport), the transport in the middle, the
 //!   playing program (Favorite just after it; on a TV's live bar, whose
 //!   transport is Play/pause alone, the two flank it), and the ways
-//!   to watch (multiview, picture in picture, Cast, the window's full
-//!   screen) at the trailing edge, with More last.
+//!   to watch (multiview, a new window, picture in picture, Cast, the
+//!   window's full screen) at the trailing edge, with More last.
 //! - **Availability** follows the platform: the host passes only the
 //!   controls it offers now.
 //! - **Priority** follows the input ([`Input::priority`]): what a TV
@@ -115,7 +115,6 @@ impl Input {
                 Pip,
                 Cast,
                 Multiview,
-                NewWindow,
                 // As wide as three buttons, the slider yields first among
                 // the frequent ones: Mute stays, the level under More.
                 Volume,
@@ -123,6 +122,8 @@ impl Input {
                 Tracks,
                 Record,
                 Picture,
+                // Rarely used, and Ctrl+N or Cmd+N opens one too.
+                NewWindow,
             ],
             Input::Touch => &[
                 PlayPause,

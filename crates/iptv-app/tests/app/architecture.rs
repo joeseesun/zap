@@ -67,11 +67,12 @@ const SHELL_STATICS: &[(&str, &str)] = &[
     ("host/native/credential_key/android.rs", "KEY"), // Android keystore handle.
     ("wiring/tasks.rs", "APP_OWNER"),               // UI root owner for detached local tasks.
     ("shell/desktop.rs", "WINDOW"),                 // Native window handle.
-    ("shell/desktop.rs", "POINTER"),                // Pointer position within the window.
-    ("shell/desktop.rs", "LAST_MOVE"),              // Pointer gesture clock.
-    ("shell/desktop.rs", "TRAVELED"),               // Last pointer place, for Keys to Pointer.
-    ("shell/desktop.rs", "QUITTING"),               // Stop and quit in progress (no second ask).
-    ("wiring/device.rs", "REPORTED"),               // Reactive handle of the host's device report.
+    ("playback/player_windows.rs", "FOCUSED"), // The focused player window, for the macOS app menu.
+    ("shell/desktop.rs", "POINTER"),           // Pointer position within the window.
+    ("shell/desktop.rs", "LAST_MOVE"),         // Pointer gesture clock.
+    ("shell/desktop.rs", "TRAVELED"),          // Last pointer place, for Keys to Pointer.
+    ("shell/desktop.rs", "QUITTING"),          // Stop and quit in progress (no second ask).
+    ("wiring/device.rs", "REPORTED"),          // Reactive handle of the host's device report.
     ("wiring/device.rs", "ACCESSIBILITY"), // Reactive handle of the host's accessibility report.
     ("kit/fonts.rs", "FITTED"),            // Font measurement cache.
     ("kit/fonts.rs", "FONTS_IN"),          // Font registration flag.

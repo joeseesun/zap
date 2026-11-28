@@ -51,6 +51,23 @@ pub fn can_open_window(playback: crate::PlaybackUi) -> bool {
             .with(|w| w.sessions().len() < crate::playback::player::SURFACES - 1)
 }
 
+thread_local! {
+    /// The player window the viewer is in (its surface and presentation),
+    /// while one has the focus: what the macOS File menu's New window,
+    /// one menu for the whole app, opens from.
+    static FOCUSED: std::cell::Cell<Option<(usize, crate::PlaybackUi, crate::GuideUi)>> =
+        const { std::cell::Cell::new(None) };
+}
+
+/// New window from the window the viewer is in: the focused player
+/// window, else the main window (`playback` and `guide`).
+pub fn open_window_from_focused(playback: crate::PlaybackUi, guide: crate::GuideUi) {
+    let (playback, guide) = FOCUSED
+        .get()
+        .map_or((playback, guide), |(_, playback, guide)| (playback, guide));
+    open_window(playback, guide);
+}
+
 /// New window (the play bar's, Ctrl+N or the macOS File menu's): another
 /// window on its own guide, focused on the channel this window plays (else
 /// the one its guide focuses), playing nothing until the viewer picks one.
@@ -523,6 +540,23 @@ fn player_content(
                 });
             });
         }
+    });
+    // The window the viewer is in, for the app-wide New window (`FOCUSED`).
+    window.on_focus_change(move |focused| {
+        FOCUSED.with(|f| {
+            if focused {
+                f.set(Some((surface, local.playback, local.guide)));
+            } else if f.get().is_some_and(|(s, ..)| s == surface) {
+                f.set(None);
+            }
+        })
+    });
+    cleanup(move || {
+        FOCUSED.with(|f| {
+            if f.get().is_some_and(|(s, ..)| s == surface) {
+                f.set(None);
+            }
+        })
     });
     // Leaving full screen for its guide closes the panels, as in the main
     // window.

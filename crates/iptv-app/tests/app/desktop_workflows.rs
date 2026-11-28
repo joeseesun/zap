@@ -859,16 +859,33 @@ fn new_window_opens_a_window_on_its_own_guide_playing_nothing() {
     assert_eq!(seen.prop(0, "muted"), json!(false));
     assert_eq!(seen.prop(1, "muted"), json!(true));
     assert_eq!(seen.title("player-window-1"), "Desk 05 · muted");
-    // Ctrl+N in the main window opens another (macOS: Cmd+N, its File menu).
-    if cfg!(target_os = "linux") {
-        step(app.press("id:app-ui >> label:Video"));
-        assert!(app.window_state("main").unwrap().unwrap().focused);
-        step(app.press_key("ctrl+n"));
-        step(app.wait_for("id:auxiliary-player-2 >> id:guide-ui"));
-        assert!(app.window_state("player-window-2").unwrap().is_some());
-        assert!(!iptv_app::player_has_source(2));
-        assert_eq!(iptv_app::player_opens(0), main_opens);
-    }
+    // The shortcut opens from the window it is pressed in (Ctrl+N; on
+    // macOS Cmd+N, the File menu's, one menu for the whole app): first the
+    // player window playing Desk 05, then the main window playing Desk 03.
+    let new_window = "mod+n";
+    step(app.press("id:auxiliary-player-1 >> id:guide-preview"));
+    step(app.wait_for("id:auxiliary-player-1 >> label:Video"));
+    assert!(
+        app.window_state("player-window-1")
+            .unwrap()
+            .unwrap()
+            .focused
+    );
+    step(app.press_key(new_window));
+    step(app.wait_for(&format!(
+        "id:auxiliary-player-2 >> id:guide-header >> text:{}",
+        channel(5)
+    )));
+    assert!(!iptv_app::player_has_source(2));
+    step(app.press("id:app-ui >> label:Video"));
+    assert!(app.window_state("main").unwrap().unwrap().focused);
+    step(app.press_key(new_window));
+    step(app.wait_for(&format!(
+        "id:auxiliary-player-3 >> id:guide-header >> text:{}",
+        channel(3)
+    )));
+    assert!(!iptv_app::player_has_source(3));
+    assert_eq!(iptv_app::player_opens(0), main_opens);
 }
 
 // Player windows ("Open in new window") exist on Linux and macOS only.

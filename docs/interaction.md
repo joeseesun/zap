@@ -737,8 +737,8 @@ needs at the current text size, not from the device type.
   every device: Mute, Volume, Listen, Display and Tracks at the leading edge;
   Channels and Guide beside the transport (Previous channel, Rewind,
   Play/pause, Fast-forward, Next channel); Favorite, Program details and
-  Record after it; Multiview, Picture in picture, Cast and Full screen at the
-  trailing edge, then More. Guide is just before the transport and Favorite
+  Record after it; Multiview, New window (desktops with player windows),
+  Picture in picture, Cast and Full screen at the trailing edge, then More. Guide is just before the transport and Favorite
   just after it, on screen and for the remote: on a TV's live bar, whose
   transport is Play/pause alone, they are one step either side of it. Every
   control the device offers shows when the row has room, and More then does
