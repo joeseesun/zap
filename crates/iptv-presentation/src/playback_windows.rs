@@ -81,6 +81,17 @@ impl<C: Clone + PartialEq> Workspace<C> {
         self.open_from(channel, 0)
     }
 
+    /// A new window on its own guide, playing nothing yet (New window):
+    /// `channel` is the one its guide shows first. It takes a surface but
+    /// no stream, and the sound only once the viewer gives it.
+    pub fn open_idle(&mut self, channel: C) -> Option<SessionId> {
+        let id = self.open_new(channel, 1)?;
+        if let Some(session) = self.sessions.iter_mut().find(|s| s.id == id) {
+            session.playing = false;
+        }
+        Some(id)
+    }
+
     /// The current app reserves surface zero for its main player.
     pub fn open_auxiliary(&mut self, channel: C) -> Option<SessionId> {
         self.open_from(channel, 1)
@@ -95,6 +106,10 @@ impl<C: Clone + PartialEq> Workspace<C> {
             session.separate = true;
             return Some(session.id);
         }
+        self.open_new(channel, first_surface)
+    }
+
+    fn open_new(&mut self, channel: C, first_surface: usize) -> Option<SessionId> {
         let surface = (first_surface..iptv_core::multiview::MAX_SURFACES)
             .find(|surface| self.on_surface(*surface).is_none())?;
         let id = SessionId(self.next_id);
@@ -350,6 +365,19 @@ mod tests {
         w.set_volume(a, crate::sound::Volume::default());
         assert_eq!(w.audible(), None);
         assert!(w.on_surface(1).unwrap().volume.muted);
+    }
+    #[test]
+    fn a_new_window_opens_idle_beside_one_already_playing_its_channel() {
+        let mut w = Workspace::default();
+        let playing = w.open_auxiliary("a").unwrap();
+        let idle = w.open_idle("a").unwrap();
+        assert_ne!(idle, playing, "a window of its own, not the one playing it");
+        let session = w.on_surface(2).unwrap();
+        assert!(!session.playing && session.volume.muted);
+        assert_eq!(w.playing(), 1);
+        assert_eq!(w.open_auxiliary("a"), Some(playing));
+        w.open_idle("b").unwrap();
+        assert_eq!(w.open_idle("c"), None, "every surface taken");
     }
     #[test]
     fn auxiliary_players_reserve_the_main_surface_and_enforce_the_limit() {

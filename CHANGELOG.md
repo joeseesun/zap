@@ -7,6 +7,13 @@ is below 1.0, a minor release may change behavior.
 
 ## [Unreleased]
 
+### Added
+
+- **New window** on Linux and macOS: a play bar button, Ctrl+N (Cmd+N or
+  File ▸ New window on macOS) open another Patina window on its own guide,
+  at the channel you are watching. Nothing plays there until you pick a
+  channel.
+
 ### Changed
 
 - Picture in picture on the desktop now shrinks the window you're in, the same

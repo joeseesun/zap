@@ -472,6 +472,7 @@ Windows and Command on macOS.
 | F | Full screen in Patina's window, and back (in each window) |
 | O | The guide over the video, and back (in each window) |
 | F11 (Linux, Windows), Ctrl+Cmd+F (macOS) | The operating system's full screen for the window |
+| Ctrl+N (Linux), Cmd+N (macOS, also File ▸ New window) | [New window](#several-players) |
 | Mod+, (macOS) | Settings |
 
 - **Now:** the set above (`crates/iptv-app/src/kit/input.rs`,
@@ -834,6 +835,13 @@ never moves the sound (#135). The state is the core's
 **Open in new window** in a guide channel's menu (Linux and macOS) opens a player
 window beside the main one; they all follow the one-heard rule.
 
+- **Now: New window** (#459). The play bar's **New window** (two windows, one
+  in front of the other), Ctrl+N on Linux and Cmd+N or File ▸ New window on
+  macOS open another player window on its own guide, from any window. Its
+  guide focuses the channel the window it came from plays (else the one that
+  guide focuses), and nothing plays until the viewer picks a channel: it
+  opens no stream and takes no sound. It shows while a player surface is
+  free and multiview is closed; up to three player windows are open at once.
 - **Now: each player window has its own guide** (#459). It opens full screen
   on its channel; Back, Escape, G and its "TV guide" show its own guide,
   with its video in the preview, as in the main window. A channel picked

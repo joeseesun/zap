@@ -45,6 +45,7 @@ pub const PROGRAM: &[Control] = &[Control::Favorite, Control::Details, Control::
 /// Ways to watch, at the trailing edge, then the overflow.
 pub const VIEW: &[Control] = &[
     Control::Multiview,
+    Control::NewWindow,
     Control::Pip,
     Control::Cast,
     Control::Fullscreen,
@@ -97,6 +98,7 @@ impl Input {
                 Cast,
                 Volume,
                 Fullscreen,
+                NewWindow,
             ],
             Input::Pointer => &[
                 PlayPause,
@@ -113,6 +115,7 @@ impl Input {
                 Pip,
                 Cast,
                 Multiview,
+                NewWindow,
                 // As wide as three buttons, the slider yields first among
                 // the frequent ones: Mute stays, the level under More.
                 Volume,
@@ -139,9 +142,10 @@ impl Input {
                 Tracks,
                 Picture,
                 Record,
-                // A touch device offers neither today.
+                // A touch device offers none of these today.
                 Volume,
                 Fullscreen,
+                NewWindow,
             ],
         }
     }

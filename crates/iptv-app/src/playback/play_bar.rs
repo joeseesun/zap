@@ -616,6 +616,7 @@ fn control_label(control: Control) -> &'static str {
         Control::Multiview => crate::kit::i18n::key("Multiview"),
         Control::Cast => crate::kit::i18n::key("Cast to TV"),
         Control::Pip => crate::kit::i18n::key("Picture in picture"),
+        Control::NewWindow => crate::kit::i18n::key("New window"),
         Control::Guide => crate::kit::i18n::key("TV guide"),
         Control::Search => crate::kit::i18n::key("Search"),
         Control::Fullscreen => crate::kit::i18n::key("Full screen"),
@@ -642,6 +643,7 @@ fn control_id(control: Control) -> &'static str {
         Control::Multiview => "play-bar-multiview",
         Control::Cast => "play-bar-cast",
         Control::Pip => "play-bar-pip",
+        Control::NewWindow => "play-bar-new-window",
         Control::Guide => "play-bar-guide",
         Control::Search => "play-bar-search",
         Control::Fullscreen => "play-bar-fullscreen",
@@ -691,6 +693,12 @@ fn enabled(ui: Ui, control: Control) -> bool {
         }
         Control::Cast => crate::screens::casting::available(ui),
         Control::Pip => !ui.cast.remote.get() && crate::playback::pip::can_enter(ui),
+        // A desktop's own screen only: never a TV, tablet or phone layout.
+        Control::NewWindow => {
+            DESKTOP
+                && idiom() == Idiom::Desktop
+                && crate::playback::player_windows::can_open_window(ui.playback)
+        }
         Control::PlayPause => crate::screens::casting::supports(
             ui,
             if ui.playback.paused.get() {
@@ -821,6 +829,7 @@ pub(crate) fn activate(
             ui.playback.play_bar.update(PlayBar::hide);
             crate::playback::pip::enter(ui);
         }
+        Control::NewWindow => crate::playback::player_windows::open_window(ui.playback, ui.guide),
         Control::Guide => crate::playback::player_keys::press_quick(ui, QuickAction::Guide),
         Control::Search => crate::screens::search_view::open(ui),
         Control::Fullscreen => {
@@ -1019,6 +1028,7 @@ fn icon(ui: Ui, c: Control, window: Option<&nsh_core::element::desktop::WindowRe
         Control::Favorite => Icon::Star,
         Control::Cast => Icon::Cast,
         Control::Pip => Icon::PictureInPicture,
+        Control::NewWindow => Icon::NewWindow,
         Control::Multiview => Icon::Multiview,
         Control::Record => Icon::Record,
         Control::More => Icon::More,

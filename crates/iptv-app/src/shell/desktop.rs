@@ -268,6 +268,18 @@ pub fn menus(ui: Ui) {
                     role(MenuRole::Quit),
                 ],
             ),
+            // New window, as every macOS app's File menu (`player_windows.rs`).
+            MenuItem::submenu(
+                tr("File"),
+                [MenuItem::new(tr("New window"))
+                    .shortcut("mod+n")
+                    .disabled(!crate::playback::player_windows::can_open_window(
+                        ui.playback,
+                    ))
+                    .on_select(move || {
+                        crate::playback::player_windows::open_window(ui.playback, ui.guide)
+                    })],
+            ),
             MenuItem::submenu(
                 tr("Edit"),
                 [

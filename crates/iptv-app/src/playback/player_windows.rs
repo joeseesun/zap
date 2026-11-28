@@ -40,6 +40,37 @@ pub fn can_open(playback: crate::PlaybackUi, channel: usize) -> bool {
             .is_none_or(|limit| playing + usize::from(main_holds_stream(playback)) < limit as usize)
 }
 
+/// Whether New window can open another window now: on the desktops with
+/// player windows, outside multiview, while a player surface is free. The
+/// new window plays nothing, so no connection is needed.
+pub fn can_open_window(playback: crate::PlaybackUi) -> bool {
+    crate::host::PLAYER_POPUPS
+        && !crate::playback::multiview::session(playback)
+        && playback
+            .player_windows
+            .with(|w| w.sessions().len() < crate::playback::player::SURFACES - 1)
+}
+
+/// New window (the play bar's, Ctrl+N or the macOS File menu's): another
+/// window on its own guide, focused on the channel this window plays (else
+/// the one its guide focuses), playing nothing until the viewer picks one.
+pub fn open_window(playback: crate::PlaybackUi, guide: crate::GuideUi) {
+    if !untracked(|| can_open_window(playback)) {
+        return;
+    }
+    let channel = playback.playing.get_untracked().or_else(|| {
+        let row = guide.focus.with_untracked(|f| f.channel);
+        untracked(|| crate::guide::lists::view(guide)).channel(row)
+    });
+    let Some(key) = channel.and_then(|ch| crate::wiring::runtime_owner::schedule().channel_key(ch))
+    else {
+        return;
+    };
+    playback.player_windows.update(|w| {
+        w.open_idle(key);
+    });
+}
+
 pub fn open(ui: Ui, channel: usize) {
     if !can_open(ui.playback, channel) {
         return;
@@ -392,15 +423,25 @@ fn player_content(
     local.playback = local
         .playback
         .for_secondary_window(parent.playback, surface);
-    local
-        .chrome
-        .mode
-        .apply(crate::kit::mode::Action::EnterFullscreen);
+    // A window opened on a channel plays it full screen; New window's opens
+    // on its guide.
+    if initial.playing {
+        local
+            .chrome
+            .mode
+            .apply(crate::kit::mode::Action::EnterFullscreen);
+    }
     local.chrome.input.set(crate::Input::Pointer);
     local.chrome.last_press.set(crate::Input::Pointer);
     local.playback.paused.set(initial.paused);
     local.guide.focus.set(parent.guide.focus.get_untracked());
     local.guide.list.set(parent.guide.list.get_untracked());
+    if !initial.playing
+        && let Some(channel) =
+            crate::wiring::runtime_owner::schedule().find_channel(&initial.channel)
+    {
+        crate::guide::lists::show_channel(local, channel);
+    }
     follow_clock(parent.guide.focus, local.guide.focus, move || {
         crate::guide::lists::view(local.guide)
     });
