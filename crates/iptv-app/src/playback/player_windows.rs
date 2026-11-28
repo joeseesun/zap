@@ -36,9 +36,8 @@ pub fn can_open(playback: crate::PlaybackUi, channel: usize) -> bool {
         .with(|w| (w.sessions().len(), w.playing()));
     // Every window holds a surface; only the playing ones hold a stream.
     windows < crate::playback::player::SURFACES - 1
-        && crate::playback::multiview::account_limit().is_none_or(|limit| {
-            playing + usize::from(playback.playing.get().is_some()) < limit as usize
-        })
+        && crate::playback::multiview::account_limit()
+            .is_none_or(|limit| playing + usize::from(main_holds_stream(playback)) < limit as usize)
 }
 
 pub fn open(ui: Ui, channel: usize) {
@@ -158,14 +157,21 @@ pub fn stream_fits(playback: crate::PlaybackUi) -> bool {
             w.playing(),
         )
     });
-    // From tuning on (resolving, loading), not only once it has a source.
-    let main =
-        playback.player.primary().health.with_untracked(|h| {
-            !matches!(h.phase(), iptv_presentation::playback_health::Phase::Idle)
-        });
+    let main = untracked(|| main_holds_stream(playback));
     already
         || crate::playback::multiview::account_limit()
             .is_none_or(|limit| playing + usize::from(main) < limit as usize)
+}
+
+/// Whether the main window's full-screen player holds a stream: from tuning
+/// on (resolving, loading), live or on demand, not only once it has a
+/// source (reading subscribes).
+fn main_holds_stream(playback: crate::PlaybackUi) -> bool {
+    playback
+        .player
+        .primary()
+        .health
+        .with(|h| !matches!(h.phase(), iptv_presentation::playback_health::Phase::Idle))
 }
 
 /// The session of the player window on `surface`, if one is open.
@@ -199,7 +205,9 @@ pub fn bind(ui: Ui) {
                         .stream(session.surface)
                         .channel
                         .set(Some(channel)),
-                    None => close(ui, session.id),
+                    // Gone from the guide: the window stays, on its guide
+                    // with nothing playing (`player_content`).
+                    None => crate::playback::player::stop_surface(ui, session.surface),
                 }
             }
         });

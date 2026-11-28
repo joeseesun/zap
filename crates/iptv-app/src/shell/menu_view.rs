@@ -33,7 +33,6 @@ use crate::{Ui, ViewMode, channel_name, clock, tint};
 /// The panel's width at full size (scaled with the guide).
 const PANEL_W: f32 = 400.0;
 
-/// The actions this build can perform; the rest show disabled.
 /// What only the main window does: a player window plays live streams
 /// only, and has neither Search nor the favorites editor, guide
 /// assignment, parental management or settings screens.
@@ -57,6 +56,7 @@ fn leave_out_main_window_only(rows: &mut Vec<Row>, surface: usize) {
     }
 }
 
+/// The actions this build can perform; the rest show disabled.
 fn implemented(item: MenuItem, surface: usize) -> bool {
     if surface != 0 && main_window_only(item) {
         return false;
