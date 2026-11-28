@@ -11,8 +11,8 @@ is below 1.0, a minor release may change behavior.
 
 - A channel opened with **Open in new window** (Linux and macOS) now has its
   own TV guide. Back, G or **TV guide** shows it instead of closing the
-  window, and a channel picked there, in its channel list or by its number
-  plays in that window. Stop leaves the window open on its guide.
+  window, and a channel picked there or in its channel list plays in that
+  window. Stop leaves the window open on its guide.
 
 - The play bar groups its buttons by what they do, in the same order on every
   device, with Guide and Favorite either side of the playback controls. Every

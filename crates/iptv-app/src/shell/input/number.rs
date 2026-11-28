@@ -85,8 +85,12 @@ fn arm(ui: Ui) {
         commit(ui, target);
     });
 }
-/// A player window's numbers are its own guide's, and tune its own player.
 pub(super) fn apply(ui: Ui, action: Action) -> bool {
+    // Typed digits show in the main window's notice line; a player window
+    // has none yet, so it takes no channel numbers.
+    if ui.playback.player_surface != 0 {
+        return false;
+    }
     match action {
         Action::Digit(digit) => {
             ui.playback.channel_number.update(|entry| {

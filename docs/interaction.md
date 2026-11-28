@@ -479,8 +479,8 @@ Windows and Command on macOS.
   and Windows draw none.
 - **Now: a shortcut belongs to the window that has the keyboard focus.**
   Keys pressed in a second player window control that window only (its
-  player and its own guide, the view keys F and O and channel numbers too),
-  and the main window's keys its own.
+  player and its own guide, the view keys F and O too; channel numbers are
+  the main window's), and the main window's keys its own.
 - **Now:** text fields keep their keys ([Text entry](#text-entry)).
 
 ## Pointer and wheel
@@ -837,12 +837,17 @@ window beside the main one; they all follow the one-heard rule.
 - **Now: each player window has its own guide** (#459). It opens full screen
   on its channel; Back, Escape, G and its "TV guide" show its own guide,
   with its video in the preview, as in the main window. A channel picked
-  there, in its channel list or by its number plays in that window only.
-  Its guide is live TV: its rail has Live TV alone (Search, Movies, Shows,
-  Recordings and Settings stay in the main window), and a past program
-  shows its details rather than a replay. Stop stops its player and leaves
+  there or in its channel list plays in that window only (channel numbers
+  are the main window's: their digits show in its notice line). Its guide
+  is live TV: its rail has Live TV alone, its menus leave out Search,
+  Settings, group settings, the favorites editor, guide assignment and
+  parental management (all the main window's), and a past program shows
+  its details rather than a replay. A protected channel asks for its PIN in
+  that window. Stop stops its player (leaving compact first) and leaves
   the window open on its guide, titled "Patina", until a channel is picked
-  there again; a stopped window holds no stream and never has the sound.
+  there again. So does a stream that ends otherwise (a refused or locked
+  channel). A stopped window holds no stream and never has the sound;
+  playing again takes a stream only while the account allows one more.
 - **Now: one player has the sound** (#135). A new player window opens
   muted, and opening one never takes the sound. Its title says so ("Music
   05 · muted"); the title is the channel's name alone in the window that

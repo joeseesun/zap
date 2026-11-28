@@ -134,7 +134,8 @@ impl<C: Clone + PartialEq> Workspace<C> {
     /// Listen to this: session `id`'s window is heard (unmuted), the
     /// others are not.
     pub fn listen(&mut self, id: SessionId) {
-        if !self.sessions.iter().any(|s| s.id == id) {
+        // A window that plays nothing has nothing to hear.
+        if !self.sessions.iter().any(|s| s.id == id && s.playing) {
             return;
         }
         for s in &mut self.sessions {
@@ -165,6 +166,7 @@ impl<C: Clone + PartialEq> Workspace<C> {
         };
         session.playing = false;
         session.paused = false;
+        session.volume.muted = true;
         self.hand_back(id);
     }
     pub fn set_paused(&mut self, id: SessionId, paused: bool) {
@@ -175,6 +177,12 @@ impl<C: Clone + PartialEq> Workspace<C> {
     pub fn set_volume(&mut self, id: SessionId, volume: crate::sound::Volume) {
         if let Some(s) = self.sessions.iter_mut().find(|s| s.id == id) {
             s.volume = volume;
+            // A stopped window keeps its level but stays muted: it plays
+            // nothing, so it never takes the sound.
+            if !s.playing {
+                s.volume.muted = true;
+                return;
+            }
             // Its own Mute gives the sound to the main player; its
             // volume (or unmuting) takes it.
             if volume.muted {
@@ -335,6 +343,13 @@ mod tests {
         // Stopping the heard window with no other playing: the main player.
         w.stop(a);
         assert_eq!(w.audible(), None);
+        // A stopped window never takes the sound: not by Listen to this,
+        // nor by its own volume or unmuting.
+        w.listen(a);
+        assert_eq!(w.audible(), None);
+        w.set_volume(a, crate::sound::Volume::default());
+        assert_eq!(w.audible(), None);
+        assert!(w.on_surface(1).unwrap().volume.muted);
     }
     #[test]
     fn auxiliary_players_reserve_the_main_surface_and_enforce_the_limit() {

@@ -165,15 +165,14 @@ pub(crate) fn stop_playback(ui: Ui) {
     // guide, holding no stream; picking a channel there plays again.
     let surface = ui.playback.player_surface;
     if surface != 0 {
-        let id = crate::playback::player_windows::session_on(ui.playback, surface);
+        // Compact first: the window comes back as it was, then shows its
+        // guide.
+        crate::playback::pip::exit(ui, iptv_presentation::pip_window::Exit::BackToApp);
         nsh_core::prelude::batch(|| {
             ui.playback.pending_zap.set(None);
             ui.guide.browse_playback.set(Default::default());
             ui.playback.paused.set(false);
             crate::playback::player::stop_surface(ui, surface);
-            if let Some(id) = id {
-                ui.playback.player_windows.update(|w| w.stop(id));
-            }
             ui.chrome
                 .mode
                 .apply(crate::kit::mode::Action::ReturnToBrowse);

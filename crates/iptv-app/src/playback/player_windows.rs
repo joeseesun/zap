@@ -143,6 +143,27 @@ pub fn close(ui: Ui, id: SessionId) {
     }
 }
 
+/// Whether the player window `playback` may play: playing already, or one
+/// more stream fits the account's allowance beside the main player's and
+/// the other playing windows'.
+pub fn stream_fits(playback: crate::PlaybackUi) -> bool {
+    let surface = playback.player_surface;
+    let (already, playing) = playback.player_windows.with_untracked(|w| {
+        (
+            w.on_surface(surface).is_some_and(|s| s.playing),
+            w.playing(),
+        )
+    });
+    let main = playback
+        .player
+        .primary()
+        .source
+        .with_untracked(Option::is_some);
+    already
+        || crate::playback::multiview::account_limit()
+            .is_none_or(|limit| playing + usize::from(main) < limit as usize)
+}
+
 /// The session of the player window on `surface`, if one is open.
 pub fn session_on(playback: crate::PlaybackUi, surface: usize) -> Option<SessionId> {
     playback
@@ -313,9 +334,6 @@ fn bind_pip(
                 .playback
                 .player_windows
                 .update(|w| w.set_compact(id, compact));
-            if local.chrome.mode.get() != crate::ViewMode::Fullscreen {
-                return; // Compact opens from full screen only.
-            }
             window.set(window_attributes(compact));
             if compact {
                 saved.set(window.state().map(|s| s.placement));
@@ -572,6 +590,8 @@ fn player_content(
                     .child(crate::wiring::navigation::menu_layer(local))
                     .child(crate::library_ui::organization_view::layer(local))
                     .child(crate::wiring::navigation::chooser_layer(local, false))
+                    // A protected channel's PIN, asked where it was picked.
+                    .child(crate::screens::parental_view::layer(local))
                     .child(crate::playback::play_bar::layer(local, back_action))
             },
         ))

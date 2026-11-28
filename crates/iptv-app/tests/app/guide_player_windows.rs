@@ -675,7 +675,8 @@ fn guide_context_menu_opens_auxiliary_players_and_browsing_keeps_main_playback()
     // Stop and G act on this window only, and leave it open on its guide:
     // Stop with nothing playing, G with its channel in the preview. Keyboard
     // actions change its presentation during their own key dispatch.
-    for session in [4, 5] {
+    // Session 5 is the window that fills the account while 4 is stopped.
+    for session in [4, 6] {
         let root = format!("auxiliary-player-{session}");
         step(app.right_click("id:app-ui >> id:guide-row >> text:Local B"));
         step(app.press("text:Open in new window"));
@@ -696,11 +697,25 @@ fn guide_context_menu_opens_auxiliary_players_and_browsing_keeps_main_playback()
         step(app.wait_for(&format!("id:{root} >> id:guide-ui")));
         let window = format!("player-window-{session}");
         assert!(app.window_state(&window).unwrap().is_some());
-        assert_eq!(iptv_app::player_has_source(1), session == 5);
+        assert_eq!(iptv_app::player_has_source(1), session != 4);
         assert_eq!(iptv_app::player_opens(0), main_opens);
         assert_eq!(player_node(&props, 2), third_node);
         if session == 4 {
-            // Stopped, its guide plays again.
+            // Stopped, it holds no stream: with the account's three in use
+            // (main, C and another window), its guide plays nothing.
+            step(app.right_click("id:app-ui >> id:guide-row >> text:Local B"));
+            step(app.press("text:Open in new window"));
+            step(
+                app.wait_until("the third stream plays", Duration::from_secs(5), |_| {
+                    iptv_app::player_has_source(3)
+                }),
+            );
+            step(app.press(&format!("id:{root} >> id:guide-row >> text:Local A")));
+            app.idle(Duration::from_millis(600)).unwrap();
+            assert!(!iptv_app::player_has_source(1), "the account's limit holds");
+            step(app.press_window_close("player-window-5"));
+            app.idle(Duration::from_millis(300)).unwrap();
+            // With one free again, its guide plays.
             step(app.press(&format!("id:{root} >> id:guide-row >> text:Local A")));
             step(app.wait_until(
                 "the stopped window plays again",
@@ -713,6 +728,25 @@ fn guide_context_menu_opens_auxiliary_players_and_browsing_keeps_main_playback()
         app.idle(Duration::from_millis(300)).unwrap();
         assert!(app.window_state(&window).unwrap().is_none());
     }
+    // Stop while compact: the window comes back as it was, on its guide.
+    step(app.right_click("id:app-ui >> id:guide-row >> text:Local B"));
+    step(app.press("text:Open in new window"));
+    step(app.wait_for("id:auxiliary-player-7 >> label:Video"));
+    let normal = app.window_state("player-window-7").unwrap().unwrap();
+    enter_popup_pip(&mut app, 7);
+    step(app.press_remote_in(nsh_tv::RemoteKey::Stop, Some("auxiliary-player-7")));
+    step(app.wait_for("id:auxiliary-player-7 >> id:guide-ui"));
+    assert_eq!(compact_prop(&props, 1), json!(false));
+    assert_eq!(
+        app.window_state("player-window-7")
+            .unwrap()
+            .unwrap()
+            .placement,
+        normal.placement
+    );
+    assert!(!iptv_app::player_has_source(1));
+    step(app.press_window_close("player-window-7"));
+    app.idle(Duration::from_millis(300)).unwrap();
     step(app.press_window_close("player-window-2"));
     app.idle(Duration::from_millis(300)).unwrap();
     // Check actual native-player deletion. The debug source counter can
