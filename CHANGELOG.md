@@ -9,7 +9,10 @@ is below 1.0, a minor release may change behavior.
 
 ### Added
 
-- **New window** on Linux and macOS: a play bar button, or Ctrl+N (Cmd+N or
+- Player windows on Windows: **Open in new window** in a guide channel's
+  menu plays that channel in a separate Patina window, with its own guide
+  and its own picture in picture, as on Linux and macOS.
+- **New window** on Linux, macOS and Windows: a play bar button, or Ctrl+N (Cmd+N or
   File ▸ New window on macOS), opens another Patina window on its own guide,
   at the channel playing in the window you are in (or the one its guide
   focuses when nothing plays). Nothing plays there until you pick a
@@ -27,7 +30,7 @@ is below 1.0, a minor release may change behavior.
   picture-in-picture" placeholder. The small window has previous and next
   channel buttons; its ✕ stops playback and the main window comes back on
   its guide.
-- A channel opened with **Open in new window** (Linux and macOS) now has its
+- A channel opened with **Open in new window** now has its
   own TV guide. Back, G or **TV guide** shows it instead of closing the
   window, and a channel picked there or in its channel list plays in that
   window. Stop leaves the window open on its guide.

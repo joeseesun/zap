@@ -174,4 +174,4 @@ pub(crate) const MOCK_SERVER: &str = "http://10.0.2.2:8089";
 pub(crate) const MOCK_SERVER: &str = "http://127.0.0.1:8089";
 
 /// Native players on these desktops can be routed to auxiliary windows.
-pub(crate) const PLAYER_POPUPS: bool = LINUX || MACOS;
+pub(crate) const PLAYER_POPUPS: bool = LINUX || MACOS || WINDOWS;

@@ -46,10 +46,8 @@ pub(crate) struct Observed {
 }
 
 impl Observed {
-    /// Surface `surface`'s player. Linux and macOS name it by its
-    /// `popupSurface` routing prop (`video.rs`), which their player windows
-    /// need, and the scenarios require it there.
-    #[cfg(not(windows))]
+    /// Surface `surface`'s player, named by its `popupSurface` routing
+    /// prop (`video.rs`), which the player windows need.
     pub(crate) fn player(&self, surface: usize) -> Option<NodeId> {
         self.props
             .lock()
@@ -57,14 +55,6 @@ impl Observed {
             .iter()
             .find(|(_, v)| v.get("popupSurface") == Some(&json!(surface)))
             .map(|(id, _)| *id)
-    }
-
-    /// Windows has no player windows and sends no routing prop: the
-    /// surfaces' players are the `tv.player`s in mount order (surface 0,
-    /// the persistent one, first).
-    #[cfg(windows)]
-    pub(crate) fn player(&self, surface: usize) -> Option<NodeId> {
-        self.players.lock().unwrap().get(surface).copied()
     }
 
     pub(crate) fn prop(&self, surface: usize, name: &str) -> Value {
@@ -75,7 +65,6 @@ impl Observed {
             .unwrap_or(Value::Null)
     }
 
-    #[cfg_attr(windows, allow(dead_code))]
     pub(crate) fn title(&self, window: &str) -> String {
         self.titles
             .lock()
@@ -102,7 +91,6 @@ fn WindowHarness() -> impl IntoElement {
 }
 
 /// Shows the hidden main window again and waits until it is visible.
-#[cfg_attr(windows, allow(dead_code))]
 fn reopen(app: &mut Headless) {
     REOPEN.store(true, std::sync::atomic::Ordering::SeqCst);
     let deadline = std::time::Instant::now() + Duration::from_secs(5);
@@ -711,8 +699,6 @@ fn typing_shortcut_characters_in_a_field_edits_it_and_controls_no_player() {
     );
 }
 
-// Player windows ("Open in new window") exist on Linux and macOS only.
-#[cfg(any(target_os = "linux", target_os = "macos"))]
 #[test]
 fn keys_follow_the_focused_window_and_focus_never_moves_the_sound() {
     let Some(home) = isolated!() else { return };
@@ -818,8 +804,6 @@ fn keys_follow_the_focused_window_and_focus_never_moves_the_sound() {
     assert_eq!(iptv_app::player_opens(0), main_opens);
 }
 
-// New window exists where player windows do: Linux and macOS.
-#[cfg(any(target_os = "linux", target_os = "macos"))]
 #[test]
 fn new_window_opens_a_window_on_its_own_guide_playing_nothing() {
     let Some(home) = isolated!() else { return };
@@ -903,8 +887,6 @@ fn new_window_opens_a_window_on_its_own_guide_playing_nothing() {
     assert!(app.window_state("player-window-4").unwrap().is_none());
 }
 
-// Player windows ("Open in new window") exist on Linux and macOS only.
-#[cfg(any(target_os = "linux", target_os = "macos"))]
 #[test]
 fn closing_the_main_window_during_recordings_ends_every_viewing_window() {
     let Some(home) = isolated!() else { return };
@@ -1491,7 +1473,6 @@ fn with_autoplay_dismissing_a_right_clicked_menu_tunes_nothing() {
     );
 
     // A menu action that plays still plays: Open in new window.
-    #[cfg(any(target_os = "linux", target_os = "macos"))]
     {
         for _ in 0..3 {
             if !video_full_screen(app) {

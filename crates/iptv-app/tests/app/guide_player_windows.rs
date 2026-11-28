@@ -1,5 +1,4 @@
 //! The actual guide context menu opens independent players without tuning main.
-#![cfg(any(target_os = "linux", target_os = "macos"))]
 use crate::personalization::step;
 use iptv_providers::{
     SecretUrl,

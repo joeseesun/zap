@@ -1,10 +1,12 @@
 //! Windows composition: libmpv's software render API supplies BGRA frames
 //! drawn as ordinary Direct2D content. No child HWND can cover the guide.
-//! Each player retains its render context across layout changes; PiP reads
-//! the same player's frame, never opening another stream.
+//! Each player retains its render context across layout changes. A player
+//! window's `tv.pip` (one per window, its `surface` prop naming the surface
+//! it shows) reads the same player's frames, never opening another stream.
 use std::cell::{Cell, RefCell};
+use std::collections::HashMap;
 use std::ffi::c_void;
-use std::rc::Rc;
+use std::rc::{Rc, Weak};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
@@ -36,7 +38,65 @@ type Job = Box<dyn FnOnce() + Send>;
 static QUEUE: Mutex<Vec<Job>> = Mutex::new(Vec::new());
 thread_local! {
     static TIMER: Cell<usize> = const { Cell::new(0) };
-    static PIP: RefCell<Option<ComponentContext>> = const { RefCell::new(None) };
+    /// The live `tv.pip` hosts, one per window showing a player.
+    static HOSTS: RefCell<Vec<Weak<Host>>> = const { RefCell::new(Vec::new()) };
+    /// Each player window's surface and the player drawing for it (its
+    /// `popupSurface` prop).
+    static ROUTES: RefCell<Routes> = RefCell::default();
+}
+
+/// Surface → player id, as the players' `popupSurface` props say.
+#[derive(Default)]
+struct Routes(HashMap<usize, u64>);
+
+impl Routes {
+    fn bind(&mut self, id: u64, surface: Option<usize>) {
+        self.forget(id);
+        if let Some(surface) = surface {
+            self.0.insert(surface, id);
+        }
+    }
+
+    fn forget(&mut self, id: u64) {
+        // A late drop of an old player must not erase its replacement.
+        self.0.retain(|_, player| *player != id);
+    }
+
+    /// The player a host on `surface` shows: its surface's, or, for a host
+    /// without one, the picture-in-picture window's (`pip::wanted`).
+    fn shown(&self, surface: Option<usize>, pip: Option<u64>) -> Option<u64> {
+        match surface {
+            Some(surface) => self.0.get(&surface).copied(),
+            None => pip,
+        }
+    }
+}
+
+/// One `tv.pip`: its window's redraw handle and the surface it shows.
+struct Host {
+    ctx: ComponentContext,
+    surface: Cell<Option<usize>>,
+}
+
+impl Host {
+    fn shown(&self) -> Option<u64> {
+        ROUTES.with(|r| r.borrow().shown(self.surface.get(), pip::wanted()))
+    }
+}
+
+fn live_hosts() -> Vec<Rc<Host>> {
+    HOSTS.with(|hosts| {
+        let mut hosts = hosts.borrow_mut();
+        hosts.retain(|host| host.strong_count() > 0);
+        hosts.iter().filter_map(Weak::upgrade).collect()
+    })
+}
+
+/// Whether a window's `tv.pip` shows player `id`: then that view, not the
+/// player's own (laid out at nothing in the main window), is the one it
+/// renders for.
+fn shown_elsewhere(id: u64) -> bool {
+    live_hosts().iter().any(|host| host.shown() == Some(id))
 }
 
 pub fn register(components: &Components) {
@@ -60,8 +120,12 @@ pub fn register(components: &Components) {
     components.register(
         pip::VIEW,
         Rc::new(|ctx| {
-            PIP.with(|p| *p.borrow_mut() = Some(ctx));
-            Box::new(Pip)
+            let host = Rc::new(Host {
+                ctx,
+                surface: Cell::new(None),
+            });
+            HOSTS.with(|hosts| hosts.borrow_mut().push(Rc::downgrade(&host)));
+            Box::new(Pip(host))
         }),
     );
 }
@@ -104,12 +168,18 @@ pub(super) fn every_second(_: u64, _: fn(&Inner)) {
     // The UI timer ticks every live player. No per-player timers outlive it.
 }
 
+/// Which player each window shows may have changed: every window draws
+/// again, and every player too (its own view may be the active one again).
 pub(super) fn pip_sync() {
-    PIP.with(|p| {
-        if let Some(ctx) = p.borrow().as_ref() {
-            ctx.redraw();
-        }
-    });
+    for host in live_hosts() {
+        host.ctx.redraw();
+    }
+    let players: Vec<_> =
+        super::PLAYERS.with(|p| p.borrow().values().filter_map(Weak::upgrade).collect());
+    for player in players {
+        player.video.dirty.set(true);
+        player.video.ctx.redraw();
+    }
 }
 
 pub(super) struct Video {
@@ -142,8 +212,10 @@ impl Video {
     pub(super) fn redraw(&self) {
         self.dirty.set(true);
         self.ctx.redraw();
-        if pip::wanted() == Some(self.id) {
-            pip_sync();
+        for host in live_hosts() {
+            if host.shown() == Some(self.id) {
+                host.ctx.redraw();
+            }
         }
     }
     pub(super) fn make_current(&self) {} // Software contexts have no thread-local GPU state.
@@ -180,8 +252,7 @@ impl Inner {
     }
 
     fn draw_windows(&self, dc: &ID2D1DeviceContext, size: (f32, f32), pip_view: bool) {
-        let Some((width, height)) = output_size(size, pip_view, pip::wanted() == Some(self.id))
-        else {
+        let Some((width, height)) = output_size(size, pip_view, shown_elsewhere(self.id)) else {
             return;
         };
         // The shutter stays opaque while tuning, stopped, or without a frame.
@@ -284,8 +355,10 @@ impl Inner {
     }
 }
 
-// Only the active view chooses the render target. Reusing the main window's
-// old letterboxed frame in a differently shaped PiP window would stretch it.
+// Only the active view chooses the render target: a window's `tv.pip` while
+// one shows the player, else the player's own view. Reusing the main
+// window's old letterboxed frame in a differently shaped window would
+// stretch it.
 fn output_size(size: (f32, f32), pip_view: bool, in_pip: bool) -> Option<(i32, i32)> {
     if pip_view != in_pip
         || !size.0.is_finite()
@@ -305,24 +378,52 @@ fn output_size(size: (f32, f32), pip_view: bool, in_pip: bool) -> Option<(i32, i
 struct Player(Rc<Inner>);
 impl NativeComponent for Player {
     fn set_prop(&mut self, name: &str, value: Option<&Value>) {
-        self.0.set_prop(name, value);
+        if name == "popupSurface" {
+            let surface = value
+                .and_then(Value::as_u64)
+                .and_then(|surface| usize::try_from(surface).ok());
+            ROUTES.with(|r| r.borrow_mut().bind(self.0.id, surface));
+            pip_sync();
+        } else {
+            self.0.set_prop(name, value);
+        }
     }
     fn draw(&self, dc: &ID2D1DeviceContext, size: (f32, f32)) {
         self.0.draw_windows(dc, size, false);
     }
 }
-struct Pip;
+impl Drop for Player {
+    fn drop(&mut self) {
+        ROUTES.with(|r| r.borrow_mut().forget(self.0.id));
+        pip_sync();
+    }
+}
+
+/// A window's view of its surface's player (`surface` prop).
+struct Pip(Rc<Host>);
 impl NativeComponent for Pip {
-    fn set_prop(&mut self, _: &str, _: Option<&Value>) {}
+    fn set_prop(&mut self, name: &str, value: Option<&Value>) {
+        if name == "surface" {
+            let surface = value
+                .and_then(Value::as_u64)
+                .and_then(|surface| usize::try_from(surface).ok());
+            if self.0.surface.replace(surface) != surface {
+                pip_sync();
+            }
+        }
+    }
     fn draw(&self, dc: &ID2D1DeviceContext, size: (f32, f32)) {
-        if let Some(player) = pip::wanted().and_then(find) {
+        if let Some(player) = self.0.shown().and_then(find) {
             player.draw_windows(dc, size, true);
         }
     }
 }
 impl Drop for Pip {
     fn drop(&mut self) {
-        PIP.with(|p| p.borrow_mut().take());
+        let gone = Rc::as_ptr(&self.0);
+        HOSTS.with(|hosts| hosts.borrow_mut().retain(|host| host.as_ptr() != gone));
+        // Its player draws in its own view again.
+        pip_sync();
     }
 }
 
@@ -348,6 +449,28 @@ mod tests {
             output_size((3840.0, 2160.0), false, false),
             Some((1920, 1080))
         );
+    }
+
+    #[test]
+    fn each_window_shows_its_own_surfaces_player() {
+        let mut routes = Routes::default();
+        routes.bind(7, Some(1));
+        routes.bind(9, Some(2));
+        assert_eq!(routes.shown(Some(1), None), Some(7));
+        assert_eq!(routes.shown(Some(2), None), Some(9));
+        assert_eq!(routes.shown(Some(3), None), None);
+        // A host without a surface is the picture-in-picture window's.
+        assert_eq!(routes.shown(None, Some(4)), Some(4));
+        assert_eq!(routes.shown(None, None), None);
+        // A surface's new player replaces the old one, and the old one's
+        // late drop leaves the new route alone.
+        routes.bind(11, Some(1));
+        routes.forget(7);
+        assert_eq!(routes.shown(Some(1), None), Some(11));
+        // A player moved to another surface leaves its old one.
+        routes.bind(9, Some(3));
+        assert_eq!(routes.shown(Some(2), None), None);
+        assert_eq!(routes.shown(Some(3), None), Some(9));
     }
 
     #[test]

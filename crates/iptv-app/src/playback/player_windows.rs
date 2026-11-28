@@ -318,8 +318,9 @@ fn player_window(ui: Ui, surface: usize, back_action: fn(Ui) -> bool) -> impl In
         .on_open_change(move |_| close(ui, id))
         .content(move || player_content(ui, surface, id, back_action));
     // A starting position only: resizing/fullscreen/control updates never
-    // snap a window back after the viewer moves it.
-    if crate::host::MACOS
+    // snap a window back after the viewer moves it. Linux leaves it to the
+    // window manager (Wayland clients cannot place their windows).
+    if !crate::host::LINUX
         && let Some(position) = untracked(|| opening_position(surface))
     {
         return window.default_position(position);
