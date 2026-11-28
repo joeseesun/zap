@@ -231,11 +231,11 @@ pub enum RecordNow {
     /// In the play bar's row, the control strip, the program menu and
     /// details, and on the Record key (Android TV, the desktops).
     Direct,
-    /// Under the play bar's More, in the control strip and the program
-    /// menu, and on the Record key, but not as the details' button
-    /// (Android phones and tablets, where a background capture is
-    /// limited).
-    UnderMore,
+    /// The last control the play bar's row keeps (it goes under More
+    /// first), in the control strip and the program menu, and on the
+    /// Record key, but not as the details' button (Android phones and
+    /// tablets, where a background capture is limited).
+    Secondary,
     /// Nowhere: the iPad, which records only while the app stays in front,
     /// and the browser TV hosts, which cannot record.
     Absent,
@@ -278,7 +278,7 @@ pub fn record_now(host: Host) -> RecordNow {
     use iptv_core::capabilities::{FormFactor, Platform};
     match (host.platform, host.form_factor) {
         (Platform::Android, FormFactor::Tv) => RecordNow::Direct,
-        (Platform::Android, _) => RecordNow::UnderMore,
+        (Platform::Android, _) => RecordNow::Secondary,
         (Platform::Linux | Platform::Macos | Platform::Windows, _) => RecordNow::Direct,
         (Platform::Ipad | Platform::Unknown, _) => RecordNow::Absent,
     }
@@ -354,20 +354,20 @@ mod tests {
 
     #[test]
     fn record_now_and_the_library_follow_the_host_table() {
-        use RecordNow::{Absent, Direct, UnderMore};
+        use RecordNow::{Absent, Direct, Secondary};
         use RecordingsLibrary as L;
         for (platform, form_factor, record, library) in [
             (Platform::Android, FormFactor::Tv, Direct, L::Shown),
             (
                 Platform::Android,
                 FormFactor::Phone,
-                UnderMore,
+                Secondary,
                 L::WhenHolding,
             ),
             (
                 Platform::Android,
                 FormFactor::Tablet,
-                UnderMore,
+                Secondary,
                 L::WhenHolding,
             ),
             (Platform::Linux, FormFactor::Desktop, Direct, L::Shown),
@@ -388,9 +388,9 @@ mod tests {
             );
         }
         // An Android build counts as a tablet until its activity reports.
-        assert_eq!(record_now(Host::of(Platform::Android)), UnderMore);
+        assert_eq!(record_now(Host::of(Platform::Android)), Secondary);
         assert!(!Absent.offered());
-        assert!(UnderMore.offered() && Direct.offered());
+        assert!(Secondary.offered() && Direct.offered());
         for holding in [false, true] {
             assert!(L::Shown.shown(holding));
             assert_eq!(L::WhenHolding.shown(holding), holding);

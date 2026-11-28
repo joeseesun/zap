@@ -651,11 +651,12 @@ fn multiview_keys(app: &mut Headless) {
     }
     step(app.press("label:Video"));
     gone(app, "id:player-card");
-    // The control strip's Multiview (Menu): channel one the first tile,
-    // the list picking the next.
+    // Multiview from the play bar Menu opens (the legacy strip under it
+    // takes no press there): channel one the first tile, the list
+    // picking the next.
     step(app.press_key("m"));
     step(app.wait_for("text:Multiview"));
-    step(app.press("text:Multiview"));
+    step(app.play_bar_option("Multiview"));
     step(app.wait_for(TILE));
     // (The tap left the keys' pill off: the first key brings it back.)
     step(app.press_key("down"));
@@ -735,8 +736,8 @@ fn multiview_keys(app: &mut Headless) {
     step(app.wait_for("text:Multiview"));
     assert!(!app.screen().matches("text:Back to multiview").unwrap());
 
-    // Again from the strip; Back on the grid leaves to the active tile.
-    step(app.press("text:Multiview"));
+    // Again from the bar; Back on the grid leaves to the active tile.
+    step(app.play_bar_option("Multiview"));
     step(app.wait_for(TILE));
     step(app.press_key("up"));
     wait_list(app, true);
@@ -748,7 +749,7 @@ fn multiview_keys(app: &mut Headless) {
     // Leaving full screen from the grid (O) keeps its tile playing.
     step(app.press_key("m"));
     step(app.wait_for("text:Multiview"));
-    step(app.press("text:Multiview"));
+    step(app.play_bar_option("Multiview"));
     step(app.wait_for(TILE));
     step(app.press_key("up"));
     step(app.press_key("backspace"));
@@ -759,7 +760,7 @@ fn multiview_keys(app: &mut Headless) {
     // Stop ends it all: nothing plays, the guide.
     step(app.press_key("m"));
     step(app.wait_for("text:Multiview"));
-    step(app.press("text:Multiview"));
+    step(app.play_bar_option("Multiview"));
     step(app.wait_for(TILE));
     step(app.press_key("up"));
     step(app.press_key("backspace"));
