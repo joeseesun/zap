@@ -65,7 +65,7 @@ pub const RESUME_LAST_CHANNEL: BoolKey = BoolKey("general.resume_last_channel");
 pub const SHOW_FAVORITES: BoolKey = BoolKey("channels.show_favorites");
 pub const SHOW_RECENT: BoolKey = BoolKey("channels.show_recent");
 pub const SHOW_ALL_CHANNELS: BoolKey = BoolKey("channels.show_all_channels");
-/// Opt-in on Android TV. The older confirm_exit settings remain retired.
+/// On by default on Android TV. The older confirm_exit settings remain retired.
 pub const DOUBLE_BACK_TO_EXIT: BoolKey = BoolKey("general.double_back_to_exit");
 pub const CONFIRM_EXIT: BoolKey = BoolKey("general.confirm_exit");
 pub const CONFIRM_EXIT_WINDOW: DurationKey = DurationKey("general.confirm_exit_window");

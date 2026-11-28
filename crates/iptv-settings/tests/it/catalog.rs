@@ -61,7 +61,7 @@ fn documented() -> Vec<(&'static str, ValueType, Scope, &'static str)> {
             GL,
             "a",
         ),
-        ("general.double_back_to_exit", boolean(false), GL, ""),
+        ("general.double_back_to_exit", boolean(true), GL, ""),
         ("general.language", text(Locale, 35, "system"), GL, ""),
         ("general.clock", choice(&c::CLOCK, "auto"), GL, ""),
         ("general.keyboard", choice(&c::KEYBOARD, "system"), GL, ""),

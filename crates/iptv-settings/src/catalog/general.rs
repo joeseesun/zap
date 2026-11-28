@@ -75,10 +75,11 @@ pub static GENERAL: &[Setting] = &[
     )
     .advanced()
     .depends(&[visible_if(&[when("general.confirm_exit", Test::IsTrue)])]),
+    // default: ours (offered on Android TV only)
     general(
         "startup",
         "general.double_back_to_exit",
-        boolean(false),
+        boolean(true),
         key("At the main menu, press Back again while the exit message is shown."),
     ),
     // default: observed (07)

@@ -132,7 +132,7 @@ Without `TIZEN_SIGNING_PROFILE` the script stages an unsigned package in
   includes channels played from their archive.
 - Page Up and Down fit the time to the destination row's listings. Back
   on the rail asks before leaving (Samsung's exit confirmation; Android
-  TV leaves at once unless **Press Back twice to leave** is on).
+  TV asks for a second Back unless **Press Back twice to leave** is turned off).
 
 ## Input and view protocol
 
