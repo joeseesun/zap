@@ -5,7 +5,7 @@
 //! | Host | Record now | Recordings |
 //! | --- | --- | --- |
 //! | Android TV | play bar, program details, Record key | always |
-//! | Android phone and tablet | under More | once a read finds recordings |
+//! | Android phone and tablet | play bar, under More first | once a read finds recordings |
 //! | iPad | nowhere | once a read finds recordings |
 //! | Tizen | nowhere | never |
 //!
@@ -17,6 +17,7 @@
 use std::time::Duration;
 
 use crate::headless::Headless;
+use crate::ipad_windows::present;
 use crate::personalization::step;
 use crate::recordings::{GuideFixture, fixture, local_capture};
 use nsh_core::platform::Idiom;
@@ -24,6 +25,8 @@ use nsh_core::{EventKind, EventPayload};
 use nsh_tv::RemoteKey;
 
 const WAIT: Duration = Duration::from_secs(15);
+/// A window on its side too narrow for every control of the play bar.
+const NARROW: (f32, f32) = (520.0, 420.0);
 
 /// Runs the scenario in a process of its own for `platform`, its observer
 /// simulated.
@@ -148,7 +151,8 @@ fn android_tv_offers_record_now_and_the_library_directly() {
 }
 
 #[test]
-fn android_phones_and_tablets_put_record_now_under_more_and_show_the_library_once_it_holds_one() {
+fn android_phones_and_tablets_move_record_now_under_more_first_and_show_the_library_once_it_holds_one()
+ {
     fn here() {}
     let Some(home) = home(std::any::type_name_of_val(&here), "android") else {
         return;
@@ -159,7 +163,15 @@ fn android_phones_and_tablets_put_record_now_under_more_and_show_the_library_onc
     // Nothing recorded yet: no library.
     assert!(!rail_offers(&mut app, "Recordings"));
     play_bar(&mut app);
+    // A row with room for every control shows Record too, and no More.
+    assert!(shown(&app, "id:play-bar-record"), "in a roomy row");
+    assert!(!shown(&app, "id:play-bar-more"));
+    // A narrow window moves Record under More while Favorite stays (the
+    // order itself: `play_bar::layout::ranking`'s tests).
+    present(&mut app, NARROW, 1.0);
+    show_bar(&mut app);
     assert!(!shown(&app, "id:play-bar-record"), "not in the row");
+    assert!(shown(&app, "id:play-bar-favorite"), "Favorite stays");
     assert!(more_lists(&mut app, "Record"), "under More");
     // Record now from More records the playing channel.
     step(app.press("id:chooser-items >> text:Record"));
@@ -170,7 +182,7 @@ fn android_phones_and_tablets_put_record_now_under_more_and_show_the_library_onc
     assert!(more_lists(&mut app, "Stop recording"));
     step(app.press("id:chooser-items >> text:Stop recording"));
     step(app.wait_until("the capture stops", WAIT, |_| active(&path) == 0));
-    // A tablet's report keeps it under More.
+    // A tablet's report, in the same narrow window, keeps it under More.
     report(&mut app, "tablet");
     show_bar(&mut app);
     assert!(!shown(&app, "id:play-bar-record"));

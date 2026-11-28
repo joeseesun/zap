@@ -12,6 +12,8 @@
 //! happening. Times are milliseconds on the caller's monotonic clock (no
 //! clock access here).
 
+pub mod layout;
+
 /// How long the bar stays after the last pointer input.
 pub const HIDE_AFTER_MS: u64 = 3_000;
 

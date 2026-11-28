@@ -233,8 +233,8 @@ pub fn record_details(ui: Ui, origin: Origin) {
 }
 
 /// Whether the program details show Record (and Select or Record over
-/// them press it): only where Record now is offered directly
-/// (`capabilities::record_now`).
+/// them press it): only where Record now is `Direct`
+/// (`capabilities::record_now`), not where it is secondary.
 pub fn details_button() -> bool {
     crate::wiring::capabilities::record_now() == iptv_presentation::capabilities::RecordNow::Direct
 }
