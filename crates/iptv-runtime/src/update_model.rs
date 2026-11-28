@@ -52,9 +52,9 @@ pub enum CheckError {
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Frequency {
     Never,
+    #[default]
     OnLaunch,
     Daily,
-    #[default]
     Weekly,
     Monthly,
 }
@@ -65,8 +65,9 @@ impl Frequency {
             "never" => Self::Never,
             "on_launch" => Self::OnLaunch,
             "daily" => Self::Daily,
+            "weekly" => Self::Weekly,
             "monthly" => Self::Monthly,
-            _ => Self::Weekly,
+            _ => Self::OnLaunch,
         }
     }
 }

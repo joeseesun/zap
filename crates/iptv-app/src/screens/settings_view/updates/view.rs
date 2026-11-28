@@ -211,9 +211,11 @@ fn check(ui: Ui, trigger: Trigger) {
         return;
     }
     let service = service();
-    let frequency = Frequency::from_setting(crate::wiring::settings::choice(
-        iptv_settings::keys::APP_UPDATE_FREQUENCY,
-    ));
+    let frequency = match crate::wiring::settings::choice(iptv_settings::keys::APP_UPDATE_FREQUENCY)
+    {
+        "never" => Frequency::Never,
+        _ => Frequency::OnLaunch,
+    };
     let Some(check) = service.begin_check(trigger, frequency, metadata()) else {
         return;
     };
@@ -259,12 +261,11 @@ fn acknowledge(screens: crate::ScreensUi) {
     persist(screens);
 }
 
-fn review(screens: crate::ScreensUi) {
-    crate::wiring::navigation::settings_guarded(screens, move || {
-        acknowledge(screens);
-        update_ui(screens).focus.set(0);
-        update_ui(screens).notes_scroll.reset();
-        screens.update_dialog_open.set(true);
+fn accept_notice(ui: Ui) {
+    crate::wiring::navigation::settings_guarded(ui.screens, move || {
+        update_ui(ui.screens).pending_dismissed.set(true);
+        acknowledge(ui.screens);
+        download(ui);
     });
 }
 
@@ -830,7 +831,7 @@ pub(crate) fn dismiss_notice(screens: crate::ScreensUi) {
 
 #[derive(Debug, PartialEq, Eq)]
 enum NoticeAction {
-    Review,
+    Accept,
     Dismiss,
 }
 
@@ -838,17 +839,17 @@ fn notice_navigation(focus: Signal<usize>, action: Action) -> Option<NoticeActio
     match action {
         Action::MoveLeft | Action::MoveUp => focus.set(0),
         Action::MoveRight | Action::MoveDown => focus.set(1),
-        Action::Select if focus.get_untracked() == 0 => return Some(NoticeAction::Review),
+        Action::Select if focus.get_untracked() == 0 => return Some(NoticeAction::Accept),
         Action::Select | Action::Back | Action::ShowMenu => return Some(NoticeAction::Dismiss),
         _ => {}
     }
     None
 }
 
-pub(crate) fn notice_key(screens: crate::ScreensUi, action: Action) {
-    match notice_navigation(update_ui(screens).focus, action) {
-        Some(NoticeAction::Review) => review(screens),
-        Some(NoticeAction::Dismiss) => dismiss_notice(screens),
+pub(crate) fn notice_key(ui: Ui, action: Action) {
+    match notice_navigation(update_ui(ui.screens).focus, action) {
+        Some(NoticeAction::Accept) => accept_notice(ui),
+        Some(NoticeAction::Dismiss) => dismiss_notice(ui.screens),
         None => {}
     }
 }
@@ -863,9 +864,9 @@ fn notice(ui: Ui) -> View {
         .bottom(move || size.px(24.0))
         .child(ui_kit::heading(size, move || {
             if pending_ready(ui.screens) {
-                tr("Update ready to install.")
+                tr("Update ready to install. Install now?")
             } else {
-                tr("A new version of Patina is available.")
+                tr("A new version of Patina is available. Update now?")
             }
         }))
         .child(
@@ -875,14 +876,14 @@ fn notice(ui: Ui) -> View {
                 .child(ui_kit::button(
                     ui,
                     size,
-                    move || tr("View update"),
+                    move || tr("Yes"),
                     move || update_ui(ui.screens).focus.get() == 0,
-                    move || review(ui.screens),
+                    move || accept_notice(ui),
                 ))
                 .child(ui_kit::button(
                     ui,
                     size,
-                    move || tr("Later"),
+                    move || tr("No"),
                     move || update_ui(ui.screens).focus.get() == 1,
                     move || dismiss_notice(ui.screens),
                 )),

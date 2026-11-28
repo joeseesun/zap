@@ -22,7 +22,6 @@ pub const WIRED: &[&str] = &[
     "channels.show_recent",
     "channels.show_all_channels",
     "general.clock",
-    "general.app_update_frequency",
     "guide.autoplay",
     "guide.switch_delay",
     "guide.fullscreen_timeout",
@@ -99,6 +98,9 @@ const NOT_OFFERED: &[&str] = &[
     "general.start_on_wake",
     "general.udp_proxy",
     "general.usage_statistics",
+    // Retired from Settings (#469): Patina checks on launch by default, while
+    // keeping stored values loadable and respecting a stored "never" opt-out.
+    "general.app_update_frequency",
     "general.auto_update",
     "general.beta_updates",
     "general.about",
@@ -225,14 +227,13 @@ pub fn offer(device: Device, key: &str) -> Offer {
     {
         return Offer::Hidden;
     }
-    if matches!(
-        key,
-        "general.check_updates" | "general.app_update_frequency"
-    ) && (crate::host::is_tui_mode()
-        || matches!(
-            host.platform,
-            iptv_core::capabilities::Platform::Ipad | iptv_core::capabilities::Platform::Unknown
-        ))
+    if key == "general.check_updates"
+        && (crate::host::is_tui_mode()
+            || matches!(
+                host.platform,
+                iptv_core::capabilities::Platform::Ipad
+                    | iptv_core::capabilities::Platform::Unknown
+            ))
     {
         return Offer::Hidden;
     }
@@ -419,6 +420,8 @@ mod tests {
         for device in devices() {
             let offer = |key| offer(device, key);
             assert_eq!(offer("epg.update"), Offer::Active);
+            // Retired from Settings (#469): launch checks run by default.
+            assert_eq!(offer("general.app_update_frequency"), Offer::Hidden);
             // Retired by #282.
             for key in [
                 "epg.update_interval",

@@ -786,13 +786,16 @@ installed/latest versions, the release date, the last successful check and
 scrollable release notes. Failed checks remain failures, with the previous
 successful result available; a missing package is reported separately.
 
-Checks run in the foreground. The frequency choices are Never, On launch,
-Daily, **Weekly (default)** and Monthly. Monthly means the same day of the next
-calendar month, clamped to that month's last day. Manual checks work at every
-frequency. A failed automatic check uses bounded retry backoff. Skip this version
-suppresses its automatic notice; a manual check can still review it. Later
-dismisses the notice without losing the result. A notice waits until fullscreen
-playback and other panels have closed and can be reviewed with a TV remote.
+Checks run in the foreground on launch by default (a legacy stored
+`general.app_update_frequency` value of `never` still opts out of automatic
+launch checks). Manual checks remain available in Settings → About → Check for
+updates. A failed automatic check uses bounded retry backoff. When a newer
+eligible release is found at launch, Patina shows a simple **Yes** / **No**
+prompt after fullscreen playback and other overlays close; selecting **Yes**
+starts the platform's supported update action directly, while **No** (or Back)
+dismisses the prompt without downloading or opening a URL. Skip this version in
+the About update panel suppresses its automatic prompt; a manual check can still
+review it.
 
 GitHub requests use a separate client: update requests carry no provider
 headers, playlist addresses, credentials, history or device identifiers. Release

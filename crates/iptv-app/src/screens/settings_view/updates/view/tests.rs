@@ -80,7 +80,7 @@ fn cancelling_authorization_drops_the_wait_and_busy_guard_without_dispatching_a_
 }
 
 #[test]
-fn completing_after_later_focuses_the_ready_notice_review_action() {
+fn completing_after_later_focuses_the_ready_notice_accept_action() {
     let runtime = nsh_core::element::Runtime::default();
     let _entered = runtime.enter();
     let (owner, ()) = create_root(|| {
@@ -93,17 +93,17 @@ fn completing_after_later_focuses_the_ready_notice_review_action() {
             operation.revision,
         );
         // The accepted task outlives the panel. Later is control 3, while the
-        // ready notice has only Review (0) and Later (1).
+        // ready notice has only Yes (0) and No (1).
         focus.set(3);
         panel_open.set(false);
         drop(operation);
         assert!(!busy.get_untracked());
         assert!(!dismissed.get_untracked(), "the ready notice is eligible");
         assert_eq!(revision.get_untracked(), 8, "the view is notified");
-        assert_eq!(focus.get_untracked(), 0, "Review has visible remote focus");
+        assert_eq!(focus.get_untracked(), 0, "Yes has visible remote focus");
         assert_eq!(
             notice_navigation(focus, Action::Select),
-            Some(NoticeAction::Review)
+            Some(NoticeAction::Accept)
         );
 
         // The other visible button remains reachable and routes to dismissal.

@@ -16,11 +16,12 @@ const PL: Scope = Scope::Playlist;
 const GR: Scope = Scope::Group;
 
 #[test]
-fn app_update_frequency_defaults_weekly_and_round_trips_without_changing_legacy_install_consent() {
+fn app_update_frequency_defaults_on_launch_and_round_trips_without_changing_legacy_install_consent()
+{
     let mut settings = Settings::new();
     assert_eq!(
         settings.choice(iptv_settings::keys::APP_UPDATE_FREQUENCY, &Target::Global),
-        "weekly"
+        "on_launch"
     );
     settings
         .set("general.auto_update", Value::Bool(true))
@@ -70,7 +71,7 @@ fn documented() -> Vec<(&'static str, ValueType, Scope, &'static str)> {
         ("general.usage_statistics", boolean(false), GL, ""),
         (
             "general.app_update_frequency",
-            choice(&c::APP_UPDATE_FREQUENCY, "weekly"),
+            choice(&c::APP_UPDATE_FREQUENCY, "on_launch"),
             GL,
             "",
         ),

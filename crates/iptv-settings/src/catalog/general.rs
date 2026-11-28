@@ -124,11 +124,13 @@ pub static GENERAL: &[Setting] = &[
         boolean(false),
         key("Share anonymous usage counts. Off unless the user opts in."),
     ),
-    // default: ours
+    // default: ours. Retired from Settings (#469): Patina checks for updates
+    // on launch by default. The key stays so stored values and backups still
+    // load, and a stored "never" value still opts out of launch checks.
     general(
         "updates",
         "general.app_update_frequency",
-        choice(&APP_UPDATE_FREQUENCY, "weekly"),
+        choice(&APP_UPDATE_FREQUENCY, "on_launch"),
         key("How often to check for new app versions. Downloads and installation require confirmation."),
     ),
     // Legacy backup key; never grants permission to download or install.

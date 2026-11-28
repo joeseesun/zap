@@ -23,7 +23,7 @@ pub(super) fn apply(ui: Ui, action: Action) -> bool {
         Some(Overlay::CustomGroups) => crate::library_ui::custom_groups::key(ui, action),
         Some(Overlay::Playlists) => crate::library_ui::playlists_view::key(ui, action),
         Some(Overlay::AppUpdateNotice) => {
-            crate::screens::settings_view::updates::notice_key(ui.screens, action)
+            crate::screens::settings_view::updates::notice_key(ui, action)
         }
         Some(Overlay::AppUpdate) => crate::screens::settings_view::updates::key(ui, action),
         Some(Overlay::Settings) => crate::screens::settings_view::key(ui, action),

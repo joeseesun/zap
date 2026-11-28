@@ -19,7 +19,11 @@ is below 1.0, a minor release may change behavior.
   picture-in-picture" placeholder. The small window has previous and next
   channel buttons; its ✕ stops playback and the main window comes back on
   its guide.
-
+- Patina now checks for app updates at launch by default and asks with a simple
+  **Yes** / **No** prompt when a new version is available. Selecting **Yes**
+  starts the update directly; selecting **No** dismisses it. **Check for
+  updates** in Settings → About remains available to view release notes and
+  check manually, and the update-frequency picker has been removed.
 - A channel opened with **Open in new window** (Linux and macOS) now has its
   own TV guide. Back, G or **TV guide** shows it instead of closing the
   window, and a channel picked there or in its channel list plays in that

@@ -29,9 +29,10 @@ fn complete(
 }
 
 #[test]
-fn weekly_default_checks_due_at_startup_resume_and_while_running() {
-    assert_eq!(Frequency::default(), Frequency::Weekly);
-    assert_eq!(Frequency::from_setting("unknown"), Frequency::Weekly);
+fn weekly_schedule_checks_due_at_startup_resume_and_while_running() {
+    assert_eq!(Frequency::default(), Frequency::OnLaunch);
+    assert_eq!(Frequency::from_setting("unknown"), Frequency::OnLaunch);
+    assert_eq!(Frequency::from_setting("weekly"), Frequency::Weekly);
     let mut state = Controller::default();
     complete(
         &mut state,
