@@ -138,8 +138,12 @@ pub fn close(ui: Ui, id: SessionId) {
         .with_untracked(|w| w.sessions().iter().find(|s| s.id == id).map(|s| s.surface));
     if let Some(surface) = surface {
         crate::wiring::navigation::pointer_forget(surface);
-        crate::playback::player::stop_surface(ui, surface);
-        ui.playback.player_windows.update(|w| w.close(id));
+        // One change: the window goes with its stream, never first showing
+        // its guide as a stream that ends does.
+        batch(|| {
+            crate::playback::player::stop_surface(ui, surface);
+            ui.playback.player_windows.update(|w| w.close(id));
+        });
     }
 }
 
@@ -154,11 +158,11 @@ pub fn stream_fits(playback: crate::PlaybackUi) -> bool {
             w.playing(),
         )
     });
-    let main = playback
-        .player
-        .primary()
-        .source
-        .with_untracked(Option::is_some);
+    // From tuning on (resolving, loading), not only once it has a source.
+    let main =
+        playback.player.primary().health.with_untracked(|h| {
+            !matches!(h.phase(), iptv_presentation::playback_health::Phase::Idle)
+        });
     already
         || crate::playback::multiview::account_limit()
             .is_none_or(|limit| playing + usize::from(main) < limit as usize)
@@ -330,6 +334,14 @@ fn bind_pip(
             return;
         }
         untracked(|| {
+            // A window going away keeps its presentation.
+            if parent
+                .playback
+                .player_windows
+                .with(|w| !w.sessions().iter().any(|s| s.id == id))
+            {
+                return;
+            }
             parent
                 .playback
                 .player_windows
@@ -461,6 +473,31 @@ fn player_content(
     let input = stored(Some(crate::wiring::navigation::bind_input(local)));
     crate::playback::pip::bind(local);
     bind_pip(parent, local, id, window.clone(), back_action);
+    // Its stream ended (Stop, a refused or locked channel, a channel gone
+    // from the guide): out of compact, and on to its guide with nothing
+    // playing.
+    let was_playing = std::cell::Cell::new(initial.playing);
+    effect(move || {
+        let playing = parent
+            .playback
+            .player_windows
+            .with(|w| w.sessions().iter().find(|s| s.id == id).map(|s| s.playing));
+        let Some(playing) = playing else { return };
+        if was_playing.replace(playing) && !playing {
+            untracked(|| {
+                crate::playback::pip::exit(local, iptv_presentation::pip_window::Exit::BackToApp);
+                batch(|| {
+                    local.playback.pending_zap.set(None);
+                    local.guide.browse_playback.set(Default::default());
+                    local.playback.paused.set(false);
+                    local
+                        .chrome
+                        .mode
+                        .apply(crate::kit::mode::Action::ReturnToBrowse);
+                });
+            });
+        }
+    });
     // Leaving full screen for its guide closes the panels, as in the main
     // window.
     effect(move || {

@@ -235,18 +235,7 @@ fn program_rows(ui: Ui, origin: Origin, program: crate::guide::Program, list: &L
         },
     );
     let auxiliary = ui.playback.player_surface != 0;
-    if auxiliary {
-        // Auxiliary player windows play live streams only.
-        rows.retain(|row| {
-            !matches!(
-                row,
-                Row::Action {
-                    item: MenuItem::StartFromBeginning,
-                    ..
-                }
-            )
-        });
-    }
+    leave_out_main_window_only(&mut rows, ui.playback.player_surface);
     if group_target(scope.as_ref()).is_none() {
         rows.retain(|row| {
             !matches!(

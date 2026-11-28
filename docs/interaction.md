@@ -846,8 +846,11 @@ window beside the main one; they all follow the one-heard rule.
   that window. Stop stops its player (leaving compact first) and leaves
   the window open on its guide, titled "Patina", until a channel is picked
   there again. So does a stream that ends otherwise (a refused or locked
-  channel). A stopped window holds no stream and never has the sound;
-  playing again takes a stream only while the account allows one more.
+  channel, or one gone from the guide). A stopped window holds no stream
+  and never has the sound; playing again takes a stream only while the
+  account allows one more. A player window has no notice line of its own
+  yet: what one says (such as no provider connection being free) shows in
+  the main window's.
 - **Now: one player has the sound** (#135). A new player window opens
   muted, and opening one never takes the sound. Its title says so ("Music
   05 · muted"); the title is the channel's name alone in the window that

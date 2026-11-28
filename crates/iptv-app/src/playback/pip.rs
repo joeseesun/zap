@@ -158,19 +158,17 @@ pub fn exit(ui: Ui, how: Exit) -> bool {
     log::info!("iptv pip: {how:?}");
     if ui.playback.player_surface != 0 {
         // Auxiliary PiP is a presentation of its own player window. It
-        // never returns to, focuses or stops the main player's surface;
-        // its close closes that window.
-        batch(|| {
+        // never returns to, focuses or stops the main player's surface.
+        // Its close closes that window as it is: nothing is restored on a
+        // window going away.
+        if how == Exit::Close
+            && let Some(id) =
+                crate::playback::player_windows::session_on(ui.playback, ui.playback.player_surface)
+        {
+            crate::playback::player_windows::close(ui, id);
+        } else {
             report(ui, false);
-            if how == Exit::Close
-                && let Some(id) = crate::playback::player_windows::session_on(
-                    ui.playback,
-                    ui.playback.player_surface,
-                )
-            {
-                crate::playback::player_windows::close(ui, id);
-            }
-        });
+        }
         return true;
     }
     report(ui, false);
