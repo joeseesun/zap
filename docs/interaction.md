@@ -469,8 +469,8 @@ Windows and Command on macOS.
 | 0–9 | Channel number |
 | Ctrl+M | Mute or unmute |
 | Ctrl+↑ and Ctrl+↓ (Cmd on macOS) | Volume |
-| F | Full screen in Patina's window, and back (main window) |
-| O | The guide over the video, and back (main window) |
+| F | Full screen in Patina's window, and back (in each window) |
+| O | The guide over the video, and back (in each window) |
 | F11 (Linux, Windows), Ctrl+Cmd+F (macOS) | The operating system's full screen for the window |
 | Mod+, (macOS) | Settings |
 
