@@ -559,6 +559,19 @@ impl Driver for CastDriver {
         self.wire.as_ref().is_some_and(WireSession::launched)
     }
 
+    fn abandon_launch(&mut self) -> BoxFuture<'_, Option<StopOutcome>> {
+        Box::pin(async {
+            let wire = self.wire.as_ref()?;
+            if !wire.launched() || self.owned.is_some() {
+                return None;
+            }
+            match timeout(RELEASE_WINDOW, wire.close_app()).await {
+                Ok(Ok(true)) => Some(StopOutcome::StopRequested(Confirmation::Accepted)),
+                _ => None,
+            }
+        })
+    }
+
     fn release(&mut self) -> BoxFuture<'_, ()> {
         Box::pin(async {
             if let Some(wire) = &self.wire {

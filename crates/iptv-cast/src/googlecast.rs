@@ -170,14 +170,29 @@ impl Session {
     /// media item on it is loading or active, returning the display to the
     /// receiver's idle screen. Returns whether a STOP was sent.
     pub(crate) async fn close_idle_app(&self) -> Result<bool> {
-        let status = self.receiver_status().await?;
-        let Some(session_id) = app_session(&status, &self.transport) else {
+        let Some(session_id) = self.app_session().await? else {
             return Ok(false);
         };
         let media = self.media(json!({"type":"GET_STATUS"})).await?;
         if media_entries(&media)?.iter().any(occupied) {
             return Ok(false);
         }
+        self.stop_app(session_id).await
+    }
+    /// Closes the media receiver application this connection uses, whatever
+    /// it is doing. This also abandons a LOAD still in progress, during which
+    /// receivers can leave media status requests unanswered.
+    pub(crate) async fn close_app(&self) -> Result<bool> {
+        match self.app_session().await? {
+            Some(session_id) => self.stop_app(session_id).await,
+            None => Ok(false),
+        }
+    }
+    async fn app_session(&self) -> Result<Option<String>> {
+        let status = self.receiver_status().await?;
+        Ok(app_session(&status, &self.transport))
+    }
+    async fn stop_app(&self, session_id: String) -> Result<bool> {
         self.request(
             RECEIVER,
             ROOT,

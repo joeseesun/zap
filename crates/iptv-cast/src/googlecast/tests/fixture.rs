@@ -41,6 +41,9 @@ pub enum Load {
     Immediate,
     FetchRelay,
     Refuse,
+    /// Accept LOAD but never answer it, and leave media status requests
+    /// unanswered meanwhile, like a receiver that cannot fetch the stream.
+    Hang,
 }
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Event {
@@ -175,11 +178,18 @@ impl ReceiverState {
                 send(&mut socket, ROOT, RECEIVER, &envelope.source, ack).await?;
             }
             let mut response = match envelope.namespace.as_str() {
+                MEDIA if self.load == Load::Hang && self.events().contains(&Event::Load) => {
+                    continue;
+                }
                 MEDIA => self.media(request.clone()).await?,
                 RECEIVER => self.receiver(&request),
                 HEARTBEAT => json!({"type":"PONG"}),
                 _ => return Err(io::ErrorKind::InvalidData.into()),
             };
+            // A hanging LOAD is never answered.
+            if response.is_null() {
+                continue;
+            }
             if let Some(id) = request.get("requestId") {
                 response["requestId"] = id.clone();
             }
@@ -242,6 +252,9 @@ impl ReceiverState {
         match request["type"].as_str() {
             Some("LOAD") => {
                 self.note(Event::Load);
+                if self.load == Load::Hang {
+                    return Ok(Value::Null);
+                }
                 if self.load == Load::Refuse {
                     return Ok(json!({"type":"LOAD_FAILED"}));
                 }
@@ -281,6 +294,10 @@ impl ReceiverState {
             })
         });
         Ok(json!({"type":"MEDIA_STATUS","status":entry.into_iter().collect::<Vec<_>>()}))
+    }
+
+    fn events(&self) -> Vec<Event> {
+        self.events.lock().unwrap().clone()
     }
 
     fn note(&self, event: Event) {

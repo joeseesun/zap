@@ -123,6 +123,7 @@ impl Dispatch {
     }
 }
 
+#[derive(Clone, Copy)]
 enum Action {
     Close,
     Stop,
@@ -304,12 +305,19 @@ async fn run(
             // load has chosen local-only teardown. Otherwise reconcile once.
             snapshot.apply(Observation::playback(Playback::Failed(error)));
             let close = matches!(retire.try_recv(), Ok(Action::Close));
+            let abandoned = if close || !dispatch.sent() {
+                None
+            } else {
+                driver.abandon_launch().await
+            };
             let result = if close {
                 Err(stop_error(ErrorKind::Unavailable, Delivery::NotSent))
+            } else if let Some(outcome) = abandoned {
+                Ok(outcome)
             } else {
                 stop_owned(&mut *driver, &dispatch).await
             };
-            if !close && driver.launched() {
+            if !close && abandoned.is_none() && driver.launched() {
                 release(&mut *driver, &result).await;
             }
             return finish(&mut *driver, &publish, snapshot, result).await;
@@ -388,11 +396,20 @@ async fn finish_action(
     mut snapshot: Snapshot,
     dispatch: &Dispatch,
 ) -> Result<StopOutcome, Error> {
-    let result = match action {
-        Action::Stop | Action::End => stop_owned(driver, dispatch).await,
-        Action::Close => Err(stop_error(ErrorKind::Unavailable, Delivery::NotSent)),
+    // Closing an application this connection launched also cancels a load
+    // the receiver never acknowledged, without waiting on its media status.
+    let abandoned = if matches!(action, Action::End) && dispatch.sent() {
+        driver.abandon_launch().await
+    } else {
+        None
     };
-    if matches!(action, Action::End) && snapshot.link() != Link::Disconnected {
+    let result = match (action, abandoned) {
+        (_, Some(outcome)) => Ok(outcome),
+        (Action::Stop | Action::End, None) => stop_owned(driver, dispatch).await,
+        (Action::Close, None) => Err(stop_error(ErrorKind::Unavailable, Delivery::NotSent)),
+    };
+    if matches!(action, Action::End) && abandoned.is_none() && snapshot.link() != Link::Disconnected
+    {
         release(driver, &result).await;
     }
     if result.as_ref().is_ok_and(|outcome| {

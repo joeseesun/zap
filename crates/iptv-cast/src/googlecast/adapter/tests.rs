@@ -707,6 +707,37 @@ async fn ending_a_session_closes_the_receiver_app_but_stopping_keeps_it() {
 }
 
 #[tokio::test]
+async fn ending_an_unacknowledged_load_closes_the_launched_app_without_waiting_for_status() {
+    use crate::test_support::{Event, Load, Receiver};
+
+    let key_pair = rcgen::generate_simple_self_signed(vec!["localhost".into()]).unwrap();
+    let receiver = Receiver::start(
+        Load::Hang,
+        key_pair.cert.der().to_vec(),
+        key_pair.key_pair.serialize_der(),
+    )
+    .await;
+    let (_cast, connection) = launched_route(&receiver).await;
+    let session = connection.load(Media::live(URL).unwrap()).unwrap();
+    timeout(Duration::from_secs(5), async {
+        while !receiver.events().contains(&Event::Load) {
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+    })
+    .await
+    .unwrap();
+    // The receiver answers neither the LOAD nor media status while it hangs.
+    let outcome = timeout(Duration::from_secs(5), session.end())
+        .await
+        .expect("ending must not wait on unanswered media status");
+    assert_eq!(
+        outcome.unwrap(),
+        StopOutcome::StopRequested(Confirmation::Accepted)
+    );
+    assert_eq!(receiver.events(), [Event::Load, Event::AppStopped]);
+}
+
+#[tokio::test]
 async fn closing_an_unloaded_connection_closes_the_app_it_launched() {
     let receiver = loopback_receiver().await;
     let (_cast, connection) = launched_route(&receiver).await;
