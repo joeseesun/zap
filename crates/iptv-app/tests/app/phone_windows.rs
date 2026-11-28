@@ -8,9 +8,10 @@
 //! upright window, a strip beside it for a tap, and in the preview layout
 //! the video stays full screen under it until the window has room for it
 //! beside the list. The guide keeps its focus and the channel playing, and
-//! the one `tv.player` is never hidden, detached or re-parented. The play
-//! bar keeps Multiview under More on a phone (#279), as the device
-//! observer reports one (`device.rs`).
+//! the one `tv.player` is never hidden, detached or re-parented. On its
+//! side the play bar shows every control it has room for, Multiview
+//! included, and More only when one does not fit; upright it offers no
+//! Multiview (#279), as the device observer reports a phone (`device.rs`).
 //!
 //! Synthetic data only: the personalization playlist (M3U).
 
@@ -198,17 +199,8 @@ fn phone_channel_list_stays_inside_an_upright_window() {
     persistent(app, &lifetime, surface);
 }
 
-/// The bar's controls a phone shows directly: all but Multiview, which
-/// it keeps under More (#279).
-fn phone_bar_controls() -> Vec<&'static str> {
-    BAR_CONTROLS
-        .into_iter()
-        .filter(|id| *id != "play-bar-multiview")
-        .collect()
-}
-
 #[test]
-fn phone_play_bar_keeps_transport_centered_on_its_side() {
+fn phone_play_bar_keeps_transport_centered_on_its_side_where_it_can() {
     fn here() {}
     let Some(home) = crate::isolated::run_with_env(
         std::any::type_name_of_val(&here),
@@ -244,22 +236,33 @@ fn phone_play_bar_keeps_transport_centered_on_its_side() {
             }
             step(app.wait_for("id:play-bar-back"));
             let what = format!("{size:?} at text {text}");
-            let direct = phone_bar_controls();
+            let direct = BAR_CONTROLS;
             let rows: Vec<[f32; 4]> = direct.iter().filter_map(|id| bounds(app, id)).collect();
-            assert_eq!(rows.len(), direct.len(), "the bar's controls: {what}");
+            assert_eq!(rows.len(), direct.len(), "every control in the row: {what}");
             assert!(
-                bounds(app, "play-bar-multiview").is_none(),
-                "Multiview under More: {what}"
-            );
-            assert!(
-                bounds(app, "play-bar-more").is_some(),
-                "More holds Multiview: {what}"
+                bounds(app, "play-bar-more").is_none(),
+                "no More while everything fits: {what}"
             );
             let pause = bounds(app, "play-bar-play-pause").expect("play/pause");
-            assert!(
-                (pause[0] + pause[2] / 2.0 - size.0 / 2.0).abs() <= 0.5,
-                "the transport is centered: {pause:?}, {what}"
-            );
+            let offset = pause[0] + pause[2] / 2.0 - size.0 / 2.0;
+            if offset.abs() > 0.5 {
+                // A side too wide for half the row moves the transport
+                // toward the other only as far as it needs: its buttons
+                // are packed, no room spared between them.
+                let mut heavy: Vec<[f32; 4]> = rows
+                    .iter()
+                    .copied()
+                    .filter(|b| (b[0] > pause[0]) == (offset < 0.0))
+                    .collect();
+                heavy.sort_by(|a, b| a[0].total_cmp(&b[0]));
+                assert!(
+                    heavy
+                        .windows(2)
+                        .all(|pair| pair[1][0] - (pair[0][0] + pair[0][2]) <= 6.5),
+                    "the transport is centered or its heavier side packed: \
+                     {pause:?}, {heavy:?}, {what}"
+                );
+            }
             let top = rows.iter().map(|b| b[1]).fold(f32::MAX, f32::min);
             for b in &rows {
                 assert!(
@@ -305,16 +308,16 @@ fn phone_play_bar_keeps_transport_centered_on_its_side() {
             persistent(app, &lifetime, surface);
         }
     }
-    // All twelve buttons (eleven controls and More, which holds Multiview) fit
-    // at this width only by using spare space on the left.
-    present(app, (612.0, 280.0), 1.0);
-    let direct: Vec<_> = phone_bar_controls()
+    // All thirteen controls (Cast too) fit at this width only by using
+    // spare space on the left.
+    present(app, (660.0, 280.0), 1.0);
+    let direct: Vec<_> = BAR_CONTROLS
         .into_iter()
-        .chain(["play-bar-more"])
+        .chain(["play-bar-cast"])
         .map(|id| bounds(app, id).expect(id))
         .collect();
-    assert!(bounds(app, "play-bar-multiview").is_none());
-    assert!(direct.iter().all(|b| b[0] >= 0.0 && b[0] + b[2] <= 612.5));
+    assert!(bounds(app, "play-bar-more").is_none());
+    assert!(direct.iter().all(|b| b[0] >= 0.0 && b[0] + b[2] <= 660.5));
     let mut ordered = direct.clone();
     ordered.sort_by(|a, b| a[0].total_cmp(&b[0]));
     assert!(
@@ -324,32 +327,41 @@ fn phone_play_bar_keeps_transport_centered_on_its_side() {
         "adjacent targets do not intersect: {direct:?}"
     );
 
-    // A narrower landscape player keeps PiP visible as other actions move to More.
+    // A narrower landscape player keeps Ch±, Guide and Favorite as the
+    // ways to watch, Display and Record move to More.
     present(app, (370.0, 260.0), 1.0);
-    let favorite = bounds(app, "play-bar-favorite").expect("favorite remains direct");
-    let pip = bounds(app, "play-bar-pip").expect("PiP remains direct");
+    let guide = bounds(app, "play-bar-guide").expect("Guide remains direct");
+    let prev_ch = bounds(app, "play-bar-previous-channel").expect("Ch− remains direct");
+    let next_ch = bounds(app, "play-bar-next-channel").expect("Ch+ remains direct");
+    let favorite = bounds(app, "play-bar-favorite").expect("Favorite remains direct");
     let more = bounds(app, "play-bar-more").expect("overflow remains direct");
-    assert!(favorite[0] + favorite[2] <= pip[0] && pip[0] + pip[2] <= more[0]);
-    assert!(bounds(app, "play-bar-multiview").is_none());
-    assert!(bounds(app, "play-bar-record").is_none());
+    assert!(
+        guide[0] + guide[2] <= prev_ch[0]
+            && next_ch[0] + next_ch[2] <= favorite[0]
+            && favorite[0] + favorite[2] <= more[0]
+    );
+    for id in ["play-bar-pip", "play-bar-multiview", "play-bar-record"] {
+        assert!(bounds(app, id).is_none(), "{id} under More");
+    }
     step(app.press("id:play-bar-more"));
     step(app.wait_for("id:chooser-items >> text:Multiview"));
     step(app.wait_for("id:chooser-items >> text:Display"));
-    assert!(bounds(app, "play-bar-pip").is_none());
+    step(app.wait_for("id:chooser-items >> text:Picture in picture"));
+    // The short window gives the chooser its rows: the bar steps aside.
+    assert!(bounds(app, "play-bar-favorite").is_none());
     step(app.press("label:Close the chooser"));
-    step(app.wait_for("id:play-bar-pip"));
+    step(app.wait_for("id:play-bar-favorite"));
 
-    // More keeps the current list open across both resizes. Display moves
-    // back into the bar when it fits, while Multiview stays under More.
+    // More keeps the current list open across a resize, and closes once the
+    // row has room for everything it held.
     step(app.press("id:play-bar-more"));
     present(app, (371.0, 260.0), 1.0);
     step(app.wait_for("id:chooser-items >> text:Display"));
-    present(app, (612.0, 280.0), 1.0);
-    step(app.wait_for_gone("id:chooser-items >> text:Display", WAIT));
-    step(app.wait_for("id:chooser-items >> text:Multiview"));
-    step(app.back());
+    present(app, (660.0, 280.0), 1.0);
+    // The short window shows the bar again only once the chooser closed.
     step(app.wait_for("id:play-bar-picture"));
-    assert!(bounds(app, "play-bar-more").is_some());
+    step(app.wait_for("id:play-bar-multiview"));
+    assert!(bounds(app, "play-bar-more").is_none());
 
     // Upright, a phone offers no Multiview: More no longer lists it, and
     // Previous/Next channel overflow together as a pair (never split).

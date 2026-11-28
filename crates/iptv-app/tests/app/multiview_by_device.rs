@@ -2,8 +2,9 @@
 //! Android's device observer simulated (`device.rs`): a tablet offers two
 //! tiles in an expanded window, and a session collapses to the tile being
 //! heard when its window goes to split screen, which plays on in the same
-//! player with no stream opened; a phone keeps Multiview under More, on
-//! its side only and not at the account's limit; a TV at the account's
+//! player with no stream opened; a phone offers Multiview in the play bar
+//! (under More when the row is short) on its side only and not at the
+//! account's limit; a TV at the account's
 //! limit shows it disabled and says why.
 //!
 //! Synthetic data only: the generated desktop fixture of
@@ -60,6 +61,12 @@ fn more_lists_multiview(app: &mut Headless) -> bool {
     step(app.back());
     app.settle();
     listed
+}
+
+/// Whether the bar offers Multiview, in its row or under More.
+fn offers_multiview(app: &mut Headless) -> bool {
+    bar(app);
+    app.screen().count(BAR_MULTIVIEW).unwrap() > 0 || more_lists_multiview(app)
 }
 
 /// The shown source's account reports the streams it allows at once, as
@@ -147,35 +154,33 @@ fn a_tablet_collapses_multiview_to_the_heard_tile_in_split_screen() {
 }
 
 #[test]
-fn a_phone_offers_multiview_under_more_on_its_side_only() {
+fn a_phone_offers_multiview_on_its_side_only() {
     fn here() {}
     let Some(mut fixture) = fixture(std::any::type_name_of_val(&here)) else {
         return;
     };
     let app = &mut fixture.app;
     report(app, "phone", false, false);
-    // A large phone on its side: under More only, however much room the
-    // bar has.
+    // A large phone on its side: in the row, which has room for it.
     resize(app, (915.0, 412.0));
     full_screen(app);
     bar(app);
-    assert_eq!(app.screen().count(BAR_MULTIVIEW).unwrap(), 0);
-    assert!(more_lists_multiview(app), "on its side, under More");
+    step(app.wait_for(BAR_MULTIVIEW));
+    assert!(!more_lists_multiview(app), "not under More as well");
 
     // At the account's connection limit it is left out.
     account_streams(app, Some(1));
     app.settle();
-    assert!(!more_lists_multiview(app), "at the account's limit");
+    assert!(!offers_multiview(app), "at the account's limit");
     account_streams(app, Some(2));
     app.settle();
-    assert!(more_lists_multiview(app), "with a stream to spare");
+    assert!(offers_multiview(app), "with a stream to spare");
 
     // Upright, it is left out.
     resize(app, (412.0, 915.0));
     bar(app);
     step(app.wait_for(MORE));
-    assert!(!more_lists_multiview(app), "upright");
-    assert_eq!(app.screen().count(BAR_MULTIVIEW).unwrap(), 0);
+    assert!(!offers_multiview(app), "upright");
 }
 
 /// The real host's limits event, emitted when the default network changes.
@@ -229,27 +234,20 @@ fn a_phone_metered_network_hides_multiview_and_collapses_the_session() {
     resize(app, (915.0, 412.0));
     full_screen(app);
     metered(app, false);
-    assert!(more_lists_multiview(app));
+    assert!(offers_multiview(app));
 
-    // A network change while More is open removes its multiview action.
-    bar(app);
-    step(app.press(MORE));
-    step(app.wait_for(MORE_MULTIVIEW));
+    // A metered network takes multiview out of the bar (an open More
+    // list follows too: `an_open_more_list_updates_after_a_network_change`).
     metered(app, true);
-    assert!(!app.screen().matches(MORE_MULTIVIEW).unwrap());
-    if app.screen().matches("id:chooser-items").unwrap() {
-        step(app.back());
-    }
-    assert!(!more_lists_multiview(app));
+    assert!(!offers_multiview(app));
     step(app.press_key("m"));
     assert!(!app.screen().matches("text:/^Multiview$/").unwrap());
     step(app.press_key("m"));
 
     metered(app, false);
     bar(app);
-    step(app.press(MORE));
-    step(app.wait_for(MORE_MULTIVIEW));
-    step(app.press(MORE_MULTIVIEW));
+    step(app.wait_for(BAR_MULTIVIEW));
+    step(app.press(BAR_MULTIVIEW));
     let row = format!("{PICKER} >> text:/  {}$/", channel(5));
     step(app.wait_for(&row));
     step(app.press(&row));
@@ -267,10 +265,10 @@ fn a_phone_metered_network_hides_multiview_and_collapses_the_session() {
     assert!(app.screen().layout_nodes().iter().all(|n| n.id != second));
     assert_eq!(iptv_app::player_opens(0), opens);
     assert!(app.screen().layout_nodes().iter().any(|n| n.id == main));
-    assert!(!more_lists_multiview(app));
+    assert!(!offers_multiview(app));
 
     metered(app, false);
-    assert!(more_lists_multiview(app));
+    assert!(offers_multiview(app));
     assert_eq!(app.screen().count(TILE).unwrap(), 0, "no automatic reopen");
 }
 

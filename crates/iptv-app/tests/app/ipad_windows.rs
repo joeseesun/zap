@@ -467,7 +467,10 @@ fn ipad_full_screen_and_details_keep_progress_and_episode_in_every_window() {
                 );
             }
             let pause = bounds(&app, "play-bar-play-pause", &what);
-            if size.0 >= PORTRAIT.0 {
+            // Upright, the headless desktop build's volume slider (an iPad
+            // has none) leaves the sound and picture side no room to spare.
+            let slider = app.screen().matches("id:play-bar-volume").unwrap();
+            if size.0 > PORTRAIT.0 || (size.0 == PORTRAIT.0 && !slider) {
                 assert!(
                     (pause[0] + pause[2] / 2.0 - size.0 / 2.0).abs() <= 0.5,
                     "the transport is centered with spare space: {pause:?}, {what}"

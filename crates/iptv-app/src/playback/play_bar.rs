@@ -6,10 +6,13 @@
 //! same bar with OK or Menu and traverses its controls with the D-pad.
 //!
 //! Above the controls: a single compact line with the channel, program title,
-//! stream quality and (on wider screens) what is on next. Sound and guide
-//! navigation sit left of transport. Favorite, picture in picture, multiview
-//! and display sit to its right. More holds the available actions that do not
-//! fit, plus Record now on Android handhelds and multiview on Android phones.
+//! stream quality and (on wider screens) what is on next. The controls sit
+//! by function, the same on every device
+//! (`iptv_presentation::play_bar::layout`): sound and picture at the
+//! leading edge, Channels and Guide beside the transport, Favorite, details
+//! and Record after it, and the ways to watch at the trailing edge. Every
+//! offered control shows when the row has room; otherwise More holds those
+//! the device's input ranks lowest (Record now first on Android handhelds).
 //! Live playback omits the timeline row; catch-up and on-demand playback show
 //! the interactive timeline below the controls.
 //! The bar acts on the full-screen player (surface 0). While multiview's grid is open it
@@ -31,6 +34,7 @@ use iptv_presentation::capabilities::RecordNow;
 use iptv_presentation::channel_list::ListMode;
 use iptv_presentation::menu::Origin;
 use iptv_presentation::panels::QuickAction;
+use iptv_presentation::play_bar::layout::{self as order, Arrangement as Layout, Input, Measures};
 use iptv_presentation::play_bar::{Control, PlayBar};
 use nsh_core::platform::Idiom;
 use nsh_core::prelude::*;
@@ -338,10 +342,11 @@ const BAR_BOTTOM_MARGIN: f32 = 10.0;
 const PANEL_PADDING: f32 = 10.0;
 const PANEL_PAD_Y: f32 = 6.0;
 const PANEL_GAP: f32 = 3.0;
-/// The gap between the bar's groups.
+/// The least gap between the bar's groups.
 const GROUP_GAP: f32 = 6.0;
-/// The gap between the transport's buttons.
-const TRANSPORT_GAP: f32 = 2.0;
+/// The gap between a group's buttons.
+const BUTTON_GAP: f32 = 2.0;
+const VOLUME_WIDTH: f32 = 96.0;
 
 fn group_gap() -> f32 {
     if window().width.0 < 360.0 {
@@ -351,58 +356,22 @@ fn group_gap() -> f32 {
     }
 }
 
-const LEFT: &[Control] = &[
-    Control::Mute,
-    Control::Volume,
-    Control::Listen,
-    Control::Tracks,
-    Control::Channels,
-    Control::Guide,
-];
-const CENTER: &[Control] = &[
-    Control::PreviousChannel,
-    Control::Rewind,
-    Control::PlayPause,
-    Control::Forward,
-    Control::NextChannel,
-];
-const RIGHT: &[Control] = &[
-    Control::Favorite,
-    Control::Cast,
-    Control::Pip,
-    Control::Multiview,
-    Control::Picture,
-    Control::Record,
-    Control::Details,
-    Control::Fullscreen,
-    Control::More,
-];
-const VOLUME_WIDTH: f32 = 96.0;
-const BUTTON_GAP: f32 = 2.0;
-
-#[derive(PartialEq, Clone)]
-struct Layout {
-    row: Vec<Control>,
-    more: Vec<Control>,
+fn measures() -> Measures {
+    Measures {
+        button: target(),
+        volume: VOLUME_WIDTH,
+        button_gap: BUTTON_GAP,
+        group_gap: group_gap(),
+    }
 }
 
-fn group_width(group: &[Control], row: &[Control], size: f32) -> f32 {
-    let gap = if group == CENTER {
-        TRANSPORT_GAP
-    } else {
-        BUTTON_GAP
-    };
-    let mut width = 0.0;
-    for control in group.iter().filter(|c| row.contains(c)) {
-        if width > 0.0 {
-            width += gap;
-        }
-        width += match control {
-            Control::Volume => VOLUME_WIDTH,
-            _ => size,
-        };
+/// How the viewer works the bar, which decides what it keeps longest.
+fn input() -> Input {
+    match idiom() {
+        Idiom::Tv => Input::Dpad,
+        Idiom::Desktop => Input::Pointer,
+        _ => Input::Touch,
     }
-    width
 }
 
 fn layout(ui: Ui) -> Layout {
@@ -418,110 +387,34 @@ pub(crate) fn overflow(ui: Ui, width: f32) -> Vec<Control> {
     layout_for_width(ui, width).more
 }
 
+/// The controls offered now, arranged by function in the bar's width
+/// (`iptv_presentation::play_bar::layout`): all of them when they fit.
 fn layout_for_width(ui: Ui, width: f32) -> Layout {
     use Control::*;
-    let size = target();
     let available = width - 2.0 * (bar_margin() + PANEL_PADDING);
-    // Record now's place follows the device (`capabilities::record_now`):
-    // in the row, under More only, or nowhere.
-    let record = crate::wiring::capabilities::record_now();
-    let eligible = |c: &Control| match c {
-        Pip => crate::playback::pip::supported(ui.playback) && enabled(ui, Pip),
-        Record => enabled(ui, Record),
-        More => false,
-        _ => shown(ui, *c),
-    };
-    let phone = phone_form();
-    let under_more = |c: &Control| match c {
-        Record => record != RecordNow::Direct,
-        Cast | Multiview => phone,
-        _ => false,
-    };
-    let candidates: Vec<_> = LEFT
+    let offered: Vec<_> = order::GROUPS
         .iter()
-        .chain(CENTER)
-        .chain(RIGHT)
-        .copied()
-        .filter(eligible)
+        .flat_map(|group| group.iter().copied())
+        .filter(|c| match c {
+            Pip => crate::playback::pip::supported(ui.playback) && enabled(ui, Pip),
+            Record => enabled(ui, Record),
+            More => false,
+            _ => shown(ui, *c),
+        })
         .collect();
-    let mut row: Vec<_> = candidates
-        .iter()
-        .copied()
-        .filter(|c| !under_more(c))
-        .collect();
-    let mut more: Vec<_> = candidates.iter().copied().filter(under_more).collect();
-    let needed = |row: &[Control]| {
-        group_width(LEFT, row, size)
-            + group_width(CENTER, row, size)
-            + group_width(RIGHT, row, size)
-            + 2.0 * group_gap()
-    };
-    // What belongs under More alone still needs the button.
-    if !more.is_empty() {
-        row.push(More);
+    // Where Record now is secondary (`capabilities::record_now`), it is
+    // the first to go under More.
+    let mut priority = input().priority().to_vec();
+    if crate::wiring::capabilities::record_now() == RecordNow::Secondary {
+        priority.retain(|c| *c != Record);
+        priority.push(Record);
     }
-    if needed(&row) > available {
-        row.clear();
-        more.clear();
-        row.push(More);
-        // Keep transport direct where it fits, including at widths below
-        // the full replay transport. A wide slider can yield to a later icon.
-        for control in [
-            PlayPause,
-            Cast,
-            Rewind,
-            Forward,
-            Favorite,
-            Guide,
-            Pip,
-            Mute,
-            PreviousChannel,
-            NextChannel,
-            Multiview,
-            Listen,
-            Record,
-            Channels,
-            Tracks,
-            Volume,
-            Details,
-            Picture,
-            Fullscreen,
-        ] {
-            // Keep PreviousChannel and NextChannel paired: either both flank
-            // PlayPause or both overflow together into More.
-            if control == NextChannel {
-                continue;
-            }
-            if control == PreviousChannel {
-                if candidates.contains(&PreviousChannel)
-                    && candidates.contains(&NextChannel)
-                    && !under_more(&PreviousChannel)
-                    && !under_more(&NextChannel)
-                {
-                    row.extend([PreviousChannel, NextChannel]);
-                    if needed(&row) > available {
-                        row.truncate(row.len() - 2);
-                    }
-                }
-                continue;
-            }
-            if candidates.contains(&control) && !under_more(&control) {
-                row.push(control);
-                if needed(&row) > available {
-                    row.pop();
-                }
-            }
-        }
-        more.extend(candidates.iter().filter(|c| !row.contains(c)).copied());
-        row = LEFT
-            .iter()
-            .chain(CENTER)
-            .chain(RIGHT)
-            .copied()
-            .filter(|c| row.contains(c))
-            .collect();
+    // Casting, Cast controls the session: it stays with Play/pause.
+    if ui.cast.remote.get() {
+        priority.retain(|c| *c != Cast);
+        priority.insert(1, Cast);
     }
-    Layout { row, more }
+    order::arrange(&offered, &priority, measures(), available)
 }
 
 /// The bar, made again when the screen turns from a phone's into a
@@ -593,9 +486,17 @@ fn bar_now(ui: Ui) -> impl IntoElement {
                         .flex_row()
                         .items_center()
                         .gap(move || px(group_gap()))
-                        .child(group(ui, controls, LEFT))
-                        .child(group(ui, controls, CENTER))
-                        .child(group(ui, controls, RIGHT)),
+                        .child(side(
+                            controls,
+                            (order::ADJUST, group(ui, controls, order::ADJUST)),
+                            (order::BROWSE, group(ui, controls, order::BROWSE)),
+                        ))
+                        .child(group(ui, controls, order::TRANSPORT))
+                        .child(side(
+                            controls,
+                            (order::PROGRAM, group(ui, controls, order::PROGRAM)),
+                            (order::VIEW, group(ui, controls, order::VIEW)),
+                        )),
                 )
                 .child(when(
                     move || show_timeline(ui.playback),
@@ -763,11 +664,6 @@ fn tracks(ui: Ui) -> Option<Track> {
         .into_iter()
         .find(|k| ui.playback.player.main().tracks.with(|t| t.has_choice(*k)))
 }
-/// The device is a phone (its form factor, not its window's size).
-fn phone_form() -> bool {
-    crate::wiring::device::host().form_factor == iptv_core::capabilities::FormFactor::Phone
-}
-
 /// A control drawn disabled that still takes the focus and a press, to
 /// say why it cannot act: multiview on a TV at the account's limit
 /// (#279). Every other control the bar cannot use is left out.
@@ -1047,32 +943,52 @@ pub(crate) fn seek_timeline(ui: Ui, forward: bool) {
     }
 }
 
-fn group(ui: Ui, controls: Memo<Layout>, candidates: &'static [Control]) -> View {
-    let group = view().flex_row().items_center();
-    let group = if candidates == CENTER {
-        group.flex_shrink_0().gap(px(TRANSPORT_GAP))
-    } else {
-        let side = group
-            .flex_1()
-            .min_w(move || px(controls.with(|l| group_width(candidates, &l.row, target()))))
-            .gap(px(BUTTON_GAP));
-        if candidates == RIGHT {
-            side.justify_end()
-        } else {
-            side
-        }
+/// One side of the transport: `outer` at the bar's edge, `inner` beside
+/// the transport, and the room to spare between them.
+fn side(
+    controls: Memo<Layout>,
+    (outer, outer_view): (&'static [Control], View),
+    (inner, inner_view): (&'static [Control], View),
+) -> View {
+    let both = move || {
+        controls.with(|l| {
+            [outer, inner]
+                .iter()
+                .all(|group| group.iter().any(|c| l.row.contains(c)))
+        })
     };
-    group.children(candidates.iter().copied().map(move |c| {
-        when(
-            move || controls.with(|l| l.row.contains(&c)),
-            move || {
-                if c == Control::Volume {
-                    return volume(ui);
-                }
-                button(ui, c, target())
-            },
+    view()
+        .flex_row()
+        .items_center()
+        .flex_1()
+        .min_w(move || px(controls.with(|l| measures().side(outer, inner, &l.row))))
+        .child(outer_view)
+        .child(
+            view()
+                .flex_1()
+                .min_w(move || px(if both() { group_gap() } else { 0.0 })),
         )
-    }))
+        .child(inner_view)
+}
+
+/// A group's buttons, side by side.
+fn group(ui: Ui, controls: Memo<Layout>, candidates: &'static [Control]) -> View {
+    view()
+        .flex_row()
+        .items_center()
+        .flex_shrink_0()
+        .gap(px(BUTTON_GAP))
+        .children(candidates.iter().copied().map(move |c| {
+            when(
+                move || controls.with(|l| l.row.contains(&c)),
+                move || {
+                    if c == Control::Volume {
+                        return volume(ui);
+                    }
+                    button(ui, c, target())
+                },
+            )
+        }))
 }
 
 /// The center action reopens a completed on-demand title from the beginning.
