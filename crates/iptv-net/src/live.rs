@@ -29,12 +29,37 @@ const CHUNK: usize = 188 * 348;
 const BUFFER: usize = 4 * 1024 * 1024;
 const CLIENTS: usize = 12;
 const PRE_ROLL: usize = 512 * 1024;
+/// A player's live HLS starts this many segments before the newest, like
+/// FFmpeg's own HLS reader, so one late segment does not interrupt it.
+const LIVE_START_BACK: usize = 2;
+/// A player connection waiting this long for new media gets a null TS packet,
+/// so neither the local relay nor the player mistakes a provider's late
+/// segment for a dead connection. The ingest owns stall detection.
+const KEEPALIVE: Duration = if cfg!(test) {
+    Duration::from_millis(200)
+} else {
+    Duration::from_secs(5)
+};
+/// The relay's and the player's read timeout: a wait at least this long is
+/// one the keepalive saved from a reconnect, so the diagnostic log shows it.
+const LONG_WAIT: Duration = KEEPALIVE.saturating_mul(3);
+/// MPEG-TS stuffing (PID 0x1FFF), which every demuxer discards.
+const NULL_PACKET: [u8; 188] = {
+    let mut packet = [0xff; 188];
+    packet[0] = 0x47;
+    packet[1] = 0x1f;
+    packet[2] = 0xff;
+    packet[3] = 0x10;
+    packet
+};
 
 #[derive(Default)]
 struct Buffer {
     chunks: VecDeque<(u64, Arc<[u8]>)>,
     next: u64,
     bytes: usize,
+    /// Every byte accepted from the provider, for the diagnostic log.
+    received: u64,
     ended: Option<Failure>,
     readers: BTreeMap<u64, u64>,
     reader_id: u64,
@@ -135,10 +160,9 @@ impl LiveInput {
         getrandom::fill(&mut random).map_err(|_| Failure::Network)?;
         let token: String = random.iter().map(|b| format!("{b:02x}")).collect();
         let path = format!("/{token}/live.ts");
-        let url = format!(
-            "http://{}{path}",
-            listener.local_addr().map_err(|_| Failure::Network)?
-        );
+        let local = listener.local_addr().map_err(|_| Failure::Network)?;
+        let port = local.port();
+        let url = format!("http://{local}{path}");
         let shared = Arc::new(Shared {
             buffer: Mutex::default(),
             changed: Notify::new(),
@@ -156,6 +180,7 @@ impl LiveInput {
             validated: Some(validated),
             pending: Vec::new(),
             first,
+            partial: false,
         };
         tokio::spawn(async move {
             let mut state = CaptureState::default();
@@ -165,12 +190,27 @@ impl LiveInput {
                     std::future::pending::<()>().await;
                 }
             };
-            let outcome = tokio::select! {
+            let started = Instant::now();
+            let (outcome, why) = tokio::select! {
                 biased;
-                _ = ending.canceled() => Err(Failure::Network),
-                _ = canceled_preparation => Err(Failure::Network),
-                result = recording::receive(&client, &relay, &mut sink, &mut state) => result,
+                _ = ending.canceled() => (Err(Failure::Network), "its last owner let go"),
+                _ = canceled_preparation => (Err(Failure::Network), "it was canceled while opening"),
+                result = receive_with_retries(&client, &relay, &mut sink, &mut state, port) => {
+                    let why = match result {
+                        Ok(()) => "the provider ended the stream",
+                        Err(Failure::Network) => "the provider stream failed",
+                        Err(Failure::Unsupported) => "the stream is not MPEG-TS",
+                        Err(Failure::Gap) => "the provider skipped segments",
+                        Err(Failure::Limit | Failure::Storage) => "it reached a limit",
+                    };
+                    (result, why)
+                }
             };
+            log::info!(
+                "iptv live input {port}: ended after {:.1} s and {} KiB: {why}",
+                started.elapsed().as_secs_f64(),
+                sink.shared.lock().received / 1024,
+            );
             let failure = outcome.err().unwrap_or(Failure::Network);
             relay.shutdown().await;
             if let Some(ready) = sink.ready.take() {
@@ -190,7 +230,7 @@ impl LiveInput {
                 server_cancel.cancel();
                 return;
             };
-            serve_connections(|| listener.accept(), path, server_shared).await;
+            serve_connections(|| listener.accept(), path, server_shared, port).await;
         });
         let owner = Self(Arc::new(Owner {
             url,
@@ -260,6 +300,50 @@ impl LiveInput {
     }
 }
 
+/// How long a live HLS input keeps retrying failed provider requests after
+/// its last media, while its players play what they hold.
+const RETRY_WINDOW: Duration = Duration::from_secs(30);
+const RETRY_DELAY: Duration = Duration::from_secs(1);
+
+/// Reads the provider, retrying a live HLS read whose request failed after
+/// its first segment passed its checks: it resumes at the segment it needed next, so its players
+/// only see the delay. A direct TS stream cannot resume at the same byte,
+/// so it ends as before and its players reopen it.
+async fn receive_with_retries(
+    client: &reqwest::Client,
+    relay: &PlaybackRelay,
+    sink: &mut Fanout,
+    state: &mut CaptureState,
+    port: u16,
+) -> Result<(), Failure> {
+    let mut received = 0;
+    let mut quiet_since = Instant::now();
+    loop {
+        let result = recording::receive(client, relay, sink, state).await;
+        let now = sink.shared.lock().received;
+        if now > received {
+            received = now;
+            quiet_since = Instant::now();
+        }
+        let retry = result == Err(Failure::Network)
+            // A first segment that fails ends the input, so its strikes can
+            // send the stream to the provider's own transport.
+            && sink.validated.is_none()
+            && state.resumes_hls()
+            && quiet_since.elapsed() < RETRY_WINDOW;
+        if !retry {
+            return result;
+        }
+        if std::mem::take(&mut sink.partial) {
+            // Its whole packets already went out; never send them twice.
+            sink.pending.clear();
+            state.skip_segment();
+        }
+        log::info!("iptv live input {port}: a provider request failed; retrying");
+        tokio::time::sleep(RETRY_DELAY).await;
+    }
+}
+
 /// A first segment's validation result, and when it was decided.
 type Checked = Option<(Result<(), Failure>, Instant)>;
 
@@ -302,6 +386,8 @@ struct Fanout {
     validated: Option<watch::Sender<Checked>>,
     pending: Vec<u8>,
     first: Arc<AtomicBool>,
+    /// Packets of an HLS segment that has not finished arriving were sent.
+    partial: bool,
 }
 impl Sink for Fanout {
     fn accepts_master_playlist(&self) -> bool {
@@ -310,12 +396,17 @@ impl Sink for Fanout {
     fn buffers_segments(&self) -> bool {
         false
     }
+    fn live_start_back(&self) -> usize {
+        LIVE_START_BACK
+    }
     fn segment_complete(&mut self) {
+        self.partial = false;
         if let Some(validated) = self.validated.take() {
             let _ = validated.send(Some((Ok(()), Instant::now())));
         }
     }
     async fn write(&mut self, bytes: &[u8]) -> Result<(), Failure> {
+        self.partial = true;
         self.pending.extend_from_slice(bytes);
         let whole = self.pending.len() / 188 * 188;
         if !self.pending[..whole]
@@ -362,6 +453,7 @@ impl Sink for Fanout {
             let sequence = buffer.next;
             buffer.next = buffer.next.checked_add(1).ok_or(Failure::Limit)?;
             buffer.bytes += chunk.len();
+            buffer.received += chunk.len() as u64;
             buffer.chunks.push_back((sequence, Arc::from(chunk)));
             while buffer.bytes > BUFFER {
                 let (_, removed) = buffer.chunks.pop_front().expect("nonempty buffer");
@@ -476,7 +568,7 @@ impl LiveReader {
     }
 }
 
-async fn serve_connections<F, A>(mut accept: F, path: String, shared: Weak<Shared>)
+async fn serve_connections<F, A>(mut accept: F, path: String, shared: Weak<Shared>, port: u16)
 where
     F: FnMut() -> A,
     A: std::future::Future<Output = io::Result<(tokio::net::TcpStream, std::net::SocketAddr)>>,
@@ -490,7 +582,7 @@ where
                     Ok((socket, _)) => {
                         let shared = shared.clone();
                         let path = path.clone();
-                        clients.spawn(async move { let _ = serve(socket, &path, shared).await; });
+                        clients.spawn(async move { let _ = serve(socket, &path, shared, port).await; });
                     }
                     // Resource pressure must not retire a still-owned capability
                     // or its clients. Back off rather than spin on accept errors.
@@ -505,6 +597,7 @@ async fn serve(
     mut socket: tokio::net::TcpStream,
     path: &str,
     shared: Weak<Shared>,
+    port: u16,
 ) -> io::Result<()> {
     let mut request = Vec::new();
     tokio::time::timeout(Duration::from_secs(1), async {
@@ -561,15 +654,53 @@ async fn serve(
     let Some(mut bytes) = first else {
         return Ok(());
     };
-    loop {
-        tokio::time::timeout(Duration::from_secs(15), socket.write_all(&bytes))
-            .await
-            .map_err(io::Error::other)??;
-        bytes = reader
-            .next()
-            .await
-            .map_err(|_| io::Error::other("Input ended or lagged"))?;
-    }
+    let started = Instant::now();
+    let mut sent = 0u64;
+    let why = 'serve: loop {
+        match tokio::time::timeout(Duration::from_secs(15), socket.write_all(&bytes)).await {
+            Err(_) => break "the player stopped reading for 15 s",
+            Ok(Err(_)) => break "the player closed its connection",
+            Ok(Ok(())) => sent += bytes.len() as u64,
+        }
+        let waiting = Instant::now();
+        bytes = loop {
+            // `next` keeps no state across a cancelled wait.
+            match tokio::time::timeout(KEEPALIVE, reader.next()).await {
+                Ok(Ok(bytes)) => break bytes,
+                Ok(Err(Failure::Gap)) => break 'serve "the player fell behind the live buffer",
+                Ok(Err(_)) => break 'serve "the input ended",
+                Err(_) => {
+                    let keepalive = socket.write_all(&NULL_PACKET);
+                    match tokio::time::timeout(Duration::from_secs(15), keepalive).await {
+                        Err(_) => break 'serve "the player stopped reading for 15 s",
+                        Ok(Err(_)) => break 'serve "the player closed its connection",
+                        Ok(Ok(())) => {}
+                    }
+                }
+            }
+        };
+        let waited = waiting.elapsed();
+        if waited >= KEEPALIVE {
+            // A wait this long ended the player's connection before the
+            // keepalive existed; shorter ones are routine between segments.
+            let level = if waited >= LONG_WAIT {
+                log::Level::Info
+            } else {
+                log::Level::Debug
+            };
+            log::log!(
+                level,
+                "iptv live input {port}: new media arrived after {:.1} s; the player stayed connected",
+                waited.as_secs_f64(),
+            );
+        }
+    };
+    log::info!(
+        "iptv live input {port}: a player connection ended after {:.1} s and {} KiB: {why}",
+        started.elapsed().as_secs_f64(),
+        sent / 1024,
+    );
+    Err(io::Error::other(why))
 }
 
 /// The input has ended: a transient refusal (a player reconnects, which

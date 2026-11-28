@@ -46,6 +46,8 @@ pub mod playback;
 pub mod recording;
 pub mod recording_file;
 mod redirect;
+#[cfg(test)]
+mod test_log;
 mod tls;
 
 pub use body::NetBody;

@@ -210,6 +210,7 @@ async fn bounded_lag_is_explicit_and_does_not_block_other_readers() {
         validated: None,
         pending: vec![],
         first: Arc::new(AtomicBool::new(false)),
+        partial: false,
     };
     for _ in 0..(BUFFER / CHUNK + 2) {
         sink.write(&packet(1).repeat(CHUNK / 188)).await.unwrap();
@@ -236,6 +237,7 @@ async fn a_stalled_first_capture_does_not_block_playback_and_reports_a_gap() {
         validated: None,
         pending: vec![],
         first: Arc::new(AtomicBool::new(false)),
+        partial: false,
     };
     for sequence in 0..(BUFFER / CHUNK + 2) {
         let chunk = packet(sequence as u8).repeat(CHUNK / 188);
@@ -263,6 +265,7 @@ async fn all_stalled_consumers_bound_read_ahead_until_one_advances() {
         validated: None,
         pending: vec![],
         first: Arc::new(AtomicBool::new(false)),
+        partial: false,
     };
     let chunk = packet(1).repeat(CHUNK / 188);
     for _ in 0..(BUFFER / 2).div_ceil(CHUNK) {
@@ -298,6 +301,7 @@ async fn producer_waits_for_a_consumer_and_capture_continues_while_playback_is_p
         validated: None,
         pending: vec![],
         first: Arc::new(AtomicBool::new(false)),
+        partial: false,
     };
     let producer =
         tokio::spawn(async move { sink.write(&packet(1).repeat(BUFFER / 188 * 3)).await });
@@ -496,7 +500,12 @@ async fn a_transient_accept_error_backs_off_and_keeps_the_capability_serving() {
         buffer: Mutex::default(),
         changed: Notify::new(),
     });
-    let serving = serve_connections(accept, "/generated/live.ts".into(), Arc::downgrade(&shared));
+    let serving = serve_connections(
+        accept,
+        "/generated/live.ts".into(),
+        Arc::downgrade(&shared),
+        0,
+    );
     tokio::pin!(serving);
     for _ in 0..2 {
         let state =
@@ -924,4 +933,332 @@ async fn an_ended_input_refuses_new_connections_rather_than_sending_nothing() {
     }
     drop(input);
     server.abort();
+}
+
+/// Opens a player connection on `port`'s input, lets `end` stop it after its
+/// first chunk, and returns the line the input logged for it.
+async fn player_connection_end(port: u16, end: impl FnOnce(&mut Buffer)) -> String {
+    crate::test_log::install();
+    let shared = Arc::new(Shared {
+        buffer: Mutex::default(),
+        changed: Notify::new(),
+    });
+    let listener = tokio::net::TcpListener::bind((Ipv4Addr::LOCALHOST, 0))
+        .await
+        .unwrap();
+    let address = listener.local_addr().unwrap();
+    let weak = Arc::downgrade(&shared);
+    let server = tokio::spawn(async move {
+        let (socket, _) = listener.accept().await.unwrap();
+        let _ = serve(socket, "/generated/live.ts", weak, port).await;
+    });
+    let mut client = tokio::net::TcpStream::connect(address).await.unwrap();
+    client
+        .write_all(b"GET /generated/live.ts HTTP/1.1\r\nHost: localhost\r\n\r\n")
+        .await
+        .unwrap();
+    // The player's reader exists once its request is read: offer one chunk.
+    while shared.lock().readers.is_empty() {
+        tokio::time::sleep(Duration::from_millis(5)).await;
+    }
+    {
+        let mut buffer = shared.lock();
+        buffer
+            .chunks
+            .push_back((0, Arc::from(packet(1).as_slice())));
+        buffer.next = 1;
+    }
+    shared.changed.notify_waiters();
+    let head = b"HTTP/1.1 200 OK\r\nContent-Type: video/mp2t\r\nCache-Control: no-store\r\nConnection: close\r\n\r\n";
+    let mut first = vec![0; head.len() + 188];
+    client.read_exact(&mut first).await.unwrap();
+    while shared.lock().readers.values().all(|cursor| *cursor == 0) {
+        tokio::time::sleep(Duration::from_millis(5)).await;
+    }
+    end(&mut shared.lock());
+    shared.changed.notify_waiters();
+    tokio::time::timeout(Duration::from_secs(5), server)
+        .await
+        .unwrap()
+        .unwrap();
+    let prefix = format!("iptv live input {port}: a player connection ended after ");
+    crate::test_log::find(log::Level::Info, &prefix).expect("the ended connection is logged")
+}
+
+#[tokio::test]
+async fn the_log_says_why_a_player_connection_ended() {
+    let lagged = player_connection_end(4101, |buffer| {
+        // The live window moved past the player's next chunk.
+        buffer.chunks.clear();
+        buffer
+            .chunks
+            .push_back((3, Arc::from(packet(1).as_slice())));
+        buffer.next = 4;
+    })
+    .await;
+    assert!(
+        lagged.ends_with("and 0 KiB: the player fell behind the live buffer"),
+        "{lagged}"
+    );
+    let ended = player_connection_end(4102, |buffer| buffer.ended = Some(Failure::Network)).await;
+    assert!(ended.ends_with("and 0 KiB: the input ended"), "{ended}");
+}
+
+#[tokio::test]
+async fn a_waiting_player_gets_null_packets_and_keeps_its_connection() {
+    crate::test_log::install();
+    let shared = Arc::new(Shared {
+        buffer: Mutex::default(),
+        changed: Notify::new(),
+    });
+    let listener = tokio::net::TcpListener::bind((Ipv4Addr::LOCALHOST, 0))
+        .await
+        .unwrap();
+    let address = listener.local_addr().unwrap();
+    let weak = Arc::downgrade(&shared);
+    let server = tokio::spawn(async move {
+        let (socket, _) = listener.accept().await.unwrap();
+        let _ = serve(socket, "/generated/live.ts", weak, 4103).await;
+    });
+    let mut client = tokio::net::TcpStream::connect(address).await.unwrap();
+    client
+        .write_all(b"GET /generated/live.ts HTTP/1.1\r\nHost: localhost\r\n\r\n")
+        .await
+        .unwrap();
+    while shared.lock().readers.is_empty() {
+        tokio::time::sleep(Duration::from_millis(5)).await;
+    }
+    let offer = |sequence: u64, value: u8| {
+        let mut buffer = shared.lock();
+        buffer
+            .chunks
+            .push_back((sequence, Arc::from(packet(value).as_slice())));
+        buffer.next = sequence + 1;
+        drop(buffer);
+        shared.changed.notify_waiters();
+    };
+    offer(0, 1);
+    let head = b"HTTP/1.1 200 OK\r\nContent-Type: video/mp2t\r\nCache-Control: no-store\r\nConnection: close\r\n\r\n";
+    let mut first = vec![0; head.len() + 188];
+    client.read_exact(&mut first).await.unwrap();
+    assert_eq!(&first[head.len()..], packet(1).as_slice());
+    // No media for longer than the keepalive: stuffing, never a closed connection.
+    let mut stuffing = [0; 188];
+    tokio::time::timeout(KEEPALIVE * 3, client.read_exact(&mut stuffing))
+        .await
+        .expect("a null packet while the input waits")
+        .unwrap();
+    assert_eq!(stuffing, NULL_PACKET);
+    assert_eq!(&stuffing[1..3], &[0x1f, 0xff], "PID 0x1FFF");
+    // A wait as long as the old read timeouts is logged; the stuffing it
+    // needed stays in the socket for the reads below.
+    tokio::time::sleep(LONG_WAIT).await;
+    // Media resumes on the same connection, after any further stuffing.
+    offer(1, 2);
+    let mut next = [0; 188];
+    loop {
+        client.read_exact(&mut next).await.unwrap();
+        if next != NULL_PACKET {
+            break;
+        }
+    }
+    assert_eq!(next.as_slice(), packet(2).as_slice());
+    assert!(
+        crate::test_log::find(
+            log::Level::Info,
+            "iptv live input 4103: new media arrived after "
+        )
+        .is_some()
+    );
+    shared.lock().ended = Some(Failure::Network);
+    shared.changed.notify_waiters();
+    tokio::time::timeout(Duration::from_secs(5), server)
+        .await
+        .unwrap()
+        .unwrap();
+}
+
+#[tokio::test]
+async fn live_hls_viewing_starts_behind_the_newest_segment_and_reloads_by_the_rfc() {
+    let listener = tokio::net::TcpListener::bind((Ipv4Addr::LOCALHOST, 0))
+        .await
+        .unwrap();
+    let url = format!("http://{}/live.m3u8", listener.local_addr().unwrap());
+    let requests: Arc<Mutex<Vec<(String, tokio::time::Instant)>>> = Arc::default();
+    let seen = requests.clone();
+    let server = tokio::spawn(async move {
+        loop {
+            let (mut socket, _) = listener.accept().await.unwrap();
+            let seen = seen.clone();
+            tokio::spawn(async move {
+                let mut head = Vec::new();
+                while !head.ends_with(b"\r\n\r\n") {
+                    head.push(socket.read_u8().await?);
+                }
+                let request = String::from_utf8(head).unwrap();
+                let path = request.split_whitespace().nth(1).unwrap().to_owned();
+                seen.lock()
+                    .unwrap()
+                    .push((path.clone(), tokio::time::Instant::now()));
+                // Five 2-second segments that never advance: the first load
+                // brings new segments, every reload brings nothing new.
+                let body = if path == "/live.m3u8" {
+                    (0..5)
+                        .fold(
+                            String::from(
+                                "#EXTM3U\n#EXT-X-TARGETDURATION:2\n#EXT-X-MEDIA-SEQUENCE:0\n",
+                            ),
+                            |list, n| list + &format!("#EXTINF:2,\ns{n}.ts\n"),
+                        )
+                        .into_bytes()
+                } else {
+                    packet(7).repeat(8)
+                };
+                socket
+                    .write_all(
+                        format!(
+                            "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+                            body.len()
+                        )
+                        .as_bytes(),
+                    )
+                    .await?;
+                socket.write_all(&body).await?;
+                Ok::<(), io::Error>(())
+            });
+        }
+    });
+    let input = LiveInput::start(&url, &[], policy()).await.unwrap();
+    let mut reader = input.subscribe();
+    let drain = tokio::spawn(async move { while reader.next().await.is_ok() {} });
+    // The third load comes about three seconds in: one target, then half.
+    tokio::time::timeout(Duration::from_secs(8), async {
+        while requests
+            .lock()
+            .unwrap()
+            .iter()
+            .filter(|(path, _)| path == "/live.m3u8")
+            .count()
+            < 3
+        {
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    })
+    .await
+    .expect("three playlist loads");
+    let requests = requests.lock().unwrap().clone();
+    let segments: Vec<&str> = requests
+        .iter()
+        .filter(|(path, _)| path != "/live.m3u8")
+        .map(|(path, _)| path.as_str())
+        .collect();
+    assert_eq!(
+        segments,
+        ["/s2.ts", "/s3.ts", "/s4.ts"],
+        "two behind the newest"
+    );
+    let loads: Vec<tokio::time::Instant> = requests
+        .iter()
+        .filter(|(path, _)| path == "/live.m3u8")
+        .map(|(_, at)| *at)
+        .collect();
+    // After a load with new segments, one target duration; after one with
+    // nothing new, half of one; both from when the previous load began.
+    let advanced = loads[1] - loads[0];
+    let unchanged = loads[2] - loads[1];
+    assert!(advanced >= Duration::from_millis(1900), "{advanced:?}");
+    assert!(advanced < Duration::from_millis(2600), "{advanced:?}");
+    assert!(unchanged >= Duration::from_millis(900), "{unchanged:?}");
+    assert!(unchanged < Duration::from_millis(1600), "{unchanged:?}");
+    drain.abort();
+    server.abort();
+    input.shutdown().await;
+}
+
+#[tokio::test]
+async fn a_failed_hls_request_is_retried_at_the_segment_it_needed() {
+    crate::test_log::install();
+    let listener = tokio::net::TcpListener::bind((Ipv4Addr::LOCALHOST, 0))
+        .await
+        .unwrap();
+    let url = format!("http://{}/live.m3u8", listener.local_addr().unwrap());
+    let requests: Arc<Mutex<Vec<String>>> = Arc::default();
+    let seen = requests.clone();
+    let server = tokio::spawn(async move {
+        loop {
+            let (mut socket, _) = listener.accept().await.unwrap();
+            let seen = seen.clone();
+            tokio::spawn(async move {
+                let mut head = Vec::new();
+                while !head.ends_with(b"\r\n\r\n") {
+                    head.push(socket.read_u8().await?);
+                }
+                let request = String::from_utf8(head).unwrap();
+                let path = request.split_whitespace().nth(1).unwrap().to_owned();
+                let first_s3 = {
+                    let mut seen = seen.lock().unwrap();
+                    seen.push(path.clone());
+                    path == "/s3.ts" && seen.iter().filter(|p| *p == "/s3.ts").count() == 1
+                };
+                let (status, body) = if path == "/live.m3u8" {
+                    let list = (0..5).fold(
+                        String::from("#EXTM3U\n#EXT-X-TARGETDURATION:1\n#EXT-X-MEDIA-SEQUENCE:0\n"),
+                        |list, n| list + &format!("#EXTINF:1,\ns{n}.ts\n"),
+                    );
+                    ("200 OK", list.into_bytes())
+                } else if first_s3 {
+                    // The provider fails one segment request once.
+                    ("500 Internal Server Error", Vec::new())
+                } else {
+                    let n: u8 = path[2..3].parse().unwrap();
+                    ("200 OK", packet(n).repeat(8))
+                };
+                socket
+                    .write_all(
+                        format!(
+                            "HTTP/1.1 {status}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+                            body.len()
+                        )
+                        .as_bytes(),
+                    )
+                    .await?;
+                socket.write_all(&body).await?;
+                Ok::<(), io::Error>(())
+            });
+        }
+    });
+    let input = LiveInput::start(&url, &[], policy()).await.unwrap();
+    let mut reader = input.subscribe();
+    let mut values = Vec::new();
+    tokio::time::timeout(Duration::from_secs(8), async {
+        while !values.contains(&4) {
+            let bytes = reader.next().await.expect("the input keeps running");
+            for packet in bytes.chunks(188) {
+                if values.last() != Some(&packet[4]) {
+                    values.push(packet[4]);
+                }
+            }
+        }
+    })
+    .await
+    .expect("the segments after the failure arrive");
+    // Whatever the reader joined in time for, s3 arrives once, after the retry.
+    assert_eq!(values.iter().filter(|v| **v == 3).count(), 1, "{values:?}");
+    assert!(input.is_running());
+    let requests = requests.lock().unwrap().clone();
+    let segments: Vec<&str> = requests
+        .iter()
+        .map(String::as_str)
+        .filter(|p| *p != "/live.m3u8")
+        .collect();
+    assert_eq!(segments, ["/s2.ts", "/s3.ts", "/s3.ts", "/s4.ts"]);
+    assert!(
+        crate::test_log::find(
+            log::Level::Info,
+            "iptv stream: a provider request got HTTP "
+        )
+        .is_some()
+    );
+    server.abort();
+    input.shutdown().await;
 }

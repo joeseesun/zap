@@ -1430,6 +1430,11 @@ async fn fetch(session: &Session, prepared: &Prepared) -> Option<reqwest::Respon
             Some(response)
         }
         Err(failure) => {
+            log::info!(
+                "iptv relay {}: a provider request failed: {:?}",
+                relay_port(session),
+                failure.kind
+            );
             if let Ok(mut error) = session.error.lock() {
                 *error = Some(failure.kind);
             }
@@ -1483,11 +1488,87 @@ async fn stream_response(
     if head_only {
         return socket.shutdown().await;
     }
-    send_bytes(session, socket, first).await?;
-    while let Some(chunk) = response.chunk().await.map_err(io::Error::other)? {
-        send_bytes(session, socket, &chunk).await?;
+    let started = Instant::now();
+    let status = response.status().as_u16();
+    let mut sent = 0u64;
+    let outcome = async {
+        send_bytes(session, socket, first)
+            .await
+            .map_err(Ended::Player)?;
+        sent += first.len() as u64;
+        loop {
+            match response.chunk().await {
+                Ok(Some(chunk)) => {
+                    send_bytes(session, socket, &chunk)
+                        .await
+                        .map_err(Ended::Player)?;
+                    sent += chunk.len() as u64;
+                }
+                Ok(None) => return Ok(()),
+                Err(error) => return Err(Ended::Provider(error)),
+            }
+        }
     }
-    socket.shutdown().await
+    .await;
+    log_response_end(session, status, length, started.elapsed(), sent, &outcome);
+    match outcome {
+        Ok(()) => socket.shutdown().await,
+        Err(Ended::Player(error)) => Err(error),
+        Err(Ended::Provider(error)) => Err(io::Error::other(error)),
+    }
+}
+
+/// Why a relayed response stopped before its provider finished it.
+enum Ended {
+    /// Writing to the player failed or timed out.
+    Player(io::Error),
+    /// Reading the provider's body failed.
+    Provider(reqwest::Error),
+}
+
+/// A relayed response that ran this long is a live stream rather than a
+/// segment or playlist, and its end interrupts playback.
+const LIVE_RESPONSE: Duration = Duration::from_secs(10);
+
+/// Records why a relayed response ended. Short, complete responses (HLS
+/// segments, playlists) log at debug; live streams and failures at info, so
+/// the diagnostic log shows what interrupted playback. Never logs addresses.
+fn log_response_end(
+    session: &Session,
+    status: u16,
+    length: Option<u64>,
+    elapsed: Duration,
+    sent: u64,
+    outcome: &Result<(), Ended>,
+) {
+    let why = match outcome {
+        Ok(()) if length.is_some() => "the provider finished its stated length",
+        Ok(()) => "the provider ended the response",
+        Err(Ended::Provider(error)) if error.is_timeout() => "the provider sent nothing for 15 s",
+        Err(Ended::Provider(_)) => "the provider connection failed",
+        Err(Ended::Player(error)) if error.kind() == io::ErrorKind::TimedOut => {
+            "the player stopped reading for 15 s"
+        }
+        Err(Ended::Player(_)) => "the player closed its connection",
+    };
+    let level = if outcome.is_ok() && elapsed < LIVE_RESPONSE && (200..300).contains(&status) {
+        log::Level::Debug
+    } else {
+        log::Level::Info
+    };
+    log::log!(
+        level,
+        "iptv relay {}: response {status} ended after {:.1} s and {} KiB: {why}",
+        relay_port(session),
+        elapsed.as_secs_f64(),
+        sent / 1024,
+    );
+}
+
+/// The relay's local port: tells relays apart in a log without naming the
+/// provider or the capability.
+fn relay_port(session: &Session) -> &str {
+    session.proxy.rsplit(':').next().unwrap_or_default()
 }
 
 async fn sniff(
@@ -2157,6 +2238,104 @@ mod tests {
                 .is_err()
         );
         relay.shutdown().await;
+    }
+
+    /// The relay's diagnostic line for its next ended response on `relay`.
+    async fn response_end(relay: &PlaybackRelay, level: log::Level) -> String {
+        let port = relay
+            .url()
+            .split('/')
+            .nth(2)
+            .unwrap()
+            .rsplit(':')
+            .next()
+            .unwrap();
+        let prefix = format!("iptv relay {port}: response 200 ended after ");
+        tokio::time::timeout(Duration::from_secs(5), async {
+            loop {
+                if let Some(line) = crate::test_log::find(level, &prefix) {
+                    return line;
+                }
+                tokio::time::sleep(Duration::from_millis(10)).await;
+            }
+        })
+        .await
+        .expect("the relay logged the ended response")
+    }
+
+    #[tokio::test]
+    async fn the_log_says_why_a_relayed_stream_ended() {
+        crate::test_log::install();
+        let _ = rustls::crypto::ring::default_provider().install_default();
+        let policy = || PlaybackPolicy {
+            public_only: false,
+            ..Default::default()
+        };
+        // MPEG-TS: sync byte, a media PID, then stuffing.
+        let packets: Vec<u8> = (0..64)
+            .flat_map(|_| [[0x47u8, 0x01, 0x00, 0x10].as_slice(), &[0xff; 184]].concat())
+            .collect();
+        let head = b"HTTP/1.1 200 OK\r\nContent-Type: video/mp2t\r\nConnection: close\r\n\r\n";
+
+        // The player hangs up while the provider is still sending.
+        let upstream = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let origin = upstream.local_addr().unwrap();
+        let relay =
+            PlaybackRelay::start_with_policy(&format!("http://{origin}/live.ts"), &[], policy())
+                .unwrap();
+        let local = Url::parse(relay.url())
+            .unwrap()
+            .socket_addrs(|| None)
+            .unwrap()[0];
+        let mut player = TcpStream::connect(local).await.unwrap();
+        let request = format!("GET {} HTTP/1.1\r\n\r\n", relay.url());
+        player.write_all(request.as_bytes()).await.unwrap();
+        let (mut provider, _) = upstream_request(&upstream).await;
+        provider.write_all(head).await.unwrap();
+        provider.write_all(&packets).await.unwrap();
+        let mut start = [0u8; 64];
+        player.read_exact(&mut start).await.unwrap();
+        drop(player);
+        let more = packets.clone();
+        let sending = tokio::spawn(async move {
+            while provider.write_all(&more).await.is_ok() {
+                tokio::time::sleep(Duration::from_millis(5)).await;
+            }
+        });
+        let line = response_end(&relay, log::Level::Info).await;
+        assert!(
+            line.ends_with(": the player closed its connection"),
+            "{line}"
+        );
+        sending.abort();
+
+        // A short response the provider completes is routine: debug only.
+        let upstream = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let origin = upstream.local_addr().unwrap();
+        let relay =
+            PlaybackRelay::start_with_policy(&format!("http://{origin}/live.ts"), &[], policy())
+                .unwrap();
+        let local = Url::parse(relay.url())
+            .unwrap()
+            .socket_addrs(|| None)
+            .unwrap()[0];
+        let request = format!("GET {} HTTP/1.1\r\n\r\n", relay.url());
+        let reply = tokio::spawn(async move {
+            let mut player = TcpStream::connect(local).await.unwrap();
+            player.write_all(request.as_bytes()).await.unwrap();
+            let mut reply = Vec::new();
+            player.read_to_end(&mut reply).await.unwrap();
+        });
+        let (mut provider, _) = upstream_request(&upstream).await;
+        provider.write_all(head).await.unwrap();
+        provider.write_all(&packets).await.unwrap();
+        drop(provider);
+        reply.await.unwrap();
+        let line = response_end(&relay, log::Level::Debug).await;
+        assert!(
+            line.ends_with("and 11 KiB: the provider ended the response"),
+            "{line}"
+        );
     }
 
     async fn raw_local_request(method: &'static str, target: String) -> String {

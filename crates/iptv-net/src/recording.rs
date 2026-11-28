@@ -15,6 +15,20 @@ const STALL_TOLERANCE: Duration = Duration::from_secs(30);
 pub struct CaptureState {
     next_hls_sequence: Option<u64>,
     continuing_hls: bool,
+    /// The playlist said it is complete (`#EXT-X-ENDLIST`): nothing follows.
+    hls_ended: bool,
+}
+impl CaptureState {
+    /// A live HLS read that knows its next segment, so another read resumes
+    /// exactly there instead of at a new live edge.
+    pub(crate) fn resumes_hls(&self) -> bool {
+        self.continuing_hls && self.next_hls_sequence.is_some() && !self.hls_ended
+    }
+    /// Resume after the segment that was cut short, rather than sending its
+    /// beginning a second time.
+    pub(crate) fn skip_segment(&mut self) {
+        self.next_hls_sequence = self.next_hls_sequence.and_then(|next| next.checked_add(1));
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -200,6 +214,13 @@ pub(crate) trait Sink {
     fn buffers_segments(&self) -> bool {
         true
     }
+    /// How many segments before a live playlist's newest one a fresh read
+    /// starts. A recording starts at the newest, so it begins "now"; a player
+    /// starts further back, so a late segment drains its buffer instead of
+    /// interrupting the picture.
+    fn live_start_back(&self) -> usize {
+        0
+    }
     /// A whole HLS segment (or a TS stream's first packets) passed its checks.
     fn segment_complete(&mut self) {}
     fn write(&mut self, bytes: &[u8]) -> impl Future<Output = Result<(), Failure>> + Send;
@@ -264,13 +285,27 @@ async fn get(
     if !relay.owns_url(url) {
         return Err(Failure::Unsupported);
     }
-    client
-        .get(url)
-        .send()
-        .await
-        .map_err(|_| Failure::Network)?
-        .error_for_status()
-        .map_err(|_| Failure::Network)
+    let response = client.get(url).send().await.map_err(|error| {
+        let why = if error.is_timeout() {
+            "timed out"
+        } else if error.is_connect() {
+            "could not connect"
+        } else {
+            "failed"
+        };
+        log::info!("iptv stream: a provider request {why}");
+        Failure::Network
+    })?;
+    let status = response.status();
+    if !status.is_success() {
+        // The relay answers 502 when it could not reach the provider; it logs why.
+        log::info!(
+            "iptv stream: a provider request got HTTP {}",
+            status.as_u16()
+        );
+        return Err(Failure::Network);
+    }
+    Ok(response)
 }
 struct Writer {
     file: std::fs::File,
@@ -291,7 +326,10 @@ impl Writer {
 struct Playlist {
     variant: Option<String>,
     segments: Vec<(u64, String)>,
+    /// The wait before reloading a playlist that brought nothing new.
     wait: Duration,
+    /// The wait before reloading one that brought new segments.
+    advanced_wait: Duration,
     target_duration: Duration,
     ended: bool,
 }
@@ -311,6 +349,7 @@ fn playlist(bytes: &[u8]) -> Result<Playlist, Failure> {
         variant: None,
         segments: vec![],
         wait: Duration::from_secs(2),
+        advanced_wait: Duration::from_secs(2),
         target_duration: Duration::ZERO,
         ended: false,
     };
@@ -325,7 +364,11 @@ fn playlist(bytes: &[u8]) -> Result<Playlist, Failure> {
             if secs == 0 || p.target_duration.checked_add(STALL_TOLERANCE).is_none() {
                 return Err(Failure::Unsupported);
             }
+            // RFC 8216 §6.3.4: wait one target duration after a playlist
+            // changed, half of one after it did not, both measured from when
+            // the previous load began.
             p.wait = Duration::from_secs((secs / 2).clamp(1, 10));
+            p.advanced_wait = Duration::from_secs(secs.clamp(1, 20));
         } else if let Some(attributes) = line.strip_prefix("#EXT-X-MEDIA:") {
             if !crate::playback::in_band_closed_captions(attributes) {
                 return Err(Failure::Unsupported);
@@ -374,13 +417,14 @@ async fn manifest(
 async fn reload(
     playlist: &Playlist,
     last_progress: tokio::time::Instant,
+    wait: Duration,
     fetch: impl Future<Output = Result<Vec<u8>, Failure>>,
 ) -> Result<Vec<u8>, Failure> {
     let deadline = last_progress
         .checked_add(playlist.stall_allowance())
         .ok_or(Failure::Unsupported)?;
     tokio::time::timeout_at(deadline, async {
-        tokio::time::sleep(playlist.wait).await;
+        tokio::time::sleep(wait).await;
         fetch.await
     })
     .await
@@ -458,14 +502,18 @@ async fn hls(
         bytes = manifest(client, relay, &url).await?;
     }
     let mut last_progress = tokio::time::Instant::now();
+    // When the playlist in `bytes` began loading (its first load just ended).
+    let mut loaded_at = tokio::time::Instant::now();
     loop {
         let p = playlist(&bytes)?;
+        let mut advanced = false;
         if p.variant.is_some() || p.segments.is_empty() {
             return Err(Failure::Unsupported);
         }
         // Start near the live edge, rather than silently recording the entire rewind window.
         let first = if state.next_hls_sequence.is_none() && !state.continuing_hls && !p.ended {
-            p.segments.last().unwrap().0
+            let back = writer.live_start_back().min(p.segments.len() - 1);
+            p.segments[p.segments.len() - 1 - back].0
         } else {
             p.segments[0].0
         };
@@ -512,6 +560,7 @@ async fn hls(
                 stream_segment(response, writer).await?;
             }
             writer.segment_complete();
+            advanced = true;
             last_progress = tokio::time::Instant::now();
             state.next_hls_sequence = sequence.checked_add(1);
             if state.next_hls_sequence.is_none() {
@@ -519,9 +568,13 @@ async fn hls(
             }
         }
         if p.ended {
+            state.hls_ended = true;
             return Err(Failure::Network);
         }
-        bytes = reload(&p, last_progress, manifest(client, relay, &url)).await?;
+        let wait = if advanced { p.advanced_wait } else { p.wait };
+        let wait = (loaded_at + wait).saturating_duration_since(tokio::time::Instant::now());
+        loaded_at = tokio::time::Instant::now() + wait;
+        bytes = reload(&p, last_progress, wait, manifest(client, relay, &url)).await?;
     }
 }
 
@@ -578,6 +631,21 @@ mod tests {
         }
     }
 
+    #[test]
+    fn reloads_wait_a_target_after_new_segments_and_half_after_none() {
+        let ten = playlist(b"#EXTM3U\n#EXT-X-TARGETDURATION:10\na.ts\n").unwrap();
+        assert_eq!(ten.advanced_wait, Duration::from_secs(10));
+        assert_eq!(ten.wait, Duration::from_secs(5));
+        let long = playlist(b"#EXTM3U\n#EXT-X-TARGETDURATION:60\na.ts\n").unwrap();
+        assert_eq!(long.advanced_wait, Duration::from_secs(20));
+        assert_eq!(long.wait, Duration::from_secs(10));
+        let short = playlist(b"#EXTM3U\n#EXT-X-TARGETDURATION:1\na.ts\n").unwrap();
+        assert_eq!(
+            (short.advanced_wait, short.wait),
+            (Duration::from_secs(1), Duration::from_secs(1))
+        );
+    }
+
     #[tokio::test(start_paused = true)]
     async fn long_segments_survive_old_timeout_but_unchanged_manifests_are_bounded() {
         let p = playlist(b"#EXTM3U\n#EXT-X-TARGETDURATION:60\na.ts\n").unwrap();
@@ -587,7 +655,7 @@ mod tests {
         // media progress and must not reset the overall deadline.
         for _ in 0..7 {
             assert_eq!(
-                reload(&p, progress, async { Ok(b"unchanged".to_vec()) })
+                reload(&p, progress, p.wait, async { Ok(b"unchanged".to_vec()) })
                     .await
                     .unwrap(),
                 b"unchanged"
@@ -595,7 +663,7 @@ mod tests {
         }
         assert_eq!(progress.elapsed(), Duration::from_secs(70));
         assert_eq!(
-            reload(&p, progress, std::future::pending()).await,
+            reload(&p, progress, p.wait, std::future::pending()).await,
             Err(Failure::Network)
         );
         assert_eq!(progress.elapsed(), Duration::from_secs(90));
@@ -607,7 +675,7 @@ mod tests {
         let progress = tokio::time::Instant::now();
         tokio::time::advance(Duration::from_secs(31)).await;
         assert_eq!(
-            reload(&p, progress, std::future::pending()).await,
+            reload(&p, progress, p.wait, std::future::pending()).await,
             Err(Failure::Network)
         );
         assert_eq!(progress.elapsed(), Duration::from_secs(32));
@@ -615,11 +683,13 @@ mod tests {
         // bounded allowance instead of inheriting the expired deadline.
         let progress = tokio::time::Instant::now();
         assert_eq!(
-            reload(&p, progress, async { Ok(vec![1]) }).await.unwrap(),
+            reload(&p, progress, p.wait, async { Ok(vec![1]) })
+                .await
+                .unwrap(),
             vec![1]
         );
         assert_eq!(
-            reload(&p, progress, std::future::pending()).await,
+            reload(&p, progress, p.wait, std::future::pending()).await,
             Err(Failure::Network)
         );
         assert_eq!(progress.elapsed(), Duration::from_secs(32));
