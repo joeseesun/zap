@@ -214,13 +214,16 @@ impl Sender {
                 generation,
             }
         };
-        if slot.is_some()
-            && let Ok(mut routes) = self.routes.lock()
         {
-            // Routes are bound to the Cast owner that discovered them.
-            *routes = Routes::default();
+            // Routes are bound to the Cast owner that discovered them. Clear
+            // them and advance the generation under the same lock that scans
+            // publish under, so a replaced client's scan cannot repopulate it.
+            let mut routes = self.routes.lock().map_err(|_| Error::Unavailable)?;
+            if slot.is_some() {
+                *routes = Routes::default();
+            }
+            self.generation.store(client.generation, Ordering::Release);
         }
-        self.generation.store(client.generation, Ordering::Release);
         *slot = Some(client.clone());
         Ok(client)
     }
@@ -247,13 +250,13 @@ impl Sender {
                 client
                     .cast
                     .discover_with_progress(DISCOVERY_WINDOW, move |found| {
-                        if generation.load(Ordering::Acquire) != owner {
-                            return;
-                        }
                         let selectable = selectable(airplay, &found);
                         let Ok(mut cache) = routes.lock() else {
                             return;
                         };
+                        if generation.load(Ordering::Acquire) != owner {
+                            return;
+                        }
                         #[cfg(target_os = "android")]
                         if cache.topology.as_ref() != Some(&topology) {
                             *cache = Routes {
@@ -287,6 +290,9 @@ impl Sender {
             return Err(Error::Cancelled);
         }
         let mut route_cache = self.routes.lock().map_err(|_| Error::Unavailable)?;
+        if self.generation.load(Ordering::Acquire) != client.generation {
+            return Err(Error::Cancelled);
+        }
         *route_cache = Routes::default();
         #[cfg(target_os = "android")]
         {

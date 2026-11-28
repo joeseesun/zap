@@ -912,7 +912,8 @@ the playback bar. Receivers appear as they answer the search. Select your
 Chromecast; while Patina connects, the list marks that receiver. **Play here**
 brings playback back to the desktop. Ending a cast, or a cast that cannot
 start, also closes the cast screen on the TV unless other media is playing on
-it. For AirPlay on macOS, Linux and Windows, see
+it. A cast screen that was already open when Patina connected can stay open
+while the TV keeps trying to load a stream it cannot reach. For AirPlay on macOS, Linux and Windows, see
 [sending video](platform-support.md#sending-video).
 
 The receiver fetches the video over an HTTP connection back to Patina. If the

@@ -1184,7 +1184,11 @@ selected identity and stops shortly after it answers. `Session::stop` retires
 only the owned media and keeps the receiver application for a replacement load
 on the same receiver. `Session::end`, used when casting ends or a handoff rolls
 back, also closes the media receiver application once nothing else is loading
-or playing on it, as does closing an unloaded connection that launched it.
+or playing on it, as does closing an unloaded connection that launched it or a
+failed load. When a connection launched the application and its media never
+started, it closes the application directly: a receiver retrying an unreachable
+stream can leave media status unanswered. An attached connection cannot prove
+the application is idle in that state and leaves it open.
 
 Handheld Android registers the shared network sender for Chromecast and AirPlay.
 The Android host holds a Wi-Fi multicast lock during discovery and grants a

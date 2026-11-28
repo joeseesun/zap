@@ -64,7 +64,13 @@ pub struct Receiver {
 
 impl Receiver {
     pub async fn start(load: Load, certificate: Vec<u8>, private_key: Vec<u8>) -> Self {
-        Self::start_inner(load, certificate, private_key, None).await
+        Self::start_inner(load, certificate, private_key, None, false).await
+    }
+
+    /// The media receiver application is already running, as after another
+    /// sender launched it.
+    pub async fn start_running(load: Load, certificate: Vec<u8>, private_key: Vec<u8>) -> Self {
+        Self::start_inner(load, certificate, private_key, None, true).await
     }
 
     pub async fn start_with_rejected_stop(
@@ -72,7 +78,14 @@ impl Receiver {
         private_key: Vec<u8>,
         release: oneshot::Receiver<()>,
     ) -> Self {
-        Self::start_inner(Load::Immediate, certificate, private_key, Some(release)).await
+        Self::start_inner(
+            Load::Immediate,
+            certificate,
+            private_key,
+            Some(release),
+            false,
+        )
+        .await
     }
 
     async fn start_inner(
@@ -80,6 +93,7 @@ impl Receiver {
         certificate: Vec<u8>,
         private_key: Vec<u8>,
         reject_stop: Option<oneshot::Receiver<()>>,
+        running: bool,
     ) -> Self {
         let config = rustls::ServerConfig::builder_with_provider(Arc::new(
             rustls::crypto::ring::default_provider(),
@@ -98,6 +112,7 @@ impl Receiver {
             let socket = TlsAcceptor::from(Arc::new(config)).accept(socket).await?;
             let mut receiver = ReceiverState::new(load, observations);
             receiver.reject_stop = reject_stop;
+            receiver.running = running;
             receiver.serve(socket).await
         });
         Self {

@@ -19,7 +19,9 @@ is below 1.0, a minor release may change behavior.
   a cast when the TV's media receiver isn't running no longer fails after a
   long wait.
 - Stopping a cast, or a cast that fails, closes the cast screen on the TV
-  instead of leaving it showing the cast icon.
+  instead of leaving it showing the cast icon. If the cast screen was already
+  open before Patina connected, it can stay open while the TV is still trying
+  to load a stream it cannot reach.
 - While Patina connects to a TV, the Cast to TV list marks that TV rather than
   This device.
 ### Fixed

@@ -738,6 +738,35 @@ async fn ending_a_launched_cast_that_never_started_closes_the_app_without_waitin
 }
 
 #[tokio::test]
+async fn a_refused_load_on_an_attached_app_closes_the_idle_app_when_ended() {
+    use crate::test_support::{Event, Load, Receiver};
+
+    let key_pair = rcgen::generate_simple_self_signed(vec!["localhost".into()]).unwrap();
+    let receiver = Receiver::start_running(
+        Load::Refuse,
+        key_pair.cert.der().to_vec(),
+        key_pair.key_pair.serialize_der(),
+    )
+    .await;
+    let (_cast, connection) = launched_route(&receiver).await;
+    let session = connection.load(Media::live(URL).unwrap()).unwrap();
+    let mut updates = session.subscribe();
+    timeout(Duration::from_secs(5), async {
+        while !matches!(
+            updates.next().await.unwrap().playback(),
+            Playback::Failed(_)
+        ) {}
+    })
+    .await
+    .unwrap();
+    let _ = timeout(Duration::from_secs(10), session.end())
+        .await
+        .unwrap();
+    // The connection did not launch the application, but nothing remains on it.
+    assert_eq!(receiver.events(), [Event::Load, Event::AppStopped]);
+}
+
+#[tokio::test]
 async fn closing_an_unloaded_connection_closes_the_app_it_launched() {
     let receiver = loopback_receiver().await;
     let (_cast, connection) = launched_route(&receiver).await;

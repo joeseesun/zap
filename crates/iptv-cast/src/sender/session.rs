@@ -317,7 +317,10 @@ async fn run(
             } else {
                 stop_owned(&mut *driver, &dispatch).await
             };
-            if !close && abandoned.is_none() && driver.launched() {
+            // Release the application even when this connection attached to it:
+            // a failed replacement must not leave an idle receiver app behind.
+            // `release` keeps it open while other media is loading or active.
+            if !close && abandoned.is_none() {
                 release(&mut *driver, &result).await;
             }
             return finish(&mut *driver, &publish, snapshot, result).await;
