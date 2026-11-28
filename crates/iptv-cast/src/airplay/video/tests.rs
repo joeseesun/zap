@@ -15,6 +15,8 @@ pub(in crate::airplay) enum ReceiverEnding {
     LoseEventTransport(oneshot::Receiver<()>),
     LoseControlTransport(oneshot::Receiver<()>),
     PlayToEnd(oneshot::Receiver<()>),
+    /// Answer a pause and a resume with their playback states, then end.
+    PauseResumeThenEnd(oneshot::Receiver<()>),
 }
 
 pub(in crate::airplay) async fn serve(
@@ -170,6 +172,33 @@ pub(in crate::airplay) async fn serve(
         }
         ReceiverEnding::EndBeforeLoadReply => {}
         ReceiverEnding::PlayToEnd(gate) => {
+            gate.await.unwrap();
+            send_state(&mut events, item_uuid, "stopped").await;
+        }
+        ReceiverEnding::PauseResumeThenEnd(gate) => {
+            for (rate, state) in [(0.0, "paused"), (1.0, "playing")] {
+                let command = loop {
+                    let request = control.receive().await.unwrap();
+                    if request.request_target == "POST /feedback" {
+                        control.respond(&request, 200, &[]).await;
+                    } else {
+                        break request;
+                    }
+                };
+                assert_eq!(command.request_target, "POST /command");
+                let packet = unpack(&command.body).unwrap();
+                let payload = unpack(
+                    find(find(&packet, "params").unwrap(), "data")
+                        .unwrap()
+                        .as_data()
+                        .unwrap(),
+                )
+                .unwrap();
+                assert_eq!(find(&payload, "type").unwrap().as_string(), Some("setRate"));
+                assert_eq!(find(&payload, "rate").unwrap().as_real(), Some(rate));
+                control.respond(&command, 200, &[]).await;
+                send_state(&mut events, item_uuid, state).await;
+            }
             gate.await.unwrap();
             send_state(&mut events, item_uuid, "stopped").await;
         }

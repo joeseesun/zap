@@ -45,7 +45,8 @@ Patina asks before forgetting the stored pairing.
 
 An AirPlay receiver may accept the request before it starts playing. Patina
 publishes the handoff after it sees owned playback, and controls appear when
-the session reports them available. When a receiver supports only closing the
+the session reports them available. Play and Pause change the receiver's
+playback rate on the session's own connection. When a receiver supports only closing the
 session's transport, Patina reports that remote stop could not be confirmed and
 retires the relay before reopening local playback.
 
