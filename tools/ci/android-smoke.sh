@@ -512,9 +512,11 @@ fi
 step "multiview with a second player"
 if [ "$is_tv" = true ]; then
   # The live play bar starts on Play/pause. On the TV image, which has no
-  # PiP, Favorite and Multiview are the next two actions to its right.
+  # PiP, Multiview is the last control (after Favorite, Details and Record
+  # when offered); focus stops at the row's end, so extra presses stay on it.
   keys KEYCODE_DPAD_CENTER \
-    KEYCODE_DPAD_RIGHT KEYCODE_DPAD_RIGHT KEYCODE_DPAD_CENTER
+    KEYCODE_DPAD_RIGHT KEYCODE_DPAD_RIGHT KEYCODE_DPAD_RIGHT \
+    KEYCODE_DPAD_RIGHT KEYCODE_DPAD_RIGHT KEYCODE_DPAD_RIGHT KEYCODE_DPAD_CENTER
   expect 'iptv play bar: Multiview' 10
 else
   # Tablet remote/keyboard Menu retains the existing advanced strip: Search,
