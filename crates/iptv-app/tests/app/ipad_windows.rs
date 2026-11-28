@@ -483,16 +483,17 @@ fn ipad_full_screen_and_details_keep_progress_and_episode_in_every_window() {
                     .layout_nodes()
                     .into_iter()
                     .filter(|n| {
-                        n.test_id.as_deref().is_some_and(|id| {
-                            id.starts_with("play-bar-")
-                                && !matches!(
-                                    id,
-                                    "play-bar-layer"
-                                        | "play-bar-back"
-                                        | "play-bar-seek"
-                                        | "play-bar-time-line"
-                                )
-                        })
+                        !n.hidden
+                            && n.test_id.as_deref().is_some_and(|id| {
+                                id.starts_with("play-bar-")
+                                    && !matches!(
+                                        id,
+                                        "play-bar-layer"
+                                            | "play-bar-back"
+                                            | "play-bar-seek"
+                                            | "play-bar-time-line"
+                                    )
+                            })
                     })
                     .map(|n| {
                         let r = n.bounds;

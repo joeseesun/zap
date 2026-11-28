@@ -166,7 +166,8 @@ fn android_phones_and_tablets_move_record_now_under_more_first_and_show_the_libr
     // A row with room for every control shows Record too, and no More.
     assert!(shown(&app, "id:play-bar-record"), "in a roomy row");
     assert!(!shown(&app, "id:play-bar-more"));
-    // A narrow window moves Record under More before the others.
+    // A narrow window moves Record under More while Favorite stays (the
+    // order itself: `play_bar::layout::ranking`'s tests).
     present(&mut app, NARROW, 1.0);
     show_bar(&mut app);
     assert!(!shown(&app, "id:play-bar-record"), "not in the row");

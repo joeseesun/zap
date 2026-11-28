@@ -735,17 +735,18 @@ needs at the current text size, not from the device type.
 - **Now:** the play bar places its controls by function, in the same order on
   every device: Mute, Volume, Listen, Display and Tracks at the leading edge;
   Channels and Guide beside the transport (Previous channel, Rewind,
-  Play/pause, Fast-forward, Next channel); Favorite, Program details and Record
-  after it; Multiview, Picture in picture, Cast and Full screen at the trailing
-  edge, then More. Guide is just before the transport and Favorite just
-  after it, on screen and for the remote: on a TV's live bar, whose transport
-  is Play/pause alone, they are one step either side of it. Every control the device offers
-  shows when the row has room, and More then does not. A narrower row keeps
-  what the input uses most: a TV's remote keeps Guide, Favorite and Channels;
-  a desktop keeps sound, full screen and the channel buttons; touch keeps the
-  channel buttons, Guide, Favorite and the ways to watch, and gives up Display
-  and Record first. The channel buttons, and Rewind with Fast-forward, stay
-  together. A phone uses 44-point buttons and 12-point side margins.
+  Play/pause, Fast-forward, Next channel); Favorite, Program details and
+  Record after it; Multiview, Picture in picture, Cast and Full screen at the
+  trailing edge, then More. Guide is just before the transport and Favorite
+  just after it, on screen and for the remote: on a TV's live bar, whose
+  transport is Play/pause alone, they are one step either side of it. Every
+  control the device offers shows when the row has room, and More then does
+  not. A narrower row keeps what the input uses most: a TV's remote keeps
+  Guide, Favorite and Channels; a desktop keeps Mute, full screen and the
+  channel buttons; touch keeps the channel buttons, Guide, Favorite and the
+  ways to watch, and gives up Display and Record first. The channel buttons,
+  and Rewind with Fast-forward, stay together. A phone uses 44-point buttons
+  and 12-point side margins.
   Choosers over the video keep clear of the bar's laid-out height, never exceed
   their room, and their lists scroll. The guide's corner ‹ keeps clear of the
   leading safe area (an iPad window's controls).
