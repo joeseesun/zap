@@ -20,3 +20,9 @@ pub use pip_window::PIP_VIEW;
 mod mpv;
 #[cfg(any(target_os = "linux", target_os = "macos", target_os = "ios", windows))]
 pub use mpv::{compact_main_window, register};
+
+/// The main window turns compact or back: where this adapter draws no
+/// desktop window (Android's picture in picture is its host's system
+/// window, `PipHost.kt`), there is nothing to ask of the window system.
+#[cfg(not(any(target_os = "linux", target_os = "macos", target_os = "ios", windows)))]
+pub fn compact_main_window(_compact: bool) {}
