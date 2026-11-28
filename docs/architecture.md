@@ -682,8 +682,14 @@ capability retired uses the normal playback retry path.
 The ingestor aligns output to complete 188-byte TS packets. Its shared rewind
 buffer is bounded to 4 MiB; one HLS segment uses the existing recorder's 32 MiB
 validation limit. A segment's packets reach consumers as they arrive, so the
-input is ready, and the player opens, with the live edge's first packets rather
-than after its whole segment. The segment's body is always read to its end into
+input is ready, and the player opens, with its first segment's first packets
+rather than after that whole segment. A shared input opened for viewing starts
+two segments before a live playlist's newest one, as FFmpeg's own HLS reader
+does, so the player holds about two segments of media and a late provider
+segment drains that reserve instead of interrupting the picture; a recording
+of its own starts at the newest segment. Playlist reloads follow RFC 8216: one
+target duration after a load that brought new segments, half of one after a
+load that did not, both measured from when the previous load began. The segment's body is always read to its end into
 a queue bounded by that limit, so consumers that pause cannot leave the
 provider's response open until its read timeout. Consequently a segment that
 fails validation partway (lost sync, a torn final packet, over the limit, a
@@ -708,6 +714,17 @@ is paused, and advancing playback continues when a capture stalls. If every
 consumer stalls, ingestion pauses. A consumer behind the retained window receives
 an explicit gap; bytes are never silently skipped. Live provider pacing is preserved. Synthetic
 finite inputs used for native validation are throttled at their upstream server.
+
+A player connection waiting for media receives an MPEG-TS null packet (PID
+0x1FFF) every 5 seconds, so the native relay's and the player's 15-second read
+timeouts never mistake a late provider segment for a dead connection; the
+ingestor's own stall allowance (one target duration plus 30 seconds) decides
+when a provider has stopped. When a provider request fails after a live HLS
+input's first segment passed its checks, the ingestor retries about once a
+second for up to 30 seconds after its last media, resuming at the segment it
+needed next (or after one cut short, whose whole packets were already sent),
+while players play what they hold. A first segment that fails, a playlist
+marked complete, or a direct TS stream still ends the input as before.
 
 A late capture starts at the current cursor, with at most 512 KiB of exact TS
 pre-roll from the most recently received PAT start. That interval is used only

@@ -9,8 +9,16 @@ is below 1.0, a minor release may change behavior.
 
 ### Changed
 
+- A channel opened with **Open in new window** (Linux and macOS) now has its
+  own TV guide. Back, G or **TV guide** shows it instead of closing the
+  window, and a channel picked there or in its channel list plays in that
+  window. Stop leaves the window open on its guide.
 - The Cast to TV list shows each TV as soon as it answers instead of waiting
   for the whole search, and connecting to the chosen TV starts sooner.
+- The play bar groups its buttons by what they do, in the same order on every
+  device, with Guide and Favorite either side of the playback controls. Every
+  button your device offers shows when there is room: on a phone held
+  sideways, Cast, Multiview and Record no longer hide under More.
 
 ### Fixed
 
@@ -24,13 +32,10 @@ is below 1.0, a minor release may change behavior.
   to load a stream it cannot reach.
 - While Patina connects to a TV, the Cast to TV list marks that TV rather than
   This device.
-- The play bar groups its buttons by what they do, in the same order on every
-  device, with Guide and Favorite either side of the playback controls. Every
-  button your device offers shows when there is room: on a phone held
-  sideways, Cast, Multiview and Record no longer hide under More.
-
-### Fixed
-
+- Live channels no longer stutter or show **Reconnecting** every minute or two
+  when a provider delivers the next part of the stream late or a request to it
+  briefly fails. Live playback now starts about two segments behind the
+  provider's newest, so it keeps some picture in reserve.
 - A guide that combines playlists no longer opens partway down the list when a
   later playlist loads before an earlier one. Until you choose a channel, it
   stays at the top.

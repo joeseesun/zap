@@ -71,8 +71,12 @@ impl Ui {
         let live = (self.playback.playback.get() == Playback::Live)
             .then(|| self.playback.playing.get())
             .flatten();
-        let selection =
+        let mut selection =
             ProgramSelection::for_program(&program, now, view.catchup_days(row), channel, live);
+        // A player window plays live only: a past program shows its details.
+        if self.playback.player_surface != 0 && selection == ProgramSelection::Replay {
+            selection = ProgramSelection::Unavailable;
+        }
         match selection {
             ProgramSelection::AlreadyLive if external_player::maybe_open(*self, channel, None) => {}
             ProgramSelection::AlreadyLive => {
@@ -144,6 +148,13 @@ impl Ui {
         }
         if self.playback.player_surface != 0 {
             self.playback.pending_zap.set(None);
+            // A stopped window holds no stream: playing again takes one.
+            if !crate::playback::player_windows::stream_fits(self.playback) {
+                crate::kit::toast::notify(crate::kit::i18n::tr(
+                    "No provider connection available; stop another stream or check Streams at once",
+                ));
+                return;
+            }
             if start_surface(*self, self.playback.player_surface, channel) {
                 // Accepted: the viewer's playback now (`interruption.rs`).
                 crate::playback::interruption::viewer_acted(self.playback);
@@ -270,14 +281,19 @@ pub struct Player {
     /// The app's owner: retry and stall timers outlive the effect or
     /// handler that armed them.
     owner: Owner,
+    /// The main window's full-screen stream, also from a player window
+    /// (whose surface 0 is its own): what counts against the account.
+    primary: Stream,
 }
 
 impl Player {
     pub fn new() -> Self {
+        let streams: [Stream; SURFACES] = std::array::from_fn(|_| Stream::new());
         Self {
             recorded: signal(None),
             vod: signal(None),
-            streams: std::array::from_fn(|_| Stream::new()),
+            primary: streams[0],
+            streams,
             history: signal(ChannelHistory::default()),
             watching: stored(None),
             resume: signal(true),
@@ -301,7 +317,13 @@ impl Player {
             resume: signal(false),
             early: signal(None),
             owner: self.owner,
+            primary: self.primary,
         }
+    }
+
+    /// The main window's full-screen stream, from any window.
+    pub(crate) fn primary(&self) -> Stream {
+        self.primary
     }
 
     /// The full-screen player's (surface 0).
@@ -708,6 +730,11 @@ pub fn stop_surface(ui: Ui, surface: usize) {
     stream.channel.set(None);
     stream.key.set(None);
     close(ui.playback, surface);
+    // A player window's stream ended (Stop, a refused or locked channel):
+    // the window stays, playing nothing.
+    if let Some(id) = crate::playback::player_windows::session_on(ui.playback, surface) {
+        ui.playback.player_windows.update(|w| w.stop(id));
+    }
 }
 
 fn close(ui: crate::PlaybackUi, surface: usize) {

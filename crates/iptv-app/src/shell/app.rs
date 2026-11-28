@@ -184,44 +184,6 @@ fn ready_app(input: Stored<Option<input::InputScope>>) -> impl IntoElement {
     #[cfg(feature = "test-support")]
     guide_window_walkthrough::bind(ui);
 
-    let rows = element_ref();
-    let groups = element_ref();
-    let channel = computed(move || ui.guide.focus.with(|f| f.channel));
-    let group = computed(move || ui.guide.focus.with(|f| f.group));
-    let shown = computed(move || lists::columns_shown(ui.guide));
-    // Keys scroll only when the focus comes within EDGE rows of the
-    // viewport's edge (touch scrolls on its own).
-    const EDGE: usize = 2;
-    effect(move || {
-        let ch = channel.get();
-        if !ui.keys_shown() {
-            return;
-        }
-        let Some((first, last)) = ui.guide.visible_rows.get_untracked() else {
-            return;
-        };
-        if ch < first + EDGE {
-            rows.scroll_to_index(
-                ch.saturating_sub(EDGE) as u32,
-                percentage(0.0),
-                px(0.0),
-                false,
-            );
-        } else if ch + EDGE > last {
-            let len = ui.guide.list.with_untracked(|l| l.len());
-            let target = (ch + EDGE).min(len.saturating_sub(1));
-            rows.scroll_to_index(target as u32, percentage(1.0), px(0.0), false);
-        }
-    });
-    // The groups column shows the selected group when it opens or moves.
-    effect(move || {
-        if shown.get()
-            && let Some(position) = lists::visible_entries(ui.app).position(group.get())
-        {
-            groups.scroll_to_index(position as u32, percentage(0.5), px(0.0), false);
-        }
-    });
-
     view()
         .flex_1()
         .bg(move || {
@@ -258,7 +220,7 @@ fn ready_app(input: Stored<Option<input::InputScope>>) -> impl IntoElement {
                 move || video::layer(ui, s),
             )
         }))
-        .child(ui_layers(ui, groups, rows))
+        .child(ui_layers(ui))
         // The desktops' picture-in-picture window, while it is open.
         .child(pip_window::window(ui))
         .child(player_windows::windows(ui, go_back))
@@ -275,8 +237,7 @@ pub(crate) fn guide_chrome_pointer_events(screens: crate::ScreensUi) -> PointerE
     }
 }
 
-fn ui_layers(ui: Ui, groups: ElementRef, rows: ElementRef) -> View {
-    let fullscreen = move || ui.chrome.mode.get() == ViewMode::Fullscreen;
+fn ui_layers(ui: Ui) -> View {
     let shown = move || pip::ui_shown(ui.playback);
     let gesture = touch_zap::Gesture::new();
     view()
@@ -293,42 +254,7 @@ fn ui_layers(ui: Ui, groups: ElementRef, rows: ElementRef) -> View {
                 PointerEvents::None
             }
         })
-        .child(
-            view()
-                .test_id("guide-ui")
-                .flex_1()
-                .accessibility_elements_hidden(move || {
-                    fullscreen()
-                        || (ui.any_overlay_open() && !organization_view::guide_order_accessible(ui))
-                })
-                .opacity(move || if fullscreen() { 0.0_f32 } else { 1.0 })
-                .pointer_events(move || {
-                    if fullscreen()
-                        || (organization_view::is_open(ui.screens)
-                            && !(organization_view::guide_order_accessible(ui)
-                                && ui.drag_editing()))
-                    {
-                        PointerEvents::None
-                    } else {
-                        PointerEvents::Auto
-                    }
-                })
-                .child(header::header(ui))
-                .child(
-                    view()
-                        .flex_1()
-                        .flex_row()
-                        .child(rail::column(ui))
-                        .child(
-                            when(
-                                move || organization_view::group_column_order_open(ui.screens),
-                                move || view().w(move || px(panels::groups_width(ui.guide))),
-                            )
-                            .otherwise(move || panels::group_column(ui, groups)),
-                        )
-                        .child(grid::guide(ui, rows)),
-                ),
-        )
+        .child(guide_layer(ui))
         .child(
             // Made again when live video turns into a replay or back: only
             // live video has the channel actions (`touch_zap.rs`).
@@ -384,6 +310,84 @@ fn ui_layers(ui: Ui, groups: ElementRef, rows: ElementRef) -> View {
         ))
         .child(toast::layer())
         .child(exit_confirmation::layer(ui))
+}
+
+/// The guide: header with the preview, rail, groups and channel rows. It
+/// is clear where the video shows through (the preview) and hidden in full
+/// screen. Every window's guide is this, over its own player.
+pub(crate) fn guide_layer(ui: Ui) -> View {
+    let rows = element_ref();
+    let groups = element_ref();
+    // The focused channel's row and the selected group stay in view.
+    let channel = computed(move || ui.guide.focus.with(|f| f.channel));
+    let group = computed(move || ui.guide.focus.with(|f| f.group));
+    let shown = computed(move || lists::columns_shown(ui.guide));
+    // Keys scroll only when the focus comes within EDGE rows of the
+    // viewport's edge (touch scrolls on its own).
+    const EDGE: usize = 2;
+    effect(move || {
+        let ch = channel.get();
+        if !ui.keys_shown() {
+            return;
+        }
+        let Some((first, last)) = ui.guide.visible_rows.get_untracked() else {
+            return;
+        };
+        if ch < first + EDGE {
+            rows.scroll_to_index(
+                ch.saturating_sub(EDGE) as u32,
+                percentage(0.0),
+                px(0.0),
+                false,
+            );
+        } else if ch + EDGE > last {
+            let len = ui.guide.list.with_untracked(|l| l.len());
+            let target = (ch + EDGE).min(len.saturating_sub(1));
+            rows.scroll_to_index(target as u32, percentage(1.0), px(0.0), false);
+        }
+    });
+    // The groups column shows the selected group when it opens or moves.
+    effect(move || {
+        if shown.get()
+            && let Some(position) = lists::visible_entries(ui.app).position(group.get())
+        {
+            groups.scroll_to_index(position as u32, percentage(0.5), px(0.0), false);
+        }
+    });
+    let fullscreen = move || ui.chrome.mode.get() == ViewMode::Fullscreen;
+    view()
+        .test_id("guide-ui")
+        .flex_1()
+        .accessibility_elements_hidden(move || {
+            fullscreen()
+                || (ui.any_overlay_open() && !organization_view::guide_order_accessible(ui))
+        })
+        .opacity(move || if fullscreen() { 0.0_f32 } else { 1.0 })
+        .pointer_events(move || {
+            if fullscreen()
+                || (organization_view::is_open(ui.screens)
+                    && !(organization_view::guide_order_accessible(ui) && ui.drag_editing()))
+            {
+                PointerEvents::None
+            } else {
+                PointerEvents::Auto
+            }
+        })
+        .child(header::header(ui))
+        .child(
+            view()
+                .flex_1()
+                .flex_row()
+                .child(rail::column(ui))
+                .child(
+                    when(
+                        move || organization_view::group_column_order_open(ui.screens),
+                        move || view().w(move || px(panels::groups_width(ui.guide))),
+                    )
+                    .otherwise(move || panels::group_column(ui, groups)),
+                )
+                .child(grid::guide(ui, rows)),
+        )
 }
 
 /// Full screen: a tap toggles the play bar (the panels where there is no

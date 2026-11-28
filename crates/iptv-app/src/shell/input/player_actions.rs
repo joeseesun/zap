@@ -31,14 +31,9 @@ pub(super) fn transport(ui: Ui, key: RemoteKey, press: Press, action: Action) ->
 pub(super) fn auxiliary(ui: Ui, action: Action) -> bool {
     if ui.playback.player_surface != 0 {
         match action {
-            // The guide is in the main window; dismissing this player lets
-            // its owner stop the correct surface. Search has no local screen.
-            Action::Stop | Action::ShowGuide => {
-                ui.chrome
-                    .mode
-                    .apply(crate::kit::mode::Action::ReturnToBrowse);
-                return true;
-            }
+            // A player window's guide is its own (Stop and the guide work
+            // as in the main window). Search and recording are the main
+            // window's.
             Action::OpenSearch | Action::Record => return true,
             _ => {}
         }
