@@ -165,6 +165,18 @@ fn release_suffix() -> &'static str {
     }
 }
 
+/// What Yes on the update notice opens in the scenarios: the platform's
+/// package on macOS and Windows. A Linux build names its package format
+/// beside its executable (`patina-package`), which a test build lacks, so
+/// no package matches and Yes opens the release page instead.
+fn yes_opens(version: &str) -> String {
+    if cfg!(target_os = "linux") {
+        format!("https://github.com/teng-lin/patina-iptv/releases/tag/v{version}")
+    } else {
+        release_download_url(version)
+    }
+}
+
 fn release_download_url(version: &str) -> String {
     let suffix = release_suffix();
     format!(
@@ -532,9 +544,9 @@ fn default_launch_notice_yes_triggers_update_and_about_hides_frequency_picker() 
         !app.screen().matches("id:app-update-panel").unwrap(),
         "Yes invokes the update action directly without opening the full panel"
     );
-    let expected_url = release_download_url("9.8.7");
+    let expected_url = yes_opens("9.8.7");
     step(app.wait_until(
-        "Yes opens the platform package download URL",
+        "Yes opens the package download or, without one, the release page",
         Duration::from_secs(5),
         |screen| screen.opened_urls() == [expected_url.as_str()],
     ));
@@ -608,7 +620,7 @@ fn closing_a_joined_manual_check_keeps_the_unseen_result_and_notice_remote_focus
     );
     step(app.press_key("enter"));
     step(app.wait_for_gone("id:app-update-notice", Duration::from_secs(5)));
-    let expected_url = release_download_url("9.8.7");
+    let expected_url = yes_opens("9.8.7");
     step(app.wait_until(
         "Yes starts the update action after returning from the joined check",
         Duration::from_secs(5),
@@ -875,7 +887,7 @@ fn update_notice_accept_requires_the_settings_pin_and_cancellation_keeps_the_not
     }
     step(app.press("id:parental-layer >> text:Continue"));
     step(app.wait_for_gone("id:app-update-notice", Duration::from_secs(5)));
-    let expected_url = release_download_url("9.8.7");
+    let expected_url = yes_opens("9.8.7");
     step(app.wait_until(
         "Yes invokes the update action after PIN verification",
         Duration::from_secs(5),

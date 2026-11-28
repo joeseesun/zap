@@ -263,25 +263,29 @@ fn acknowledge(screens: crate::ScreensUi) {
 
 fn accept_notice(ui: Ui) {
     crate::wiring::navigation::settings_guarded(ui.screens, move || {
-        accept_notice_unlocked(ui, host::automatic_install_supported(metadata()));
+        if accept_notice_unlocked(ui.screens, host::automatic_install_supported(metadata())) {
+            download(ui);
+        }
     });
 }
 
-fn accept_notice_unlocked(ui: Ui, automatic_install: bool) {
-    if download_blocked(ui.screens) {
-        return;
+/// Accepts the notice unless a check or install is in progress; whether
+/// the update action should start.
+fn accept_notice_unlocked(screens: crate::ScreensUi, automatic_install: bool) -> bool {
+    if download_blocked(screens) {
+        return false;
     }
-    update_ui(ui.screens).pending_dismissed.set(true);
-    acknowledge(ui.screens);
+    update_ui(screens).pending_dismissed.set(true);
+    acknowledge(screens);
     if automatic_install {
         // Native installers (Android Direct APK, Windows setup, Linux AppImage,
         // macOS Sparkle) check `Prompts::is_open()` before handoff and render
         // download progress and Cancel download inside the update panel.
-        update_ui(ui.screens).focus.set(0);
-        update_ui(ui.screens).notes_scroll.reset();
-        ui.screens.update_dialog_open.set(true);
+        update_ui(screens).focus.set(0);
+        update_ui(screens).notes_scroll.reset();
+        screens.update_dialog_open.set(true);
     }
-    download(ui);
+    true
 }
 
 fn releases_fallback(screens: crate::ScreensUi) -> bool {

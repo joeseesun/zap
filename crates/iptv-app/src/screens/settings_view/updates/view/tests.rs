@@ -365,7 +365,7 @@ host::native_update_tests! {
             // Pressing Yes while a check or install is in progress must not
             // dismiss or consume the pending notice.
             update_ui(ui.screens).install_busy.set(true);
-            accept_notice_unlocked(ui, true);
+            assert!(!accept_notice_unlocked(ui.screens, true));
             assert!(application.app_update_snapshot().notice.is_some());
             assert!(!update_ui(ui.screens).pending_dismissed.get_untracked());
             assert!(!Prompts(ui).is_open());
@@ -374,7 +374,7 @@ host::native_update_tests! {
             let held = application
                 .begin_app_update_check(3, Trigger::Manual, Frequency::OnLaunch)
                 .unwrap();
-            accept_notice_unlocked(ui, false);
+            assert!(!accept_notice_unlocked(ui.screens, false));
             assert!(application.app_update_snapshot().notice.is_some());
             assert!(!update_ui(ui.screens).pending_dismissed.get_untracked());
             assert!(application.finish_app_update_check(held, 4, Err(CheckError::Network)));
@@ -382,7 +382,7 @@ host::native_update_tests! {
             // Once unblocked, accepting on an automatic-install platform opens
             // the update panel so `Prompts::is_open()` authorizes native handoff
             // and surfaces download progress and cancellation.
-            accept_notice_unlocked(ui, true);
+            assert!(accept_notice_unlocked(ui.screens, true));
             assert!(application.app_update_snapshot().notice.is_none());
             assert!(update_ui(ui.screens).pending_dismissed.get_untracked());
             assert!(Prompts(ui).is_open());

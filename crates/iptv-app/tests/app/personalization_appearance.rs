@@ -179,13 +179,13 @@ fn the_about_update_action_keeps_manual_downloads_viewer_initiated() {
     use crate::app_updates::{Api, release};
     let Some(home) = isolated!() else { return };
     let api = Api::start();
-    // Keep the default weekly discovery in flight while navigating the actual
+    // Keep the default launch discovery in flight while navigating the actual
     // About page; the manual check then joins or refreshes that owned request.
     let mut fixture = start(home, Settings::new(), false);
     let app = &mut fixture.app;
     settings(app);
     step(app.press("text:About"));
-    step(app.wait_for("id:settings-content >> text:Weekly"));
+    step(app.wait_for("id:settings-content >> text:Check for updates"));
     assert!(app.screen().opened_urls().is_empty());
     api.serve(200, release("9.8.7", true));
     step(app.press("id:settings-content >> text:Check for updates"));
