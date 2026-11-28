@@ -245,6 +245,11 @@ fn phone_play_bar_keeps_transport_centered_on_its_side_where_it_can() {
             );
             let pause = bounds(app, "play-bar-play-pause").expect("play/pause");
             let offset = pause[0] + pause[2] / 2.0 - size.0 / 2.0;
+            // From the small phone up both sides fit in half the row.
+            assert!(
+                size.0 < SIDEWAYS[0].0 || offset.abs() <= 0.5,
+                "the transport is centered: {pause:?}, {what}"
+            );
             if offset.abs() > 0.5 {
                 // A side too wide for half the row moves the transport
                 // toward the other only as far as it needs: its buttons

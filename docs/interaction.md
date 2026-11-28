@@ -737,8 +737,9 @@ needs at the current text size, not from the device type.
   Channels and Guide beside the transport (Previous channel, Rewind,
   Play/pause, Fast-forward, Next channel); Favorite, Program details and Record
   after it; Multiview, Picture in picture, Cast and Full screen at the trailing
-  edge, then More. Guide is one step before Play/pause and Favorite one step
-  after it, on screen and for the remote. Every control the device offers
+  edge, then More. Guide is just before the transport and Favorite just
+  after it, on screen and for the remote: on a TV's live bar, whose transport
+  is Play/pause alone, they are one step either side of it. Every control the device offers
   shows when the row has room, and More then does not. A narrower row keeps
   what the input uses most: a TV's remote keeps Guide, Favorite and Channels;
   a desktop keeps sound, full screen and the channel buttons; touch keeps the

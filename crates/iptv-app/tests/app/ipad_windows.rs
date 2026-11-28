@@ -467,13 +467,45 @@ fn ipad_full_screen_and_details_keep_progress_and_episode_in_every_window() {
                 );
             }
             let pause = bounds(&app, "play-bar-play-pause", &what);
-            // Upright, the headless desktop build's volume slider (an iPad
-            // has none) leaves the sound and picture side no room to spare.
-            let slider = app.screen().matches("id:play-bar-volume").unwrap();
-            if size.0 > PORTRAIT.0 || (size.0 == PORTRAIT.0 && !slider) {
+            // Landscape centers the transport. Upright, the headless desktop
+            // build's volume slider (an iPad has none) can make the sound and
+            // picture side too wide for half the row: the transport then
+            // moves only as far as it needs, that side's buttons packed.
+            let offset = pause[0] + pause[2] / 2.0 - size.0 / 2.0;
+            if size.0 > PORTRAIT.0 {
                 assert!(
-                    (pause[0] + pause[2] / 2.0 - size.0 / 2.0).abs() <= 0.5,
+                    offset.abs() <= 0.5,
                     "the transport is centered with spare space: {pause:?}, {what}"
+                );
+            } else if size.0 == PORTRAIT.0 && offset.abs() > 0.5 {
+                let mut heavy: Vec<[f32; 4]> = app
+                    .screen()
+                    .layout_nodes()
+                    .into_iter()
+                    .filter(|n| {
+                        n.test_id.as_deref().is_some_and(|id| {
+                            id.starts_with("play-bar-")
+                                && !matches!(
+                                    id,
+                                    "play-bar-layer"
+                                        | "play-bar-back"
+                                        | "play-bar-seek"
+                                        | "play-bar-time-line"
+                                )
+                        })
+                    })
+                    .map(|n| {
+                        let r = n.bounds;
+                        [r.origin.x.0, r.origin.y.0, r.size.width.0, r.size.height.0]
+                    })
+                    .filter(|b| (b[0] > pause[0]) == (offset < 0.0))
+                    .collect();
+                heavy.sort_by(|a, b| a[0].total_cmp(&b[0]));
+                assert!(
+                    heavy
+                        .windows(2)
+                        .all(|pair| pair[1][0] - (pair[0][0] + pair[0][2]) <= 6.5),
+                    "centered, or the heavier side packed: {pause:?}, {heavy:?}, {what}"
                 );
             }
             // Every button of the bar, the secondary ones too: a narrow

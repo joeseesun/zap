@@ -5,8 +5,9 @@
 //!
 //! - **Position** follows the function, the same on every device
 //!   ([`GROUPS`]): sound and picture at the leading edge, then browsing
-//!   (Guide one step before Play/pause), the transport in the middle, the
-//!   playing program (Favorite one step after Play/pause), and the ways
+//!   (Guide just before the transport), the transport in the middle, the
+//!   playing program (Favorite just after it; on a TV's live bar, whose
+//!   transport is Play/pause alone, the two flank it), and the ways
 //!   to watch (multiview, picture in picture, Cast, the window's full
 //!   screen) at the trailing edge, with More last.
 //! - **Availability** follows the platform: the host passes only the
@@ -181,10 +182,11 @@ impl Measures {
         }
     }
 
-    /// The width of the bar's side made of `outer` and `inner` (the edge's
-    /// group and the one beside the transport).
-    pub fn side(&self, outer: &[Control], inner: &[Control], row: &[Control]) -> f32 {
-        let (a, b) = (self.group(outer, row), self.group(inner, row));
+    /// The width of the bar's side made of `leading` and `trailing`, in
+    /// the bar's order (the edge's group then the transport's neighbor
+    /// before it; the transport's neighbor then the edge's group after it).
+    pub fn side(&self, leading: &[Control], trailing: &[Control], row: &[Control]) -> f32 {
+        let (a, b) = (self.group(leading, row), self.group(trailing, row));
         if a > 0.0 && b > 0.0 {
             a + self.group_gap + b
         } else {
@@ -216,9 +218,29 @@ fn in_bar_order(mut controls: Vec<Control>) -> Vec<Control> {
     controls
 }
 
+/// What `input` keeps longest now ([`Input::priority`]): Record now
+/// last where it is secondary (Android's phones and tablets), and Cast
+/// right after Play/pause while a cast session runs, which it controls.
+pub fn ranking(input: Input, record_secondary: bool, casting: bool) -> Vec<Control> {
+    let mut ranked = input.priority().to_vec();
+    if record_secondary {
+        ranked.retain(|c| *c != Control::Record);
+        ranked.push(Control::Record);
+    }
+    if casting {
+        ranked.retain(|c| *c != Control::Cast);
+        let at = ranked
+            .iter()
+            .position(|c| *c == Control::PlayPause)
+            .map_or(0, |i| i + 1);
+        ranked.insert(at, Control::Cast);
+    }
+    ranked
+}
+
 /// Arranges `offered` (the controls the host offers now, More aside) in
-/// `available` points. `priority` is [`Input::priority`], or that list
-/// with a control moved to its end (Record now, where it is secondary).
+/// `available` points, keeping those first in `priority` ([`ranking`])
+/// longest.
 pub fn arrange(
     offered: &[Control],
     priority: &[Control],
@@ -455,6 +477,40 @@ mod tests {
         }
         assert_eq!(narrow.more, vec![Picture, Details, Record]);
         assert!(DESKTOP.row(&narrow.row) <= 572.0);
+    }
+
+    #[test]
+    fn secondary_record_goes_under_more_before_lower_ranked_controls() {
+        // A TV's remote ranks Record above Multiview, Display and Mute; as
+        // secondary, Record goes under More before them.
+        let offered = [Mute, Picture, Guide, PlayPause, Favorite, Record, Multiview];
+        let room = TV.row(&offered) - 1.0;
+        let plain = arrange(&offered, &ranking(Input::Dpad, false, false), TV, room);
+        assert!(plain.row.contains(&Record), "{plain:?}");
+        let secondary = arrange(&offered, &ranking(Input::Dpad, true, false), TV, room);
+        assert!(secondary.more.contains(&Record), "{secondary:?}");
+        assert!(secondary.row.contains(&Multiview), "{secondary:?}");
+    }
+
+    #[test]
+    fn a_cast_session_keeps_cast_beside_play() {
+        for input in [Input::Dpad, Input::Pointer, Input::Touch] {
+            let ranked = ranking(input, false, true);
+            assert_eq!(&ranked[..2], &[PlayPause, Cast], "{input:?}");
+            assert_eq!(ranked.len(), input.priority().len());
+        }
+        let offered = [
+            Mute,
+            Guide,
+            PreviousChannel,
+            PlayPause,
+            NextChannel,
+            Favorite,
+            Cast,
+        ];
+        let room = TOUCH.row(&[PlayPause, Cast, More]);
+        let got = arrange(&offered, &ranking(Input::Touch, false, true), TOUCH, room);
+        assert_eq!(got.row, vec![PlayPause, Cast, More]);
     }
 
     #[test]

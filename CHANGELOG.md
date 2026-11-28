@@ -10,7 +10,7 @@ is below 1.0, a minor release may change behavior.
 ### Changed
 
 - The play bar groups its buttons by what they do, in the same order on every
-  device, with Guide and Favorite beside Play/pause. Every button your device
+  device, with Guide and Favorite either side of the playback controls. Every button your device
   offers shows when there is room: on a phone held sideways, Cast, Multiview
   and Record no longer hide under More.
 

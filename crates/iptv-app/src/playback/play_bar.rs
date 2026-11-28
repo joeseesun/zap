@@ -402,18 +402,13 @@ fn layout_for_width(ui: Ui, width: f32) -> Layout {
             _ => shown(ui, *c),
         })
         .collect();
-    // Where Record now is secondary (`capabilities::record_now`), it is
-    // the first to go under More.
-    let mut priority = input().priority().to_vec();
-    if crate::wiring::capabilities::record_now() == RecordNow::Secondary {
-        priority.retain(|c| *c != Record);
-        priority.push(Record);
-    }
-    // Casting, Cast controls the session: it stays with Play/pause.
-    if ui.cast.remote.get() {
-        priority.retain(|c| *c != Cast);
-        priority.insert(1, Cast);
-    }
+    // Record now goes first where it is secondary
+    // (`capabilities::record_now`); Cast stays while it runs a session.
+    let priority = order::ranking(
+        input(),
+        crate::wiring::capabilities::record_now() == RecordNow::Secondary,
+        ui.cast.remote.get(),
+    );
     order::arrange(&offered, &priority, measures(), available)
 }
 
@@ -943,16 +938,17 @@ pub(crate) fn seek_timeline(ui: Ui, forward: bool) {
     }
 }
 
-/// One side of the transport: `outer` at the bar's edge, `inner` beside
-/// the transport, and the room to spare between them.
+/// One side of the transport: its `leading` group, the room to spare,
+/// then its `trailing` group (in the bar's order: before the transport
+/// the edge's group leads; after it the transport's neighbor does).
 fn side(
     controls: Memo<Layout>,
-    (outer, outer_view): (&'static [Control], View),
-    (inner, inner_view): (&'static [Control], View),
+    (leading, leading_view): (&'static [Control], View),
+    (trailing, trailing_view): (&'static [Control], View),
 ) -> View {
     let both = move || {
         controls.with(|l| {
-            [outer, inner]
+            [leading, trailing]
                 .iter()
                 .all(|group| group.iter().any(|c| l.row.contains(c)))
         })
@@ -961,14 +957,14 @@ fn side(
         .flex_row()
         .items_center()
         .flex_1()
-        .min_w(move || px(controls.with(|l| measures().side(outer, inner, &l.row))))
-        .child(outer_view)
+        .min_w(move || px(controls.with(|l| measures().side(leading, trailing, &l.row))))
+        .child(leading_view)
         .child(
             view()
                 .flex_1()
                 .min_w(move || px(if both() { group_gap() } else { 0.0 })),
         )
-        .child(inner_view)
+        .child(trailing_view)
 }
 
 /// A group's buttons, side by side.

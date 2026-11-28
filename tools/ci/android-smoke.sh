@@ -563,8 +563,10 @@ fi
 step "multiview with a second player"
 if [ "$is_tv" = true ]; then
   # The live play bar starts on Play/pause. On the TV image, which has no
-  # PiP, Multiview is the last control (after Favorite, Details and Record
-  # when offered); focus stops at the row's end, so extra presses stay on it.
+  # PiP and (as every TV) no Cast or Full screen, and whose 960-point bar
+  # needs no More, Multiview is the last control (after Favorite, Details
+  # and Record when offered); focus stops at the row's end, so extra
+  # presses stay on it. A TV image with PiP would land on PiP instead.
   keys KEYCODE_DPAD_CENTER \
     KEYCODE_DPAD_RIGHT KEYCODE_DPAD_RIGHT KEYCODE_DPAD_RIGHT \
     KEYCODE_DPAD_RIGHT KEYCODE_DPAD_RIGHT KEYCODE_DPAD_RIGHT KEYCODE_DPAD_CENTER
