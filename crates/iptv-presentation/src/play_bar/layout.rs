@@ -8,8 +8,8 @@
 //!   (Guide just before the transport), the transport in the middle, the
 //!   playing program (Favorite just after it; on a TV's live bar, whose
 //!   transport is Play/pause alone, the two flank it), and the ways
-//!   to watch (multiview, picture in picture, Cast, the window's full
-//!   screen) at the trailing edge, with More last.
+//!   to watch (multiview, a new window, picture in picture, Cast, the
+//!   window's full screen) at the trailing edge, with More last.
 //! - **Availability** follows the platform: the host passes only the
 //!   controls it offers now.
 //! - **Priority** follows the input ([`Input::priority`]): what a TV
@@ -45,6 +45,7 @@ pub const PROGRAM: &[Control] = &[Control::Favorite, Control::Details, Control::
 /// Ways to watch, at the trailing edge, then the overflow.
 pub const VIEW: &[Control] = &[
     Control::Multiview,
+    Control::NewWindow,
     Control::Pip,
     Control::Cast,
     Control::Fullscreen,
@@ -97,6 +98,7 @@ impl Input {
                 Cast,
                 Volume,
                 Fullscreen,
+                NewWindow,
             ],
             Input::Pointer => &[
                 PlayPause,
@@ -120,6 +122,8 @@ impl Input {
                 Tracks,
                 Record,
                 Picture,
+                // Rarely used, and Ctrl+N or Cmd+N opens one too.
+                NewWindow,
             ],
             Input::Touch => &[
                 PlayPause,
@@ -139,9 +143,10 @@ impl Input {
                 Tracks,
                 Picture,
                 Record,
-                // A touch device offers neither today.
+                // A touch device offers none of these today.
                 Volume,
                 Fullscreen,
+                NewWindow,
             ],
         }
     }

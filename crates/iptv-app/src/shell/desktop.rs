@@ -240,14 +240,19 @@ pub fn fullscreen() -> bool {
     })
 }
 
-/// macOS's menu bar: the app menu (About, Settings…, Hide, Quit), Edit
-/// (text fields' cut, copy and paste go through it), View (window full
-/// screen) and Window. Elsewhere none: GTK would draw a menu bar in the
+/// macOS's menu bar: the app menu (About, Settings…, Hide, Quit), File
+/// (New window, from the window the viewer is in), Edit (text fields' cut,
+/// copy and paste go through it), View (window full screen) and Window. Elsewhere none: GTK would draw a menu bar in the
 /// window. Call while the app renders.
 pub fn menus(ui: Ui) {
     if !crate::host::MACOS {
         return;
     }
+    // Read apart, so the menu is not rebuilt on every change of the player
+    // windows (a volume step) or of multiview (a focus move).
+    let new_window = nsh_core::prelude::computed(move || {
+        crate::playback::player_windows::can_open_window(ui.playback)
+    });
     effect(move || {
         let role = MenuItem::role;
         set_application_menu(vec![
@@ -267,6 +272,19 @@ pub fn menus(ui: Ui) {
                     MenuItem::separator(),
                     role(MenuRole::Quit),
                 ],
+            ),
+            // New window, as every macOS app's File menu (`player_windows.rs`).
+            MenuItem::submenu(
+                tr("File"),
+                [MenuItem::new(tr("New window"))
+                    .shortcut("mod+n")
+                    .disabled(!new_window.get())
+                    .on_select(move || {
+                        crate::playback::player_windows::open_window_from_focused(
+                            ui.playback,
+                            ui.guide,
+                        )
+                    })],
             ),
             MenuItem::submenu(
                 tr("Edit"),

@@ -40,6 +40,9 @@ pub enum Control {
     Channels,
     Cast,
     Multiview,
+    /// Another Patina window, on its own guide (desktops with player
+    /// windows).
+    NewWindow,
     Pip,
     Guide,
     Search,
