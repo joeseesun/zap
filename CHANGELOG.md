@@ -57,6 +57,9 @@ is below 1.0, a minor release may change behavior.
 - A guide that combines playlists no longer opens partway down the list when a
   later playlist loads before an earlier one. Until you choose a channel, it
   stays at the top.
+- Deleting playlists down to a single enabled playlist now returns the Live TV
+  guide to its flat group list instead of keeping a collapsible heading for the
+  only remaining playlist.
 
 ## [0.1.13] - 2026-11-28
 

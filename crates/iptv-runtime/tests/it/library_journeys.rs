@@ -205,8 +205,18 @@ fn aggregate_policy_and_deletion_never_reassign_another_sources_channel_identity
         assert!(owner.schedule().find_channel(&b).is_some());
         data::delete(&owner, sources[0]).await.unwrap();
         displayed(&owner, &mut events, 4).await;
+        assert!(
+            !data::combined::active(&owner),
+            "deleting down to one enabled playlist exits combined mode"
+        );
+        assert_eq!(owner.shown_source(), Some(sources[1]));
         assert!(owner.schedule().find_channel(&a).is_none());
-        assert!(owner.schedule().find_channel(&b).is_some());
+        let (_, raw_b) = iptv_guide::combined::split_key(&b).unwrap();
+        assert!(owner.schedule().find_channel(raw_b).is_some());
+        assert_eq!(
+            data::combined::owner(&owner, raw_b),
+            Some((sources[1], raw_b.to_owned()))
+        );
         // A playlist's own movie and series import: switching back to the
         // inherited value pins nothing, and deleting it drops its own value,
         // so a playlist given the same id later starts from the global one.
@@ -231,11 +241,152 @@ fn aggregate_policy_and_deletion_never_reassign_another_sources_channel_identity
                 .settings()
                 .bool(iptv_settings::keys::PLAYLISTS_INCLUDE_VOD, &at)
         );
-        assert!(
-            data::combined::active(&owner),
-            "explicit aggregate mode remains available for adding a source"
-        );
+        assert!(!data::combined::active(&owner));
+        assert_eq!(owner.shown_source(), None);
         assert!(data::library::playlists(&owner).unwrap().is_empty());
+        assert!(owner.drain_services());
+    });
+}
+
+#[test]
+fn deleting_down_to_one_playlist_keeps_surviving_guide_check_timer() {
+    let executor = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .unwrap();
+    tokio::task::LocalSet::new().block_on(&executor, async {
+        let dir = tempfile::tempdir().unwrap();
+        let key = DatabaseKey::from_bytes([0x76; 32]);
+        let mut store = Store::open_encrypted(dir.path().join("iptv.sqlite"), &key).unwrap();
+        let catalog = common::catalog(4, 2, common::XT_PASSWORD);
+        let mut sources = Vec::new();
+        for name in ["Generated A", "Generated B"] {
+            let id = store.add_source(&common::m3u_source(name)).unwrap();
+            common::replace(&mut store, id, &catalog);
+            store
+                .set_source_policy(
+                    id,
+                    SourcePolicy {
+                        refresh_on_start: false,
+                        ..Default::default()
+                    },
+                )
+                .unwrap();
+            sources.push(id);
+        }
+        store.set_all_playlists(true).unwrap();
+        drop(store);
+        let mut settings = Settings::new();
+        settings
+            .set("epg.update", Value::choice("on_request"))
+            .unwrap();
+        std::fs::write(dir.path().join("settings.json"), settings.to_json_string()).unwrap();
+
+        let owner = Rc::new(Runtime::new(Ports::new(dir.path().into(), move |_| {
+            Ok(key.clone())
+        })));
+        owner.bind_tasks(
+            |task| drop(tokio::task::spawn_local(task)),
+            |duration| Box::pin(tokio::time::sleep(duration)),
+        );
+        let (sender, mut events) = tokio::sync::mpsc::unbounded_channel();
+        owner.bind(move |event| {
+            if let RuntimeEvent::ScheduleChanged { current, .. } = event {
+                let _ = sender.send(current.channel_count());
+            }
+        });
+        owner.start_services();
+        owner.load_settings();
+        data::start(&owner);
+        displayed(&owner, &mut events, 8).await;
+
+        let due = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_secs() as i64
+            + 3600;
+        assert!(
+            owner
+                .schedule_guide_work(
+                    sources[1],
+                    data::generation(&owner),
+                    iptv_runtime::GuideWork::Timer(due),
+                )
+                .is_some()
+        );
+        assert!(owner.has_guide_check(sources[1]));
+
+        data::delete(&owner, sources[0]).await.unwrap();
+        displayed(&owner, &mut events, 4).await;
+        assert!(!data::combined::active(&owner));
+        assert_eq!(owner.shown_source(), Some(sources[1]));
+
+        tokio::time::timeout(Duration::from_secs(5), async {
+            while !owner.has_guide_check(sources[1]) {
+                tokio::time::sleep(Duration::from_millis(10)).await;
+            }
+        })
+        .await
+        .expect("surviving playlist must keep its guide check timer after flattening");
+        assert!(owner.drain_services());
+    });
+}
+
+#[test]
+fn startup_flattens_persisted_combined_mode_for_sole_enabled_playlist() {
+    let executor = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .unwrap();
+    tokio::task::LocalSet::new().block_on(&executor, async {
+        let dir = tempfile::tempdir().unwrap();
+        let key = DatabaseKey::from_bytes([0x77; 32]);
+        let mut store = Store::open_encrypted(dir.path().join("iptv.sqlite"), &key).unwrap();
+        let catalog = common::catalog(4, 2, common::XT_PASSWORD);
+        let source = store.add_source(&common::m3u_source("Generated A")).unwrap();
+        common::replace(&mut store, source, &catalog);
+        store
+            .set_source_policy(
+                source,
+                SourcePolicy {
+                    refresh_on_start: false,
+                    ..Default::default()
+                },
+            )
+            .unwrap();
+        store.set_all_playlists(true).unwrap();
+        drop(store);
+        let mut settings = Settings::new();
+        settings
+            .set("epg.update", Value::choice("on_request"))
+            .unwrap();
+        std::fs::write(dir.path().join("settings.json"), settings.to_json_string()).unwrap();
+
+        let owner = Rc::new(Runtime::new(Ports::new(dir.path().into(), move |_| {
+            Ok(key.clone())
+        })));
+        owner.bind_tasks(
+            |task| drop(tokio::task::spawn_local(task)),
+            |duration| Box::pin(tokio::time::sleep(duration)),
+        );
+        let (sender, mut events) = tokio::sync::mpsc::unbounded_channel();
+        owner.bind(move |event| {
+            if let RuntimeEvent::ScheduleChanged { current, .. } = event {
+                let _ = sender.send(current.channel_count());
+            }
+        });
+        owner.start_services();
+        owner.load_settings();
+        data::start(&owner);
+        displayed(&owner, &mut events, 4).await;
+
+        assert!(!data::combined::active(&owner));
+        assert_eq!(owner.shown_source(), Some(source));
+        let key0 = owner.schedule().channel_key(0).unwrap();
+        assert!(
+            iptv_guide::combined::split_key(&key0).is_none(),
+            "sole enabled playlist must open as a flat single schedule even if all_playlists was persisted true"
+        );
         assert!(owner.drain_services());
     });
 }

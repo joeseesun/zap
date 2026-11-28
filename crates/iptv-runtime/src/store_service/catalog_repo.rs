@@ -320,9 +320,10 @@ impl CatalogRepo {
             for source in &sources {
                 enabled += usize::from(store.source_policy(source.id)?.enabled);
             }
+            let single_enabled = sources.len() == 1 && enabled == 1;
             Ok((
                 startup_source_in(store)?,
-                store.all_playlists()? || enabled > 1,
+                enabled > 1 || (store.all_playlists()? && !single_enabled),
                 !sources.is_empty(),
                 snapshot_in(store)?,
             ))
