@@ -12,6 +12,8 @@ pub struct State {
     pub local_pending: Option<u64>,
     pub stop_pending: Option<u64>,
     pub remote: bool,
+    /// The network receiver a handoff in progress is connecting to.
+    pub connecting: Option<String>,
     pairing: Option<Pairing>,
 }
 
@@ -25,6 +27,7 @@ impl Default for State {
             local_pending: None,
             stop_pending: None,
             remote: false,
+            connecting: None,
             pairing: None,
         }
     }

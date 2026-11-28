@@ -7,6 +7,22 @@ is below 1.0, a minor release may change behavior.
 
 ## [Unreleased]
 
+### Changed
+
+- The Cast to TV list shows each TV as soon as it answers instead of waiting
+  for the whole search, and connecting to the chosen TV starts sooner.
+
+### Fixed
+
+- Casting to a Chromecast or Google TV no longer gives up while the TV is
+  already playing and then returns playback to your phone or tablet. Starting
+  a cast when the TV's media receiver isn't running no longer fails after a
+  long wait.
+- Stopping a cast, or a cast that fails, closes the cast screen on the TV
+  instead of leaving it showing the cast icon.
+- While Patina connects to a TV, the Cast to TV list marks that TV rather than
+  This device.
+
 ## [0.1.13] - 2026-11-28
 
 ### Added

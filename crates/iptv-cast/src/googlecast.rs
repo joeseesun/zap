@@ -87,6 +87,7 @@ pub struct Session {
     peer_addr: SocketAddr,
     driver: Option<Arc<JoinHandle<()>>>,
     transport: String,
+    launched: bool,
 }
 impl Session {
     pub async fn connect(address: SocketAddr) -> Result<Self> {
@@ -133,6 +134,7 @@ impl Session {
             peer_addr: address,
             driver: Some(Arc::new(driver)),
             transport: String::new(),
+            launched: false,
         };
         session.connect_channel(ROOT).await?;
         let status = session
@@ -141,7 +143,9 @@ impl Session {
         session.transport = if let Some(id) = app_transport(&status) {
             id
         } else if launch {
-            session.launch(delivery).await?
+            let transport = session.launch(delivery).await?;
+            session.launched = true;
+            transport
         } else {
             return Err(Error::Ended);
         };
@@ -157,6 +161,30 @@ impl Session {
     }
     pub(crate) fn control_addrs(&self) -> (SocketAddr, SocketAddr) {
         (self.local_addr, self.peer_addr)
+    }
+    /// Whether this connection started the media receiver application.
+    pub(crate) fn launched(&self) -> bool {
+        self.launched
+    }
+    /// Closes the media receiver application this connection uses once no
+    /// media item on it is loading or active, returning the display to the
+    /// receiver's idle screen. Returns whether a STOP was sent.
+    pub(crate) async fn close_idle_app(&self) -> Result<bool> {
+        let status = self.receiver_status().await?;
+        let Some(session_id) = app_session(&status, &self.transport) else {
+            return Ok(false);
+        };
+        let media = self.media(json!({"type":"GET_STATUS"})).await?;
+        if media_entries(&media)?.iter().any(occupied) {
+            return Ok(false);
+        }
+        self.request(
+            RECEIVER,
+            ROOT,
+            json!({"type":"STOP","sessionId":session_id}),
+        )
+        .await?;
+        Ok(true)
     }
     pub(crate) async fn close(mut self) {
         let driver = self.driver.take().and_then(Arc::into_inner);
@@ -409,6 +437,12 @@ pub(crate) fn random_token() -> Result<u128> {
     Ok(u128::from_be_bytes(bytes))
 }
 
+/// The first request ID of a connection, in 1..=2^30 so it stays a small
+/// positive JSON integer on every receiver.
+fn request_base() -> u64 {
+    random_token().map_or(0, |token| (token as u64) & 0x3fff_ffff)
+}
+
 pub(crate) fn load_body(url: &str, content_type: &str, live: bool, token: Option<&str>) -> Value {
     let mut body = json!({
         "type":"LOAD",
@@ -511,6 +545,22 @@ pub(crate) fn state(reply: &Value, id: i64) -> Result<Status> {
         _ => Status::Unknown,
     })
 }
+/// A media item another load may still be starting or playing. A receiver
+/// reports IDLE without a reason while a LOAD is still in progress.
+fn occupied(entry: &Value) -> bool {
+    match entry["playerState"].as_str() {
+        Some("IDLE") => entry["idleReason"].as_str().is_none(),
+        _ => true,
+    }
+}
+fn app_session(v: &Value, transport: &str) -> Option<String> {
+    v.pointer("/status/applications")?
+        .as_array()?
+        .iter()
+        .find(|app| app["appId"] == APP && app["transportId"] == transport)?["sessionId"]
+        .as_str()
+        .map(str::to_owned)
+}
 fn app_transport(v: &Value) -> Option<String> {
     v.pointer("/status/applications")?
         .as_array()?
@@ -526,7 +576,10 @@ async fn drive(
     sender: String,
 ) {
     let mut pending = HashMap::<u64, Pending>::new();
-    let mut id = 0u64;
+    // Physical receivers broadcast LAUNCH, LOAD and media command replies to
+    // every sender with the original requestId. A random base keeps another
+    // sender's numbering from correlating with this connection's requests.
+    let mut id = request_base();
     let mut buffer = Vec::with_capacity(8192);
     let mut tick = tokio::time::interval(Duration::from_secs(5));
     let mut seen = Instant::now();
@@ -561,7 +614,7 @@ async fn drive(
                         if !write(&mut socket,&sender,HEARTBEAT,&m.source,json!({"type":"PONG"})).await{return;}
                     } else if m.namespace==CONNECTION && v["type"]=="CLOSE" {return;}
 
-                    if m.destination==sender && let Some(id)=v["requestId"].as_u64()
+                    if let Some(id)=v["requestId"].as_u64().filter(|id|*id!=0)
                         && pending.get(&id).is_some_and(|p|p.namespace==m.namespace && p.destination==m.source)
                         && let Some(p)=pending.remove(&id) {
                         let result=match (m.namespace.as_str(), v["type"].as_str()){

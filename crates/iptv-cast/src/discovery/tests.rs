@@ -87,7 +87,7 @@ async fn empty_mdns_scan_returns_at_its_deadline_and_stops_the_daemon() {
     tokio::time::timeout(Duration::from_secs(5), async {
         let duration = Duration::from_millis(40);
         let started = tokio::time::Instant::now();
-        let receivers = browse_mdns(daemon.clone(), started + duration)
+        let receivers = browse_mdns(daemon.clone(), started + duration, None, |_| {})
             .await
             .unwrap();
         assert!(receivers.is_empty());
@@ -109,7 +109,12 @@ async fn dropping_a_pending_scan_stops_its_daemon() {
     daemon.disable_interface(mdns_sd::IfKind::All).unwrap();
     let monitor = daemon.monitor().unwrap();
     {
-        let scan = browse_mdns(daemon.clone(), Instant::now() + Duration::from_secs(30));
+        let scan = browse_mdns(
+            daemon.clone(),
+            Instant::now() + Duration::from_secs(30),
+            None,
+            |_| {},
+        );
         tokio::pin!(scan);
         tokio::select! {
             biased;

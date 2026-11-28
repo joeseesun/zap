@@ -1,7 +1,7 @@
 //! Isolated Cast receiver and discovery for synthetic integration scenarios.
 use crate::{
     Cast, Delivery, Error, ErrorKind, Stage,
-    googlecast::{APP, CONNECTION, HEARTBEAT, MEDIA, RECEIVER, adapter::GoogleCast},
+    googlecast::{APP, CONNECTION, HEARTBEAT, MEDIA, RECEIVER, ROOT, adapter::GoogleCast},
     wire::{Envelope, MAX_FRAME, send},
 };
 use prost::Message;
@@ -49,6 +49,8 @@ pub enum Event {
     Playing,
     Paused,
     Stop,
+    /// The sender closed the media receiver application.
+    AppStopped,
 }
 
 pub struct Receiver {
@@ -160,6 +162,18 @@ impl ReceiverState {
             }
             let request: Value = serde_json::from_str(envelope.message.as_deref().unwrap_or(""))
                 .map_err(io::Error::other)?;
+            let kind = request["type"].as_str().unwrap_or_default();
+            // Physical receivers answer GET_STATUS directly but broadcast the
+            // replies to LAUNCH, LOAD and media commands to every sender.
+            let broadcast = match envelope.namespace.as_str() {
+                RECEIVER => matches!(kind, "LAUNCH" | "STOP"),
+                MEDIA => kind != "GET_STATUS",
+                _ => false,
+            };
+            if envelope.namespace == RECEIVER && kind == "LAUNCH" {
+                let ack = json!({"type":"LAUNCH_STATUS","launchRequestId":request["requestId"],"status":"USER_ALLOWED"});
+                send(&mut socket, ROOT, RECEIVER, &envelope.source, ack).await?;
+            }
             let mut response = match envelope.namespace.as_str() {
                 MEDIA => self.media(request.clone()).await?,
                 RECEIVER => self.receiver(&request),
@@ -173,7 +187,7 @@ impl ReceiverState {
                 &mut socket,
                 &envelope.destination,
                 &envelope.namespace,
-                &envelope.source,
+                if broadcast { "*" } else { &envelope.source },
                 response,
             )
             .await;
@@ -206,11 +220,17 @@ impl ReceiverState {
                     self.volume[key] = value.clone();
                 }
             }
+            Some("STOP") => {
+                assert_eq!(request["sessionId"], TRANSPORT);
+                assert!(self.state.is_none(), "closed the app under active media");
+                self.note(Event::AppStopped);
+                self.running = false;
+            }
             Some("GET_STATUS") => {}
             _ => panic!("unexpected receiver request"),
         }
         let applications = if self.running {
-            json!([{"appId":APP,"transportId":TRANSPORT}])
+            json!([{"appId":APP,"transportId":TRANSPORT,"sessionId":TRANSPORT}])
         } else {
             json!([])
         };

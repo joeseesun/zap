@@ -20,10 +20,14 @@ pub(super) async fn next_request(peer: &mut DuplexStream) -> (Envelope, Value) {
 }
 
 pub(super) fn frame_bytes(namespace: &str, src: &str, value: Value) -> Vec<u8> {
+    frame_to(namespace, src, "sender-0", value)
+}
+
+fn frame_to(namespace: &str, src: &str, destination: &str, value: Value) -> Vec<u8> {
     let data = Envelope {
         version: 0,
         source: src.into(),
-        destination: "sender-0".into(),
+        destination: destination.into(),
         namespace: namespace.into(),
         kind: 0,
         message: Some(value.to_string()),
@@ -55,6 +59,7 @@ pub(super) fn session_channel() -> (Session, mpsc::Receiver<Request>) {
         peer_addr: ([127, 0, 0, 1], 8009).into(),
         driver: None,
         transport: "synthetic-app".into(),
+        launched: false,
     };
     (session, requests)
 }
@@ -317,6 +322,108 @@ async fn an_unanswered_request_expires_while_heartbeats_keep_the_session_usable(
         assert_eq!(session.status(7).await, Ok(Status::Paused));
     };
     tokio::join!(sender, receiver);
+}
+
+/// Physical receivers broadcast LAUNCH, LOAD and media command replies to
+/// every connected sender. Only this connection's requestId completes it.
+#[tokio::test(start_paused = true)]
+async fn broadcast_replies_complete_only_this_connections_request() {
+    let (session, mut receiver, owner) = session_pair();
+    let url = "http://localhost/generated/stream.m3u8";
+    let fake = async {
+        let (_, load) = next_request(&mut receiver).await;
+        let id = load["requestId"].as_u64().unwrap();
+        assert!(id > 0);
+        let entry = |session: i64| json!([{"mediaSessionId":session,"playerState":"IDLE","media":{"contentId":url}}]);
+        for (destination, request, session) in [
+            // Unsolicited status, another sender's request and a different sender.
+            ("*", 0, 3),
+            ("*", id + 1, 4),
+            ("sender-other", id, 5),
+            ("*", id, 6),
+        ] {
+            receiver
+                .write_all(&frame_to(
+                    MEDIA,
+                    "synthetic-app",
+                    destination,
+                    json!({"type":"MEDIA_STATUS","requestId":request,"status":entry(session)}),
+                ))
+                .await
+                .unwrap();
+        }
+    };
+    let (actual, ()) = tokio::join!(session.load(url), fake);
+    assert_eq!(actual, Ok(6));
+    drop(session);
+    owner.await.unwrap();
+}
+
+#[tokio::test(start_paused = true)]
+async fn the_receiver_app_closes_only_when_no_media_is_loading_or_active() {
+    for (entries, closes) in [
+        (
+            json!([{"mediaSessionId":2,"playerState":"BUFFERING"}]),
+            false,
+        ),
+        // A LOAD in progress reports IDLE without a reason.
+        (json!([{"mediaSessionId":2,"playerState":"IDLE"}]), false),
+        (
+            json!([{"mediaSessionId":2,"playerState":"IDLE","idleReason":"CANCELLED"}]),
+            true,
+        ),
+        (json!([]), true),
+    ] {
+        let (session, mut peer, driver) = session_pair();
+        let receiver = async {
+            let (frame, status) = next_request(&mut peer).await;
+            assert_eq!(
+                (frame.namespace.as_str(), &status["type"]),
+                (RECEIVER, &json!("GET_STATUS"))
+            );
+            let apps = json!([
+                {"appId":"OTHER","transportId":"synthetic-app","sessionId":"foreign"},
+                {"appId":APP,"transportId":"synthetic-app","sessionId":"generated-session"},
+            ]);
+            peer.write_all(&frame_to(
+                RECEIVER,
+                ROOT,
+                "sender-0",
+                json!({"type":"RECEIVER_STATUS","requestId":status["requestId"],"status":{"applications":apps}}),
+            ))
+            .await
+            .unwrap();
+            let (frame, media) = next_request(&mut peer).await;
+            assert_eq!(
+                (frame.namespace.as_str(), &media["type"]),
+                (MEDIA, &json!("GET_STATUS"))
+            );
+            answer(
+                &mut peer,
+                "synthetic-app",
+                json!({"type":"MEDIA_STATUS","requestId":media["requestId"],"status":entries}),
+            )
+            .await;
+            if closes {
+                let (frame, stop) = next_request(&mut peer).await;
+                assert_eq!(frame.namespace, RECEIVER);
+                assert_eq!(stop["type"], "STOP");
+                assert_eq!(stop["sessionId"], "generated-session");
+                peer.write_all(&frame_to(
+                    RECEIVER,
+                    ROOT,
+                    "*",
+                    json!({"type":"RECEIVER_STATUS","requestId":stop["requestId"],"status":{"applications":[]}}),
+                ))
+                .await
+                .unwrap();
+            }
+        };
+        let (closed, ()) = tokio::join!(session.close_idle_app(), receiver);
+        assert_eq!(closed, Ok(closes));
+        drop(session);
+        driver.await.unwrap();
+    }
 }
 
 mod failures;

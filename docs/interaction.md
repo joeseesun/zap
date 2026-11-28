@@ -908,8 +908,11 @@ system menu may first say that Patina is recording.
 ## Cast live TV
 
 On Linux, macOS, or Windows, play a live HLS channel and select **Cast to TV** in
-the playback bar. Select your Chromecast. **Play here** brings playback back
-to the desktop. For AirPlay on macOS, Linux and Windows, see
+the playback bar. Receivers appear as they answer the search. Select your
+Chromecast; while Patina connects, the list marks that receiver. **Play here**
+brings playback back to the desktop. Ending a cast, or a cast that cannot
+start, also closes the cast screen on the TV unless other media is playing on
+it. For AirPlay on macOS, Linux and Windows, see
 [sending video](platform-support.md#sending-video).
 
 The receiver fetches the video over an HTTP connection back to Patina. If the

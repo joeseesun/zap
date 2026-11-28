@@ -73,14 +73,10 @@ async fn same_url_loads_only_establish_ownership_of_the_correlated_instance() {
         )
         .await;
 
-        for verb in ["GET_STATUS", "STOP", "GET_STATUS"] {
+        for (step, verb) in ["GET_STATUS", "STOP", "GET_STATUS"].into_iter().enumerate() {
             let (_, request) = next_request(&mut receiver).await;
             assert_eq!(request["type"], verb);
-            let entries = if verb == "GET_STATUS" && request["requestId"] == 4 {
-                json!([])
-            } else {
-                json!([item])
-            };
+            let entries = if step == 2 { json!([]) } else { json!([item]) };
             if verb == "STOP" {
                 assert_eq!(request["mediaSessionId"], 7);
             }
@@ -642,6 +638,80 @@ async fn production_adapter_drives_the_public_session_against_a_loopback_receive
             test_support::Event::Stop,
         ]
     );
+    timeout(Duration::from_secs(5), receiver.finish())
+        .await
+        .unwrap()
+        .unwrap();
+}
+
+async fn launched_route(
+    receiver: &crate::test_support::Receiver,
+) -> (crate::Cast, crate::Connection) {
+    let cast = crate::test_support::sender(receiver.address()).unwrap();
+    let discovery = cast.discover(Duration::from_secs(1)).await.unwrap();
+    let crate::Connect::Ready(connection) = cast.connect(&discovery.routes()[0]).await.unwrap()
+    else {
+        panic!("Google Cast must connect without pairing");
+    };
+    (cast, connection)
+}
+
+async fn loopback_receiver() -> crate::test_support::Receiver {
+    let key_pair = rcgen::generate_simple_self_signed(vec!["localhost".into()]).unwrap();
+    crate::test_support::Receiver::start(
+        crate::test_support::Load::Immediate,
+        key_pair.cert.der().to_vec(),
+        key_pair.key_pair.serialize_der(),
+    )
+    .await
+}
+
+#[tokio::test]
+async fn ending_a_session_closes_the_receiver_app_but_stopping_keeps_it() {
+    use crate::test_support::Event;
+
+    for end in [true, false] {
+        let receiver = loopback_receiver().await;
+        let (_cast, connection) = launched_route(&receiver).await;
+        let session = connection.load(Media::live(URL).unwrap()).unwrap();
+        let mut updates = session.subscribe();
+        timeout(Duration::from_secs(5), async {
+            while let Some(update) = updates.next().await {
+                if matches!(update.playback(), Playback::Playing) {
+                    return;
+                }
+            }
+            panic!("the receiver did not confirm playback");
+        })
+        .await
+        .unwrap();
+        let outcome = if end {
+            session.end().await
+        } else {
+            session.stop().await
+        };
+        assert_eq!(
+            outcome.unwrap(),
+            StopOutcome::StopRequested(Confirmation::ReceiverConfirmed)
+        );
+        let mut expected = vec![Event::Load, Event::Stop];
+        if end {
+            expected.push(Event::AppStopped);
+        }
+        assert_eq!(receiver.events(), expected);
+        timeout(Duration::from_secs(5), receiver.finish())
+            .await
+            .unwrap()
+            .unwrap();
+    }
+}
+
+#[tokio::test]
+async fn closing_an_unloaded_connection_closes_the_app_it_launched() {
+    let receiver = loopback_receiver().await;
+    let (_cast, connection) = launched_route(&receiver).await;
+    connection.close().await;
+    assert_eq!(receiver.events(), [crate::test_support::Event::AppStopped]);
     timeout(Duration::from_secs(5), receiver.finish())
         .await
         .unwrap()

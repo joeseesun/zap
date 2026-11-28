@@ -16,7 +16,8 @@ mod pairing;
 pub(crate) mod port;
 pub use pairing::{PairingPrompt, PairingRequest, pairing_prompt};
 pub use port::{
-    Admitted, AirPlayMode, Authorization, NativePort, Port, Prepared, Remote, Retirement, Task,
+    Admitted, AirPlayMode, Authorization, DiscoveryProgress, NativePort, Port, Prepared, Remote,
+    Retirement, Task,
 };
 
 impl port::AuthorizationServices for crate::store_service::Services {}
@@ -158,13 +159,34 @@ impl Runtime {
     }
 
     pub async fn cast_receivers(&self) -> Result<Vec<Receiver>, Error> {
+        self.cast_receivers_progressively(|_| {}).await
+    }
+
+    /// Scans like [`cast_receivers`](Self::cast_receivers), calling `progress`
+    /// on the caller's executor with the receivers found so far.
+    pub async fn cast_receivers_progressively(
+        &self,
+        mut progress: impl FnMut(Vec<Receiver>),
+    ) -> Result<Vec<Receiver>, Error> {
         if self.services().ports().cast.is_none() && self.native_cast_available() {
             return Ok(Vec::new());
         }
         let port = self.configured_cast_port()?;
-        self.spawn_network(async move { port.discover().await })
-            .await
-            .map_err(|_| Error::Unavailable)?
+        let (found, mut reports) = tokio::sync::mpsc::unbounded_channel();
+        let report: DiscoveryProgress = Box::new(move |receivers| {
+            let _ = found.send(receivers);
+        });
+        let mut scan =
+            std::pin::pin!(self.spawn_network(async move { port.discover_progress(report).await }));
+        // Deliver reports on this executor; the scan result supersedes them.
+        std::future::poll_fn(|cx| {
+            while let std::task::Poll::Ready(Some(receivers)) = reports.poll_recv(cx) {
+                progress(receivers);
+            }
+            scan.as_mut().poll(cx)
+        })
+        .await
+        .map_err(|_| Error::Unavailable)?
     }
     pub fn cast_last_peer_ip(&self) -> Option<String> {
         self.services()
@@ -441,6 +463,25 @@ impl Runtime {
         if command == Command::Stop {
             self.clear_cast(&remote);
         }
+        result
+    }
+    /// Stop the current network media before a new load on the same receiver.
+    /// The receiver application stays open for the replacement.
+    pub async fn replace_network_cast(&self) -> Result<(), Error> {
+        let remote = self
+            .cast
+            .active
+            .borrow()
+            .as_ref()
+            .filter(|active| matches!(active.receiver, Target::Network(_)))
+            .map(|active| active.remote.clone())
+            .ok_or(Error::Unavailable)?;
+        let worker = remote.clone();
+        let result = self
+            .spawn_network(async move { worker.stop_for_replacement().await })
+            .await
+            .map_err(|_| Error::Unknown)?;
+        self.clear_cast(&remote);
         result
     }
     /// Retire the old media before a channel replacement while keeping the

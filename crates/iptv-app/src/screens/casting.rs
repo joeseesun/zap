@@ -84,33 +84,55 @@ pub(super) fn discover(ui: Ui) {
             cached.clone()
         }
     });
-    show_cast_receivers(ui, cached);
+    show_cast_receivers(ui, cached.clone());
     if !runtime().network_cast_available() {
         return;
     }
     ui.cast.state.update(|state| state.discovering = true);
     let channel = ui.playback.player.main().key.get_untracked();
+    let showing = move || {
+        ui.screens.chooser.with_untracked(|open| {
+            open.as_ref()
+                .is_some_and(|open| open.kind == ChooserKind::Cast)
+        }) && channel == ui.playback.player.main().key.get_untracked()
+            && available(ui)
+    };
     crate::wiring::tasks::spawn_in_app(async move {
-        let result = runtime().cast_receivers().await;
+        // List receivers as they answer. Until the scan completes, keep the
+        // previous scan's entries that have not answered yet.
+        let result = runtime()
+            .cast_receivers_progressively(|found| {
+                if showing() {
+                    show_cast_receivers(ui, merge_found(found, &cached));
+                }
+            })
+            .await;
         ui.cast.state.update(|state| state.discovering = false);
         if let Ok(receivers) = result {
             ui.cast
                 .cached_receivers
                 .replace((airplay, receivers.clone()));
-            let still_open = ui.screens.chooser.with_untracked(|open| {
-                open.as_ref()
-                    .is_some_and(|open| open.kind == ChooserKind::Cast)
-            });
-            if still_open
-                && channel == ui.playback.player.main().key.get_untracked()
-                && available(ui)
-            {
+            if showing() {
                 show_cast_receivers(ui, receivers);
             }
         }
     });
 }
-pub(crate) fn destination_selected(value: &str) -> bool {
+/// Receivers found so far, followed by earlier ones that have not answered yet.
+fn merge_found(mut found: Vec<Receiver>, previous: &[Receiver]) -> Vec<Receiver> {
+    let missing: Vec<Receiver> = previous
+        .iter()
+        .filter(|receiver| !found.iter().any(|seen| seen.id == receiver.id))
+        .cloned()
+        .collect();
+    found.extend(missing);
+    found
+}
+/// While a handoff connects, the picker marks its receiver rather than this device.
+pub(crate) fn destination_selected(cast: CastUi, value: &str) -> bool {
+    if let Some(connecting) = cast.state.with(|state| state.connecting.clone()) {
+        return value == connecting;
+    }
     match runtime().cast_target() {
         None => value == "local",
         Some((Target::Network(receiver), _)) => value == receiver.id,
@@ -131,9 +153,10 @@ pub(crate) fn play_here(ui: Ui) {
             owner.cancel_pending_native_cast();
             ticket
         };
-        ui.cast
-            .state
-            .update(|state| state.local_pending = Some(ticket));
+        ui.cast.state.update(|state| {
+            state.local_pending = Some(ticket);
+            state.connecting = None;
+        });
     } else if ui.cast.remote.get_untracked() {
         control(ui, Command::Stop, true);
     }
@@ -200,7 +223,13 @@ fn start(ui: Ui, channel: usize, receiver: Target) {
     let old_paused = ui.playback.paused.get_untracked();
     let ticket = owner.next_cast_intent();
     let current = move || runtime().cast_intent_current(ticket);
-    ui.cast.state.update(|state| state.busy = true);
+    ui.cast.state.update(|state| {
+        state.busy = true;
+        state.connecting = match &receiver {
+            Target::Network(network) => Some(network.id.clone()),
+            Target::AirPlay => None,
+        };
+    });
     if let Target::Network(network) = &receiver {
         notify(&trf(
             "Connecting to {name}…",
@@ -257,15 +286,21 @@ fn start(ui: Ui, channel: usize, receiver: Target) {
             } else {
                 None
             };
-            if owner.cast_target().is_some() {
-                if airplay
-                    && owner
-                        .cast_target()
-                        .is_some_and(|(target, _)| target == Target::AirPlay)
-                {
+            if let Some((current, _)) = owner.cast_target() {
+                if airplay && current == Target::AirPlay {
                     owner.replace_native_cast().await?;
                 } else {
-                    match owner.cast_command(Command::Stop).await {
+                    // The same receiver keeps its application for the next load.
+                    let same = matches!(
+                        (&current, &receiver),
+                        (Target::Network(old), Target::Network(new)) if old.id == new.id
+                    );
+                    let result = if same {
+                        owner.replace_network_cast().await
+                    } else {
+                        owner.cast_command(Command::Stop).await
+                    };
+                    match result {
                         Err(Error::StopUnconfirmed) => report(Error::StopUnconfirmed),
                         result => result?,
                     }
@@ -324,7 +359,10 @@ fn start(ui: Ui, channel: usize, receiver: Target) {
         if airplay && result.is_err() {
             owner.flush_native_cast().await;
         }
-        ui.cast.state.update(|state| state.busy = false);
+        ui.cast.state.update(|state| {
+            state.busy = false;
+            state.connecting = None;
+        });
         if let Err(e) = result {
             let returning_local = pending_local_current(ui.cast);
             if matches!(e, Error::PairingIdentityChanged | Error::PairingInvalid)

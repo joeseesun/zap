@@ -1176,6 +1176,16 @@ callbacks carry the owning generation; stale callbacks and queued commands are
 ignored after cancellation or replacement. Apple's receiver approval stays in
 the system UI, rather than being inferred from successful pairing or selection.
 
+Google Cast receivers broadcast the replies to LAUNCH, LOAD and media commands
+to every connected sender, so a connection correlates replies by its own
+randomly based request IDs rather than by destination. Discovery reports
+stable-identity routes while the scan continues; connecting re-resolves the
+selected identity and stops shortly after it answers. `Session::stop` retires
+only the owned media and keeps the receiver application for a replacement load
+on the same receiver. `Session::end`, used when casting ends or a handoff rolls
+back, also closes the media receiver application once nothing else is loading
+or playing on it, as does closing an unloaded connection that launched it.
+
 Handheld Android registers the shared network sender for Chromecast and AirPlay.
 The Android host holds a Wi-Fi multicast lock during discovery and grants a
 foreground service lease for the selected connection's LAN interface before

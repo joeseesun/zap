@@ -16,12 +16,21 @@ pub enum AirPlayMode {
 
 pub type Task<'a, T> = Pin<Box<dyn Future<Output = Result<T, Error>> + Send + 'a>>;
 
+/// Receives the receivers found so far while a scan is still running.
+pub type DiscoveryProgress = Box<dyn Fn(Vec<Receiver>) + Send + Sync>;
+
 pub trait Port: Send + Sync {
     fn configure_airplay(&self, _mode: AirPlayMode) {}
     fn last_peer_ip(&self) -> Option<String> {
         None
     }
     fn discover(&self) -> Task<'_, Vec<Receiver>>;
+    /// Like [`discover`](Self::discover), reporting selectable receivers as
+    /// they are found. The returned list is the scan's final result.
+    fn discover_progress(&self, progress: DiscoveryProgress) -> Task<'_, Vec<Receiver>> {
+        drop(progress);
+        self.discover()
+    }
     fn forget(&self, _receiver: Receiver) -> Task<'_, ()> {
         Box::pin(std::future::ready(Err(Error::Unsupported)))
     }
@@ -84,6 +93,11 @@ pub trait Remote: Send + Sync {
     /// A native receiver can keep its route for the immediately following channel.
     fn retire_for_replacement(&self) -> Retirement<'_> {
         self.retire()
+    }
+    /// Stop this media for a new load on the same receiver, which keeps the
+    /// receiver application that the next load reuses.
+    fn stop_for_replacement(&self) -> Task<'_, ()> {
+        self.stop_checked()
     }
     /// Revoke relay access even when the control connection has been lost.
     fn stop(&self) -> Retirement<'_> {

@@ -54,6 +54,8 @@ impl Connection {
         ))
     }
 
+    /// Close without loading. A receiver application this connection started
+    /// is closed again unless media has arrived on it in the meantime.
     pub async fn close(mut self) {
         // A spawned worker finishes even if the close future is cancelled.
         let _ = self.close_on_runtime().await;
@@ -61,9 +63,12 @@ impl Connection {
 
     fn close_on_runtime(&mut self) -> JoinHandle<()> {
         let mut driver = self.driver.take().unwrap();
-        self.runtime
-            .handle
-            .spawn(async move { driver.close().await })
+        self.runtime.handle.spawn(async move {
+            if driver.launched() {
+                driver.release().await;
+            }
+            driver.close().await;
+        })
     }
 }
 
@@ -121,6 +126,7 @@ impl Dispatch {
 enum Action {
     Close,
     Stop,
+    End,
 }
 
 type CommandResult = Result<Confirmation, Error>;
@@ -215,6 +221,24 @@ impl Session {
             .map_err(|_| stop_error(ErrorKind::Unavailable, delivery))?
     }
 
+    /// Stop like [`stop`](Self::stop), then close the receiver application
+    /// when no other media item remains on it, so the display returns to the
+    /// receiver's idle screen. Use `stop` when another load on the same
+    /// receiver follows immediately.
+    pub async fn end(mut self) -> Result<StopOutcome, Error> {
+        self.retire(Action::End);
+        let delivery = if self.dispatch.sent() {
+            Delivery::MayHaveReachedReceiver
+        } else {
+            Delivery::NotSent
+        };
+        self.worker
+            .take()
+            .unwrap()
+            .await
+            .map_err(|_| stop_error(ErrorKind::Unavailable, delivery))?
+    }
+
     pub async fn close(mut self) {
         self.retire(Action::Close);
         let _ = self.worker.take().unwrap().await;
@@ -285,12 +309,18 @@ async fn run(
             } else {
                 stop_owned(&mut *driver, &dispatch).await
             };
+            if !close && driver.launched() {
+                release(&mut *driver, &result).await;
+            }
             return finish(&mut *driver, &publish, snapshot, result).await;
         }
     }
 
     loop {
         if let Some(result) = terminal_result(&snapshot) {
+            if driver.launched() && snapshot.link() != Link::Disconnected {
+                release(&mut *driver, &result).await;
+            }
             return finish(&mut *driver, &publish, snapshot, result).await;
         }
         publish.send_if_modified(|published| {
@@ -359,15 +389,28 @@ async fn finish_action(
     dispatch: &Dispatch,
 ) -> Result<StopOutcome, Error> {
     let result = match action {
-        Action::Stop => stop_owned(driver, dispatch).await,
+        Action::Stop | Action::End => stop_owned(driver, dispatch).await,
         Action::Close => Err(stop_error(ErrorKind::Unavailable, Delivery::NotSent)),
     };
+    if matches!(action, Action::End) && snapshot.link() != Link::Disconnected {
+        release(driver, &result).await;
+    }
     if result.as_ref().is_ok_and(|outcome| {
         *outcome == StopOutcome::StopRequested(Confirmation::ReceiverConfirmed)
     }) {
         snapshot.apply(Observation::playback(Playback::Ended));
     }
     finish(driver, publish, snapshot, result).await
+}
+
+/// Another sender's replacement owns the receiver application now.
+async fn release(driver: &mut dyn Driver, result: &Result<StopOutcome, Error>) {
+    if !result
+        .as_ref()
+        .is_err_and(|error| error.kind() == ErrorKind::OwnershipLost)
+    {
+        driver.release().await;
+    }
 }
 
 async fn stop_owned(driver: &mut dyn Driver, dispatch: &Dispatch) -> Result<StopOutcome, Error> {

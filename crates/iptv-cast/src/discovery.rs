@@ -54,7 +54,21 @@ pub async fn discover() -> io::Result<Vec<Receiver>> {
     discover_until(Instant::now() + Duration::from_secs(5)).await
 }
 
+/// After the wanted receiver answers, other claims on its identity arrive
+/// within the same query round. Wait this long for them, then stop.
+const CONFLICT_GRACE: Duration = Duration::from_millis(400);
+
 pub(crate) async fn discover_until(deadline: Instant) -> io::Result<Vec<Receiver>> {
+    browse_until(deadline, None, |_| {}).await
+}
+
+/// Browse until `deadline`, reporting every change to the receiver set.
+/// With `wanted`, finish shortly after a receiver with that identity resolves.
+pub(crate) async fn browse_until(
+    deadline: Instant,
+    wanted: Option<&str>,
+    changed: impl FnMut(&[Receiver]) + Send,
+) -> io::Result<Vec<Receiver>> {
     #[cfg(all(target_os = "linux", feature = "avahi"))]
     {
         // Keep part of the common budget for mDNS if the system resolver
@@ -65,6 +79,8 @@ pub(crate) async fn discover_until(deadline: Instant) -> io::Result<Vec<Receiver
             tokio::task::spawn_blocking(move || avahi::discover(avahi_deadline)).await
             && !found.is_empty()
         {
+            let mut changed = changed;
+            changed(&found);
             return Ok(found);
         }
     }
@@ -72,10 +88,15 @@ pub(crate) async fn discover_until(deadline: Instant) -> io::Result<Vec<Receiver
     if deadline <= Instant::now() {
         return Err(io::ErrorKind::TimedOut.into());
     }
-    browse_mdns(daemon, deadline).await
+    browse_mdns(daemon, deadline, wanted, changed).await
 }
 
-async fn browse_mdns(daemon: ServiceDaemon, until: Instant) -> io::Result<Vec<Receiver>> {
+async fn browse_mdns(
+    daemon: ServiceDaemon,
+    mut until: Instant,
+    wanted: Option<&str>,
+    mut changed: impl FnMut(&[Receiver]) + Send,
+) -> io::Result<Vec<Receiver>> {
     const SERVICE: &str = "_googlecast._tcp.local.";
     struct Browse(ServiceDaemon);
     impl Drop for Browse {
@@ -88,12 +109,28 @@ async fn browse_mdns(daemon: ServiceDaemon, until: Instant) -> io::Result<Vec<Re
     let events = browse.0.browse(SERVICE).map_err(io::Error::other)?;
     let mut found = BTreeMap::new();
     while let Ok(Ok(event)) = tokio::time::timeout_at(until, events.recv_async()).await {
-        record_event(&mut found, event);
+        if !record_event(&mut found, event) {
+            continue;
+        }
+        let current = flatten(&found);
+        if let Some(id) = wanted
+            && current
+                .iter()
+                .any(|receiver| receiver.id.as_deref() == Some(id))
+        {
+            until = until.min(Instant::now() + CONFLICT_GRACE);
+        }
+        changed(&current);
     }
-    Ok(found.into_values().flatten().collect())
+    Ok(flatten(&found))
 }
 
-fn record_event(found: &mut BTreeMap<String, Vec<Receiver>>, event: ServiceEvent) {
+fn flatten(found: &BTreeMap<String, Vec<Receiver>>) -> Vec<Receiver> {
+    found.values().flatten().cloned().collect()
+}
+
+/// Returns whether the receiver set changed.
+fn record_event(found: &mut BTreeMap<String, Vec<Receiver>>, event: ServiceEvent) -> bool {
     match event {
         ServiceEvent::ServiceResolved(info) => {
             let mut addresses = info.get_addresses_v4().into_iter().collect::<Vec<_>>();
@@ -110,15 +147,13 @@ fn record_event(found: &mut BTreeMap<String, Vec<Receiver>>, event: ServiceEvent
                 })
                 .collect();
             if receivers.is_empty() {
-                found.remove(info.get_fullname());
+                found.remove(info.get_fullname()).is_some()
             } else {
-                found.insert(info.get_fullname().to_owned(), receivers);
+                found.insert(info.get_fullname().to_owned(), receivers.clone()) != Some(receivers)
             }
         }
-        ServiceEvent::ServiceRemoved(_, name) => {
-            found.remove(&name);
-        }
-        _ => {}
+        ServiceEvent::ServiceRemoved(_, name) => found.remove(&name).is_some(),
+        _ => false,
     }
 }
 
