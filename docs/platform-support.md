@@ -154,7 +154,7 @@ way through the play bar, the control strip and the info card's action card:
 
 | Host | Multiview |
 | --- | --- |
-| Android phone | Two tiles, under the play bar's More only, with the phone on its side (its window wider than tall). Left out upright, at the account's connection limit and on a reported metered network. No "Sound follows the selected tile" setting. |
+| Android phone | Two tiles, in the play bar when it has room (otherwise under More), with the phone on its side (its window wider than tall). Left out upright, at the account's connection limit and on a reported metered network. No "Sound follows the selected tile" setting. |
 | Android tablet | Two tiles in an expanded window; left out in a medium or compact one (split screen). |
 | Android TV | Two tiles. At the account's connection limit it is shown disabled, and choosing it says why. |
 | iPad | Left out until measured on a device (iPad draws every mpv frame on the main thread), so never in Slide Over or a compact window. |
@@ -197,7 +197,7 @@ host can keep it running (#275;
 | --- | --- | --- |
 | Android TV | Play bar, control strip, program menu and details, Record key | Always |
 | Desktop | Same as Android TV; the computer is kept from idle sleep during capture | Always |
-| Android phone and tablet | Under the play bar's More, control strip, program menu, Record key; not the details' button | Once a read of the library finds recordings (media or carried-over jobs) |
+| Android phone and tablet | Play bar (the first control it moves under More), control strip, program menu, Record key; not the details' button | Once a read of the library finds recordings (media or carried-over jobs) |
 | iPad | Nowhere | Once a read of the library finds recordings |
 | Tizen (bridge and NSH host) | Nowhere | Never |
 
