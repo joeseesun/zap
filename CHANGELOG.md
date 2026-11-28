@@ -16,6 +16,10 @@ is below 1.0, a minor release may change behavior.
 
 ### Fixed
 
+- Live channels no longer stutter or show **Reconnecting** every minute or two
+  when a provider delivers the next part of the stream late or a request to it
+  briefly fails. Live playback now starts about two segments behind the
+  provider's newest, so it keeps some picture in reserve.
 - A guide that combines playlists no longer opens partway down the list when a
   later playlist loads before an earlier one. Until you choose a channel, it
   stays at the top.
