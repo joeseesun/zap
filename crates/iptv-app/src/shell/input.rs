@@ -402,7 +402,10 @@ pub(crate) fn bind(ui: Ui) -> InputScope {
     // New window: Ctrl+N (macOS: Cmd+N, the File menu's, `desktop.rs`).
     if crate::host::PLAYER_POPUPS && !crate::host::MACOS {
         on_key("ctrl+n", move |_| {
-            crate::playback::player_windows::open_window(ui.playback, ui.guide)
+            // A compact window takes only the transport keys and Back.
+            if !crate::playback::pip::in_window(ui.playback) {
+                crate::playback::player_windows::open_window(ui.playback, ui.guide)
+            }
         });
     }
     // Spike shortcuts for the view modes, in every window (each has its
