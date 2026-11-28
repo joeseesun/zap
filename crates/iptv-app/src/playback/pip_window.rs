@@ -35,7 +35,8 @@ use std::time::Duration;
 use iptv_player_mpv::pip_window::{TITLE, WIDTH};
 use iptv_presentation::pip_window::{self as pw, Exit, Hover};
 use nsh_core::desktop::{
-    WindowAttributes, WindowFrame, WindowFrameStyle, WindowLevel, WindowMode, Workspaces,
+    WindowAttributes, WindowFrame, WindowFrameStyle, WindowLevel, WindowMode, WindowPlacement,
+    Workspaces,
 };
 use nsh_core::element::desktop::{WindowRef, display};
 use nsh_core::prelude::*;
@@ -92,7 +93,16 @@ pub(crate) fn window_attributes(
 /// it has left it. macOS leaves full screen asynchronously, and a style or
 /// frame set on the way is lost (AppKit restores the frame it had before).
 #[derive(Clone, Default)]
-pub(crate) struct Compacting(Rc<RefCell<Option<(WindowAttributes, WindowFrame)>>>);
+pub(crate) struct Compacting(Rc<RefCell<Option<Pending>>>);
+
+/// What waits for a window to leave the operating system's full screen.
+enum Pending {
+    /// Its compact presentation, at this frame.
+    Enter(WindowAttributes, WindowFrame),
+    /// Back as it was (left compact before that applied): its attributes,
+    /// then its placement (full screen again, maximized or where it was).
+    Leave(WindowAttributes, Option<WindowPlacement>),
+}
 
 impl Compacting {
     /// Applies what waits once `window` reports leaving full screen.
@@ -100,11 +110,22 @@ impl Compacting {
         let pending = self.clone();
         let target = window.clone();
         window.on_mode_change(move |mode, _| {
-            if mode != WindowMode::FullScreen
-                && let Some((attributes, frame)) = pending.0.borrow_mut().take()
-            {
-                target.set(attributes);
-                target.set_bounds(frame);
+            if mode == WindowMode::FullScreen {
+                return;
+            }
+            let waiting = pending.0.borrow_mut().take();
+            match waiting {
+                Some(Pending::Enter(attributes, frame)) => {
+                    target.set(attributes);
+                    target.set_bounds(frame);
+                }
+                Some(Pending::Leave(attributes, placement)) => {
+                    target.set(attributes);
+                    if let Some(placement) = placement {
+                        target.set_placement(placement);
+                    }
+                }
+                None => {}
             }
         });
     }
@@ -120,7 +141,7 @@ impl Compacting {
             .state()
             .is_some_and(|s| s.mode == WindowMode::FullScreen)
         {
-            *self.0.borrow_mut() = Some((attributes, frame));
+            *self.0.borrow_mut() = Some(Pending::Enter(attributes, frame));
             window.set_mode(WindowMode::Normal);
             return;
         }
@@ -129,9 +150,25 @@ impl Compacting {
         window.set_bounds(frame);
     }
 
-    /// Leaving compact before it was applied: nothing waits any more.
-    pub(crate) fn cancel(&self) {
-        self.0.borrow_mut().take();
+    /// `window` leaves compact, back with `attributes` at `placement`.
+    /// While it is still leaving full screen for a compact presentation
+    /// not applied yet, that waits too: a placement set on the way is lost.
+    pub(crate) fn leave(
+        &self,
+        window: &WindowRef,
+        attributes: WindowAttributes,
+        placement: Option<WindowPlacement>,
+    ) {
+        let mut pending = self.0.borrow_mut();
+        if pending.is_some() {
+            *pending = Some(Pending::Leave(attributes, placement));
+            return;
+        }
+        drop(pending);
+        window.set(attributes);
+        if let Some(placement) = placement {
+            window.set_placement(placement);
+        }
     }
 }
 
@@ -172,11 +209,7 @@ pub fn bind_main(ui: Ui) {
                         },
                     );
                 } else {
-                    compacting.cancel();
-                    window.set(attributes);
-                    if let Some(placement) = saved.take() {
-                        window.set_placement(placement);
-                    }
+                    compacting.leave(window, attributes, saved.take());
                 }
                 window.focus();
             });

@@ -345,11 +345,7 @@ fn bind_pip(
                     },
                 );
             } else {
-                compacting.cancel();
-                window.set(window_attributes(false));
-                if let Some(placement) = saved.take() {
-                    window.set_placement(placement);
-                }
+                compacting.leave(&window, window_attributes(false), saved.take());
                 crate::playback::play_bar::pointer_moved(local);
             }
             window.focus();
