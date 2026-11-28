@@ -138,6 +138,18 @@ pub fn register(components: &Components, policy: Policy) {
     POLICY.set(policy);
     platform::register(components);
 }
+
+/// The app's main window turned into the compact picture-in-picture window
+/// (`compact`), or back. Linux asks the window manager to keep it above the
+/// others (X11) and arranges it among Patina's other compact windows
+/// (Hyprland); macOS and Windows take the window's floating level from its
+/// attributes, so there it does nothing.
+pub fn compact_main_window(compact: bool) {
+    #[cfg(all(target_os = "linux", not(test)))]
+    gtk::compact_main_window(compact);
+    #[cfg(not(all(target_os = "linux", not(test))))]
+    let _ = compact;
+}
 use platform::{ComponentContext, Video};
 use worker::{Cmd, LoadId, Note, Worker};
 

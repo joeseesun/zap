@@ -8,10 +8,11 @@
 //! ([`Pip::auto_enter`]: Home while a channel plays full screen, setting
 //! [`OnLeave`]). A TV never has it, whatever its host reports: Android TV's
 //! guidelines keep media playback out of its picture in picture, and Home
-//! there returns to the launcher with playback stopped. While Android's
-//! window is open the app shows only the video ([`Pip::ui_shown`]); the
-//! desktops' window is one of the app's own beside its main window
-//! ([`Pip::separate`], `pip_window`), whose UI stays.
+//! there returns to the launcher with playback stopped. While the window is
+//! open the app shows only the video ([`Pip::ui_shown`]). On Android it is
+//! the system's window; on the desktops ([`Pip::separate`], `pip_window`)
+//! it is the window the viewer was in, made small and floating, with
+//! controls of the app's own: every window's picture in picture is the same.
 
 /// `player.pip_on_leave`: whether leaving the app while a channel plays
 /// full screen opens the picture-in-picture window.
@@ -61,8 +62,9 @@ pub struct Pip {
     pub active: bool,
     /// Requests to open one so far: a new value asks the host to.
     pub requests: u64,
-    /// The window is apart from the app's (the desktops' window of its
-    /// own): the app's UI stays while it is open.
+    /// A desktop's: the app's own window turns into the compact
+    /// picture-in-picture window, with the app's controls over the video
+    /// (not Android's system window).
     pub separate: bool,
 }
 
@@ -104,13 +106,13 @@ impl Pip {
         self.reported && self.supported && !self.tv && playing && wanted
     }
 
-    /// Whether the app's UI shows over the video: not in Android's
-    /// window (the app's own is that window), always beside the desktops'.
+    /// Whether the app's UI shows over the video: not while its window is
+    /// the picture-in-picture window (Android's, or a desktop's compact one).
     pub fn ui_shown(&self) -> bool {
-        !self.active || self.separate
+        !self.active
     }
 
-    /// Whether the player shows in a window apart from the app's now.
+    /// Whether a desktop window is the compact picture-in-picture window now.
     pub fn in_window(&self) -> bool {
         self.active && self.separate
     }
@@ -187,7 +189,7 @@ mod tests {
     }
 
     #[test]
-    fn the_desktops_window_leaves_the_ui_beside_it() {
+    fn a_desktop_window_turns_into_the_compact_window() {
         let mut pip = Pip {
             separate: true,
             ..host(false)
@@ -195,7 +197,7 @@ mod tests {
         assert!(!pip.in_window());
         assert!(pip.request(true));
         assert_eq!(pip.report(true, false, true), Change::Entered);
-        assert!(pip.ui_shown(), "the main window stays usable");
+        assert!(!pip.ui_shown(), "only the video and its compact controls");
         assert!(pip.in_window());
         assert!(!pip.can_enter(true), "one window");
         assert_eq!(pip.report(true, false, false), Change::Left);

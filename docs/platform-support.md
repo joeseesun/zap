@@ -145,8 +145,9 @@ setup. Where it is unavailable the control strip and the play bar leave the
 control out, rather than show it disabled, and the setting
 `player.pip_on_leave` is hidden. Its button and action
 handler use the same current decision. A denied or changed report takes effect
-without restarting the application. Desktop PiP presents the original player;
-it never reserves another provider stream.
+without restarting the application. Desktop PiP turns the window the viewer is
+in into the compact window, on the original player; it never reserves another
+provider stream.
 
 Multiview is offered by device and window size
 ([`multiview_offer`](../crates/iptv-presentation/src/capabilities.rs)), the same

@@ -1190,9 +1190,11 @@ fn the_player_follows_its_host_through_waits_failures_and_replays() {
     step(app.press("label:Video"));
     step(app.wait_for("label:Picture in picture"));
     step(app.press("label:Picture in picture"));
-    step(app.wait_for("text:Playing in picture-in-picture"));
-    step(app.press("id:pip-return"));
-    step(app.wait_for_gone("text:Playing in picture-in-picture", Duration::from_secs(1)));
+    step(app.wait_for("id:pip-video"));
+    step(app.hover("id:pip-video"));
+    step(app.wait_for("id:pip-back"));
+    step(app.press("id:pip-back"));
+    step(app.wait_for_gone("id:pip-video", Duration::from_secs(1)));
     // A failed stream's card has its Try again button for the pointer.
     send(
         &mut app,
@@ -1305,14 +1307,14 @@ fn the_player_follows_its_host_through_waits_failures_and_replays() {
     step(app.press("text:Channels"));
     step(app.back());
 
-    // In picture in picture, stopping playback in the main window closes
-    // the window: it has nothing to show.
+    // In picture in picture, Stop ends it: the window has nothing to show
+    // and comes back as it was.
     step(app.press("label:Video"));
     step(app.wait_for("label:Picture in picture"));
     step(app.press("label:Picture in picture"));
-    step(app.wait_for("text:Playing in picture-in-picture"));
+    step(app.wait_for("id:pip-video"));
     step(app.press_remote(nsh_tv::RemoteKey::Stop));
-    step(app.wait_for_gone("text:Playing in picture-in-picture", Duration::from_secs(1)));
+    step(app.wait_for_gone("id:pip-video", Duration::from_secs(1)));
     assert!(!iptv_app::player_has_source(0));
 }
 

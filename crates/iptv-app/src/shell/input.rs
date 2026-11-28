@@ -360,6 +360,10 @@ pub(crate) fn bind(ui: Ui) -> InputScope {
     });
     if crate::shell::desktop::DESKTOP {
         on_key("shift+f10", move |_| {
+            // A compact window has no menus to show.
+            if crate::playback::pip::in_window(ui.playback) {
+                return;
+            }
             if context(&ui) == Context::Groups && ui.guide.focus.with(|f| f.pane == Pane::Groups) {
                 ui.chrome.input.set(Input::Keys);
                 let entry = ui.guide.focus.with_untracked(|f| f.group);
@@ -373,11 +377,6 @@ pub(crate) fn bind(ui: Ui) -> InputScope {
     // (it does not fire while a text field edits).
     on_key("backspace", move |_| {
         if number::backspace(ui) {
-            return;
-        }
-        if ui.playback.player_surface != 0
-            && crate::playback::pip::exit(ui, iptv_presentation::pip_window::Exit::BackToApp)
-        {
             return;
         }
         crate::shell::back::go_back(ui);
@@ -401,9 +400,8 @@ pub(crate) fn bind(ui: Ui) -> InputScope {
         });
     }
     // Spike shortcuts for the view modes, in every window (each has its
-    // guide). A compact player window has no guide to show.
-    let view_keys =
-        move || ui.playback.player_surface == 0 || !crate::playback::pip::in_window(ui.playback);
+    // guide). A compact window, the main one too, has no guide to show.
+    let view_keys = move || !crate::playback::pip::in_window(ui.playback);
     on_key("o", move |_| {
         if untracked(view_keys) {
             ui.chrome
@@ -422,14 +420,23 @@ pub(crate) fn bind(ui: Ui) -> InputScope {
 }
 
 fn key_event(ui: Ui, nav: &Rc<RefCell<Nav>>, key: RemoteKey, phase: Phase) {
-    if ui.playback.player_surface != 0
-        && crate::playback::pip::in_window(ui.playback)
-        && !matches!(
+    // A compact window (any window's picture in picture) takes only the
+    // transport keys, and Back (Escape on a keyboard), which brings it back
+    // as it was.
+    if crate::playback::pip::in_window(ui.playback) {
+        if key == RemoteKey::Back {
+            // On release, so that no Back reaches the window it restores.
+            if phase == Phase::Up {
+                crate::playback::pip::exit(ui, iptv_presentation::pip_window::Exit::BackToApp);
+            }
+            return;
+        }
+        if !matches!(
             key,
             RemoteKey::PlayPause | RemoteKey::Play | RemoteKey::Pause | RemoteKey::Stop
-        )
-    {
-        return;
+        ) {
+            return;
+        }
     }
     if phase != Phase::Up {
         if key != RemoteKey::Back {

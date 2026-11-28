@@ -1,11 +1,16 @@
-//! The desktops' picture-in-picture window (`desktop/pip_window.rs`)
-//! shows a player that stays where it is, in the main window: the one
-//! whose `pip` prop says `{window: true}` (surface 0's) also draws in the
-//! window's [`VIEW`] component, from the same mpv instance and render
-//! context, so no second player and no second stream open for it. How it
-//! gets there is the platform's (`gtk_pip`: a second `GtkGLArea` drawing
-//! with the player's own GL context; `mac_pip`: the player's layer-hosting
-//! view moves into the window's view and back).
+//! The [`VIEW`] component: another window's view of a player that stays
+//! where it is, mounted in the main window, from the same mpv instance and
+//! render context, so no second player and no second stream open for it.
+//! A desktop player window ("Open in new window") shows its surface's
+//! player through it (its `surface` prop). How it gets there is the
+//! platform's (`gtk_pip`: a second `GtkGLArea` drawing with the player's
+//! own GL context; `mac_pip`: the player's layer-hosting view moves into
+//! the window's view and back; `win`: the player's frames drawn there).
+//!
+//! The main window's picture in picture no longer uses it: the window
+//! itself turns compact (`playback/pip_window.rs`), so surface 0's `pip`
+//! prop always says `{window: false}`. The `{window: true}` path below is
+//! kept for a host that still asks for it.
 //!
 //! The window's view and the player may come in either order (they mount
 //! in the same commit); each side calls the platform's `sync`, which

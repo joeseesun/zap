@@ -115,6 +115,10 @@ pub(crate) fn bind_back(ui: Ui) {
 /// first run's welcome screen, the store failure screen) opens the prompt
 /// instead, over every other layer.
 pub(crate) fn go_back(ui: Ui) -> bool {
+    // A compact window comes back as it was, the video full screen.
+    if crate::playback::pip::exit(ui, iptv_presentation::pip_window::Exit::BackToApp) {
+        return true;
+    }
     external_player::cancel_pending(ui.cast);
     if ui.playback.channel_number.with(|entry| entry.active()) {
         ui.playback.channel_number.update(|entry| {

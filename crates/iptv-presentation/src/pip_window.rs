@@ -1,13 +1,12 @@
-//! The desktops' picture-in-picture window, as browsers have it: a
-//! separate small window of the app's own showing the full-screen player,
-//! while the main window stays usable (it shows a placeholder where the
-//! video was). The player is the same one: the window shows its picture,
-//! no stream opens for it.
+//! The desktops' picture-in-picture window: the window the viewer was in
+//! (the main one or a player window) made small and floating, showing only
+//! its video with these controls. The player and its stream stay the same.
 //!
 //! The pointer over it shows its controls for a while ([`Hover`]); a
-//! double click, Escape or its "back" control bring the video back to the
-//! main window ([`Exit::BackToApp`]); its close control, or the system
-//! closing it, closes it and stops playback ([`Exit::Close`]). Dragging
+//! double click, Escape or its "back" control bring the window back as it
+//! was, the video full screen ([`Exit::BackToApp`]); its close control, or
+//! the system closing it, stops that window's playback ([`Exit::Close`]):
+//! the main window comes back on its guide, a player window closes. Dragging
 //! it moves it: a press on the video is a window drag, except right after
 //! a click, so that the second click of a double click reaches the app.
 //! Times are milliseconds on the caller's monotonic clock.
@@ -21,10 +20,10 @@ pub const DOUBLE_CLICK_MS: u64 = 500;
 /// How the window closes.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Exit {
-    /// The video comes back to the main window, full screen, playing on.
+    /// The window comes back as it was, the video full screen, playing on.
     BackToApp,
-    /// The window closes and playback stops (its close control, the
-    /// system's close: the user dismissed it).
+    /// Its playback stops (its close control, the system's close: the user
+    /// dismissed it).
     Close,
 }
 

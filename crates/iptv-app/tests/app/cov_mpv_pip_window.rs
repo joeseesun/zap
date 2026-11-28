@@ -1,8 +1,8 @@
-//! The desktops' picture-in-picture window and the pointer, run headless
-//! as a desktop app (`desktop/pip_window.rs`): its controls show while the
-//! pointer moves over the video and hide when it leaves the window or
-//! rests there; a single click is no double click, however long after it
-//! the next one comes. `pip_control.rs` covers opening and leaving it.
+//! The desktops' compact picture-in-picture window and the pointer, run
+//! headless as a desktop app (`playback/pip_window.rs`): its controls show
+//! while the pointer moves over the video and hide when it rests there; a
+//! single click is no double click, however long after it the next one
+//! comes. `pip_control.rs` covers entering and leaving it.
 //!
 //! Synthetic data only: a two-channel playlist "picked" from a file.
 
@@ -27,8 +27,9 @@ fn step(r: Result<(), String>) {
     r.unwrap_or_else(|e| panic!("{e}"));
 }
 
+/// The main window is the compact window (no other window opens for it).
 fn pip_open(app: &mut Headless) -> bool {
-    app.window_state("pip").unwrap().is_some()
+    app.window_state("pip").unwrap().is_none() && app.screen().matches("id:pip-video").unwrap()
 }
 
 fn shows_controls(app: &Headless) -> bool {
@@ -86,13 +87,9 @@ fn the_pip_windows_controls_follow_the_pointer() {
     step(app.wait_for_gone(CONTROLS, Duration::from_secs(20)));
     assert!(pip_open(&mut app));
 
-    // Moving again shows them; out of the window (to the main window's
-    // placeholder) they go at once.
+    // Moving again shows them.
     step(app.hover("id:pip-video"));
     step(app.wait_for(CONTROLS));
-    step(app.hover("id:pip-return"));
-    app.idle(Duration::from_millis(100)).unwrap();
-    assert!(!shows_controls(&app), "the pointer left the window");
 
     // One click, and another well after it: two clicks, not a double
     // click (the window stays); the video drags the window again between.

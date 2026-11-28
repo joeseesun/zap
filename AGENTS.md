@@ -43,9 +43,11 @@
   layout only. Never hide, detach or re-parent the player view: on Android
   hiding or detaching it destroys its video surface.
   Multiview adds one
-  `tv.player` per further tile while it is open (`video.rs`). The
-  desktops' picture-in-picture window shows surface 0's player through
-  its `tv.pip` view without a second player or stream (`mpv/pip.rs`).
+  `tv.player` per further tile while it is open (`video.rs`). Every
+  `tv.player` is mounted in the main window; a desktop player window shows
+  its surface's player through its `tv.pip` view without a second player
+  or stream (`mpv/pip.rs`). Desktop picture in picture makes the window
+  itself compact; it moves no video view.
 - **Desktop libmpv runtime.** Never launch `iptv-app` on Linux against the
   system `/usr/lib/libmpv.so.2` — it lacks the `patina-relay-guard-v1` IO
   guard and refuses to play streams. Fetch the pinned runtime first

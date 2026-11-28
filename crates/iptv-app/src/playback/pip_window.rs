@@ -1,130 +1,245 @@
 //! The desktops' picture-in-picture window (`pip.rs`,
-//! `iptv_presentation::pip_window`): a window of the app's own titled as browsers
-//! title theirs, so the desktop's rules for those apply (Hyprland's
-//! Omarchy defaults float, pin and place a window titled so; GNOME and
-//! KDE users keep similar ones). It asks to float above the others on
-//! every workspace (macOS's floating level; X11's keep-above,
-//! `desktop/x11.rs`; on Wayland only the compositor can), without a frame,
-//! resizable (keeping the stream's shape where the platform can: macOS),
-//! opening 600 points wide in the stream's shape at the bottom right of
-//! the display where the platform places windows (macOS).
+//! `iptv_presentation::pip_window`): the window the viewer was in, made
+//! small and floating. The main window ([`bind_main`]) and every player
+//! window (`player_windows.rs`) do the same: no window of its own opens,
+//! nothing is left behind, and the player and its stream stay the same.
 //!
-//! It shows the full-screen player's picture ([`VIEW`], `mpv/pip.rs`: the
-//! same player, no second stream) and, while the pointer moves over it,
-//! play/pause, back to the app and close. While other players play too
+//! The window is titled as browsers title theirs, so the desktop's rules
+//! for those apply (Hyprland's Omarchy defaults float, pin and place a
+//! window titled so; GNOME and KDE users keep similar ones). It asks to
+//! float above the others on every workspace (macOS's and Windows'
+//! floating level; X11's keep-above, `iptv_player_mpv::compact_main_window`
+//! and `mpv/gtk_pip.rs`; on Wayland only the compositor can), without a
+//! frame, resizable, at [`WIDTH`] points in the stream's shape. The main
+//! window's goes to the bottom right corner of its display where the
+//! platform places windows (macOS, Windows), apart from player windows'
+//! (they stay where they were); Hyprland gives each compact window a slot
+//! of its own.
+//!
+//! Over the video, [`chrome`]: while the pointer moves over it, back to
+//! the window ⇱, close ✕, play/pause, the previous and next channel, and
+//! Listen to this while it is not heard. While other players play too
 //! (player windows, #135), a badge in its bottom left corner always says
-//! whether it is heard (its title cannot), and the controls offer Listen
-//! to this at the bottom right while it is not. Dragging it moves it (a window
+//! whether it is heard (its title cannot). Dragging it moves it (a window
 //! drag region; elsewhere the compositor's own move, Super+drag); a double
-//! click or Escape brings the video back to the app; the system closing
-//! it (Super+W, Alt+F4) closes it, as its ✕ does. Meanwhile the main
-//! window shows [`placeholder`] where the video was.
+//! click or Escape brings the window back as it was; its ✕, or the system
+//! closing it (Super+W, Alt+F4), stops its playback: the main window comes
+//! back on its guide, a player window closes.
 
 use crate::kit::i18n::tr;
 
-use std::cell::Cell;
+use std::cell::{Cell, RefCell};
+use std::rc::Rc;
 use std::time::Duration;
 
 use iptv_player_mpv::pip_window::{TITLE, WIDTH};
 use iptv_presentation::pip_window::{self as pw, Exit, Hover};
 use nsh_core::desktop::{
-    WindowAttributes, WindowCloseCause, WindowFrameStyle, WindowLevel, WindowPosition, Workspaces,
+    WindowAttributes, WindowFrame, WindowFrameStyle, WindowLevel, WindowMode, WindowPlacement,
+    Workspaces,
 };
-use nsh_core::element::desktop::{OpenChange, display};
-use nsh_core::geometry::point;
+use nsh_core::element::desktop::{WindowRef, display};
 use nsh_core::prelude::*;
 
 use crate::Ui;
 use crate::kit::ui_kit::icons::{self, Icon};
 use crate::tint;
 
-/// The window's video view, a native component of the desktop players
-/// (`mpv/pip.rs`).
-pub use iptv_player_mpv::PIP_VIEW as VIEW;
-/// The window's id.
-pub const ID: &str = "pip";
-
 const WHITE: u32 = 0xFFFFFF;
 /// Its distance from the display's usable edges where it can be placed.
 const MARGIN: f32 = 24.0;
+/// The smallest a compact window gets (points).
+const COMPACT_MIN: (f32, f32) = (240.0, 135.0);
+/// The main window's title outside picture in picture (`main.rs`).
+const MAIN_TITLE: &str = "Patina";
 
-/// The window, open while the player shows in it.
-pub fn window(ui: Ui) -> impl IntoElement {
-    when(
-        move || crate::playback::pip::in_window(ui.playback),
-        move || open(ui),
-    )
+/// A window's attributes in its compact presentation, or back as it was
+/// (`normal_min`: its smallest size then). Escape is a window-local key
+/// binding that leaves compact, never the system's close.
+pub(crate) fn window_attributes(
+    compact: bool,
+    normal_min: Option<nsh_core::Size<nsh_core::Points>>,
+) -> WindowAttributes {
+    let mut attributes = WindowAttributes::default();
+    attributes.frame = Some(if compact {
+        WindowFrameStyle::None
+    } else {
+        WindowFrameStyle::Default
+    });
+    attributes.level = Some(if compact {
+        WindowLevel::Floating
+    } else {
+        WindowLevel::Normal
+    });
+    attributes.workspaces = Some(if compact {
+        Workspaces::All
+    } else {
+        Workspaces::Current
+    });
+    attributes.taskbar = Some(!compact);
+    attributes.minimizable = Some(!compact);
+    attributes.maximizable = Some(!compact);
+    attributes.close_on_escape = Some(false);
+    attributes.min_size = Some(if compact {
+        Some(nsh_core::Size::new(px(COMPACT_MIN.0), px(COMPACT_MIN.1)))
+    } else {
+        normal_min
+    });
+    attributes
 }
 
-fn open(ui: Ui) -> impl IntoElement {
-    let (w, h) = untracked(|| size_for(ui.playback.player.main().size.get()));
-    let mut window = nsh_core::element::desktop::window()
-        .id(ID)
-        .title(TITLE)
-        .default_size(nsh_core::Size::new(px(w), px(h)))
-        .attributes(attributes(w, h))
-        .on_open_change(move |change: &OpenChange| closed(ui, change.reason))
-        .content(move || content(ui));
-    if let Some(at) = untracked(|| corner(w, h)) {
-        window = window.default_position(at);
+/// A window's compact presentation, applied once it is out of the
+/// operating system's full screen: at once when it is not in it, else when
+/// it has left it. macOS leaves full screen asynchronously, and a style or
+/// frame set on the way is lost (AppKit restores the frame it had before).
+#[derive(Clone, Default)]
+pub(crate) struct Compacting(Rc<RefCell<Option<Pending>>>);
+
+/// What waits for a window to leave the operating system's full screen.
+enum Pending {
+    /// Its compact presentation, at this frame.
+    Enter(WindowAttributes, WindowFrame),
+    /// Back as it was (left compact before that applied): its attributes,
+    /// then its placement (full screen again, maximized or where it was).
+    Leave(WindowAttributes, Option<WindowPlacement>),
+}
+
+impl Compacting {
+    /// Applies what waits once `window` reports leaving full screen.
+    pub(crate) fn watch(&self, window: &WindowRef) {
+        let pending = self.clone();
+        let target = window.clone();
+        window.on_mode_change(move |mode, _| {
+            if mode == WindowMode::FullScreen {
+                return;
+            }
+            let waiting = pending.0.borrow_mut().take();
+            match waiting {
+                Some(Pending::Enter(attributes, frame)) => {
+                    target.set(attributes);
+                    target.set_bounds(frame);
+                }
+                Some(Pending::Leave(attributes, placement)) => {
+                    target.set(attributes);
+                    if let Some(placement) = placement {
+                        target.set_placement(placement);
+                    }
+                }
+                None => {}
+            }
+        });
     }
-    window
-}
 
-fn attributes(w: f32, h: f32) -> WindowAttributes {
-    let mut a = WindowAttributes::default();
-    a.frame = Some(WindowFrameStyle::None);
-    a.level = Some(WindowLevel::Floating);
-    a.workspaces = Some(Workspaces::All);
-    a.minimizable = Some(false);
-    a.maximizable = Some(false);
-    a.close_on_escape = Some(true);
-    a.taskbar = Some(false);
-    // The main window keeps the keys, as with a browser's.
-    a.activate = Some(false);
-    a.min_size = Some(Some(nsh_core::Size::new(px(w * 0.4), px(h * 0.4))));
-    a
-}
-
-/// The bottom right corner of the main window's display.
-fn corner(w: f32, h: f32) -> Option<WindowPosition> {
-    let state = crate::wiring::navigation::with_window(|m| m.state()).flatten()?;
-    let area = display(state.display?)?.visible_bounds;
-    let x = area.origin.x.0 + area.size.width.0 - w - MARGIN;
-    let y = area.origin.y.0 + area.size.height.0 - h - MARGIN;
-    Some(WindowPosition::At(point(
-        px(x.max(area.origin.x.0)),
-        px(y.max(area.origin.y.0)),
-    )))
-}
-
-/// The user or the system closed the window.
-fn closed(ui: Ui, cause: WindowCloseCause) {
-    let how = match cause {
-        WindowCloseCause::Escape => Exit::BackToApp,
-        WindowCloseCause::ClosePress => Exit::Close,
-        // The app closes with the main window.
-        _ => {
-            log::info!("iptv pip: the window closed ({cause:?})");
-            Exit::BackToApp
+    /// `window` turns compact with `attributes` at `frame`.
+    pub(crate) fn enter(
+        &self,
+        window: &WindowRef,
+        attributes: WindowAttributes,
+        frame: WindowFrame,
+    ) {
+        if window
+            .state()
+            .is_some_and(|s| s.mode == WindowMode::FullScreen)
+        {
+            *self.0.borrow_mut() = Some(Pending::Enter(attributes, frame));
+            window.set_mode(WindowMode::Normal);
+            return;
         }
-    };
-    crate::playback::pip::exit(ui, how);
+        window.set(attributes);
+        window.set_mode(WindowMode::Normal);
+        window.set_bounds(frame);
+    }
+
+    /// `window` leaves compact, back with `attributes` at `placement`.
+    /// While it is still leaving full screen for a compact presentation
+    /// not applied yet, that waits too: a placement set on the way is lost.
+    pub(crate) fn leave(
+        &self,
+        window: &WindowRef,
+        attributes: WindowAttributes,
+        placement: Option<WindowPlacement>,
+    ) {
+        let mut pending = self.0.borrow_mut();
+        if pending.is_some() {
+            *pending = Some(Pending::Leave(attributes, placement));
+            return;
+        }
+        drop(pending);
+        window.set(attributes);
+        if let Some(placement) = placement {
+            window.set_placement(placement);
+        }
+    }
 }
 
-fn content(ui: Ui) -> impl IntoElement {
-    crate::wiring::navigation::keep_window_reachable(nsh_core::element::desktop::current_window());
-    view()
-        .test_id("primary-pip")
-        .flex_1()
-        .bg(rgb(0x000000))
-        .child(native(VIEW).absolute().inset_0())
-        .child(chrome(ui))
+/// The main window turns into the compact window while its player is in
+/// picture in picture, and back where and as it was (maximized or full
+/// screen too) when it leaves.
+pub fn bind_main(ui: Ui) {
+    if !crate::host::DESKTOP {
+        return;
+    }
+    let saved = Cell::new(None);
+    let was = Cell::new(false);
+    let compacting = Compacting::default();
+    crate::wiring::navigation::with_window(|window| compacting.watch(window));
+    effect(move || {
+        let compact = crate::playback::pip::in_window(ui.playback);
+        if was.replace(compact) == compact {
+            return;
+        }
+        untracked(|| {
+            let size = size_for(ui.playback.player.main().size.get());
+            crate::wiring::navigation::with_window(|window| {
+                let mut attributes = window_attributes(compact, None);
+                attributes.title = Some(if compact { TITLE } else { MAIN_TITLE }.to_owned());
+                if compact {
+                    let state = window.state();
+                    saved.set(state.as_ref().map(|s| s.placement));
+                    let at = corner(state.as_ref(), size);
+                    compacting.enter(
+                        window,
+                        attributes,
+                        WindowFrame {
+                            x: at.map(|(x, _)| px(x)),
+                            y: at.map(|(_, y)| px(y)),
+                            width: Some(px(size.0)),
+                            height: Some(px(size.1)),
+                            ..Default::default()
+                        },
+                    );
+                } else {
+                    compacting.leave(window, attributes, saved.take());
+                }
+                window.focus();
+            });
+            iptv_player_mpv::compact_main_window(compact);
+        });
+    });
 }
 
-/// Shared compact controls, without a native video view. Auxiliary players
-/// keep their existing host mounted while this chrome comes and goes.
-pub(super) fn chrome(ui: Ui) -> impl IntoElement {
+/// Where a compact main window of `size` goes: the bottom right corner of
+/// its display, where the platform reports displays.
+fn corner(state: Option<&nsh_core::desktop::WindowState>, size: (f32, f32)) -> Option<(f32, f32)> {
+    let state = state?;
+    let area = display(state.display?)?.visible_bounds;
+    let x = area.origin.x.0 + area.size.width.0 - size.0 - MARGIN;
+    let y = area.origin.y.0 + area.size.height.0 - size.1 - MARGIN;
+    Some((x.max(area.origin.x.0), y.max(area.origin.y.0)))
+}
+
+/// The compact controls over a window's video, which stays mounted while
+/// they come and go.
+pub(crate) fn chrome(ui: Ui) -> impl IntoElement {
+    // Escape in the main window while it is compact brings it back (a
+    // player window binds its own, `player_windows.rs`). The key is this
+    // binding's: no Back goes on to the window it restores
+    // (`pip_control.rs` checks the video is still full screen).
+    if ui.playback.player_surface == 0 {
+        on_key("escape", move |_| {
+            crate::playback::pip::exit(ui, Exit::BackToApp);
+        });
+    }
     let hover = signal(Hover::default());
     let shown = signal(false);
     let drags = signal(true);
@@ -230,8 +345,9 @@ fn clicked(ui: Ui, hover: Signal<Hover>, drags: Signal<bool>, clicks: u32) {
     });
 }
 
-/// Back to the app at the top left, close at the top right, play/pause in
-/// the middle.
+/// Back to the window at the top left, close at the top right, the previous
+/// channel, play/pause and the next channel in the middle, Listen to this at
+/// the bottom right.
 fn controls(ui: Ui) -> impl IntoElement {
     let paused = move || ui.playback.paused.get();
     view()
@@ -290,7 +406,19 @@ fn controls(ui: Ui) -> impl IntoElement {
                 .inset_0()
                 .items_center()
                 .justify_center()
+                .flex_row()
+                .gap(px(16.0))
                 .pointer_events(PointerEvents::BoxNone)
+                .child(button(
+                    "pip-previous",
+                    || tr("Previous channel"),
+                    || Icon::ChannelPrevious,
+                    32.0,
+                    move || {
+                        ui.touched();
+                        crate::playback::player_keys::zap(ui, -1);
+                    },
+                ))
                 .child(button(
                     "pip-play",
                     move || {
@@ -301,6 +429,16 @@ fn controls(ui: Ui) -> impl IntoElement {
                     move || {
                         ui.touched();
                         ui.playback.paused.update(|p| *p = !*p);
+                    },
+                ))
+                .child(button(
+                    "pip-next",
+                    || tr("Next channel"),
+                    || Icon::ChannelNext,
+                    32.0,
+                    move || {
+                        ui.touched();
+                        crate::playback::player_keys::zap(ui, 1);
                     },
                 )),
         )
@@ -333,51 +471,6 @@ fn button(
                 .size(px(size * 0.55))
                 .text_color(rgb(WHITE)),
         )
-}
-
-/// The main window, where the video was while it plays in the window: a
-/// placeholder with a way back.
-pub fn placeholder(ui: Ui) -> impl IntoElement {
-    when(
-        move || crate::playback::pip::in_window(ui.playback),
-        move || {
-            let rect = move || crate::playback::video::layout_rect(ui, 0);
-            let size = crate::kit::scale::Scale::new();
-            view()
-                .test_id("pip-placeholder")
-                .accessibility_elements_hidden(move || ui.any_overlay_open())
-                .absolute()
-                .left(move || px(rect().0))
-                .top(move || px(rect().1))
-                .w(move || px(rect().2))
-                .h(move || px(rect().3))
-                .bg(rgb(0x101014))
-                .items_center()
-                .justify_center()
-                .gap(px(10.0))
-                .child(
-                    svg(icons::src(Icon::PictureInPicture))
-                        .size(px(32.0))
-                        .text_color(tint(WHITE, 0xB0)),
-                )
-                .child(crate::kit::ui_kit::caption(
-                    size,
-                    tr("Playing in picture-in-picture"),
-                ))
-                .child(
-                    crate::kit::ui_kit::button(
-                        ui,
-                        size,
-                        tr("Back to the app"),
-                        || false,
-                        move || {
-                            crate::playback::pip::exit(ui, Exit::BackToApp);
-                        },
-                    )
-                    .test_id("pip-return"),
-                )
-        },
-    )
 }
 
 /// The window's size when it opens (points): [`WIDTH`] wide, the stream's

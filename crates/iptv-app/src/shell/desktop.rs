@@ -58,6 +58,14 @@ pub fn bind(ui: Ui) {
         if QUITTING.with(Cell::get) {
             return;
         }
+        // The compact window closed by the viewer (Super+W, Alt+F4) does
+        // what its ✕ does: playback stops and the window comes back on its
+        // guide. Patina goes on. The system ending the session still quits.
+        if reason != nsh_core::desktop::CloseReason::System
+            && crate::playback::pip::exit(ui, iptv_presentation::pip_window::Exit::Close)
+        {
+            return;
+        }
         let recording = reason != nsh_core::desktop::CloseReason::System
             && crate::wiring::runtime_owner::runtime().recording_background_needed();
         // Windows and Linux ask first, so no recorder runs without a
@@ -89,6 +97,8 @@ pub fn bind(ui: Ui) {
             return;
         }
         if crate::wiring::runtime_owner::runtime().recording_background_needed() {
+            // The question shows in the main window: out of compact first.
+            crate::playback::pip::exit(ui, iptv_presentation::pip_window::Exit::BackToApp);
             quit_confirm::open(ui.chrome);
         } else {
             quit(ui.playback);
