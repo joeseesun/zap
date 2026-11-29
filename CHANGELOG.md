@@ -9,10 +9,18 @@ is below 1.0, a minor release may change behavior.
 
 ### Added
 
+- **New window** on Linux and macOS: a play bar button, or Ctrl+N (Cmd+N or
+  File ▸ New window on macOS), opens another Patina window on its own guide,
+  at the channel playing in the window you are in (or the one its guide
+  focuses when nothing plays). Nothing plays there until you pick a
+  channel.
 - Pause and resume AirPlay casts from Android, Linux and Windows.
 
 ### Changed
 
+- On Android TV, **Press Back twice to leave** is now on by default so a single
+  Back press on the main menu does not leave Patina by accident. You can turn it
+  off in **Settings → General**.
 - Picture in picture on the desktop now shrinks the window you're in, the same
   way in the main window and in windows from **Open in new window**. No second
   window opens and the main window no longer shows a "Playing in
@@ -54,6 +62,9 @@ is below 1.0, a minor release may change behavior.
 - A guide that combines playlists no longer opens partway down the list when a
   later playlist loads before an earlier one. Until you choose a channel, it
   stays at the top.
+- Deleting playlists down to a single enabled playlist now returns the Live TV
+  guide to its flat group list instead of keeping a collapsible heading for the
+  only remaining playlist.
 
 ## [0.1.13] - 2026-11-28
 

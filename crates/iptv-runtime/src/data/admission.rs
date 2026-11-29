@@ -207,8 +207,16 @@ pub async fn delete(owner: &Rc<crate::Runtime>, id: SourceId) -> Result<(), Stor
         return Err(error);
     }
     if combined::active(owner) {
-        // Keep the explicitly selected aggregate usable when its last source
-        // is deleted; the playlist screen still offers Add playlist.
+        let remaining = playlists(owner)?;
+        if let [only] = remaining.as_slice()
+            && only.policy.enabled
+        {
+            leave_combined_to_single(owner, only.id).await;
+            return Ok(());
+        }
+        // Keep the explicitly selected aggregate usable when multiple sources
+        // remain (including hidden ones) or when no enabled source is left;
+        // the playlist screen still offers Add playlist.
         rebuild_combined(owner);
         return Ok(());
     }

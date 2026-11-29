@@ -1091,16 +1091,13 @@ fn playlist_popup_hides_and_settings_restores_the_original_playlist() {
     step(app.wait_for(&row("Alpha")));
     assert!(load().source(gamma).unwrap().is_none());
     assert_eq!(load().sources().unwrap()[0].id, alpha);
+    assert!(!load().all_playlists().unwrap());
     step(app.press("id:settings-content >> role:button[Close]"));
     step(app.open_guide_groups());
-    step(app.right_click("id:guide-groups >> role:tab[All playlists]"));
-    check(&mut app, "Alpha", true);
-    assert_eq!(
-        app.screen()
-            .count("id:menu-panel >> role:checkbox")
-            .unwrap(),
-        1
-    );
+    step(app.wait_for("id:guide-groups >> role:tab[All channels]"));
+    step(app.wait_for("id:guide-groups >> role:tab[News]"));
+    assert!(!app.shows("id:guide-groups >> role:tab[All playlists]"));
+    assert!(!app.shows(alpha_heading));
 }
 
 #[test]
@@ -2628,4 +2625,193 @@ fn forty_cached_sources_open_while_both_network_workers_are_stalled() {
     stop.store(true, std::sync::atomic::Ordering::Relaxed);
     let requests = server.join().unwrap();
     assert!(requests <= 2, "cached-only sources must not make requests");
+}
+
+fn seed_named_groups(
+    store: &mut Store,
+    home: &Path,
+    name: &str,
+    groups: &[(&str, &str)],
+) -> SourceId {
+    let mut playlist = String::from("#EXTM3U\n");
+    for (index, (group, channel)) in groups.iter().enumerate() {
+        playlist.push_str(&format!(
+            "#EXTINF:-1 group-title=\"{group}\",{channel}\nhttp://stream.example.test/{name}-{index}\n"
+        ));
+    }
+    let file = home.join(format!("{name}.m3u"));
+    std::fs::write(&file, &playlist).unwrap();
+    let source = store
+        .add_source(&Source {
+            name: name.into(),
+            config: SourceConfig::M3u(M3uSourceConfig {
+                location: SecretUrl::new(file.to_string_lossy()),
+                user_agent: None,
+                referrer: None,
+            }),
+        })
+        .unwrap();
+    let parsed = iptv_providers::m3u::parse_m3u(&playlist);
+    store
+        .replace_catalog(source, &parsed.groups, &parsed.channels.items, &[], &[])
+        .unwrap();
+    store
+        .set_source_policy(
+            source,
+            SourcePolicy {
+                refresh_on_start: false,
+                ..Default::default()
+            },
+        )
+        .unwrap();
+    source
+}
+
+fn assert_flattened_after_deleting(home: &crate::isolated::Home, delete_first: bool) {
+    let dir = home.data_dir();
+    std::fs::create_dir_all(&dir).unwrap();
+    let mut settings = Settings::new();
+    settings
+        .set("general.resume_last_channel", Value::Bool(false))
+        .unwrap();
+    std::fs::write(dir.join("settings.json"), settings.to_json_string()).unwrap();
+
+    let path = dir.join("iptv.sqlite");
+    let mut store = crate::isolated::open_database(&path).unwrap();
+    seed_named_groups(
+        &mut store,
+        home.path(),
+        "Alpha",
+        &[
+            ("Alpha News", "Alpha Headline"),
+            ("Alpha Docs", "Alpha Nature"),
+        ],
+    );
+    seed_named_groups(
+        &mut store,
+        home.path(),
+        "Beta",
+        &[("Beta Sports", "Beta Match"), ("Beta Music", "Beta Jazz")],
+    );
+    store.set_all_playlists(true).unwrap();
+    drop(store);
+
+    let start = || {
+        Headless::start(EngineConfig {
+            viewport: Size::new(px(1920.0), px(1080.0)),
+            ..EngineConfig::new(Root::of::<iptv_app::App>())
+        })
+        .unwrap()
+    };
+
+    let (deleted_name, deleted_channel, kept_name, kept_groups) = if delete_first {
+        (
+            "Alpha",
+            "Alpha Headline",
+            "Beta",
+            [("Beta Sports", "Beta Match"), ("Beta Music", "Beta Jazz")],
+        )
+    } else {
+        (
+            "Beta",
+            "Beta Match",
+            "Alpha",
+            [
+                ("Alpha News", "Alpha Headline"),
+                ("Alpha Docs", "Alpha Nature"),
+            ],
+        )
+    };
+
+    let mut app = start();
+    step(app.wait_for_within(
+        "id:guide-row >> text:Alpha Headline",
+        Duration::from_secs(20),
+    ));
+    step(app.wait_for_within("id:guide-row >> text:Beta Match", Duration::from_secs(20)));
+    step(app.open_guide_groups());
+    step(app.wait_for("id:guide-groups >> role:tab[Alpha] >> text:▼"));
+    step(app.wait_for("id:guide-groups >> role:tab[Beta] >> text:▼"));
+    step(app.wait_for("id:guide-groups >> text:    Alpha News"));
+    step(app.wait_for("id:guide-groups >> text:    Beta Sports"));
+
+    // Delete the chosen playlist from Settings -> Playlists.
+    playlists(&mut app);
+    actions(&mut app, deleted_name);
+    for _ in 0..30 {
+        step(app.press_key("down"));
+    }
+    step(app.press("id:playlist-actions-list >> text:Delete"));
+    step(app.wait_for(&format!("text:Delete “{deleted_name}”?")));
+    step(app.press_key("down"));
+    step(app.press_key("enter"));
+    step(app.wait_for_gone(&row(deleted_name), Duration::from_secs(10)));
+    step(app.press("id:settings-content >> role:button[Close]"));
+
+    let verify_flat = |app: &mut Headless| {
+        step(app.wait_for_within(
+            &format!("id:guide-row >> text:{}", kept_groups[0].1),
+            Duration::from_secs(20),
+        ));
+        step(app.wait_for(&format!("id:guide-row >> text:{}", kept_groups[1].1)));
+        assert!(!app.shows(&format!("id:guide-row >> text:{deleted_channel}")));
+        step(app.wait_for("id:guide-header-source"));
+        step(app.wait_for(&format!(
+            "id:guide-header-details >> text:{kept_name} · {}",
+            kept_groups[0].0
+        )));
+
+        step(app.open_guide_groups());
+        step(app.wait_for("id:guide-groups >> role:tab[All channels]"));
+        step(app.wait_for(&format!(
+            "id:guide-groups >> role:tab[{}]",
+            kept_groups[0].0
+        )));
+        step(app.wait_for(&format!(
+            "id:guide-groups >> role:tab[{}]",
+            kept_groups[1].0
+        )));
+        assert!(!app.shows("id:guide-groups >> role:tab[All playlists]"));
+        assert!(!app.shows(&format!("id:guide-groups >> role:tab[{kept_name}]")));
+        assert!(!app.shows(&format!("id:guide-groups >> text:    {}", kept_groups[0].0)));
+
+        // Selecting the second surviving group updates both the rows and source label.
+        step(app.press(&format!(
+            "id:guide-groups >> role:tab[{}]",
+            kept_groups[1].0
+        )));
+        step(app.press_key("right"));
+        step(app.wait_for(&format!("role:grid[{}]", kept_groups[1].0)));
+        step(app.wait_for(&format!("id:guide-row >> text:{}", kept_groups[1].1)));
+        step(app.wait_for(&format!(
+            "id:guide-header-details >> text:{kept_name} · {}",
+            kept_groups[1].0
+        )));
+    };
+
+    assert!(
+        !crate::isolated::open_database(&path)
+            .unwrap()
+            .all_playlists()
+            .unwrap(),
+        "deleting down to one playlist must persist all_playlists = false"
+    );
+    verify_flat(&mut app);
+
+    // Restarting must open directly in flat single-playlist mode.
+    drop(app);
+    let mut app = start();
+    verify_flat(&mut app);
+}
+
+#[test]
+fn deleting_second_playlist_flattens_guide_immediately_and_after_restart() {
+    let Some(home) = isolated!() else { return };
+    assert_flattened_after_deleting(&home, false);
+}
+
+#[test]
+fn deleting_first_playlist_flattens_guide_immediately_and_after_restart() {
+    let Some(home) = isolated!() else { return };
+    assert_flattened_after_deleting(&home, true);
 }

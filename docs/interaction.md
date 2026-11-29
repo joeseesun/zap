@@ -472,6 +472,7 @@ Windows and Command on macOS.
 | F | Full screen in Patina's window, and back (in each window) |
 | O | The guide over the video, and back (in each window) |
 | F11 (Linux, Windows), Ctrl+Cmd+F (macOS) | The operating system's full screen for the window |
+| Ctrl+N (Linux), Cmd+N (macOS, also File ▸ New window) | [New window](#several-players) |
 | Mod+, (macOS) | Settings |
 
 - **Now:** the set above (`crates/iptv-app/src/kit/input.rs`,
@@ -610,16 +611,16 @@ own Escape rule ([Closing](#closing)).
   nothing playing behind the overlay layout; the first-run welcome; library
   recovery with details closed), the app registers no Back handler, unless a
   channel number or a pending Long Back release is active.
-- **Now (Android):** top-level Back goes to the system by default, returning home
+- **Now (Android handhelds):** top-level Back goes to the system, returning home
   in one press, with the system predictive preview where available (Android 13/14
   needs the developer animation option; 15+ enables it by default for opted-in
-  apps). Handhelds keep predictive back.
-- **Now (Android TV):** viewers can enable **Press Back twice to leave**
-  (**Settings → General**, `general.double_back_to_exit`, off by default). The app
-  then keeps the handler on the guide's rail: the first Back shows an exit
-  message, and Back again while the message is visible returns to the launcher.
-  The message normally lasts two seconds and follows longer Android
-  accessibility timeouts.
+  apps).
+- **Now (Android TV):** **Press Back twice to leave** (**Settings → General**,
+  `general.double_back_to_exit`) is on by default. While enabled, the app keeps
+  the handler on the guide's rail: the first Back shows an exit message, and Back
+  again while the message is visible returns to the launcher. Turning it off
+  returns to single-press exit. The message normally lasts two seconds and
+  follows longer Android accessibility timeouts.
 - **Now (desktop):** Escape at a root does nothing; the window
   [closes](#closing) the operating system's way.
 - **Now (Samsung Tizen):** Return at the top level opens **Close Patina?**
@@ -736,8 +737,8 @@ needs at the current text size, not from the device type.
   every device: Mute, Volume, Listen, Display and Tracks at the leading edge;
   Channels and Guide beside the transport (Previous channel, Rewind,
   Play/pause, Fast-forward, Next channel); Favorite, Program details and
-  Record after it; Multiview, Picture in picture, Cast and Full screen at the
-  trailing edge, then More. Guide is just before the transport and Favorite
+  Record after it; Multiview, New window (desktops with player windows),
+  Picture in picture, Cast and Full screen at the trailing edge, then More. Guide is just before the transport and Favorite
   just after it, on screen and for the remote: on a TV's live bar, whose
   transport is Play/pause alone, they are one step either side of it. Every
   control the device offers shows when the row has room, and More then does
@@ -834,6 +835,13 @@ never moves the sound (#135). The state is the core's
 **Open in new window** in a guide channel's menu (Linux and macOS) opens a player
 window beside the main one; they all follow the one-heard rule.
 
+- **Now: New window** (#459). The play bar's **New window** (two windows, one
+  in front of the other), Ctrl+N on Linux and Cmd+N or File ▸ New window on
+  macOS open another player window on its own guide, from any window. Its
+  guide focuses the channel the window it came from plays (else the one that
+  guide focuses), and nothing plays until the viewer picks a channel: it
+  opens no stream and takes no sound. It shows while a player surface is
+  free and multiview is closed; up to three player windows are open at once.
 - **Now: each player window has its own guide** (#459). It opens full screen
   on its channel; Back, Escape, G and its "TV guide" show its own guide,
   with its video in the preview, as in the main window. A channel picked

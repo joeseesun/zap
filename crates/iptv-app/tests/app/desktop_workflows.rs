@@ -818,6 +818,91 @@ fn keys_follow_the_focused_window_and_focus_never_moves_the_sound() {
     assert_eq!(iptv_app::player_opens(0), main_opens);
 }
 
+// New window exists where player windows do: Linux and macOS.
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+#[test]
+fn new_window_opens_a_window_on_its_own_guide_playing_nothing() {
+    let Some(home) = isolated!() else { return };
+    let mut fixture = start(home, |_| {});
+    let app = &mut fixture.app;
+    let seen = fixture.seen.clone();
+    play_then_guide(app, 3);
+    let main_opens = iptv_app::player_opens(0);
+    // The playing channel again: full screen, then its play bar's New window.
+    step(app.press(&format!("id:guide-ui >> text:{}", channel(3))));
+    step(app.hover("id:app-ui >> label:Video"));
+    step(app.play_bar_option("New window"));
+    step(app.wait_for("id:auxiliary-player-1 >> id:guide-ui"));
+    assert!(app.window_state("player-window-1").unwrap().is_some());
+    // Its own guide, on the channel the main window plays; no stream opens.
+    step(app.wait_for(&format!(
+        "id:auxiliary-player-1 >> id:guide-header >> text:{}",
+        channel(3)
+    )));
+    app.settle();
+    assert!(!iptv_app::player_has_source(1), "it plays nothing yet");
+    assert_eq!(seen.title("player-window-1"), "Patina");
+    assert_eq!(iptv_app::player_opens(0), main_opens);
+    assert_eq!(seen.prop(0, "muted"), json!(false), "the sound stays");
+    // A channel picked in its guide plays there only, without the sound.
+    step(app.press(&format!(
+        "id:auxiliary-player-1 >> id:guide-row >> text:{}",
+        channel(5)
+    )));
+    step(
+        app.wait_until("the new window plays", Duration::from_secs(5), |_| {
+            iptv_app::player_has_source(1)
+        }),
+    );
+    app.settle();
+    assert_eq!(iptv_app::player_opens(0), main_opens);
+    assert_eq!(seen.prop(0, "muted"), json!(false));
+    assert_eq!(seen.prop(1, "muted"), json!(true));
+    assert_eq!(seen.title("player-window-1"), "Desk 05 · muted");
+    // The shortcut opens from the window it is pressed in (Ctrl+N; on
+    // macOS Cmd+N, the File menu's, one menu for the whole app): first the
+    // player window playing Desk 05, then the main window playing Desk 03.
+    let new_window = "mod+n";
+    step(app.press("id:auxiliary-player-1 >> id:guide-preview"));
+    step(app.wait_for("id:auxiliary-player-1 >> label:Video"));
+    assert!(
+        app.window_state("player-window-1")
+            .unwrap()
+            .unwrap()
+            .focused
+    );
+    step(app.press_key(new_window));
+    step(app.wait_for(&format!(
+        "id:auxiliary-player-2 >> id:guide-header >> text:{}",
+        channel(5)
+    )));
+    assert!(!iptv_app::player_has_source(2));
+    step(app.press("id:app-ui >> label:Video"));
+    assert!(app.window_state("main").unwrap().unwrap().focused);
+    step(app.press_key(new_window));
+    step(app.wait_for(&format!(
+        "id:auxiliary-player-3 >> id:guide-header >> text:{}",
+        channel(3)
+    )));
+    assert!(!iptv_app::player_has_source(3));
+    assert_eq!(iptv_app::player_opens(0), main_opens);
+    // A compact window takes only the transport keys and Back: the shortcut
+    // opens nothing from it, though a player surface is free again.
+    step(app.press_window_close("player-window-3"));
+    app.idle(Duration::from_millis(300)).unwrap();
+    let pip = "id:auxiliary-player-1 >> label:Picture in picture";
+    step(app.hover("id:auxiliary-player-1 >> label:Video"));
+    if !app.screen().matches(pip).unwrap() {
+        step(app.press("id:auxiliary-player-1 >> label:Video"));
+    }
+    step(app.press(pip));
+    step(app.wait_for("id:auxiliary-player-1 >> id:pip-video"));
+    step(app.press("id:auxiliary-player-1 >> id:pip-video"));
+    step(app.press_key(new_window));
+    app.idle(Duration::from_millis(300)).unwrap();
+    assert!(app.window_state("player-window-4").unwrap().is_none());
+}
+
 // Player windows ("Open in new window") exist on Linux and macOS only.
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 #[test]

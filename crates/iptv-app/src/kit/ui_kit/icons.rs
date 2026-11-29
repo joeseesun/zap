@@ -29,6 +29,9 @@ pub enum Icon {
     Multiview,
     Cast,
     PictureInPicture,
+    /// Two windows, one in front of the other (New window): unlike
+    /// picture in picture's single frame with a smaller picture inside.
+    NewWindow,
     Guide,
     Archive,
     FullScreen,
@@ -116,6 +119,10 @@ fn body(icon: Icon) -> &'static str {
         }
         Icon::PictureInPicture => {
             "<rect x='2' y='4' width='20' height='16' rx='2'/><rect x='12' y='11' width='8' height='7' rx='1' fill='currentColor'/>"
+        }
+        Icon::NewWindow => {
+            "<path d='M7 9V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2v7a2 2 0 0 1-2 2h-2'/>\
+             <rect x='3' y='9' width='14' height='11' rx='2'/><path d='M3 13h14'/>"
         }
         Icon::Guide => {
             "<rect x='3' y='4' width='18' height='16' rx='2'/>\

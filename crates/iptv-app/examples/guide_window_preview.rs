@@ -97,16 +97,25 @@ fn main() {
         )
         .unwrap();
 
+        let mut settings = iptv_settings::Settings::new();
+        // One stream per player window and the main player: the synthetic
+        // playlist allows three at once, as the scenarios' fixtures do.
+        settings
+            .set_in(
+                "playlists.max_connections",
+                &iptv_settings::Target::playlist(source.0.to_string()),
+                iptv_settings::Value::Int(3),
+            )
+            .unwrap();
         if std::env::var_os("PATINA_GUIDE_WINDOW_WALKTHROUGH").is_none() {
-            let mut settings = iptv_settings::Settings::new();
             settings
                 .set(
                     iptv_settings::keys::RESUME_LAST_CHANNEL.as_str(),
                     iptv_settings::Value::Bool(false),
                 )
                 .unwrap();
-            std::fs::write(root.join("settings.json"), settings.to_json_string()).unwrap();
         }
+        std::fs::write(root.join("settings.json"), settings.to_json_string()).unwrap();
         std::fs::write(
             root.join(format!("last_channel-{}", source.0)),
             parsed.channels.items[0].id.as_str(),

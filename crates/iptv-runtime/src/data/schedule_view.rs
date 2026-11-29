@@ -366,6 +366,101 @@ pub(super) fn leave_combined(owner: &Rc<crate::Runtime>) {
     });
 }
 
+/// Exits combined mode cleanly when deleting down to one enabled playlist,
+/// persisting `all_playlists = false` and reusing its cached schedule when
+/// available so the surviving playlist flattens without an unnecessary refetch.
+pub(super) async fn leave_combined_to_single(owner: &Rc<crate::Runtime>, source: SourceId) {
+    if !crate::favorites::flush(owner).await {
+        log::warn!(
+            "iptv combined: pending favorites could not be saved before leaving combined mode"
+        );
+    }
+    let sole_enabled = || {
+        combined::active(owner)
+            && library::playlists(owner).is_ok_and(|remaining| {
+                matches!(remaining.as_slice(), [only] if only.id == source && only.policy.enabled)
+            })
+    };
+    let stay_combined = |saved_single: bool| {
+        if combined::active(owner) {
+            if saved_single {
+                let restore = crate::library::save_all(owner, true);
+                owner.spawn(async move {
+                    if let Err(error) = restore.await {
+                        log::warn!("iptv combined: cannot restore browsing mode: {error}");
+                    }
+                });
+            }
+            rebuild_combined(owner);
+        }
+    };
+    if !sole_enabled() {
+        stay_combined(false);
+        return;
+    }
+    let saved_single = match crate::library::save_all(owner, false).await {
+        Ok(()) => true,
+        Err(error) => {
+            log::warn!("iptv combined: cannot save browsing mode: {error}");
+            false
+        }
+    };
+    if !sole_enabled() {
+        stay_combined(saved_single);
+        return;
+    }
+    let cached_ready = || {
+        (!crate::library::running(owner, source))
+            .then(|| combined::part(owner, source))
+            .flatten()
+            .filter(|schedule| schedule.playback().is_some())
+    };
+    // Prepare favorites before mutating combined state so a failure never leaves
+    // combined::active == false with a stale CombinedSchedule installed.
+    let prepared = if cached_ready().is_some() {
+        crate::favorites::prepare_source(owner, Some(source)).await
+    } else {
+        None
+    };
+    if !sole_enabled() {
+        stay_combined(saved_single);
+        return;
+    }
+    let cached = prepared.and_then(|install_favorites| Some((cached_ready()?, install_favorites)));
+    let limit = combined::connection_limit(owner, source);
+    combined::reset_single(owner);
+    owner.imports.resume.with(|r| r.set(false));
+    crate::library::set_all(owner, false);
+    combined::clear_parts(owner);
+    if let Some((schedule, install_favorites)) = cached {
+        let generation = next_generation(owner, Some(source));
+        let guide_revision = crate::stored::guide_edit_revision(owner, source);
+        source_changed(owner, Some(source));
+        crate::stored::note_shown(owner, Some(source));
+        owner.emit(crate::RuntimeEvent::AccountStreams(limit));
+        let outcome = commit_schedule(
+            owner,
+            ScheduleUpdate::Source {
+                source,
+                generation,
+                guide_revision,
+                schedule,
+            },
+            install_favorites,
+        );
+        if outcome != CommitOutcome::Refused {
+            keep_shown_check(owner, source, generation);
+            owner.emit(crate::RuntimeEvent::SourceReady(false));
+        }
+        return;
+    }
+    let Some(stored) = crate::library::load(owner, source) else {
+        return;
+    };
+    crate::library::replace_running(owner, source);
+    run_import(owner, stored, Purpose::Switch, false);
+}
+
 pub(super) async fn show_combined(
     owner: &Rc<crate::Runtime>,
     imported: Box<Imported>,

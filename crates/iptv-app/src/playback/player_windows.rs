@@ -40,6 +40,59 @@ pub fn can_open(playback: crate::PlaybackUi, channel: usize) -> bool {
             .is_none_or(|limit| playing + usize::from(main_holds_stream(playback)) < limit as usize)
 }
 
+/// Whether New window can open another window now: on the desktops with
+/// player windows, outside multiview, while a player surface is free. The
+/// new window plays nothing, so no connection is needed.
+pub fn can_open_window(playback: crate::PlaybackUi) -> bool {
+    crate::host::PLAYER_POPUPS
+        && !crate::playback::multiview::session(playback)
+        && playback
+            .player_windows
+            .with(|w| w.sessions().len() < crate::playback::player::SURFACES - 1)
+}
+
+thread_local! {
+    /// The player window the viewer is in (its surface and presentation),
+    /// while one has the focus: what the macOS File menu's New window,
+    /// one menu for the whole app, opens from.
+    static FOCUSED: std::cell::Cell<Option<(usize, crate::PlaybackUi, crate::GuideUi)>> =
+        const { std::cell::Cell::new(None) };
+}
+
+/// New window from the window the viewer is in: the focused player
+/// window, else the main window (`playback` and `guide`).
+pub fn open_window_from_focused(playback: crate::PlaybackUi, guide: crate::GuideUi) {
+    let (playback, guide) = FOCUSED
+        .get()
+        .map_or((playback, guide), |(_, playback, guide)| (playback, guide));
+    open_window(playback, guide);
+}
+
+/// New window (the play bar's, Ctrl+N or the macOS File menu's): another
+/// window on its own guide, focused on the channel this window plays (else
+/// the one its guide focuses), playing nothing until the viewer picks one.
+pub fn open_window(playback: crate::PlaybackUi, guide: crate::GuideUi) {
+    // A compact window takes only the transport keys and Back: its shortcut
+    // and the macOS menu open nothing from it.
+    if untracked(|| !can_open_window(playback) || crate::playback::pip::in_window(playback)) {
+        return;
+    }
+    // The channel this window plays, else its guide's focused one, else
+    // its list's first, else the catalog's first (an empty group shown).
+    let channel = playback.playing.get_untracked().or_else(|| {
+        let row = guide.focus.with_untracked(|f| f.channel);
+        let view = untracked(|| crate::guide::lists::view(guide));
+        view.channel(row).or_else(|| view.channel(0)).or(Some(0))
+    });
+    let Some(key) = channel.and_then(|ch| crate::wiring::runtime_owner::schedule().channel_key(ch))
+    else {
+        return;
+    };
+    playback.player_windows.update(|w| {
+        w.open_idle(key);
+    });
+}
+
 pub fn open(ui: Ui, channel: usize) {
     if !can_open(ui.playback, channel) {
         return;
@@ -392,15 +445,25 @@ fn player_content(
     local.playback = local
         .playback
         .for_secondary_window(parent.playback, surface);
-    local
-        .chrome
-        .mode
-        .apply(crate::kit::mode::Action::EnterFullscreen);
+    // A window opened on a channel plays it full screen; New window's opens
+    // on its guide.
+    if initial.playing {
+        local
+            .chrome
+            .mode
+            .apply(crate::kit::mode::Action::EnterFullscreen);
+    }
     local.chrome.input.set(crate::Input::Pointer);
     local.chrome.last_press.set(crate::Input::Pointer);
     local.playback.paused.set(initial.paused);
     local.guide.focus.set(parent.guide.focus.get_untracked());
     local.guide.list.set(parent.guide.list.get_untracked());
+    if !initial.playing
+        && let Some(channel) =
+            crate::wiring::runtime_owner::schedule().find_channel(&initial.channel)
+    {
+        crate::guide::lists::show_channel(local, channel);
+    }
     follow_clock(parent.guide.focus, local.guide.focus, move || {
         crate::guide::lists::view(local.guide)
     });
@@ -482,6 +545,27 @@ fn player_content(
                 });
             });
         }
+    });
+    // The window the viewer is in, for the app-wide New window (`FOCUSED`):
+    // as it opens (it opens focused, which is no change), then each change.
+    if window.state().is_some_and(|s| s.focused) {
+        FOCUSED.with(|f| f.set(Some((surface, local.playback, local.guide))));
+    }
+    window.on_focus_change(move |focused| {
+        FOCUSED.with(|f| {
+            if focused {
+                f.set(Some((surface, local.playback, local.guide)));
+            } else if f.get().is_some_and(|(s, ..)| s == surface) {
+                f.set(None);
+            }
+        })
+    });
+    cleanup(move || {
+        FOCUSED.with(|f| {
+            if f.get().is_some_and(|(s, ..)| s == surface) {
+                f.set(None);
+            }
+        })
     });
     // Leaving full screen for its guide closes the panels, as in the main
     // window.

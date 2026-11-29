@@ -1651,24 +1651,7 @@ fn fullscreen_channel_browse_shows_logos_and_skips_hidden_builtin_categories() {
     );
 }
 
-#[test]
-fn double_back_arms_only_at_the_rail_and_resets_on_timeout_or_navigation() {
-    fn here() {}
-    let Some(home) = crate::isolated::run_with_env(
-        std::any::type_name_of_val(&here),
-        &[
-            ("IPTV_TEST_DEVICE_SIGNALS", "1"),
-            ("IPTV_TEST_PLATFORM", "android"),
-        ],
-    ) else {
-        return;
-    };
-    let (mut fixture, _, _) = tv(home, |settings| {
-        settings
-            .set(keys::DOUBLE_BACK_TO_EXIT.as_str(), Value::Bool(true))
-            .unwrap();
-    });
-    let app = &mut fixture.app;
+fn count_platform_backs(app: &mut crate::Headless) -> Arc<std::sync::atomic::AtomicUsize> {
     let platform_backs = Arc::new(std::sync::atomic::AtomicUsize::new(0));
     let recorded = platform_backs.clone();
     app.observe(move |_, batch| {
@@ -1684,6 +1667,25 @@ fn double_back_arms_only_at_the_rail_and_resets_on_timeout_or_navigation() {
             }
         }
     });
+    platform_backs
+}
+
+#[test]
+fn double_back_arms_only_at_the_rail_and_resets_on_timeout_or_navigation() {
+    fn here() {}
+    let Some(home) = crate::isolated::run_with_env(
+        std::any::type_name_of_val(&here),
+        &[
+            ("IPTV_TEST_DEVICE_SIGNALS", "1"),
+            ("IPTV_TEST_PLATFORM", "android"),
+        ],
+    ) else {
+        return;
+    };
+    // Fresh Android TV profile: double-Back to exit is enabled by default.
+    let (mut fixture, _, _) = tv(home, |_| {});
+    let app = &mut fixture.app;
+    let platform_backs = count_platform_backs(app);
     let exits = || platform_backs.load(std::sync::atomic::Ordering::Relaxed);
     let prompt = "id:exit-confirmation";
     let back = |app: &mut crate::Headless| {
@@ -1702,9 +1704,12 @@ fn double_back_arms_only_at_the_rail_and_resets_on_timeout_or_navigation() {
     step(app.wait_for("text:Press Back again to exit"));
     step(app.run_for(Duration::from_millis(2_050)));
     assert!(!shows(app, prompt), "the pending exit expires");
+    assert_eq!(exits(), 0, "expiry does not exit");
 
+    // A later Back after expiry starts a new confirmation rather than exiting.
     back(app);
     step(app.wait_for(prompt));
+    assert_eq!(exits(), 0, "Back after expiry re-arms confirmation");
     step(app.remote_tap(RemoteKey::Right));
     assert!(!shows(app, prompt), "navigation cancels a pending exit");
     back(app);
@@ -1732,6 +1737,76 @@ fn double_back_arms_only_at_the_rail_and_resets_on_timeout_or_navigation() {
     back(app);
     assert!(!shows(app, prompt), "a second Back clears the pending exit");
     assert_eq!(exits(), 1, "one Back reaches the platform on confirmation");
+}
+
+#[test]
+fn double_back_opt_out_exits_immediately_on_android_tv() {
+    fn here() {}
+    let Some(home) = crate::isolated::run_with_env(
+        std::any::type_name_of_val(&here),
+        &[
+            ("IPTV_TEST_DEVICE_SIGNALS", "1"),
+            ("IPTV_TEST_PLATFORM", "android"),
+        ],
+    ) else {
+        return;
+    };
+    let (mut fixture, _, _) = tv(home, |settings| {
+        settings
+            .set(keys::DOUBLE_BACK_TO_EXIT.as_str(), Value::Bool(false))
+            .unwrap();
+    });
+    let app = &mut fixture.app;
+    let prompt = "id:exit-confirmation";
+    hold(app, RemoteKey::Left, 700, true);
+    step(app.remote_tap(RemoteKey::Back));
+    step(app.back());
+    step(app.wait_for("id:navigation-rail >> text:Live TV"));
+
+    step(app.remote_tap(RemoteKey::Back));
+    let handed = app
+        .back()
+        .expect_err("saved opt-out hands the first Back on the rail to the platform");
+    assert!(handed.contains("nothing to go back from"), "{handed}");
+    assert!(
+        !shows(app, prompt),
+        "saved opt-out suppresses the exit confirmation prompt"
+    );
+}
+
+#[test]
+fn double_back_stays_off_on_android_tablet() {
+    fn here() {}
+    let Some(home) = crate::isolated::run_with_env(
+        std::any::type_name_of_val(&here),
+        &[
+            ("IPTV_TEST_DEVICE_SIGNALS", "1"),
+            ("IPTV_TEST_PLATFORM", "android"),
+        ],
+    ) else {
+        return;
+    };
+    // Default settings (double_back_to_exit = true), but on an Android tablet
+    // rather than Android TV: double-Back is not offered and Back is handed to
+    // the platform on the first press.
+    let (mut fixture, _, _) = tv(home, |_| {});
+    let app = &mut fixture.app;
+    crate::device_signals::report(app, "tablet", false, true);
+    let prompt = "id:exit-confirmation";
+    hold(app, RemoteKey::Left, 700, true);
+    step(app.remote_tap(RemoteKey::Back));
+    step(app.back());
+    step(app.wait_for("id:navigation-rail >> text:Live TV"));
+
+    step(app.remote_tap(RemoteKey::Back));
+    let handed = app
+        .back()
+        .expect_err("non-Android-TV hosts hand the first Back on the rail to the platform");
+    assert!(handed.contains("nothing to go back from"), "{handed}");
+    assert!(
+        !shows(app, prompt),
+        "non-Android-TV hosts do not show the double-Back prompt"
+    );
 }
 
 #[test]
