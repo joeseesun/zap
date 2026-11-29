@@ -27,6 +27,11 @@ is below 1.0, a minor release may change behavior.
   firewall command that lets your TV connect back; **Continue** starts the cast.
 - A new player window (**Open in new window** or **New window**) opens at the
   size of the window you opened it from, instead of a fixed size.
+- On macOS the play bar has a separate **AirPlay** button next to **Cast to
+  TV**. Click it to choose an AirPlay display in the system menu; it shows
+  only when AirPlay displays are around or while AirPlay plays. **Cast to
+  TV** now lists only this Mac and your Chromecast receivers, with no second
+  device button inside the list.
 - On Android TV, **Press Back twice to leave** is now on by default so a single
   Back press on the main menu does not leave Patina by accident. You can turn it
   off in **Settings → General**.

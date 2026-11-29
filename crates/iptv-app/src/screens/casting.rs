@@ -25,6 +25,8 @@ pub(crate) struct CastUi {
     pub(crate) remote: Memo<bool>,
     pub(crate) prompt: Memo<Option<Prompt>>,
     pub(crate) pairing: Stored<Option<iptv_runtime::cast::PairingRequest>>,
+    /// Apple's route detector found AirPlay destinations (macOS).
+    pub(crate) airplay_routes: Signal<bool>,
     /// The last scan, tagged with the AirPlay setting it ran under: the host
     /// drops its routes when that setting changes, so older entries cannot start.
     pub(crate) cached_receivers: Stored<(bool, Vec<Receiver>)>,
@@ -43,6 +45,7 @@ impl CastUi {
             remote: computed(move || state.with(|state| state.remote)),
             prompt: computed(move || state.with(State::prompt)),
             pairing: stored(None),
+            airplay_routes: signal(false),
             cached_receivers: stored((false, Vec::new())),
             external: crate::playback::external_player::ExternalUi::new(),
         }

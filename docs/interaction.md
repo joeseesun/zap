@@ -976,6 +976,15 @@ it. A cast screen that was already open when Patina connected can stay open
 while the TV keeps trying to load a stream it cannot reach. For AirPlay on macOS, Linux and Windows, see
 [sending video](platform-support.md#sending-video).
 
+On macOS, **Cast to TV** lists only this Mac and Chromecast receivers; the
+**AirPlay** button beside it opens Apple's AirPlay menu. Choosing an AirPlay
+display while a Chromecast plays (or a Chromecast while AirPlay plays) ends the
+first cast before the second starts. Apple's button is not part of Patina's
+keyboard navigation: Patina's play bar is reached by pointer on the desktop, and
+the AirPlay menu opens only from a click (or VoiceOver's press) on that button.
+With macOS **Keyboard navigation** turned on, Tab can also reach Apple's button
+in the system's own key-view order.
+
 The receiver fetches the video over an HTTP connection back to Patina. If the
 receiver appears in the picker but Patina reports that the TV did not request
 the stream, allow the inbound TCP port named in that message from the receiver's

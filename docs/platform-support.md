@@ -32,8 +32,17 @@ starts the cast and is remembered on that computer (as is **Done** on the same
 commands when you turn the setting on), while **Cancel** or Back drops the cast. Windows
 asks with its [own firewall prompt](interaction.md#windows-firewall). On macOS and iPad, AirPlay opens
 Apple's native video picker inside Patina; on iPad the play bar's Cast button opens the named-device
-picker directly. On desktop and handheld Android the destination sheet lists
-discovered receivers (and includes the system device picker on Apple hosts).
+picker directly. On macOS the play bar has two buttons: **AirPlay** opens Apple's
+menu, and **Cast to TV** opens Patina's list of this Mac and the Chromecast
+receivers. Apple offers apps no way to list AirPlay video receivers or to open
+its menu from code, so AirPlay receivers cannot be rows in Patina's list. The
+AirPlay button shows while Apple reports AirPlay destinations nearby, while its
+menu is open, or while AirPlay plays (then its icon takes the accent color;
+Apple does not tell Patina the receiver's name). A narrow window leaves it out
+rather than listing it under **More**, because only a click on Apple's button
+opens Apple's menu. Starting either kind of cast ends the other first, so one
+stream plays at a time. On Linux, Windows and handheld Android the destination
+sheet lists discovered receivers.
 The play bar controls pause, resume and channel changes.
 Choose this device in the picker to return playback locally. A channel change retires the previous stream while retaining
 the selected native route. Hiding the play bar does not stop playback.

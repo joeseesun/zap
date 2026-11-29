@@ -999,10 +999,28 @@ impl Prepared for FakeNative {
                 return Err(Error::Cancelled);
             }
             Ok(Admitted {
-                remote: Arc::new(self.cast),
+                remote: Arc::new(NativeRemote(self.cast)),
                 paused: false,
             })
         }))
+    }
+}
+/// AirPlay's remote, recording its own retirement apart from a network receiver's.
+struct NativeRemote(FakeCast);
+impl Remote for NativeRemote {
+    fn controls(&self) -> Option<Controls> {
+        self.0.controls()
+    }
+    fn command(&self, command: Command) -> Task<'_, ()> {
+        self.0.command(command)
+    }
+    fn state(&self) -> Task<'_, RemoteState> {
+        self.0.state()
+    }
+    fn retire(&self) -> Retirement<'_> {
+        Box::pin(async {
+            self.0.events.lock().unwrap().push("native retire");
+        })
     }
 }
 fn select_generated_airplay(
@@ -1020,12 +1038,13 @@ fn select_generated_airplay(
     (fixture, fake)
 }
 
-fn start_generated_airplay(
+/// Both senders, as on macOS: the network port and AirPlay's native port.
+fn start_with_airplay_beside_cast(
     home: crate::isolated::Home,
+    fake: &FakeCast,
     wait_for_approval: bool,
     prepare_gate: Option<Arc<tokio::sync::Notify>>,
-) -> (personalization::Fixture, FakeCast) {
-    let fake = FakeCast::default();
+) -> personalization::Fixture {
     iptv_app::install_test_cast_port(Arc::new(fake.clone()));
     iptv_app::install_test_native_cast_port(Arc::new(FakeNative {
         cast: fake.clone(),
@@ -1043,18 +1062,140 @@ fn start_generated_airplay(
         .unwrap();
     let mut fixture = personalization::start(home, settings, false);
     browse_fixture::choose_fullscreen(&mut fixture.app);
-    open_cast(&mut fixture.app);
+    fixture
+}
+
+/// The play bar's own AirPlay control, beside Cast to TV.
+fn press_airplay(app: &mut Headless) {
+    ready_controls(app);
     step(
-        fixture
-            .app
-            .wait_for("id:chooser-items >> text:Choose a device"),
+        app.wait_until("AirPlay accepts input", Duration::from_secs(10), |s| {
+            s.accessibility_state("id:play-bar-airplay")
+                .is_ok_and(|state| !state.busy && !state.disabled)
+        }),
     );
-    step(
-        fixture
-            .app
-            .press("id:chooser-items >> text:Choose a device"),
-    );
+    step(app.press("id:play-bar-airplay"));
+}
+
+fn start_generated_airplay(
+    home: crate::isolated::Home,
+    wait_for_approval: bool,
+    prepare_gate: Option<Arc<tokio::sync::Notify>>,
+) -> (personalization::Fixture, FakeCast) {
+    let fake = FakeCast::default();
+    let mut fixture = start_with_airplay_beside_cast(home, &fake, wait_for_approval, prepare_gate);
+    press_airplay(&mut fixture.app);
     (fixture, fake)
+}
+
+fn count(fake: &FakeCast, event: &str) -> usize {
+    fake.events
+        .lock()
+        .unwrap()
+        .iter()
+        .filter(|seen| **seen == event)
+        .count()
+}
+
+#[test]
+fn the_cast_chooser_beside_airplay_lists_only_network_receivers() {
+    let Some(home) = isolated!() else { return };
+    let fake = FakeCast::default();
+    let mut fixture = start_with_airplay_beside_cast(home, &fake, false, None);
+    let app = &mut fixture.app;
+    ready_controls(app);
+    step(app.wait_for("id:play-bar-airplay"));
+    // Trailing order: AirPlay, then Cast to TV, then Full screen.
+    let nodes = app.screen().layout_nodes();
+    let x = |selector: &str| {
+        let id = app.screen().id(selector).unwrap();
+        nodes
+            .iter()
+            .find(|node| node.id == id)
+            .unwrap()
+            .bounds
+            .origin
+            .x
+            .0
+    };
+    assert!(x("id:play-bar-airplay") < x("id:play-bar-cast"));
+    open_cast(app);
+    step(app.wait_for(generated_tv_row(false)));
+    let screen = app.screen();
+    assert!(
+        screen
+            .matches("id:chooser-items >> text:/This device/")
+            .unwrap()
+    );
+    for gone in [
+        "text:Choose a device",
+        "id:chooser-native-device-picker",
+        "text:/AirPlay/",
+    ] {
+        assert!(
+            !screen
+                .matches(&format!("id:chooser-panel >> {gone}"))
+                .unwrap(),
+            "{gone}"
+        );
+    }
+}
+
+#[test]
+fn starting_airplay_retires_the_chromecast_session_under_the_one_stream_rule() {
+    let Some(home) = isolated!() else { return };
+    let fake = FakeCast::default();
+    let mut fixture = start_with_airplay_beside_cast(home, &fake, false, None);
+    let app = &mut fixture.app;
+    open_cast(app);
+    pick_generated_tv(app, false);
+    step(
+        app.wait_until("Chromecast plays", Duration::from_secs(10), |_| {
+            count(&fake, "allow") == 1
+        }),
+    );
+    assert!(!iptv_app::player_has_source(0));
+    press_airplay(app);
+    step(
+        app.wait_until("AirPlay plays", Duration::from_secs(10), |_| {
+            count(&fake, "native admission") == 1
+        }),
+    );
+    let events = fake.events.lock().unwrap().clone();
+    let retired = events
+        .iter()
+        .position(|e| *e == "retire")
+        .expect("{events:?}");
+    let admitted = events
+        .iter()
+        .position(|e| *e == "native admission")
+        .unwrap();
+    assert!(retired < admitted, "{events:?}");
+    assert_eq!(count(&fake, "native retire"), 0, "{events:?}");
+    assert!(!iptv_app::player_has_source(0));
+}
+
+#[test]
+fn choosing_a_chromecast_retires_the_airplay_session_under_the_one_stream_rule() {
+    let Some(home) = isolated!() else { return };
+    let (mut fixture, fake) = select_generated_airplay(home, false);
+    let app = &mut fixture.app;
+    open_cast(app);
+    pick_generated_tv(app, false);
+    step(
+        app.wait_until("Chromecast plays", Duration::from_secs(10), |_| {
+            count(&fake, "allow") == 1
+        }),
+    );
+    let events = fake.events.lock().unwrap().clone();
+    let retired = events
+        .iter()
+        .position(|e| *e == "native retire")
+        .expect("{events:?}");
+    let allowed = events.iter().position(|e| *e == "allow").unwrap();
+    assert!(retired < allowed, "{events:?}");
+    assert_eq!(count(&fake, "retire"), 0, "{events:?}");
+    assert!(!iptv_app::player_has_source(0));
 }
 
 #[test]
@@ -1143,13 +1284,7 @@ fn native_channel_change_retires_the_old_stream_and_stop_does_not_reopen_locally
         fixture
             .app
             .wait_until("native stop", Duration::from_secs(10), |_| {
-                fake.events
-                    .lock()
-                    .unwrap()
-                    .iter()
-                    .filter(|event| **event == "retire")
-                    .count()
-                    == 2
+                count(&fake, "native retire") == 2
             }),
     );
     assert!(!iptv_app::player_has_source(0));

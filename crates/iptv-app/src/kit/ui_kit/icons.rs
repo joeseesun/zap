@@ -28,6 +28,9 @@ pub enum Icon {
     ChannelList,
     Multiview,
     Cast,
+    /// A screen with an arrow rising into its open lower edge (AirPlay's
+    /// system menu): Patina's own drawing, beside Cast's signal arcs.
+    AirPlay,
     PictureInPicture,
     /// Two windows, one in front of the other (New window): unlike
     /// picture in picture's single frame with a smaller picture inside.
@@ -55,6 +58,10 @@ fn body(icon: Icon) -> &'static str {
             "<path d='M3 7.5V6a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2v11a2 2 0 0 1-2 2h-4'/>\
              <path d='M3 11a9 9 0 0 1 9 9M3 15.5a4.5 4.5 0 0 1 4.5 4.5'/>\
              <circle cx='3' cy='20' r='1.25' fill='currentColor' stroke='none'/>"
+        }
+        Icon::AirPlay => {
+            "<path d='M8 16H5a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2h-3'/>\
+             <path d='M12 12.5V20M8.5 16l3.5-3.5 3.5 3.5'/>"
         }
         Icon::Volume => {
             "<path fill='currentColor' stroke='none' d='M3 9h4l5-4v14l-5-4H3z'/>\

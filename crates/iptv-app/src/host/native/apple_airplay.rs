@@ -38,6 +38,7 @@ unsafe extern "C" {
     fn patina_cast_button_create() -> *mut c_void;
     fn patina_cast_button_owner(view: *const c_void, owner: u64);
     fn patina_cast_button_accent(view: *const c_void, rgb: u32);
+    fn patina_cast_button_hide_glyph(view: *const c_void);
 }
 
 pub(super) fn register(components: &Components) {
@@ -131,11 +132,15 @@ extern "C" fn emit(context: *const c_void, external: bool, status: u8) {
         7 => Some("routes-closed"),
         8 => Some("route-selected"),
         9 => Some("local-selected"),
+        10 => Some("routes-detected"),
         _ => None,
     } {
         let data = if status == 8 {
             // SAFETY: this callback originates from the retained native view on main.
             json!(unsafe { patina_airplay_choice_serial(owner.view.get()) })
+        } else if status == 10 {
+            // Whether Apple's route detector sees AirPlay destinations.
+            json!(external)
         } else {
             json!({})
         };
@@ -304,6 +309,12 @@ impl NativeComponent for RouteButton {
             "owner" => {
                 // SAFETY: retained main-thread view; only an opaque runtime ID crosses FFI.
                 unsafe { patina_cast_button_owner(Retained::as_ptr(&self.view).cast(), number) };
+            }
+            "glyph" => {
+                if value.and_then(Value::as_str) == Some("hidden") {
+                    // SAFETY: the native setter changes only this retained view's colors.
+                    unsafe { patina_cast_button_hide_glyph(Retained::as_ptr(&self.view).cast()) };
+                }
             }
             "accent" => {
                 // SAFETY: the native setter reads only this view and the supplied RGB value.

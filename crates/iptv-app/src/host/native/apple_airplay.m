@@ -72,6 +72,10 @@ static void PatinaBindRoutePickers(uint64_t owner);
     NSTimeInterval _routeRecentlyClosed;
     NSURL *_pickerFrameURL;
     AVPlayerItem *_pickerFrame;
+#if TARGET_OS_OSX
+    // Whether AirPlay destinations exist, for showing the play bar's control.
+    AVRouteDetector *_routeDetector;
+#endif
 #if !TARGET_OS_OSX
     NSString *_pickerOpeningRoute;
     BOOL _audioSessionActive;
@@ -106,8 +110,33 @@ static void PatinaBindRoutePickers(uint64_t owner);
 #endif
     [self addSubview:_picker];
     [self setObservedPlayer:[AVPlayer new]];
+#if TARGET_OS_OSX
+    _routeDetector = [AVRouteDetector new];
+    [[NSNotificationCenter defaultCenter] addObserver:self selector:@selector(routesDetected:)
+        name:AVRouteDetectorMultipleRoutesDetectedDidChangeNotification object:_routeDetector];
+#endif
     return self;
 }
+
+#if TARGET_OS_OSX
+// Detection runs only while a runtime owns this host. Status 10 carries
+// whether AirPlay destinations exist in the `external` flag.
+- (void)setRouteDetection:(BOOL)enabled {
+    _routeDetector.routeDetectionEnabled = enabled;
+    [self routesDetected:nil];
+}
+
+- (void)routesDetected:(NSNotification *)notification {
+    __weak PatinaAirPlayPlayer *weakSelf = self;
+    dispatch_async(dispatch_get_main_queue(), ^{
+        PatinaAirPlayPlayer *owner = weakSelf;
+        if (!owner || !owner->_emit) return;
+        BOOL detected = owner->_ownerID && owner->_routeDetector.routeDetectionEnabled &&
+            owner->_routeDetector.multipleRoutesDetected;
+        owner->_emit(owner->_context, detected, 10);
+    });
+}
+#endif
 
 // Keep the picker and KVO attached to the same player, including after a terminal failure.
 - (void)setObservedPlayer:(AVPlayer *)player {
@@ -135,6 +164,9 @@ static void PatinaBindRoutePickers(uint64_t owner);
     if (owner) [PatinaPlayers setObject:self forKey:@(owner)];
     PatinaBindRoutePickers(previous);
     PatinaBindRoutePickers(owner);
+#if TARGET_OS_OSX
+    if (_emit) [self setRouteDetection:owner != 0];
+#endif
 }
 
 // AVKit may require a playable item on this specific player to negotiate a
@@ -519,6 +551,12 @@ static void PatinaBindRoutePickers(uint64_t owner);
 - (void)invalidate {
     if (!_emit) return;
     [self setOwnerID:0];
+#if TARGET_OS_OSX
+    [[NSNotificationCenter defaultCenter] removeObserver:self
+        name:AVRouteDetectorMultipleRoutesDetectedDidChangeNotification object:_routeDetector];
+    _routeDetector.routeDetectionEnabled = NO;
+    _routeDetector = nil;
+#endif
     _picker.delegate = nil;
     [_timer invalidate]; _timer = nil; _poll = NULL;
     _emit = NULL;
@@ -585,6 +623,24 @@ void *patina_cast_button_create(void) {
 }
 void patina_cast_button_owner(const void *view, uint64_t owner) {
     [(__bridge PatinaCastButton *)view setOwnerID:owner];
+}
+// Over Patina's own AirPlay icon (macOS): clear Apple's glyph in every state
+// and drop its bezel. The view stays visible and opaque to hit testing, so
+// a click on the icon reaches Apple's button and opens Apple's menu.
+void patina_cast_button_hide_glyph(const void *view) {
+#if TARGET_OS_OSX
+    PatinaCastButton *button = (__bridge PatinaCastButton *)view;
+    button.routePickerButtonBordered = NO;
+    for (NSNumber *state in @[@(AVRoutePickerViewButtonStateNormal),
+                              @(AVRoutePickerViewButtonStateNormalHighlighted),
+                              @(AVRoutePickerViewButtonStateActive),
+                              @(AVRoutePickerViewButtonStateActiveHighlighted)]) {
+        [button setRoutePickerButtonColor:NSColor.clearColor
+                                 forState:(AVRoutePickerViewButtonState)state.integerValue];
+    }
+#else
+    (void)view;
+#endif
 }
 void patina_cast_button_accent(const void *view, uint32_t rgb) {
 #if TARGET_OS_OSX
