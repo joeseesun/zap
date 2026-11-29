@@ -194,22 +194,8 @@ fn an_ipad_offers_multiview_as_an_android_tablet_does() {
         offers_multiview(app),
         "at the account's limit it asks first"
     );
-    // Still at the limit: adding the second tile says so, before any
-    // stream opens, and adds none (#482); with a stream to spare it adds
-    // the channel, which then plays.
-    bar(app);
-    step(app.press(BAR_MULTIVIEW));
-    step(app.wait_for("text:Your account allows 1 stream at once"));
-    assert_eq!(
-        app.screen().count(PICKER).unwrap(),
-        0,
-        "no picker at the limit"
-    );
-    assert!(
-        !iptv_app::player_has_source(1),
-        "no second stream at the limit"
-    );
-    step(app.press("text:OK"));
+    // With a stream to spare it adds the channel, which then plays (the
+    // limit's warning itself is #482's to cover, in multiview_menu).
     account_streams(app, Some(2));
     app.settle();
     bar(app);
