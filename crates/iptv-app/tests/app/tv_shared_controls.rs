@@ -272,6 +272,8 @@ fn tv_guide_preview_and_shared_bar_keep_the_existing_player_and_route_dpad() {
         .expect("the play/pause button")
         .bounds;
     assert!((bounds.origin.x.0 + bounds.size.width.0 / 2.0 - 480.0).abs() <= 0.5);
+    // On screen they sit with their clusters at the edges (#478).
+    crate::ipad_windows::assert_clusters(app, 960.0, "a TV's live bar");
     // Guide and Favorite are one step either side of live transport.
     step(app.press_key("left"));
     assert!(selected(app, "play-bar-guide"));

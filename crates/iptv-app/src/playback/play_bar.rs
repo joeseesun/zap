@@ -9,8 +9,10 @@
 //! stream quality and (on wider screens) what is on next. The controls sit
 //! by function, the same on every device
 //! (`iptv_presentation::play_bar::layout`): sound and picture at the
-//! leading edge, Channels and Guide beside the transport, Favorite, details
-//! and Record after it, and the ways to watch at the trailing edge. Every
+//! leading edge with Channels and Guide after them, the transport centered,
+//! and Favorite, details and Record before the ways to watch at the
+//! trailing edge: three clusters, the room to spare on either side of the
+//! transport. Every
 //! offered control shows when the row has room; otherwise More holds those
 //! the device's input ranks lowest (Record now first on Android handhelds).
 //! Live playback omits the timeline row; catch-up and on-demand playback show
@@ -478,12 +480,14 @@ fn bar_now(ui: Ui) -> impl IntoElement {
                         .gap(move || px(group_gap()))
                         .child(side(
                             controls,
+                            Edge::Leading,
                             (order::ADJUST, group(ui, controls, order::ADJUST)),
                             (order::BROWSE, group(ui, controls, order::BROWSE)),
                         ))
                         .child(group(ui, controls, order::TRANSPORT))
                         .child(side(
                             controls,
+                            Edge::Trailing,
                             (order::PROGRAM, group(ui, controls, order::PROGRAM)),
                             (order::VIEW, group(ui, controls, order::VIEW)),
                         )),
@@ -1000,11 +1004,19 @@ pub(crate) fn seek_timeline(ui: Ui, forward: bool) {
     }
 }
 
-/// One side of the transport: its `leading` group, the room to spare,
-/// then its `trailing` group (in the bar's order: before the transport
-/// the edge's group leads; after it the transport's neighbor does).
+/// The bar's edge a side of the transport packs its groups against.
+#[derive(Clone, Copy)]
+enum Edge {
+    Leading,
+    Trailing,
+}
+
+/// One side of the transport: its `leading` group, a group gap, then its
+/// `trailing` group, packed against `edge` with the room to spare between
+/// them and the transport (`iptv_presentation::play_bar::layout`).
 fn side(
     controls: Memo<Layout>,
+    edge: Edge,
     (leading, leading_view): (&'static [Control], View),
     (trailing, trailing_view): (&'static [Control], View),
 ) -> View {
@@ -1015,18 +1027,22 @@ fn side(
                 .all(|group| group.iter().any(|c| l.row.contains(c)))
         })
     };
-    view()
+    let side = view()
         .flex_row()
         .items_center()
         .flex_1()
-        .min_w(move || px(controls.with(|l| measures().side(leading, trailing, &l.row))))
-        .child(leading_view)
-        .child(
-            view()
-                .flex_1()
-                .min_w(move || px(if both() { group_gap() } else { 0.0 })),
-        )
-        .child(trailing_view)
+        .min_w(move || px(controls.with(|l| measures().side(leading, trailing, &l.row))));
+    match edge {
+        Edge::Leading => side.justify_start(),
+        Edge::Trailing => side.justify_end(),
+    }
+    .child(leading_view)
+    .child(
+        view()
+            .flex_shrink_0()
+            .min_w(move || px(if both() { group_gap() } else { 0.0 })),
+    )
+    .child(trailing_view)
 }
 
 /// A group's buttons, side by side.

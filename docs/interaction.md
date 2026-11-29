@@ -733,14 +733,18 @@ needs at the current text size, not from the device type.
   (`iptv_presentation::vod::Screen::one_pane`).
 - **Planned:** collapsing the categories beside the posters in Compact; until then
   they share the width with the poster grid.
-- **Now:** the play bar places its controls by function, in the same order on
-  every device: Mute, Volume, Listen, Display and Tracks at the leading edge;
-  Channels and Guide beside the transport (Previous channel, Rewind,
-  Play/pause, Fast-forward, Next channel); Favorite, Program details and
-  Record after it; Multiview, New window (desktops with player windows),
-  Picture in picture, Cast and Full screen at the trailing edge, then More. Guide is just before the transport and Favorite
-  just after it, on screen and for the remote: on a TV's live bar, whose
-  transport is Play/pause alone, they are one step either side of it. Every
+- **Now:** the play bar places its controls by function, in the same order and
+  the same three clusters on every device (#478): at the leading edge, packed
+  from it, Mute, Volume, Listen, Display, Tracks, then Channels and Guide; the
+  transport centered (Previous channel, Rewind, Play/pause, Fast-forward,
+  Next channel); at the trailing edge, packed against it, Favorite, Program
+  details and Record, then Multiview, New window (desktops with player
+  windows), Picture in picture, Cast and Full screen, then More. The room to
+  spare lies on either side of the transport; a side too wide for half the
+  row moves the transport toward the other side only as far as it needs. For
+  the remote, Guide is still the step before the transport and Favorite the
+  step after it: on a TV's live bar, whose transport is Play/pause alone,
+  they are one step either side of it. Every
   control the device offers shows when the row has room, and More then does
   not. A narrower row keeps what the input uses most: a TV's remote keeps
   Guide, Favorite and Channels; a desktop keeps Mute, full screen and the

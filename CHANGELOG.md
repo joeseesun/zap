@@ -25,6 +25,10 @@ is below 1.0, a minor release may change behavior.
   receivers appear in **Cast to TV** alongside Chromecast. You can turn it off
   in **Settings → General**. On Linux, your first AirPlay cast shows the
   firewall command that lets your TV connect back; **Continue** starts the cast.
+- The play bar groups its buttons at its two edges on every device: sound,
+  picture, tracks, **Channels** and **Guide** on the left; **Favorite**,
+  **Program details**, **Record** and the ways to watch on the right; the
+  playback buttons stay in the middle.
 - A new player window (**Open in new window** or **New window**) opens at the
   size of the window you opened it from, instead of a fixed size.
 - On macOS the play bar has a separate **AirPlay** button next to **Cast to
