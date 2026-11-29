@@ -73,6 +73,10 @@ is below 1.0, a minor release may change behavior.
   brings the grid back over the cast.
 - On iPad, the **AirPlay** button now stays in the play bar in the narrowest
   windows (Slide Over), instead of disappearing.
+- A new player window (**New window**, **Open in new window**) now tells you
+  at once when its channel would exceed the playlist's **Streams at once**,
+  instead of showing it reconnecting forever. A playlist that reports no
+  allowance counts one stream, as playback already did.
 - A cast that ends while a pause or play is on its way to the TV now asks
   **Casting ended.** with **Play here**, instead of leaving nothing playing.
 - A window from **Open in new window** now sizes its channel list, menus and

@@ -2310,3 +2310,64 @@ fn this_ipad_in_the_still_open_menu_restores_the_play_bar() {
     let Some(home) = isolated!() else { return };
     this_device_in_the_still_open_menu_restores_the_bar(home, true);
 }
+
+/// New window, then `row` picked in its own guide.
+fn play_in_a_new_window(app: &mut Headless, row: &str) {
+    show_controls(app);
+    step(app.play_bar_option("New window"));
+    step(app.wait_for("id:auxiliary-player-1 >> id:guide-ui"));
+    let row = format!("id:auxiliary-player-1 >> id:guide-row >> text:{row}");
+    step(app.wait_for(&row));
+    step(app.press(&row));
+}
+
+/// The account's one stream plays in the main window: a New window's other
+/// channel says so at once, and never retries a refusal of Patina's own.
+#[test]
+fn a_new_window_past_the_stream_limit_says_so_instead_of_reconnecting() {
+    let Some(home) = isolated!() else { return };
+    let fake = FakeCast::default();
+    let mut app = start_with_apple_view(home, &fake, false);
+    play_in_a_new_window(&mut app, "/Local B$/");
+    step(app.wait_for("text:/stop another stream or check Streams at once/"));
+    app.idle(Duration::from_millis(1500)).unwrap();
+    assert!(!iptv_app::player_has_source(1));
+    assert!(
+        !app.screen()
+            .matches("id:auxiliary-player-1 >> text:/Reconnecting|Retrying/")
+            .unwrap()
+    );
+    assert!(iptv_app::player_has_source(0), "the main window plays on");
+}
+
+/// Two streams allowed: after a cast comes back here, a New window plays
+/// its own channel (the cast left no claim behind).
+fn a_new_window_plays_after_a_cast_returns(home: crate::isolated::Home, via: Via) {
+    let fake = FakeCast::default();
+    let mut app = start_with_apple_view_held(home, &fake, false, false, None, 2);
+    cast_via(&mut app, &fake, via);
+    choose_this_device(&mut app, via);
+    step(
+        app.wait_until("local playback", Duration::from_secs(10), |_| {
+            iptv_app::player_has_source(0)
+        }),
+    );
+    play_in_a_new_window(&mut app, "/Local B$/");
+    step(
+        app.wait_until("the new window plays", Duration::from_secs(10), |_| {
+            iptv_app::player_has_source(1)
+        }),
+    );
+}
+
+#[test]
+fn a_new_window_plays_after_a_chromecast_returns() {
+    let Some(home) = isolated!() else { return };
+    a_new_window_plays_after_a_cast_returns(home, Via::Chromecast);
+}
+
+#[test]
+fn a_new_window_plays_after_airplay_returns() {
+    let Some(home) = isolated!() else { return };
+    a_new_window_plays_after_a_cast_returns(home, Via::AirPlay);
+}

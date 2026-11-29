@@ -455,6 +455,23 @@ impl Runtime {
         self.retire_previous_viewing(surface);
         true
     }
+    /// Whether a surface (`replacing` its own stream, or a new one) could
+    /// play `channel` of `source` now within the account's streams at once:
+    /// the count `prepare_live_source` admits by, a channel another surface
+    /// plays sharing its connection.
+    pub fn live_viewing_fits(
+        &self,
+        replacing: Option<usize>,
+        source: SourceId,
+        channel: &str,
+    ) -> bool {
+        if self.recordings.is_detached() {
+            return false;
+        }
+        let data = self.recordings.shared().lock();
+        let input = data.shared_for(source.0, channel);
+        data.capacity_with(source.0, replacing, input.as_ref().map(|input| input.id))
+    }
     pub fn owns_viewing_source(&self, surface: usize, source: &PlaySource) -> bool {
         self.recordings
             .shared()
