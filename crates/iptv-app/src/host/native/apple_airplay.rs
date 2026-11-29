@@ -35,9 +35,11 @@ unsafe extern "C" {
     fn patina_airplay_choice_serial(view: *const c_void) -> u64;
     fn patina_airplay_finish_choice(view: *const c_void, serial: u64);
     fn patina_airplay_owner(view: *const c_void, owner: u64);
+    fn patina_airplay_detect_routes(view: *const c_void, wanted: bool);
     fn patina_cast_button_create() -> *mut c_void;
     fn patina_cast_button_owner(view: *const c_void, owner: u64);
-    fn patina_cast_button_accent(view: *const c_void, rgb: u32);
+    fn patina_cast_button_hide_glyph(view: *const c_void);
+    fn patina_cast_button_open(view: *const c_void);
 }
 
 pub(super) fn register(components: &Components) {
@@ -131,11 +133,15 @@ extern "C" fn emit(context: *const c_void, external: bool, status: u8) {
         7 => Some("routes-closed"),
         8 => Some("route-selected"),
         9 => Some("local-selected"),
+        10 => Some("routes-detected"),
         _ => None,
     } {
         let data = if status == 8 {
             // SAFETY: this callback originates from the retained native view on main.
             json!(unsafe { patina_airplay_choice_serial(owner.view.get()) })
+        } else if status == 10 {
+            // Whether Apple's route detector sees AirPlay destinations.
+            json!(external)
         } else {
             json!({})
         };
@@ -198,6 +204,14 @@ impl NativeComponent for Picker {
 
     fn set_prop(&mut self, name: &str, value: Option<&Value>) {
         match name {
+            "detectRoutes" => {
+                let wanted = value.and_then(Value::as_bool).unwrap_or(false);
+                // SAFETY: the retained view is live on main; the native setter
+                // only starts or stops this host's route detector.
+                unsafe {
+                    patina_airplay_detect_routes(Retained::as_ptr(&self.view).cast(), wanted)
+                };
+            }
             "finishedChoice" => {
                 if let Some(serial) = value.and_then(Value::as_u64) {
                     // SAFETY: the view is retained on main; native code checks both
@@ -280,13 +294,16 @@ impl Drop for Picker {
 /// play-bar control never destroys that player or its active relay.
 struct RouteButton {
     view: Retained<View>,
+    /// The last `open` request seen; the first only records it, so a
+    /// button made again does not reopen the menu.
+    opened: Option<u64>,
 }
 impl RouteButton {
     fn new() -> Self {
         // SAFETY: NSH creates native controls on main; C returns a +1 platform view.
         let view = unsafe { Retained::from_raw(patina_cast_button_create().cast()) }
             .expect("allocate device picker");
-        Self { view }
+        Self { view, opened: None }
     }
 }
 impl NativeComponent for RouteButton {
@@ -305,14 +322,17 @@ impl NativeComponent for RouteButton {
                 // SAFETY: retained main-thread view; only an opaque runtime ID crosses FFI.
                 unsafe { patina_cast_button_owner(Retained::as_ptr(&self.view).cast(), number) };
             }
-            "accent" => {
-                // SAFETY: the native setter reads only this view and the supplied RGB value.
-                unsafe {
-                    patina_cast_button_accent(
-                        Retained::as_ptr(&self.view).cast(),
-                        u32::try_from(number).unwrap_or(0),
-                    )
-                };
+            "open" => {
+                if self.opened.is_some_and(|last| number > last) {
+                    // SAFETY: retained main-thread view; the native call
+                    // presses Apple's own button inside it.
+                    unsafe { patina_cast_button_open(Retained::as_ptr(&self.view).cast()) };
+                }
+                self.opened = Some(number);
+            }
+            "glyph" if value.and_then(Value::as_str) == Some("hidden") => {
+                // SAFETY: the native setter changes only this retained view's colors.
+                unsafe { patina_cast_button_hide_glyph(Retained::as_ptr(&self.view).cast()) };
             }
             _ => {}
         }

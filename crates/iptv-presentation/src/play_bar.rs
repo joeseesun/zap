@@ -38,6 +38,9 @@ pub enum Control {
     Details,
     Picture,
     Channels,
+    /// Apple's system AirPlay menu beside Cast on macOS. Only its own
+    /// button opens that menu, so it never goes under More.
+    AirPlay,
     Cast,
     Multiview,
     /// Another Patina window, on its own guide (desktops with player

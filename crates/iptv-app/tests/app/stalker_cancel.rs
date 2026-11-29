@@ -189,11 +189,7 @@ fn start_portal(home: &crate::isolated::Home) -> (Headless, Arc<(Mutex<Slow>, Co
     drop(store);
     // The cancellation scenario holds main playback while resolving an auxiliary.
     settings
-        .set_in(
-            "playlists.max_connections",
-            &iptv_settings::Target::playlist(source.0.to_string()),
-            Value::Int(2),
-        )
+        .set("playlists.max_connections", Value::Int(2))
         .unwrap();
     std::fs::write(data.join("settings.json"), settings.to_json_string()).unwrap();
     std::fs::write(data.join(format!("last_channel-{}", source.0)), slow).unwrap();

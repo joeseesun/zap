@@ -42,11 +42,7 @@ fn clicks_reach_the_guide_under_the_hidden_layers() {
     let mut settings = iptv_settings::Settings::new();
     // The first imported synthetic source intentionally permits two tiles.
     settings
-        .set_in(
-            "playlists.max_connections",
-            &iptv_settings::Target::playlist("1"),
-            iptv_settings::Value::Int(2),
-        )
+        .set("playlists.max_connections", iptv_settings::Value::Int(2))
         .unwrap();
     std::fs::write(root.join("settings.json"), settings.to_json_string()).unwrap();
 

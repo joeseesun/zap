@@ -23,17 +23,30 @@ native services report what the operating system actually accepted.
 ## Sending video
 
 The main player's **Cast to TV** control offers Chromecast on desktop hosts and
-handheld Android (phones and tablets), and **AirPlay** on macOS, iPad and
-handheld Android (Android TV does not register a cast sender). On Linux and
+handheld Android (phones and tablets), and AirPlay receivers on handheld
+Android (Android TV does not register a cast sender); macOS and iPad send to
+AirPlay through a separate **AirPlay** control. On Linux and
 Windows, **AirPlay casting** in **Settings → General** (on by default) shows
 AirPlay receivers alongside Chromecast; they carry an AirPlay label. On Linux,
 the first AirPlay cast shows the firewall commands before connecting: **Continue**
 starts the cast and is remembered on that computer (as is **Done** on the same
 commands when you turn the setting on), while **Cancel** or Back drops the cast. Windows
-asks with its [own firewall prompt](interaction.md#windows-firewall). On macOS and iPad, AirPlay opens
-Apple's native video picker inside Patina; on iPad the play bar's Cast button opens the named-device
-picker directly. On desktop and handheld Android the destination sheet lists
-discovered receivers (and includes the system device picker on Apple hosts).
+asks with its [own firewall prompt](interaction.md#windows-firewall). On macOS and iPad the play bar's
+**AirPlay** button opens Apple's native video picker inside Patina. On macOS
+**Cast to TV** beside it opens Patina's list of this Mac and the Chromecast
+receivers; the iPad has no Chromecast sender, so AirPlay is its only
+destination button. Apple offers apps no way to list AirPlay video receivers or
+to open its menu from code, so AirPlay receivers cannot be rows in Patina's
+list: Patina draws the AirPlay icon and Apple's own button lies invisibly on
+top of it to take the click or tap. On macOS the AirPlay button shows while
+Apple reports AirPlay destinations nearby, while its menu is open, or while
+AirPlay plays; on iPad it always shows. While AirPlay plays its icon takes the
+accent color (Apple does not tell Patina the receiver's name) and it stays
+beside Play/pause in a narrow bar. A window too narrow for it leaves it out
+rather than listing it under **More**, because only a press on Apple's button
+opens Apple's menu. Starting either kind of cast ends the other first, so one
+stream plays at a time. On Linux, Windows and handheld Android the destination
+sheet lists discovered receivers.
 The play bar controls pause, resume and channel changes.
 Choose this device in the picker to return playback locally. A channel change retires the previous stream while retaining
 the selected native route. Hiding the play bar does not stop playback.
@@ -62,7 +75,9 @@ if that one is busy; `PATINA_AIRPLAY_TIMING_PORT` requires a specific port. Use 
 reachability.
 
 Casting requires a live HLS channel, a free provider viewing claim, and the main
-player outside PiP and multiview. AirPlay requires a private IPv4 LAN interface
+player outside PiP and outside the multiview grid: Cast is blocked while the
+grid shows. Casting a multiview tile watched full screen ends the multiview
+session, its other screens stopping with the main player. AirPlay requires a private IPv4 LAN interface
 and a receiver that can reach the sender's relay. The integration keeps media
 URLs and credentials inside the sender's relay; see [security](security.md#casting-on-the-local-network).
 Physical acceptance results are separate from compile and headless checks.
@@ -168,8 +183,11 @@ way through the play bar, the control strip and the info card's action card:
 | Tizen and other one-decoder hosts | Left out, never drawn disabled. |
 
 The account's connection limit is reached when it allows one stream, the one
-already playing full screen; elsewhere adding a stream past the limit asks
-first. A phone's network change applies at once, and an unknown network report
+already playing full screen; elsewhere a stream past the limit is not added:
+a warning says how many streams are allowed and points to **Streams at once**
+in Settings. The limit is that setting (**Automatic**: the provider's reported
+allowance, else two; or a number from 1 to 20), counted as playback admits
+streams, with recordings, player windows and a cast included. A phone's network change applies at once, and an unknown network report
 leaves the other limits in effect. When the window or the device stops offering multiview during a
 session (a tablet's window going to split screen, a phone turned upright), the
 session collapses to the tile being heard, which plays on full screen. When that
@@ -179,9 +197,10 @@ view moves. "Sound follows the selected tile" is hidden on phones and wherever
 multiview never exists; its stored value is kept, unused.
 
 Multiview checks the main player, available decoder surfaces and extra player
-windows at both presentation and action time. The provider's connection budget
-and parental authorization remain separate checks at native admission; a
-feature being available grants no permission to play content.
+windows at both presentation and action time. Parental authorization remains a
+separate check at native admission, and a refused stream shows that it is past
+**Streams at once** without retrying; a feature being available grants no
+permission to play content.
 
 ## Record now and the Recordings library
 

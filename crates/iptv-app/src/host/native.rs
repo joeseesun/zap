@@ -73,6 +73,9 @@ pub(crate) const IMPORTS: bool = true;
 #[cfg(feature = "test-support")]
 static TEST_CAST: std::sync::OnceLock<std::sync::Arc<dyn iptv_runtime::cast::Port>> =
     std::sync::OnceLock::new();
+/// A headless iPad journey: no network sender, as on iPadOS.
+#[cfg(feature = "test-support")]
+static TEST_NO_NETWORK_CAST: std::sync::OnceLock<()> = std::sync::OnceLock::new();
 
 #[cfg(feature = "test-support")]
 static TEST_NATIVE_CAST: std::sync::OnceLock<std::sync::Arc<dyn iptv_runtime::cast::NativePort>> =
@@ -97,6 +100,10 @@ pub(crate) fn ports(directory: PathBuf, _pairing_label: String) -> iptv_runtime:
     #[cfg(feature = "test-support")]
     if let Some(port) = TEST_CAST.get() {
         ports.cast = Some(port.clone());
+    }
+    #[cfg(feature = "test-support")]
+    if TEST_NO_NETWORK_CAST.get().is_some() {
+        ports.cast = None;
     }
     #[cfg(any(target_os = "macos", target_os = "ios"))]
     {
@@ -333,6 +340,12 @@ pub mod exports {
         install_test_cast_port(std::sync::Arc::new(super::casting::Sender::for_loopback(
             address,
         )));
+    }
+
+    /// Removes the network sender, as on iPadOS, for an isolated journey.
+    #[cfg(feature = "test-support")]
+    pub fn remove_test_network_cast_port() {
+        assert!(super::TEST_NO_NETWORK_CAST.set(()).is_ok());
     }
 
     /// Supplies an owner-local native route adapter in the existing app harness.

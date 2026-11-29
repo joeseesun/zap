@@ -25,6 +25,11 @@ pub(crate) struct CastUi {
     pub(crate) remote: Memo<bool>,
     pub(crate) prompt: Memo<Option<Prompt>>,
     pub(crate) pairing: Stored<Option<iptv_runtime::cast::PairingRequest>>,
+    /// Apple's route detector found AirPlay destinations (macOS).
+    pub(crate) airplay_routes: Signal<bool>,
+    /// Bumped to open Apple's AirPlay menu from a key or the remote, which
+    /// reach Patina's control rather than Apple's button (`airplay::overlay`).
+    pub(crate) airplay_menu: Signal<u64>,
     /// The last scan, tagged with the AirPlay setting it ran under: the host
     /// drops its routes when that setting changes, so older entries cannot start.
     pub(crate) cached_receivers: Stored<(bool, Vec<Receiver>)>,
@@ -43,6 +48,8 @@ impl CastUi {
             remote: computed(move || state.with(|state| state.remote)),
             prompt: computed(move || state.with(State::prompt)),
             pairing: stored(None),
+            airplay_routes: signal(false),
+            airplay_menu: signal(0),
             cached_receivers: stored((false, Vec::new())),
             external: crate::playback::external_player::ExternalUi::new(),
         }
@@ -327,6 +334,10 @@ fn start(ui: Ui, channel: usize, receiver: Target) {
             ui.playback.paused.set(true);
             let prepared = owner.load_cast(ticket, prepared, grant).await?;
             check().await?;
+            // A multiview session (its grid waiting while one tile plays
+            // full screen) ends with the main player: its other tiles
+            // would stream on, and Back would bring the grid over the cast.
+            crate::playback::multiview::close(ui);
             crate::playback::player::stop_for_handoff(ui, &target);
             transferred = true;
             retired = true;
@@ -531,7 +542,14 @@ fn control(ui: Ui, command: Command, resume_local: bool) {
                     ui.play(ch, Playback::Live);
                 }
             }
-            _ if command != Command::Stop && !ui.cast.remote.get_untracked() => {}
+            _ if command != Command::Stop && !ui.cast.remote.get_untracked() => {
+                // The monitor ended the cast meanwhile and, this command
+                // being busy, left its Play here unasked (a Stop queued
+                // meanwhile wants nothing here).
+                if ui.playback.playing.get_untracked().is_none() && !pending_stop_current(ui.cast) {
+                    open_chooser(ui, ChooserKind::CastEnded);
+                }
+            }
             Ok(()) => ui.playback.paused.set(command == Command::Pause),
             Err(e) => report(e),
         }

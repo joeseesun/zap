@@ -306,8 +306,16 @@ Afterwards stop the mock server and remove the simulator you created:
 
 ### Native AirPlay in Patina
 
-The normal Patina live player's **Cast to TV** control opens Apple's named-device
-picker directly on iPad. No protocol selection is needed. The Apple video route picker belongs to the same runtime as
+The normal Patina live player's **AirPlay** control opens Apple's named-device
+picker on iPad and macOS; on macOS **Cast to TV** beside it lists only this Mac
+and Chromecast receivers, and the iPad has no Cast control. On each device,
+check that a tap or click anywhere on the AirPlay icon opens Apple's menu
+anchored at the icon, that no Apple glyph or bezel shows through Patina's icon,
+that its icon takes the accent color while AirPlay plays, and that VoiceOver
+names it AirPlay once (not twice). On a Mac, also check that the button shows
+while an AirPlay display is around, while AirPlay plays, and while Apple's menu
+is open (and only then), that hovering over it keeps the play bar shown, and switch from a Chromecast to AirPlay and back, confirming that the
+first receiver stops each time. No protocol selection is needed. The Apple video route picker belongs to the same runtime as
 the player. Choose only the physical receiver approved for the run and let its
 owner handle any approval. Do not use screen mirroring. The separate developer
 [probe](../tools/apple-airplay-probe/README.md) remains a diagnostic control; it is not the product acceptance journey.

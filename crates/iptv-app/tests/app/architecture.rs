@@ -110,6 +110,7 @@ const SHELL_STATICS: &[(&str, &str)] = &[
     ("playback/video.rs", "SOURCED"), // Native player source projection.
     // Synthetic receiver for headless Cast journeys.
     ("host/native.rs", "TEST_CAST"),
+    ("host/native.rs", "TEST_NO_NETWORK_CAST"), // iPadOS without a network sender, in isolated test processes.
     ("host/native.rs", "TEST_NATIVE_CAST"), // Synthetic native sender port in isolated test processes.
     // Process-wide forwarding diagnostic logger, panic hook and rotating log handles.
     ("host/diagnostics.rs", "LOGGER"),
@@ -730,7 +731,7 @@ fn host_cannot_reach_views_through_root_imports() {
 /// Shrink-only count of shipped functions in `crates/iptv-app/src/**` taking
 /// the whole `Ui` (`: Ui` or `: &Ui`). Lower this as more functions move to
 /// narrower `Ui` sub-handles.
-const UI_PARAMETER_LIMIT: usize = 866;
+const UI_PARAMETER_LIMIT: usize = 865;
 
 fn ui_parameter_functions(source: &str) -> usize {
     let tokens: Vec<_> = tokens(source).collect();

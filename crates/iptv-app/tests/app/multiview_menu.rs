@@ -207,11 +207,7 @@ fn the_tile_menu_is_a_side_panel_with_pause_and_search_and_add() {
     let mut settings = iptv_settings::Settings::new();
     // Four generated streams are allowed for this tile-menu fixture.
     settings
-        .set_in(
-            "playlists.max_connections",
-            &iptv_settings::Target::playlist("1"),
-            iptv_settings::Value::Int(4),
-        )
+        .set("playlists.max_connections", iptv_settings::Value::Int(4))
         .unwrap();
     std::fs::write(root.join("settings.json"), settings.to_json_string()).unwrap();
     let config = EngineConfig {
@@ -505,11 +501,7 @@ fn closing_the_main_window_stops_grid_streams_and_keeps_pending_recordings() {
         )
         .unwrap();
     settings
-        .set_in(
-            "playlists.max_connections",
-            &iptv_settings::Target::playlist(source.0.to_string()),
-            iptv_settings::Value::Int(3),
-        )
+        .set("playlists.max_connections", iptv_settings::Value::Int(3))
         .unwrap();
     std::fs::write(root.join("settings.json"), settings.to_json_string()).unwrap();
     let mut config = EngineConfig::new(Root::of::<iptv_app::App>());
@@ -612,13 +604,13 @@ fn adding_a_screen_from_another_xtream_playlist_uses_its_account() {
 }
 
 #[test]
-fn a_real_connection_limit_does_not_claim_the_channel_has_no_address() {
+fn a_real_connection_limit_adds_no_tile_and_never_claims_no_address() {
     let Some(home) = isolated!() else { return };
     account_streams(&home, AccountScenario::LimitedHttp);
 }
 
 #[test]
-fn a_native_provider_retry_preserves_the_tile_during_a_capacity_refusal() {
+fn a_native_provider_at_one_stream_adds_no_tile_and_says_so() {
     let Some(home) = isolated!() else { return };
     account_streams(&home, AccountScenario::LimitedNative);
 }
@@ -719,11 +711,7 @@ fn account_streams(home: &crate::isolated::Home, scenario: AccountScenario) {
         let (mut settings, _) =
             iptv_settings::Settings::from_json(&std::fs::read_to_string(&path).unwrap()).unwrap();
         settings
-            .set_in(
-                "playlists.max_connections",
-                &iptv_settings::Target::playlist(source.0.to_string()),
-                iptv_settings::Value::Int(1),
-            )
+            .set("playlists.max_connections", iptv_settings::Value::Int(1))
             .unwrap();
         std::fs::write(path, settings.to_json_string()).unwrap();
     }
@@ -841,48 +829,30 @@ fn account_streams(home: &crate::isolated::Home, scenario: AccountScenario) {
     step(app.press("label:Video"));
     step(app.wait_for("label:Multiview"));
     step(app.press("label:Multiview"));
-    step(app.wait_for("id:multiview-picker"));
-    if another_playlist {
-        step(app.press("id:multiview-picker >> role:tab[Beta]"));
-    }
-    step(app.press("id:multiview-picker >> text:/Test Channel Two$/"));
     if limited {
-        // Give each asynchronous refusal time to reach the health machine
-        // between advancing retry deadlines. A genuine limit stays retryable.
-        for _ in 0..20 {
+        // At one stream, multiview adds none (#482): the warning says so
+        // and points to Settings; nothing opens, and no card retries.
+        step(app.wait_for("text:Your account allows 1 stream at once"));
+        step(app.wait_for("text:To watch more at once, raise Streams at once in Settings."));
+        assert!(!app.screen().matches("id:multiview-picker").unwrap());
+        for _ in 0..3 {
             step(app.run_for(Duration::from_secs(1)));
             step(app.wait(Duration::from_millis(20)));
         }
-        step(app.wait_for("text:The provider is refusing this stream for now."));
+        assert!(iptv_app::player_has_source(0));
+        assert!(!iptv_app::player_has_source(1));
         assert!(
             !app.screen()
                 .matches("text:This channel has no stream address.")
                 .unwrap()
         );
-        assert!(iptv_app::player_has_source(0));
-        assert!(!iptv_app::player_has_source(1));
-        // Release the admitted screen; the refused tile must recover through
-        // its scheduled retry without pressing Try again.
-        step(app.press("id:multiview-tile >> nth=0"));
-        step(app.press(if native_primary {
-            "label:Remove screen: Native Channel"
-        } else {
-            "label:Remove screen: Test Channel One"
-        }));
-        for _ in 0..35 {
-            step(app.run_for(Duration::from_secs(1)));
-            step(app.wait(Duration::from_millis(20)));
-            if iptv_app::player_has_source(1) {
-                break;
-            }
-        }
-        assert!(
-            iptv_app::player_has_source(1),
-            "the retry recovers after capacity is released"
-        );
         return;
     }
-
+    step(app.wait_for("id:multiview-picker"));
+    if another_playlist {
+        step(app.press("id:multiview-picker >> role:tab[Beta]"));
+    }
+    step(app.press("id:multiview-picker >> text:/Test Channel Two$/"));
     step(app.wait_until("second account stream", IMPORT, |_| {
         iptv_app::player_has_source(1)
     }));

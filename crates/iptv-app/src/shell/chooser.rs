@@ -94,13 +94,9 @@ pub(crate) fn show_receivers(ui: Ui, mut receivers: Vec<iptv_core::cast::Receive
         }
         NetworkProtocol::GoogleCast => receiver.name.clone(),
     }));
+    // AirPlay has its own play-bar control beside this list
+    // (`screens::airplay`): Apple's menu cannot be one of its rows.
     values.extend(receivers.iter().map(|r| r.id.clone()));
-    // Production Apple hosts provide the real named-device control. The
-    // fallback supports native ports without a mounted platform view.
-    if owner.native_cast_available() && owner.native_cast_view().is_none() {
-        labels.push(tr("Choose a device").to_owned());
-        values.push("native".into());
-    }
     let list = ui.screens.chooser.with_untracked(|open| {
         if let Some(open) = open.as_ref().filter(|open| open.kind == Kind::Cast) {
             let mut list = open.list.clone();
@@ -402,10 +398,6 @@ pub fn pick(ui: Ui, index: usize) {
                 crate::screens::casting::play_here(ui);
                 return;
             }
-            if value == "native" {
-                crate::screens::casting::select_airplay(ui);
-                return;
-            }
             if let Some(receiver) = open
                 .receivers
                 .into_iter()
@@ -564,8 +556,13 @@ mod row_tests {
 
     #[test]
     fn inserting_a_discovered_route_preserves_the_existing_actions() {
-        let before = cast_rows(&["local", "generated:known", "native"]);
-        let after = cast_rows(&["local", "generated:new", "generated:known", "native"]);
+        let before = cast_rows(&["local", "generated:known", "generated:other"]);
+        let after = cast_rows(&[
+            "local",
+            "generated:new",
+            "generated:known",
+            "generated:other",
+        ]);
         let before_keys = row_keys(Some(&before), before.list.len);
         let after_keys = row_keys(Some(&after), after.list.len);
         assert_eq!(

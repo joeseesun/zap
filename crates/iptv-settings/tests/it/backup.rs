@@ -238,7 +238,7 @@ fn version_1_documents_are_migrated() {
     });
     let (st, report) = load(v1);
     assert_eq!(report.version, 1);
-    assert_eq!(report.migrations, [1, 2, 3, 4, 5]);
+    assert_eq!(report.migrations, [1, 2, 3, 4, 5, 6]);
     assert!(report.unknown.is_empty());
     assert_eq!(st.duration_ms(keys::CONTROLS_PANEL_TIMEOUT, G), 9_000);
     assert!(st.bool(keys::AUTOPLAY, G));
@@ -294,7 +294,7 @@ fn version_2_folds_the_overlay_stay_choice_into_one() {
     })));
 
     let (st, report) = load(v2(json!({"guide.stay_on_guide_overlay": false})));
-    assert_eq!(report.migrations, [2, 3, 4, 5]);
+    assert_eq!(report.migrations, [2, 3, 4, 5, 6]);
     assert!(report.unknown.is_empty(), "the old key is gone, not kept");
     let saved = st.to_json();
     assert!(saved["global"].get("guide.stay_on_guide_overlay").is_none());
@@ -318,7 +318,7 @@ fn version_3_documents_keep_their_choices_in_us_spelling() {
     });
     let (st, report) = load(v3);
     assert_eq!(report.version, 3);
-    assert_eq!(report.migrations, [3, 4, 5]);
+    assert_eq!(report.migrations, [3, 4, 5, 6]);
     assert!(report.unknown.is_empty(), "{:?}", report.unknown);
     // Both settings are global only: the overrides are kept (renamed) but
     // not applied, as for any override at a level a setting does not allow.
@@ -372,7 +372,7 @@ fn version_4_documents_load_with_the_sound_not_following_the_tile() {
     });
     let (mut st, report) = load(v4);
     assert_eq!(report.version, 4);
-    assert_eq!(report.migrations, [4, 5]);
+    assert_eq!(report.migrations, [4, 5, 6]);
     assert!(report.unknown.is_empty() && report.rejected.is_empty());
     assert!(!st.bool(keys::SOUND_FOLLOWS_TILE, G));
     assert!(st.bool(keys::AUTOPLAY, G));
@@ -418,7 +418,7 @@ fn version_5_merges_the_guide_update_and_narrows_the_catalog_sort() {
         }
     });
     let (st, report) = load(v5);
-    assert_eq!(report.migrations, [5]);
+    assert_eq!(report.migrations, [5, 6]);
     assert!(report.unknown.is_empty() && report.rejected.is_empty());
     assert_eq!(st.choice(keys::EPG_UPDATE, G), "every_12_hours");
     assert_eq!(st.choice(keys::VOD_SORT, G), "date_added");
@@ -429,8 +429,8 @@ fn version_5_merges_the_guide_update_and_narrows_the_catalog_sort() {
         "shown by name, not the global order"
     );
     assert_eq!(st.choice(keys::VOD_SORT, &pl2), "rating");
-    // Retired rows keep their stored values; the runtime moves the global
-    // streams-at-once value to each playlist.
+    // Retired rows keep their stored values; streams at once stays the one
+    // global value (#482).
     for (key, value) in [
         ("epg.update_on_playlist_change", Value::Bool(false)),
         ("epg.keep_past", Value::ms(2 * 86_400_000)),
@@ -682,7 +682,7 @@ fn migrations_reach_every_layer() {
         "groups": {"pl-1": {"grp-1": {"player.panel_timeout_secs": 6}}}
     });
     let (st, report) = load(v1);
-    assert_eq!(report.migrations, [1, 2, 3, 4, 5]);
+    assert_eq!(report.migrations, [1, 2, 3, 4, 5, 6]);
     // The renamed key is global-only, so the overrides are kept but not
     // applied, under the new name.
     let rejected: Vec<&Entry> = report.rejected.iter().map(|(e, _)| e).collect();
@@ -738,4 +738,37 @@ fn a_missing_layer_is_empty() {
     let (st, report) = load(json!({"format": FORMAT, "version": VERSION}));
     assert!(report.is_clean());
     assert_eq!(st, Settings::new());
+}
+
+#[test]
+fn playlists_own_streams_at_once_fold_into_one_global_value() {
+    let v6 = json!({
+        "format": FORMAT,
+        "version": 6,
+        "global": {"guide.autoplay": true},
+        "playlists": {
+            "pl-1": {"playlists.max_connections": 1, "vod.sort": "rating"},
+            "pl-2": {"playlists.max_connections": 3},
+            "pl-3": {"vod.sort": "name"}
+        }
+    });
+    let (st, report) = load(v6);
+    assert_eq!(report.migrations, [6]);
+    assert!(report.unknown.is_empty() && report.rejected.is_empty());
+    // The largest, as the viewer raised it for one provider.
+    assert_eq!(
+        st.stored("playlists.max_connections", G),
+        Some(&Value::Int(3))
+    );
+    let saved = st.to_json();
+    assert_eq!(saved["playlists"]["pl-1"], json!({"vod.sort": "rating"}));
+    assert!(
+        saved["playlists"]
+            .get("pl-2")
+            .is_none_or(|pl| pl.get("playlists.max_connections").is_none())
+    );
+    // None stored anywhere: Automatic stays the default.
+    let (st, _) = load(json!({"format": FORMAT, "version": 6, "global": {}}));
+    assert_eq!(st.stored("playlists.max_connections", G), None);
+    assert_eq!(st.int(keys::PLAYLISTS_MAX_CONNECTIONS, G), 0);
 }

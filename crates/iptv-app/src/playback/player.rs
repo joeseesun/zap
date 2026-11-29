@@ -149,7 +149,7 @@ impl Ui {
         if self.playback.player_surface != 0 {
             self.playback.pending_zap.set(None);
             // A stopped window holds no stream: playing again takes one.
-            if !crate::playback::player_windows::stream_fits(self.playback) {
+            if !crate::playback::player_windows::stream_fits(self.playback, channel) {
                 crate::kit::toast::notify(crate::kit::i18n::tr(
                     "No provider connection available; stop another stream or check Streams at once",
                 ));
@@ -281,9 +281,6 @@ pub struct Player {
     /// The app's owner: retry and stall timers outlive the effect or
     /// handler that armed them.
     owner: Owner,
-    /// The main window's full-screen stream, also from a player window
-    /// (whose surface 0 is its own): what counts against the account.
-    primary: Stream,
 }
 
 impl Player {
@@ -292,7 +289,6 @@ impl Player {
         Self {
             recorded: signal(None),
             vod: signal(None),
-            primary: streams[0],
             streams,
             history: signal(ChannelHistory::default()),
             watching: stored(None),
@@ -317,13 +313,7 @@ impl Player {
             resume: signal(false),
             early: signal(None),
             owner: self.owner,
-            primary: self.primary,
         }
-    }
-
-    /// The main window's full-screen stream, from any window.
-    pub(crate) fn primary(&self) -> Stream {
-        self.primary
     }
 
     /// The full-screen player's (surface 0).
@@ -1144,17 +1134,40 @@ fn source_allowed(ui: Ui, surface: usize) -> bool {
     }
 }
 
-/// Local admission uses the same retryable refusal as a connection held by
-/// recording in open_allowed(). The channel resolved; its address is present.
+/// Admission refused the stream for the playlist's streams at once (other
+/// streams, recordings or a cast hold them). The channel resolved; its
+/// address is present.
 fn fail_capacity(ui: Ui, surface: usize, session: u64, error: &iptv_runtime::Error) -> bool {
     if !error.provider_capacity() {
         return false;
     }
+    // A player window's stream past the playlist's streams at once: retrying
+    // Patina's own refusal only reconnects forever. Say so, as the check
+    // before playing does, and leave the window on its guide.
+    if surface != 0 && crate::playback::player_windows::mounted(ui.playback, surface) {
+        if ui
+            .playback
+            .player
+            .stream(surface)
+            .health
+            .with_untracked(|h| h.session())
+            == session
+        {
+            crate::kit::toast::notify(crate::kit::i18n::tr(
+                "No provider connection available; stop another stream or check Streams at once",
+            ));
+            stop_surface(ui, surface);
+        }
+        return true;
+    }
+    // Patina's own refusal: a card that says so and does not retry (#482).
+    // The viewer stops another stream or raises Streams at once, then
+    // tries again.
     fail(
         ui,
         surface,
         session,
-        ErrorKind::Http(429),
+        ErrorKind::StreamLimit,
         crate::kit::i18n::tr("No provider connection available; check Streams at once").into(),
     );
     true

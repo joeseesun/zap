@@ -31,6 +31,18 @@ static NSMapTable<NSNumber *, PatinaAirPlayPlayer *> *PatinaPlayers;
 static NSHashTable *PatinaRouteButtons;
 static void PatinaBindRoutePickers(uint64_t owner);
 
+// Each route transition, on stdout, so a run on a device shows how AirPlay
+// came back (no device names or identifiers).
+static void PatinaRouteLog(NSString *format, ...) NS_FORMAT_FUNCTION(1, 2);
+static void PatinaRouteLog(NSString *format, ...) {
+    va_list args;
+    va_start(args, format);
+    NSString *line = [[NSString alloc] initWithFormat:format arguments:args];
+    va_end(args);
+    fprintf(stdout, "iptv airplay: %s\n", line.UTF8String);
+    fflush(stdout);
+}
+
 @interface PatinaAirPlayPlayer : PlatformView <AVRoutePickerViewDelegate>
 - (instancetype)initWithContext:(const void *)context emit:(StateCallback)emit poll:(void (*)(const void *))poll;
 - (void)remote:(uint8_t)command value:(int16_t)value;
@@ -70,11 +82,23 @@ static void PatinaBindRoutePickers(uint64_t owner);
     NSTimeInterval _routeSwitchDeadline;
     NSUInteger _routeChoiceSerial;
     NSTimeInterval _routeRecentlyClosed;
+    // When the route left AirPlay for this device while the menu was open
+    // (zero when it has not).
+    NSTimeInterval _localWhileOpenSince;
     NSURL *_pickerFrameURL;
     AVPlayerItem *_pickerFrame;
+    // The app wants route detection now (`setDetectRoutes:`).
+    BOOL _detectRoutes;
+#if TARGET_OS_OSX
+    // Whether AirPlay destinations exist, for showing the play bar's control.
+    AVRouteDetector *_routeDetector;
+#endif
 #if !TARGET_OS_OSX
     NSString *_pickerOpeningRoute;
     BOOL _audioSessionActive;
+    // When the player lost its external video while the route still read
+    // AirPlay (zero when it has not).
+    NSTimeInterval _externalDroppedAt;
 #endif
 }
 
@@ -106,8 +130,46 @@ static void PatinaBindRoutePickers(uint64_t owner);
 #endif
     [self addSubview:_picker];
     [self setObservedPlayer:[AVPlayer new]];
+#if TARGET_OS_OSX
+    _routeDetector = [AVRouteDetector new];
+    [[NSNotificationCenter defaultCenter] addObserver:self selector:@selector(routesDetected:)
+        name:AVRouteDetectorMultipleRoutesDetectedDidChangeNotification object:_routeDetector];
+#endif
     return self;
 }
+
+// Whether the app could offer AirPlay now (something plays and the play
+// bar or Apple's menu shows): route detection costs power, so it runs only
+// then, and only while a runtime owns this host.
+- (void)setDetectRoutes:(BOOL)wanted {
+    _detectRoutes = wanted;
+#if TARGET_OS_OSX
+    if (_emit) [self setRouteDetection:_ownerID != 0 && wanted];
+#endif
+}
+
+#if TARGET_OS_OSX
+// Status 10 carries whether AirPlay destinations exist in the `external`
+// flag. Stopping detection keeps the last report, so the control shows at
+// once when the play bar comes back; losing the owner clears it.
+- (void)setRouteDetection:(BOOL)enabled {
+    if (_routeDetector.routeDetectionEnabled == enabled && enabled) return;
+    _routeDetector.routeDetectionEnabled = enabled;
+    if (enabled || !_ownerID) [self routesDetected:nil];
+}
+
+- (void)routesDetected:(NSNotification *)notification {
+    __weak PatinaAirPlayPlayer *weakSelf = self;
+    dispatch_async(dispatch_get_main_queue(), ^{
+        PatinaAirPlayPlayer *owner = weakSelf;
+        if (!owner || !owner->_emit) return;
+        BOOL enabled = owner->_routeDetector.routeDetectionEnabled;
+        if (owner->_ownerID && !enabled) return;
+        BOOL detected = owner->_ownerID && enabled && owner->_routeDetector.multipleRoutesDetected;
+        owner->_emit(owner->_context, detected, 10);
+    });
+}
+#endif
 
 // Keep the picker and KVO attached to the same player, including after a terminal failure.
 - (void)setObservedPlayer:(AVPlayer *)player {
@@ -135,6 +197,9 @@ static void PatinaBindRoutePickers(uint64_t owner);
     if (owner) [PatinaPlayers setObject:self forKey:@(owner)];
     PatinaBindRoutePickers(previous);
     PatinaBindRoutePickers(owner);
+#if TARGET_OS_OSX
+    if (_emit) [self setRouteDetection:owner != 0 && _detectRoutes];
+#endif
 }
 
 // AVKit may require a playable item on this specific player to negotiate a
@@ -204,6 +269,8 @@ static void PatinaBindRoutePickers(uint64_t owner);
 #else
     _pickerOpeningRoute = [self airPlayOutput];
 #endif
+    PatinaRouteLog(@"menu opened (serial %lu, route active %d)",
+                   (unsigned long)_routeChoiceSerial, _routeWasActive);
     _emit(_context, false, 6);
 }
 
@@ -211,6 +278,7 @@ static void PatinaBindRoutePickers(uint64_t owner);
     _routeUIOpen = NO;
     _routeRecentlyClosed = [NSDate timeIntervalSinceReferenceDate];
     _routeSwitchDeadline = _routeRecentlyClosed + 90.0;
+    PatinaRouteLog(@"menu closed (serial %lu)", (unsigned long)_routeChoiceSerial);
     if (_ownerID && _emit) _emit(_context, false, 7);
     NSUInteger serial = _routeChoiceSerial;
     __weak PatinaAirPlayPlayer *weakSelf = self;
@@ -273,6 +341,7 @@ static void PatinaBindRoutePickers(uint64_t owner);
         !_source && _pickerFrame && _player.currentItem == _pickerFrame) {
         _routeChoiceArmed = NO;
         _handoffRequested = YES;
+        PatinaRouteLog(@"receiver chosen (serial %lu)", (unsigned long)_routeChoiceSerial);
         _emit(_context, true, 8);
     }
 }
@@ -295,6 +364,7 @@ static void PatinaBindRoutePickers(uint64_t owner);
         [NSDate timeIntervalSinceReferenceDate] - _routeRecentlyClosed < 2.0) {
         _handoffRequested = NO;
         _routeChoiceArmed = NO;
+        PatinaRouteLog(@"this device: the chosen route did not take");
         _emit(_context, false, 9);
         [self stopWithState:ProbeIdle];
         _wasRouted = NO;
@@ -302,11 +372,51 @@ static void PatinaBindRoutePickers(uint64_t owner);
         return;
     }
 #endif
+    // A session that reached the receiver while the menu stays open (a
+    // Mac's menu stays open after a choice, with its checkmarks) is the
+    // menu's to change: this device chosen next in that same menu is a
+    // choice, not a lost route.
+    if (_ownerID && _routeUIOpen && _source && _intent != ProbeStop && _wasRouted)
+        _routeWasActive = YES;
     if (_ownerID && _routeWasActive) {
         NSTimeInterval now = [NSDate timeIntervalSinceReferenceDate];
-        if (_routeUIOpen && (!routed || !external)) {
-            // Route changes are multi-step. Do not retire the item on an
-            // intermediate KVO event while the user is choosing an output.
+        if (_routeUIOpen && !routed) {
+            // Route changes are multi-step: an intermediate KVO event while
+            // the viewer chooses is no choice. Off AirPlay for a while with
+            // the menu still open, this device was chosen. A Mac reads only
+            // AVPlayer's video route, which also drops while it moves to
+            // another receiver chosen in the same menu, so it waits longer
+            // for that route to come up (which cancels the wait); an
+            // iPad's audio route stays on AirPlay through such a move.
+#if TARGET_OS_OSX
+            const NSTimeInterval localWait = 3.0;
+#else
+            const NSTimeInterval localWait = 1.0;
+#endif
+            if (!_localWhileOpenSince) {
+                _localWhileOpenSince = now;
+                __weak PatinaAirPlayPlayer *weakSelf = self;
+                dispatch_after(dispatch_time(DISPATCH_TIME_NOW,
+                                             (int64_t)((localWait + 0.1) * NSEC_PER_SEC)),
+                               dispatch_get_main_queue(), ^{ [weakSelf refresh]; });
+            }
+            if (now - _localWhileOpenSince >= localWait) {
+                _localWhileOpenSince = 0;
+                _routeWasActive = NO;
+                _routeChoiceArmed = NO;
+                _handoffRequested = NO;
+                PatinaRouteLog(@"this device: chosen in the open menu");
+                _emit(_context, false, 9);
+                [self stopWithState:ProbeIdle];
+                _wasRouted = NO;
+                [self publish:ProbeIdle external:NO];
+                return;
+            }
+            [self publish:ProbeWaiting external:external];
+            return;
+        }
+        _localWhileOpenSince = 0;
+        if (_routeUIOpen && !external) {
             [self publish:ProbeWaiting external:external];
             return;
         }
@@ -324,6 +434,8 @@ static void PatinaBindRoutePickers(uint64_t owner);
                 _routeWasActive = NO;
                 _routeChoiceArmed = NO;
                 _handoffRequested = NO;
+                PatinaRouteLog(@"this device: chosen in the menu (%.1f s after it closed)",
+                               now - _routeRecentlyClosed);
                 _emit(_context, false, 9);
                 [self stopWithState:ProbeIdle];
                 _wasRouted = NO;
@@ -334,12 +446,59 @@ static void PatinaBindRoutePickers(uint64_t owner);
                 [self publish:ProbeWaiting external:external];
                 return;
             }
+#if TARGET_OS_OSX
+            // A Mac reads only AVPlayer's video route, and a hand-back to
+            // this Mac can take longer than the iPad's audio route: until
+            // the switch deadline, losing the route after the menu means
+            // this Mac was chosen (handled above), not a lost receiver.
+            if (now >= _routeSwitchDeadline) _routeWasActive = NO;
+#else
             if (now - _routeRecentlyClosed >= 2.0) _routeWasActive = NO;
+#endif
         }
     }
+#if !TARGET_OS_OSX
+    // An iPad's output is the audio session's. Once it leaves AirPlay for
+    // this device outside the menu's window (Control Center, the receiver
+    // letting it go, a teardown slower than that window), the viewer gets
+    // playback back here, as from the menu, rather than a stopped cast.
+    if (_ownerID && _wasRouted && !routed && _intent != ProbeStop) {
+        _routeChoiceArmed = NO;
+        _handoffRequested = NO;
+        PatinaRouteLog(@"this device: the audio route left AirPlay outside the menu");
+        _emit(_context, false, 9);
+        [self stopWithState:ProbeIdle];
+        _wasRouted = NO;
+        [self publish:ProbeIdle external:NO];
+        return;
+    }
+    // The player's external video can go before the audio session's route
+    // does. Give the route a moment to follow, so a return to this device
+    // reads as one (above) rather than as a lost route (below).
+    if (_ownerID && _playIssued && !external && routed && _intent != ProbeStop) {
+        NSTimeInterval now = [NSDate timeIntervalSinceReferenceDate];
+        if (!_externalDroppedAt) {
+            _externalDroppedAt = now;
+            PatinaRouteLog(@"external video stopped while the route reads AirPlay; waiting");
+            __weak PatinaAirPlayPlayer *weakSelf = self;
+            dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(2.1 * NSEC_PER_SEC)),
+                           dispatch_get_main_queue(), ^{ [weakSelf refresh]; });
+        }
+        if (now - _externalDroppedAt < 2.0) {
+            [self publish:ProbeWaiting external:NO];
+            return;
+        }
+    } else {
+        _externalDroppedAt = 0;
+    }
+#endif
     if ((_wasRouted && !routed) || (_playIssued && !external)) {
         [_failedSources removeAllObjects];
-        if (_intent != ProbeStop) [self stopWithState:ProbeRouteLost];
+        if (_intent != ProbeStop) {
+            PatinaRouteLog(@"route lost (was routed %d, routed %d, external %d)",
+                           _wasRouted, routed, external);
+            [self stopWithState:ProbeRouteLost];
+        }
     }
     _wasRouted = routed;
     if (_intent == ProbeStop) {
@@ -519,6 +678,12 @@ static void PatinaBindRoutePickers(uint64_t owner);
 - (void)invalidate {
     if (!_emit) return;
     [self setOwnerID:0];
+#if TARGET_OS_OSX
+    [[NSNotificationCenter defaultCenter] removeObserver:self
+        name:AVRouteDetectorMultipleRoutesDetectedDidChangeNotification object:_routeDetector];
+    _routeDetector.routeDetectionEnabled = NO;
+    _routeDetector = nil;
+#endif
     _picker.delegate = nil;
     [_timer invalidate]; _timer = nil; _poll = NULL;
     _emit = NULL;
@@ -539,7 +704,10 @@ static void PatinaBindRoutePickers(uint64_t owner);
 @property (nonatomic) uint64_t ownerID;
 - (void)bindPlayer;
 @end
-@implementation PatinaCastButton
+@implementation PatinaCastButton {
+    // Apple's menu is open from this button.
+    BOOL _presenting;
+}
 - (instancetype)initWithFrame:(CGRect)frame {
     self = [super initWithFrame:frame];
     if (!self) return nil;
@@ -559,10 +727,17 @@ static void PatinaBindRoutePickers(uint64_t owner);
 #endif
 }
 - (void)routePickerViewWillBeginPresentingRoutes:(AVRoutePickerView *)picker {
+    _presenting = YES;
     [[PatinaPlayers objectForKey:@(_ownerID)] routesWillPresent];
 }
 - (void)routePickerViewDidEndPresentingRoutes:(AVRoutePickerView *)picker {
+    _presenting = NO;
     [[PatinaPlayers objectForKey:@(_ownerID)] routesDidEnd];
+}
+// A play bar that unmounts this button while its menu is open would leave
+// the player believing the menu open: close it there.
+- (void)dealloc {
+    if (_presenting) [[PatinaPlayers objectForKey:@(_ownerID)] routesDidEnd];
 }
 @end
 static void PatinaBindRoutePickers(uint64_t owner) {
@@ -577,6 +752,9 @@ uint64_t patina_airplay_choice_serial(const void *view) {
 void patina_airplay_finish_choice(const void *view, uint64_t serial) {
     [(__bridge PatinaAirPlayPlayer *)view finishPickerChoice:serial];
 }
+void patina_airplay_detect_routes(const void *view, bool wanted) {
+    [(__bridge PatinaAirPlayPlayer *)view setDetectRoutes:wanted];
+}
 void patina_airplay_owner(const void *view, uint64_t owner) {
     [(__bridge PatinaAirPlayPlayer *)view setOwnerID:owner];
 }
@@ -586,17 +764,50 @@ void *patina_cast_button_create(void) {
 void patina_cast_button_owner(const void *view, uint64_t owner) {
     [(__bridge PatinaCastButton *)view setOwnerID:owner];
 }
-void patina_cast_button_accent(const void *view, uint32_t rgb) {
+// Over Patina's own AirPlay icon: clear Apple's glyph in every state (and,
+// on macOS, drop its bezel). The view is neither hidden nor transparent, so
+// AppKit's and UIKit's hit tests still reach it: a click or a tap on the
+// icon lands on Apple's button and opens Apple's menu.
+void patina_cast_button_hide_glyph(const void *view) {
 #if TARGET_OS_OSX
     PatinaCastButton *button = (__bridge PatinaCastButton *)view;
-    NSColor *accent = [NSColor colorWithSRGBRed:((rgb >> 16) & 255) / 255.0
-        green:((rgb >> 8) & 255) / 255.0 blue:(rgb & 255) / 255.0 alpha:1.0];
-    [button setRoutePickerButtonColor:NSColor.whiteColor forState:AVRoutePickerViewButtonStateNormal];
-    [button setRoutePickerButtonColor:accent forState:AVRoutePickerViewButtonStateActive];
+    button.routePickerButtonBordered = NO;
+    for (NSNumber *state in @[@(AVRoutePickerViewButtonStateNormal),
+                              @(AVRoutePickerViewButtonStateNormalHighlighted),
+                              @(AVRoutePickerViewButtonStateActive),
+                              @(AVRoutePickerViewButtonStateActiveHighlighted)]) {
+        [button setRoutePickerButtonColor:NSColor.clearColor
+                                 forState:(AVRoutePickerViewButtonState)state.integerValue];
+    }
 #else
-    ((__bridge PatinaCastButton *)view).activeTintColor = [UIColor colorWithRed:((rgb >> 16) & 255) / 255.0
-        green:((rgb >> 8) & 255) / 255.0 blue:(rgb & 255) / 255.0 alpha:1.0];
+    PatinaCastButton *button = (__bridge PatinaCastButton *)view;
+    button.tintColor = UIColor.clearColor;
+    button.activeTintColor = UIColor.clearColor;
 #endif
+}
+
+// A key or the remote on Patina's control: press Apple's own button, the
+// only way its menu opens (there is no public call to open it).
+static BOOL PatinaPressRouteButton(PlatformView *view) {
+    for (PlatformView *child in view.subviews) {
+#if TARGET_OS_OSX
+        if ([child isKindOfClass:NSButton.class]) {
+            [(NSButton *)child performClick:nil];
+            return YES;
+        }
+#else
+        if ([child isKindOfClass:UIButton.class]) {
+            [(UIButton *)child sendActionsForControlEvents:UIControlEventTouchUpInside];
+            return YES;
+        }
+#endif
+        if (PatinaPressRouteButton(child)) return YES;
+    }
+    return NO;
+}
+void patina_cast_button_open(const void *view) {
+    if (!PatinaPressRouteButton((__bridge PatinaCastButton *)view))
+        PatinaRouteLog(@"no button to open the menu with");
 }
 
 void *patina_airplay_create(const void *context, StateCallback emit, void (*poll)(const void *)) {

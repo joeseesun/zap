@@ -35,14 +35,15 @@ pub enum TileAction {
     Remove,
 }
 
-/// The connection warning's choices, in order.
+/// The connection warning's choices, in order: only OK. The stream past
+/// the streams at once would be refused when it opened, so the warning
+/// offers no way to add it anyway (#482).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum WarningChoice {
-    AddAnyway,
-    Cancel,
+    Ok,
 }
 
-pub const WARNING_CHOICES: [WarningChoice; 2] = [WarningChoice::AddAnyway, WarningChoice::Cancel];
+pub const WARNING_CHOICES: [WarningChoice; 1] = [WarningChoice::Ok];
 
 /// A dialog over the tiles.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -53,9 +54,9 @@ pub enum Dialog {
         items: Vec<TileAction>,
         focus: usize,
     },
-    /// Adding one more stream exceeds what the account allows (`allowed`
-    /// at once); `focus` indexes [`WARNING_CHOICES`]. `search`: the add
-    /// came from Search and add, so insisting opens the search screen.
+    /// Adding one more stream exceeds the streams at once (`allowed`), so
+    /// nothing is added; `focus` indexes [`WARNING_CHOICES`]. `search`: the
+    /// add came from Search and add.
     Warning {
         allowed: u32,
         focus: usize,
@@ -108,23 +109,7 @@ impl<C: Clone + PartialEq> Multiview<C> {
     pub fn choose(&mut self, index: usize) -> Outcome<C> {
         match self.dialog.take() {
             None => Outcome::Stay,
-            Some(Dialog::Warning { .. }) if self.pending_pick.is_some() => {
-                let (pick, channel) = self.pending_pick.take().unwrap();
-                if WARNING_CHOICES.get(index) == Some(&WarningChoice::AddAnyway) {
-                    self.pick = Some(pick);
-                    self.picked(channel)
-                } else {
-                    Outcome::Stay
-                }
-            }
-            Some(Dialog::Warning { search, .. }) => match WARNING_CHOICES.get(index) {
-                Some(WarningChoice::AddAnyway) => {
-                    self.insisted = true;
-                    self.pick = Some(Pick::Add);
-                    Self::picker(search)
-                }
-                _ => Outcome::Stay,
-            },
+            Some(Dialog::Warning { .. }) => Outcome::Stay,
             Some(Dialog::Options { tile, items, .. }) => {
                 let Some(action) = items.get(index) else {
                     return Outcome::Stay;
@@ -180,10 +165,10 @@ impl<C: Clone + PartialEq> Multiview<C> {
         if !self.can_add() {
             return Outcome::Stay;
         }
-        if let Some(allowed) = self.over_connections().filter(|_| !self.insisted) {
+        if let Some(allowed) = self.over_connections() {
             self.dialog = Some(Dialog::Warning {
                 allowed,
-                focus: 1,
+                focus: 0,
                 search,
             });
             return Outcome::Stay;

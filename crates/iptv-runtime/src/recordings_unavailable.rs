@@ -169,6 +169,32 @@ impl Runtime {
     pub fn reserve_live_viewing(&self, surface: usize, source: SourceId, _channel: &str) -> bool {
         self.reserve_viewing(surface, source)
     }
+    /// The streams at once `source` allows: Settings' number, or with
+    /// Automatic its provider's reported allowance, else 2 (#482).
+    pub fn streams_at_once(&self, source: SourceId) -> u32 {
+        let chosen = self.settings().int(
+            iptv_settings::keys::PLAYLISTS_MAX_CONNECTIONS,
+            &iptv_settings::Target::Global,
+        );
+        let reported = self.reported_streams(source).filter(|n| *n > 0);
+        if chosen > 0 {
+            // A provider's lower allowance still holds under a number.
+            let chosen = chosen.clamp(1, 20) as u32;
+            reported.map_or(chosen, |reported| reported.min(chosen))
+        } else {
+            reported.unwrap_or(2)
+        }
+    }
+    pub(crate) fn stream_limit_changed(self: &std::rc::Rc<Self>) {}
+    /// Nothing here counts streams: the player's own connection decides.
+    pub fn live_viewing_fits(
+        &self,
+        _replacing: Option<usize>,
+        _source: SourceId,
+        _channel: &str,
+    ) -> bool {
+        !self.recordings.is_detached()
+    }
     /// The player opens the source itself; nothing on this side owns it.
     pub fn owns_viewing_source(&self, _surface: usize, _source: &PlaySource) -> bool {
         false

@@ -115,15 +115,10 @@ fn pointer_and_touch_drive_search_the_channel_list_and_multiview() {
         .set("guide.stay_on_list", Value::Bool(true))
         .unwrap();
     settings.set("guide.switch_delay", Value::ms(0)).unwrap();
-    // A fresh store assigns the first imported synthetic playlist source 1.
-    // Scope its four-stream fixture allowance so the later Xtream account
-    // retains its observed one-stream limit and warning behavior.
+    // Four tiles of the synthetic M3U playlist; the Xtream account's own
+    // one-stream allowance still holds under that number (#482).
     settings
-        .set_in(
-            "playlists.max_connections",
-            &iptv_settings::Target::playlist("1"),
-            Value::Int(4),
-        )
+        .set("playlists.max_connections", Value::Int(4))
         .unwrap();
     settings
         .set("search.show_history", Value::Bool(false))
@@ -242,8 +237,8 @@ fn xtream_server(now: i64) -> String {
 }
 
 /// Multiview on an Xtream account that allows one stream: adding a tile
-/// asks first (the warning, centered over a dimmed screen); Cancel by keys,
-/// a tap beside it, and Add it anyway.
+/// says so instead (the warning, centered over a dimmed screen, pointing to
+/// Settings), and adds none (#482); OK by keys, or a tap beside it.
 fn multiview_past_the_account(app: &mut Headless, now: i64) {
     const WARNING: &str = "text:Your account allows 1 stream at once";
     let server = xtream_server(now);
@@ -296,10 +291,10 @@ fn multiview_past_the_account(app: &mut Headless, now: i64) {
     step(app.wait_for("label:Multiview"));
     step(app.press("label:Multiview"));
     step(app.wait_for(WARNING));
-    step(app.wait_for("text:Add it anyway"));
-    // Keys: Left to Add it anyway, Right back to Cancel, OK cancels.
+    step(app.wait_for("text:To watch more at once, raise Streams at once in Settings."));
+    assert!(!app.screen().matches("text:Add it anyway").unwrap());
+    // Keys: OK closes it.
     step(app.press_key("left"));
-    step(app.press_key("right"));
     step(app.press_key("enter"));
     gone(app, WARNING);
     assert_eq!(tiles(app), 1);
@@ -310,16 +305,15 @@ fn multiview_past_the_account(app: &mut Headless, now: i64) {
     step(app.wait_for(WARNING));
     step(app.press_at("label:Video", Point::new(px(4.0), px(4.0))));
     gone(app, WARNING);
-    // Add it anyway: the list picks the second tile; no more asking.
+    // Its OK: still one tile, and no list to pick from.
     step(app.press(&tile("Xtream Channel 1")));
     step(app.wait_for(&format!("{MENU} >> text:Add screen")));
     step(app.press(&format!("{MENU} >> text:Add screen")));
-    step(app.wait_for("text:Add it anyway"));
-    step(app.press("text:Add it anyway"));
+    step(app.wait_for("text:OK"));
+    step(app.press("text:OK"));
     gone(app, WARNING);
-    step(app.press(&format!("{PICKER} >> text:/^2  Xtream Channel 2$/")));
-    step(app.wait_for(&tile("Xtream Channel 2")));
-    assert_eq!(tiles(app), 2);
+    assert!(!app.screen().matches(PICKER).unwrap());
+    assert_eq!(tiles(app), 1);
 }
 
 fn open_search(app: &mut Headless) {

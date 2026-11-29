@@ -223,7 +223,6 @@ fn perform(ui: Ui, effect: Effect) {
             | Effect::TryDetails(..)
             | Effect::SetUserAgent(..)
             | Effect::ToggleOnDemand(_)
-            | Effect::CycleStreams(_)
     ) && crate::wiring::runtime_owner::runtime().parental_has_pin()
         && !crate::wiring::runtime_owner::runtime().parental_settings_allowed()
     {
@@ -296,15 +295,6 @@ fn apply_effect(ui: Ui, effect: Effect) {
                     iptv_settings::keys::PLAYLISTS_INCLUDE_VOD.as_str(),
                     iptv_settings::Value::Bool(!on),
                 ) {
-                    crate::screens::settings_view::notify_setting_error(e);
-                }
-                Ok(())
-            }
-            Effect::CycleStreams(id) => {
-                let next = state::next_streams(own_streams(id));
-                if let Err(e) =
-                    crate::wiring::runtime_owner::runtime().set_connection_limit(id, next)
-                {
                     crate::screens::settings_view::notify_setting_error(e);
                 }
                 Ok(())
@@ -387,7 +377,6 @@ fn effect_name(effect: &Effect) -> String {
         Effect::Refresh(id) => format!("refresh {}", id.0),
         Effect::Policy(id, _) => format!("playlist policy {}", id.0),
         Effect::ToggleOnDemand(id) => format!("movie and series import of {}", id.0),
-        Effect::CycleStreams(id) => format!("streams at once of {}", id.0),
         Effect::CustomGroups(id) => format!("custom groups {}", id.0),
         Effect::Organize(id, _) => format!("organize {}", id.0),
         Effect::Rename(id, _) => format!("rename {}", id.0),
@@ -410,18 +399,6 @@ fn on_demand(id: SourceId) -> bool {
         iptv_settings::keys::PLAYLISTS_INCLUDE_VOD,
         &iptv_settings::Target::playlist(id.0.to_string()),
     )
-}
-
-/// Playlist `id`'s own streams-at-once ceiling; `None` is Automatic (the
-/// allowance its provider reports).
-fn own_streams(id: SourceId) -> Option<u32> {
-    let at = iptv_settings::Target::playlist(id.0.to_string());
-    match crate::wiring::settings::get()
-        .stored(iptv_settings::keys::PLAYLISTS_MAX_CONNECTIONS.as_str(), &at)
-    {
-        Some(iptv_settings::Value::Int(n)) => u32::try_from(*n).ok(),
-        _ => None,
-    }
 }
 
 // --- View ----------------------------------------------------------------------
@@ -826,14 +803,6 @@ fn actions_card(ui: Ui, size: Scale, id: SourceId) -> impl IntoElement {
                     trf(
                         "Movies and series: {answer}",
                         &[("answer", yes_no(on_demand(id)).into())],
-                    )
-                }
-                (Act::Streams, Some(_)) => {
-                    ui.app.settings.get();
-                    ui.app.library.version.get();
-                    words::streams(
-                        own_streams(id),
-                        crate::wiring::runtime_owner::runtime().reported_streams(id),
                     )
                 }
                 _ => words::act(act, kind, shown, running()).to_owned(),

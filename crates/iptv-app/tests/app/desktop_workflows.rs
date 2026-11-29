@@ -156,11 +156,7 @@ pub(crate) fn start_with_stream_limit(
         })
         .unwrap();
     values
-        .set_in(
-            "playlists.max_connections",
-            &iptv_settings::Target::playlist(source.0.to_string()),
-            Setting::Int(streams),
-        )
+        .set("playlists.max_connections", Setting::Int(streams))
         .unwrap();
     std::fs::write(root.join("settings.json"), values.to_json_string()).unwrap();
     let mut m3u = String::from("#EXTM3U\n");

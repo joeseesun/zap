@@ -455,6 +455,56 @@ impl Runtime {
         self.retire_previous_viewing(surface);
         true
     }
+    /// The streams at once `source` allows now, as admission counts them:
+    /// Settings' number, or with Automatic its provider's reported
+    /// allowance, else 2 (#482).
+    pub fn streams_at_once(&self, source: SourceId) -> u32 {
+        // The guard ends with this statement: `reported_streams` takes the
+        // same lock again.
+        let recorded = self
+            .recordings
+            .shared()
+            .lock()
+            .provider_limits
+            .get(&source.0)
+            .copied();
+        let observed = recorded
+            .or_else(|| self.reported_streams(source))
+            .filter(|n| *n > 0);
+        // A number caps every playlist; a provider's lower allowance still
+        // holds, as admission keeps it.
+        let limit = super::connection_limit(&self.services().settings(), observed);
+        observed.map_or(limit, |observed| limit.min(observed))
+    }
+    /// Settings' streams at once changed: every playlist's allowance
+    /// follows at once, for recordings as for viewing.
+    pub(crate) fn stream_limit_changed(self: &std::rc::Rc<Self>) {
+        let owner = self.clone();
+        self.spawn(async move {
+            if let Err(error) =
+                super::refresh_accounts(&owner.services(), owner.recordings.shared()).await
+            {
+                log::warn!("iptv recordings: streams at once not applied yet: {error}");
+            }
+        });
+    }
+    /// Whether a surface (`replacing` its own stream, or a new one) could
+    /// play `channel` of `source` now within the account's streams at once:
+    /// the count `prepare_live_source` admits by, a channel another surface
+    /// plays sharing its connection.
+    pub fn live_viewing_fits(
+        &self,
+        replacing: Option<usize>,
+        source: SourceId,
+        channel: &str,
+    ) -> bool {
+        if self.recordings.is_detached() {
+            return false;
+        }
+        let data = self.recordings.shared().lock();
+        let input = data.shared_for(source.0, channel);
+        data.capacity_with(source.0, replacing, input.as_ref().map(|input| input.id))
+    }
     pub fn owns_viewing_source(&self, surface: usize, source: &PlaySource) -> bool {
         self.recordings
             .shared()
@@ -652,7 +702,6 @@ impl Runtime {
                             .insert(source_id.0, incarnation.clone());
                         let limit = connection_limit(
                             &work.settings(),
-                            source_id.0,
                             data.provider_limits.get(&source_id.0).copied(),
                         );
                         data.limits.insert(source_id.0, limit);

@@ -301,34 +301,4 @@ fn panel(
                     })
                 }),
         )
-        .child(native_picker(ui, leave, kind))
-}
-
-fn native_picker(
-    ui: Ui,
-    leave: bool,
-    kind: impl Fn() -> Option<Kind> + 'static,
-) -> impl IntoElement {
-    when(
-        move || {
-            !leave
-                && kind() == Some(Kind::Cast)
-                && crate::wiring::runtime_owner::runtime()
-                    .native_cast_view()
-                    .is_some()
-        },
-        move || {
-            view()
-                .flex_row()
-                .items_center()
-                .gap(px(8.0))
-                .px(px(16.0))
-                .child(crate::screens::airplay::button(
-                    ui,
-                    48.0,
-                    "chooser-native-device-picker",
-                ))
-                .child(text(move || tr("Choose a device")))
-        },
-    )
 }

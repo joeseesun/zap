@@ -8,8 +8,8 @@
 //!   (Guide just before the transport), the transport in the middle, the
 //!   playing program (Favorite just after it; on a TV's live bar, whose
 //!   transport is Play/pause alone, the two flank it), and the ways
-//!   to watch (multiview, a new window, picture in picture, Cast, the
-//!   window's full screen) at the trailing edge, with More last.
+//!   to watch (multiview, a new window, picture in picture, AirPlay, Cast,
+//!   the window's full screen) at the trailing edge, with More last.
 //! - **Availability** follows the platform: the host passes only the
 //!   controls it offers now.
 //! - **Priority** follows the input ([`Input::priority`]): what a TV
@@ -18,7 +18,10 @@
 //! - **Fit** follows the width ([`arrange`]): every offered control shows
 //!   when the row has room for all of them, and then More does not.
 //!   Otherwise More takes a place and the lowest priorities go under it.
-//!   No control goes under More while the row has room for it.
+//!   No control goes under More while the row has room for it. AirPlay
+//!   never goes under More: Apple's menu opens only from its own button.
+//!   Beside Cast (a Mac) a row too narrow for it leaves it out; alone (an
+//!   iPad, its only destination) it keeps its place after Play/pause.
 
 use super::Control;
 
@@ -47,6 +50,7 @@ pub const VIEW: &[Control] = &[
     Control::Multiview,
     Control::NewWindow,
     Control::Pip,
+    Control::AirPlay,
     Control::Cast,
     Control::Fullscreen,
     Control::More,
@@ -96,6 +100,7 @@ impl Input {
                 PreviousChannel,
                 NextChannel,
                 Cast,
+                AirPlay,
                 Volume,
                 Fullscreen,
                 NewWindow,
@@ -114,6 +119,7 @@ impl Input {
                 Channels,
                 Pip,
                 Cast,
+                AirPlay,
                 Multiview,
                 // As wide as three buttons, the slider yields first among
                 // the frequent ones: Mute stays, the level under More.
@@ -135,6 +141,7 @@ impl Input {
                 Favorite,
                 Listen,
                 Cast,
+                AirPlay,
                 Pip,
                 Multiview,
                 Channels,
@@ -225,7 +232,8 @@ fn in_bar_order(mut controls: Vec<Control>) -> Vec<Control> {
 
 /// What `input` keeps longest now ([`Input::priority`]): Record now
 /// last where it is secondary (Android's phones and tablets), and Cast
-/// right after Play/pause while a cast session runs, which it controls.
+/// and AirPlay right after Play/pause while a cast session runs, which
+/// they control.
 pub fn ranking(input: Input, record_secondary: bool, casting: bool) -> Vec<Control> {
     let mut ranked = input.priority().to_vec();
     if record_secondary {
@@ -233,12 +241,12 @@ pub fn ranking(input: Input, record_secondary: bool, casting: bool) -> Vec<Contr
         ranked.push(Control::Record);
     }
     if casting {
-        ranked.retain(|c| *c != Control::Cast);
+        ranked.retain(|c| !matches!(c, Control::Cast | Control::AirPlay));
         let at = ranked
             .iter()
             .position(|c| *c == Control::PlayPause)
             .map_or(0, |i| i + 1);
-        ranked.insert(at, Control::Cast);
+        ranked.splice(at..at, [Control::Cast, Control::AirPlay]);
     }
     ranked
 }
@@ -277,10 +285,21 @@ pub fn arrange(
             }
         })
     };
-    let ranked = priority
+    let mut ranked: Vec<_> = priority
         .iter()
         .copied()
-        .chain(offered.iter().copied().filter(|c| !priority.contains(c)));
+        .chain(offered.iter().copied().filter(|c| !priority.contains(c)))
+        .collect();
+    // AirPlay alone (an iPad) is the only destination control and cannot go
+    // under More: the row keeps room for it right after Play/pause.
+    if offered.contains(&Control::AirPlay) && !offered.contains(&Control::Cast) {
+        ranked.retain(|c| *c != Control::AirPlay);
+        let at = ranked
+            .iter()
+            .position(|c| *c == Control::PlayPause)
+            .map_or(0, |i| i + 1);
+        ranked.insert(at, Control::AirPlay);
+    }
     for control in ranked {
         if !offered.contains(&control) || row.contains(&control) {
             continue;
@@ -294,10 +313,11 @@ pub fn arrange(
             row.truncate(len);
         }
     }
+    // Apple's AirPlay menu cannot open from a list row.
     let more = offered
         .iter()
         .copied()
-        .filter(|c| !row.contains(c))
+        .filter(|c| !row.contains(c) && *c != Control::AirPlay)
         .collect();
     Arrangement {
         row: in_bar_order(row),
@@ -516,6 +536,85 @@ mod tests {
         let room = TOUCH.row(&[PlayPause, Cast, More]);
         let got = arrange(&offered, &ranking(Input::Touch, false, true), TOUCH, room);
         assert_eq!(got.row, vec![PlayPause, Cast, More]);
+    }
+
+    #[test]
+    fn airplay_sits_beside_cast_and_never_goes_under_more() {
+        let offered = [Mute, PlayPause, Favorite, Pip, AirPlay, Cast, Fullscreen];
+        let wide = arrange(&offered, Input::Pointer.priority(), DESKTOP, 1212.0);
+        assert_eq!(wide.row, offered.to_vec());
+        let cast = wide.row.iter().position(|c| *c == Cast).unwrap();
+        assert_eq!(wide.row[cast - 1], AirPlay);
+        // Too narrow for every control: AirPlay is left out, never listed.
+        for room in [100.0, 160.0, 200.0, 240.0] {
+            let narrow = arrange(&offered, Input::Pointer.priority(), DESKTOP, room);
+            assert!(!narrow.more.contains(&AirPlay), "{room}: {narrow:?}");
+            assert!(DESKTOP.row(&narrow.row) <= room, "{room}: {narrow:?}");
+        }
+        // A cast session keeps both destinations beside Play/pause.
+        let ranked = ranking(Input::Pointer, false, true);
+        assert_eq!(&ranked[..3], &[PlayPause, Cast, AirPlay]);
+        let room = DESKTOP.row(&[PlayPause, AirPlay, Cast, More]);
+        let got = arrange(&offered, &ranked, DESKTOP, room);
+        assert_eq!(got.row, vec![PlayPause, AirPlay, Cast, More]);
+    }
+
+    #[test]
+    fn an_ipad_keeps_airplay_as_its_destination_control() {
+        // An iPad offers AirPlay without Cast; it ranks with Cast's place.
+        let offered = [
+            Mute,
+            Channels,
+            Guide,
+            PreviousChannel,
+            PlayPause,
+            NextChannel,
+            Favorite,
+            Details,
+            Multiview,
+            Pip,
+            AirPlay,
+        ];
+        let wide = arrange(&offered, Input::Touch.priority(), TOUCH, 1100.0);
+        assert_eq!(wide.row, offered.to_vec());
+        assert_eq!(wide.row.last(), Some(&AirPlay));
+        // A Slide Over window: AirPlay stays ahead of Pip and Multiview.
+        let room = TOUCH.row(&[
+            Guide,
+            PreviousChannel,
+            PlayPause,
+            NextChannel,
+            Favorite,
+            AirPlay,
+            More,
+        ]);
+        let narrow = arrange(&offered, Input::Touch.priority(), TOUCH, room);
+        assert!(narrow.row.contains(&AirPlay), "{narrow:?}");
+        assert!(narrow.more.contains(&Pip), "{narrow:?}");
+        // Narrower still, it keeps its place beside Play/pause (never
+        // under More): the narrowest iPad window, 320 points (276 for the
+        // row) with 48-point targets, and narrower.
+        let ipad = Measures {
+            button: 48.0,
+            ..TOUCH
+        };
+        for room in [
+            276.0,
+            4.0 * 44.0 + 20.0,
+            ipad.row(&[PlayPause, AirPlay, More]),
+        ] {
+            let tight = arrange(&offered, Input::Touch.priority(), ipad, room);
+            assert!(tight.row.contains(&AirPlay), "{room}: {tight:?}");
+            assert!(tight.row.contains(&PlayPause), "{room}: {tight:?}");
+            assert!(!tight.more.contains(&AirPlay), "{room}: {tight:?}");
+            assert!(ipad.row(&tight.row) <= room, "{room}: {tight:?}");
+        }
+        // While AirPlay plays it stays beside Play/pause.
+        let ranked = ranking(Input::Touch, false, true);
+        assert_eq!(&ranked[..3], &[PlayPause, Cast, AirPlay]);
+        let room = TOUCH.row(&[PlayPause, AirPlay, More]);
+        let got = arrange(&offered, &ranked, TOUCH, room);
+        assert_eq!(got.row, vec![PlayPause, AirPlay, More]);
     }
 
     #[test]

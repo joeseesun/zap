@@ -336,8 +336,8 @@ impl Runtime {
 
     /// The streams at once `source`'s provider reported for its account
     /// (an Xtream account's `max_connections`), if an import of this
-    /// session read it. A playlist's own `playlists.max_connections`
-    /// overrides it; the playlists screen shows both.
+    /// session read it. A number in Settings' `playlists.max_connections`
+    /// overrides it; Automatic takes it, else 2 (#482).
     pub fn reported_streams(&self, source: SourceId) -> Option<u32> {
         if self.catalog.shown_source() == Some(source)
             && let Some(limit) = self.catalog.account_streams()
@@ -354,21 +354,6 @@ impl Runtime {
             return single.limit;
         }
         self.recorded_provider_limit(source)
-    }
-
-    /// Sets playlist `source`'s own streams-at-once ceiling, or (`None`)
-    /// removes it so the allowance its provider reports applies.
-    pub fn set_connection_limit(
-        self: &Rc<Self>,
-        source: SourceId,
-        limit: Option<u32>,
-    ) -> Result<(), crate::settings::SaveError> {
-        crate::settings::set_own(
-            self,
-            iptv_settings::keys::PLAYLISTS_MAX_CONNECTIONS.as_str(),
-            &iptv_settings::Target::playlist(source.0.to_string()),
-            limit.map(|n| iptv_settings::Value::Int(i64::from(n))),
-        )
     }
 
     /// Revalidates the group choice and the exact authority used for a handoff.

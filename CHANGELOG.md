@@ -21,12 +21,25 @@ is below 1.0, a minor release may change behavior.
 
 ### Changed
 
+- **Streams at once** is now one setting in **Settings → Playlists**, for
+  every playlist, instead of an action of each playlist. **Automatic**, the
+  default, uses the allowance your provider reports, or two streams when it
+  reports none (before, one), so a second multiview screen or window plays
+  without changing anything. A value you set for a playlist carries over: the
+  largest becomes the setting.
 - **AirPlay casting** is now on by default on Linux and Windows, so AirPlay
   receivers appear in **Cast to TV** alongside Chromecast. You can turn it off
   in **Settings → General**. On Linux, your first AirPlay cast shows the
   firewall command that lets your TV connect back; **Continue** starts the cast.
 - A new player window (**Open in new window** or **New window**) opens at the
   size of the window you opened it from, instead of a fixed size.
+- On macOS the play bar has a separate **AirPlay** button next to **Cast to
+  TV**. Click it to choose an AirPlay display in the system menu; it shows
+  only when AirPlay displays are around or while AirPlay plays. **Cast to
+  TV** now lists only this Mac and your Chromecast receivers, with no second
+  device button inside the list.
+- On iPad the play bar's cast button is now the **AirPlay** button, drawn
+  like the other play bar buttons, and lights up while AirPlay plays.
 - On Android TV, **Press Back twice to leave** is now on by default so a single
   Back press on the main menu does not leave Patina by accident. You can turn it
   off in **Settings → General**.
@@ -54,6 +67,27 @@ is below 1.0, a minor release may change behavior.
 
 ### Fixed
 
+- On iPad, AirPlay that comes back to the iPad another way than Patina's
+  AirPlay menu (Control Center, the Apple TV ending it, or a slow switch)
+  now plays the channel on the iPad again, with all its play bar buttons,
+  instead of ending with nothing playing.
+- On macOS, choosing this Mac in the AirPlay menu now plays the channel on
+  the Mac again even when the Apple TV takes a few seconds to let go, instead
+  of ending with **Casting ended.** and nothing playing.
+- Casting a multiview tile you are watching full screen now ends the
+  multiview session: its other screens stop streaming, and Back no longer
+  brings the grid back over the cast.
+- On iPad, the **AirPlay** button now stays in the play bar in the narrowest
+  windows (Slide Over), instead of disappearing.
+- A new player window (**New window**, **Open in new window**) now tells you
+  at once when its channel would exceed **Streams at once**, instead of
+  showing it reconnecting forever. A stream Patina itself holds back for the
+  limit (a multiview screen too) now says so and stops retrying.
+- At its streams limit, multiview no longer offers **Add it anyway**, which
+  then failed: it says how many streams are allowed and points to **Streams at
+  once** in Settings.
+- A cast that ends while a pause or play is on its way to the TV now asks
+  **Casting ended.** with **Play here**, instead of leaving nothing playing.
 - A window from **Open in new window** now sizes its channel list, menus and
   controls to itself, not to the main window.
 - Casting to a Chromecast or Google TV no longer gives up while the TV is
