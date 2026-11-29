@@ -9,7 +9,10 @@ is below 1.0, a minor release may change behavior.
 
 ### Added
 
-- **New window** on Linux and macOS: a play bar button, or Ctrl+N (Cmd+N or
+- Player windows on Windows: **Open in new window** in a guide channel's
+  menu plays that channel in a separate Patina window, with its own guide
+  and its own picture in picture, as on Linux and macOS.
+- **New window** on Linux, macOS and Windows: a play bar button, or Ctrl+N (Cmd+N or
   File ▸ New window on macOS), opens another Patina window on its own guide,
   at the channel playing in the window you are in (or the one its guide
   focuses when nothing plays). Nothing plays there until you pick a
@@ -18,6 +21,8 @@ is below 1.0, a minor release may change behavior.
 
 ### Changed
 
+- A new player window (**Open in new window** or **New window**) opens at the
+  size of the window you opened it from, instead of a fixed size.
 - On Android TV, **Press Back twice to leave** is now on by default so a single
   Back press on the main menu does not leave Patina by accident. You can turn it
   off in **Settings → General**.
@@ -27,7 +32,7 @@ is below 1.0, a minor release may change behavior.
   picture-in-picture" placeholder. The small window has previous and next
   channel buttons; its ✕ stops playback and the main window comes back on
   its guide.
-- A channel opened with **Open in new window** (Linux and macOS) now has its
+- A channel opened with **Open in new window** now has its
   own TV guide. Back, G or **TV guide** shows it instead of closing the
   window, and a channel picked there or in its channel list plays in that
   window. Stop leaves the window open on its guide.
@@ -40,6 +45,8 @@ is below 1.0, a minor release may change behavior.
 
 ### Fixed
 
+- A window from **Open in new window** now sizes its channel list, menus and
+  controls to itself, not to the main window.
 - Casting to a Chromecast or Google TV no longer gives up while the TV is
   already playing and then returns playback to your phone or tablet. Starting
   a cast when the TV's media receiver isn't running no longer fails after a

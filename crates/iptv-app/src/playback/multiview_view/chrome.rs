@@ -154,7 +154,7 @@ pub fn tile_buttons(ui: Ui, index: usize) -> impl IntoElement {
     // From the tile's left edge: at its top right, unless the toolbar is there.
     let left = move || {
         let rect = multiview::tile_rect(ui.playback, index).unwrap_or((0.0, 0.0, 0.0, 0.0));
-        if under_toolbar(rect, buttons_w(), window().width.0) {
+        if under_toolbar(rect, buttons_w(), crate::kit::viewport::size().width.0) {
             INSET
         } else {
             rect.2 - INSET - buttons_w()

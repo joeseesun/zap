@@ -615,7 +615,7 @@ fn actions_card(ui: Ui, size: Scale, feed: iptv_epg::FeedId) -> impl IntoElement
         .test_id("guide-source-actions")
         .max_h(percentage(0.95))
         .h(move || {
-            px((window().height.0 * 0.95)
+            px((crate::kit::viewport::size().height.0 * 0.95)
                 .min(size.of(600.0) * crate::wiring::settings::text_factor().max(1.0)))
         })
         .child(ui_kit::title(size, move || {

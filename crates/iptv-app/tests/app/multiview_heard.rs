@@ -410,8 +410,6 @@ fn with_the_sound_following_the_selected_tile_focus_moves_it_and_hand_back_holds
     badges(app, 2, 3);
 }
 
-// Player windows ("Open in new window") exist on Linux and macOS only.
-#[cfg(any(target_os = "linux", target_os = "macos"))]
 #[test]
 fn one_of_the_main_player_and_its_windows_is_heard_and_each_shows_it() {
     let Some(home) = isolated!() else { return };

@@ -248,9 +248,7 @@ fn program_rows(ui: Ui, origin: Origin, program: crate::guide::Program, list: &L
         });
     }
     // Only the main window opens player windows.
-    if (crate::host::LINUX || crate::host::MACOS)
-        && !auxiliary
-        && program.airing(now) == crate::guide::Airing::Live
+    if crate::host::PLAYER_POPUPS && !auxiliary && program.airing(now) == crate::guide::Airing::Live
     {
         rows.insert(
             3,
@@ -301,8 +299,7 @@ fn open_channel_at(ui: Ui, channel: usize, minute: i32, list: ListId, playing_co
 
 fn channel_rows(ui: Ui, origin: Origin, list: &ListId, current: bool) -> Vec<Row> {
     // Only the main window opens player windows.
-    let new_window = ((crate::host::LINUX || crate::host::MACOS)
-        && ui.playback.player_surface == 0)
+    let new_window = (crate::host::PLAYER_POPUPS && ui.playback.player_surface == 0)
         .then(|| crate::playback::player_windows::can_open(ui.playback, origin.channel));
     let scope = channel_scope(ui.app, list);
     let mut rows = channel_menu(

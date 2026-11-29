@@ -67,7 +67,7 @@ pub fn offer(ui: Ui) -> MultiviewOffer {
 
 /// [`offer`] on `device`'s signals.
 pub fn offer_on(ui: Ui, device: Device) -> MultiviewOffer {
-    let w = nsh_core::prelude::window();
+    let w = crate::kit::viewport::size();
     iptv_presentation::capabilities::multiview_offer(
         device,
         w.width.0 > w.height.0,
@@ -223,7 +223,7 @@ pub fn tile_rect(playback: crate::PlaybackUi, index: usize) -> Option<(f32, f32,
             .filter(|m| index < m.tiles().len())
             .map(State::layout)
     })?;
-    let w = window();
+    let w = crate::kit::viewport::size();
     let (width, height) = (w.width.0, w.height.0);
     let r = layout.rect(index, width / height.max(1.0));
     Some((

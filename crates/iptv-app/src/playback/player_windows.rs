@@ -5,6 +5,8 @@
 //! compact presentation's ✕) ends its session.
 use crate::{Ui, kit::i18n::tr};
 use iptv_presentation::playback_windows::SessionId;
+use nsh_core::desktop::{WindowMode, WindowState};
+use nsh_core::element::desktop::WindowRef;
 use nsh_core::prelude::*;
 
 pub fn mounted(playback: crate::PlaybackUi, surface: usize) -> bool {
@@ -57,6 +59,29 @@ thread_local! {
     /// one menu for the whole app, opens from.
     static FOCUSED: std::cell::Cell<Option<(usize, crate::PlaybackUi, crate::GuideUi)>> =
         const { std::cell::Cell::new(None) };
+    /// The open player windows, and the window the next one opens from.
+    static WINDOWS: std::cell::RefCell<Windows> = Default::default();
+}
+
+#[derive(Default)]
+struct Windows {
+    /// By surface (the main window is `navigation::with_window`'s).
+    open: std::collections::HashMap<usize, WindowRef>,
+    /// The window the next player window opens from, as it was then.
+    opened_from: Option<WindowState>,
+}
+
+/// Keeps the state of the window on `surface`, which a player window about
+/// to open takes its size and display from.
+fn opening_from(surface: usize) {
+    let state = untracked(|| {
+        if surface == 0 {
+            crate::wiring::navigation::with_window(WindowRef::state).flatten()
+        } else {
+            WINDOWS.with(|w| w.borrow().open.get(&surface).and_then(WindowRef::state))
+        }
+    });
+    WINDOWS.with(|w| w.borrow_mut().opened_from = state);
 }
 
 /// New window from the window the viewer is in: the focused player
@@ -88,6 +113,7 @@ pub fn open_window(playback: crate::PlaybackUi, guide: crate::GuideUi) {
     else {
         return;
     };
+    opening_from(playback.player_surface);
     playback.player_windows.update(|w| {
         w.open_idle(key);
     });
@@ -107,6 +133,7 @@ pub fn open(ui: Ui, channel: usize) {
     {
         return;
     }
+    opening_from(ui.playback.player_surface);
     admit_session(ui.playback.player_windows, key, |surface| {
         crate::playback::player::start_surface(ui, surface, channel)
     });
@@ -283,6 +310,12 @@ fn player_window(ui: Ui, surface: usize, back_action: fn(Ui) -> bool) -> impl In
         .with_untracked(|w| w.on_surface(surface).cloned())
         .unwrap();
     let id = session.id;
+    let from = WINDOWS.with(|w| w.borrow().opened_from);
+    let area = from
+        .and_then(|from| from.display)
+        .and_then(|display| untracked(|| nsh_core::element::desktop::display(display)))
+        .map(|display| display.visible_bounds);
+    let size = opening_size(from, area);
     let compact = move || {
         ui.playback
             .player_windows
@@ -313,18 +346,56 @@ fn player_window(ui: Ui, surface: usize, back_action: fn(Ui) -> bool) -> impl In
                 crate::kit::i18n::trf("{channel} · muted", &[("channel", channel.as_str().into())])
             }
         })
-        .default_size(nsh_core::Size::new(px(960.0), px(540.0)))
+        .default_size(size)
         .attributes(move || window_attributes(compact()))
         .on_open_change(move |_| close(ui, id))
-        .content(move || player_content(ui, surface, id, back_action));
+        .content(move || player_content(ui, surface, id, size, back_action));
     // A starting position only: resizing/fullscreen/control updates never
-    // snap a window back after the viewer moves it.
-    if crate::host::MACOS
-        && let Some(position) = untracked(|| opening_position(surface))
+    // snap a window back after the viewer moves it. Linux leaves it to the
+    // window manager (Wayland clients cannot place their windows).
+    if !crate::host::LINUX
+        && let Some(area) = area
     {
-        return window.default_position(position);
+        return window.default_position(cascade_position(surface, area, size));
     }
     window
+}
+
+/// Room left above a window's content for the native title bar.
+const TITLE_BAR: f32 = 32.0;
+
+/// The content size a player window opens at: that of the window it is opened
+/// from, or, from a maximized or full screen one, the size that one returns
+/// to; no larger than the display's visible `area`.
+fn opening_size(
+    from: Option<WindowState>,
+    area: Option<nsh_core::Bounds<nsh_core::Points>>,
+) -> nsh_core::Size<nsh_core::Points> {
+    let (mut width, mut height) = from.map_or((960.0, 540.0), |from| {
+        let content = from.content_bounds.size;
+        if from.mode == WindowMode::Normal {
+            return (content.width.0, content.height.0);
+        }
+        // The normal bounds are the outer frame's: less what the frame
+        // takes. A full-screen window shows none, so allow for its title
+        // bar.
+        let frame = from.bounds.size;
+        let normal = from.placement.bounds.size;
+        let title_bar = if from.mode == WindowMode::FullScreen {
+            TITLE_BAR
+        } else {
+            (frame.height.0 - content.height.0).max(0.0)
+        };
+        (
+            normal.width.0 - (frame.width.0 - content.width.0).max(0.0),
+            normal.height.0 - title_bar,
+        )
+    });
+    if let Some(area) = area {
+        width = width.min(area.size.width.0);
+        height = height.min(area.size.height.0 - TITLE_BAR);
+    }
+    nsh_core::Size::new(px(width), px(height))
 }
 
 fn window_attributes(compact: bool) -> nsh_core::desktop::WindowAttributes {
@@ -341,7 +412,7 @@ fn bind_pip(
     window: nsh_core::element::desktop::WindowRef,
     back_action: fn(Ui) -> bool,
 ) {
-    use nsh_core::desktop::{WindowFrame, WindowMode};
+    use nsh_core::desktop::WindowFrame;
     let saved = std::cell::Cell::new(None);
     let was_compact = std::cell::Cell::new(false);
     let compacting = crate::playback::pip_window::Compacting::default();
@@ -406,20 +477,15 @@ fn bind_pip(
     });
 }
 
-fn opening_position(surface: usize) -> Option<nsh_core::desktop::WindowPosition> {
-    let state = crate::wiring::navigation::with_window(|main| main.state()).flatten()?;
-    let area = nsh_core::element::desktop::display(state.display?)?.visible_bounds;
-    Some(cascade_position(surface, area))
-}
-
 fn cascade_position(
     surface: usize,
     area: nsh_core::Bounds<nsh_core::Points>,
+    size: nsh_core::Size<nsh_core::Points>,
 ) -> nsh_core::desktop::WindowPosition {
-    // Separate title bars on the main display, including screens to the
+    // Separate title bars on the opener's display, including screens to the
     // left/above the primary. Leave room for the native title bar too.
-    let x_step = ((area.size.width.0 - 960.0).max(0.0) / 4.0).min(72.0);
-    let y_step = ((area.size.height.0 - 572.0).max(0.0) / 4.0).min(56.0);
+    let x_step = ((area.size.width.0 - size.width.0).max(0.0) / 4.0).min(72.0);
+    let y_step = ((area.size.height.0 - size.height.0 - TITLE_BAR).max(0.0) / 4.0).min(56.0);
     nsh_core::desktop::WindowPosition::At(nsh_core::geometry::point(
         px(area.origin.x.0 + x_step * surface as f32),
         px(area.origin.y.0 + y_step * surface as f32),
@@ -432,6 +498,7 @@ fn player_content(
     parent: Ui,
     surface: usize,
     id: SessionId,
+    size: nsh_core::Size<nsh_core::Points>,
     back_action: fn(Ui) -> bool,
 ) -> impl IntoElement {
     let initial = parent
@@ -439,6 +506,9 @@ fn player_content(
         .player_windows
         .with_untracked(|w| w.on_surface(surface).cloned())
         .unwrap();
+    // Before anything reads a size: this window's guide, controls and video
+    // lay out in it, not in the main window.
+    let viewport = crate::kit::viewport::provide(size);
     let mut local = Ui::new(parent.app, parent.playback.player.for_window(surface));
     // This presentation controls the already-mounted native surface. The
     // catalog and settings are shared; overlays and input state are fresh.
@@ -516,6 +586,7 @@ fn player_content(
     });
     let window = nsh_core::element::desktop::current_window();
     crate::wiring::navigation::keep_window_reachable(window.clone());
+    WINDOWS.with(|w| w.borrow_mut().open.insert(surface, window.clone()));
     follow_lists(local);
     crate::guide::lists::bind_categories(local);
     let input = stored(Some(crate::wiring::navigation::bind_input(local)));
@@ -561,6 +632,7 @@ fn player_content(
         })
     });
     cleanup(move || {
+        WINDOWS.with(|w| w.borrow_mut().open.remove(&surface));
         FOCUSED.with(|f| {
             if f.get().is_some_and(|(s, ..)| s == surface) {
                 f.set(None);
@@ -599,7 +671,7 @@ fn player_content(
     // beside the channel list), as in the main window.
     let video_rect = move || {
         if crate::playback::pip::in_window(local.playback) {
-            let w = nsh_core::prelude::window();
+            let w = crate::kit::viewport::size();
             return (0.0, 0.0, w.width.0, w.height.0);
         }
         crate::playback::video::layout_rect(local, 0)
@@ -607,6 +679,11 @@ fn player_content(
     crate::wiring::navigation::input_window(view().flex_1(), input)
         .test_id(&format!("auxiliary-player-{}", id.0))
         .bg(rgb(0x000000))
+        .on_layout(move |b: &nsh_core::Bounds<nsh_core::Points>| {
+            if viewport.get_untracked() != b.size {
+                viewport.set(b.size);
+            }
+        })
         // Which pointer presses its controls, as in the main window.
         .on_touch(move |e: &nsh_core::TouchEvent| crate::pointer_down(local.chrome, e))
         .on_mouse_enter(move |e: &MouseEvent| {
@@ -636,6 +713,7 @@ fn player_content(
         // (the guide's preview, full screen), never hides or remounts it.
         .child(
             native(iptv_player_mpv::PIP_VIEW)
+                .test_id(&format!("auxiliary-video-{}", id.0))
                 .prop("surface", move || serde_json::json!(surface))
                 .prop("compact", move || {
                     serde_json::json!(crate::playback::pip::in_window(local.playback))
@@ -705,8 +783,8 @@ fn player_content(
 
 #[cfg(test)]
 mod tests {
-    use super::{admit_session, cascade_position, follow_clock};
-    use nsh_core::desktop::WindowPosition;
+    use super::{admit_session, cascade_position, follow_clock, opening_size};
+    use nsh_core::desktop::{WindowMode, WindowPlacement, WindowPosition, WindowState};
     use nsh_core::geometry::{Bounds, point, px, size};
     use nsh_core::prelude::*;
 
@@ -788,10 +866,12 @@ mod tests {
     fn opening_positions_separate_title_bars_on_an_offset_display() {
         let area = Bounds::new(point(px(-1512.0), px(-200.0)), size(px(1512.0), px(900.0)));
         let positions: Vec<_> = (1..=3)
-            .map(|surface| match cascade_position(surface, area) {
-                WindowPosition::At(at) => at,
-                _ => unreachable!(),
-            })
+            .map(
+                |surface| match cascade_position(surface, area, size(px(960.0), px(540.0))) {
+                    WindowPosition::At(at) => at,
+                    _ => unreachable!(),
+                },
+            )
             .collect();
         for pair in positions.windows(2) {
             assert!(pair[0].x.0 < pair[1].x.0 && pair[0].y.0 < pair[1].y.0);
@@ -805,6 +885,40 @@ mod tests {
     #[test]
     fn opening_positions_do_not_push_small_display_title_bars_offscreen() {
         let area = Bounds::new(point(px(100.0), px(30.0)), size(px(960.0), px(540.0)));
-        assert_eq!(cascade_position(3, area), WindowPosition::At(area.origin));
+        assert_eq!(
+            cascade_position(3, area, area.size),
+            WindowPosition::At(area.origin)
+        );
+    }
+
+    fn window(mode: WindowMode, frame: (f32, f32), normal: (f32, f32)) -> WindowState {
+        let at = |(w, h): (f32, f32)| Bounds::new(point(px(0.0), px(0.0)), size(px(w), px(h)));
+        let mut state = WindowState::new(at(frame), WindowPlacement::new(mode, at(normal)));
+        state.content_bounds = at((frame.0, frame.1 - 30.0));
+        state
+    }
+
+    #[test]
+    fn a_new_window_takes_the_size_of_the_one_it_opens_from() {
+        let from = window(WindowMode::Normal, (800.0, 530.0), (800.0, 530.0));
+        assert_eq!(opening_size(Some(from), None), size(px(800.0), px(500.0)));
+        // From a maximized window: the size it returns to.
+        let from = window(WindowMode::Maximized, (1920.0, 1050.0), (800.0, 530.0));
+        assert_eq!(opening_size(Some(from), None), size(px(800.0), px(500.0)));
+        // From a full-screen one, which shows no frame to measure.
+        let mut from = window(WindowMode::FullScreen, (1920.0, 1080.0), (800.0, 532.0));
+        from.content_bounds = from.bounds;
+        assert_eq!(opening_size(Some(from), None), size(px(800.0), px(500.0)));
+        assert_eq!(opening_size(None, None), size(px(960.0), px(540.0)));
+    }
+
+    #[test]
+    fn a_new_window_fits_the_display_with_its_title_bar() {
+        let area = Bounds::new(point(px(0.0), px(0.0)), size(px(1000.0), px(700.0)));
+        let from = window(WindowMode::Normal, (1600.0, 930.0), (1600.0, 930.0));
+        assert_eq!(
+            opening_size(Some(from), Some(area)),
+            size(px(1000.0), px(668.0))
+        );
     }
 }

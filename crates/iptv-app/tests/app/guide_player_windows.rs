@@ -1,5 +1,4 @@
 //! The actual guide context menu opens independent players without tuning main.
-#![cfg(any(target_os = "linux", target_os = "macos"))]
 use crate::personalization::step;
 use iptv_providers::{
     SecretUrl,
@@ -39,6 +38,24 @@ fn pip_host(props: &Props, surface: usize) -> NodeId {
         .find(|(_, values)| values.get("surface") == Some(&json!(surface)))
         .expect("the persistent auxiliary video host")
         .0
+}
+
+/// A player window's video fills that window while full screen or compact,
+/// whatever size the main window is.
+fn assert_video_fills_window(app: &mut crate::Headless, session: u64) {
+    app.settle();
+    let nodes = app.screen().layout_nodes();
+    let find = |id: String| {
+        nodes
+            .iter()
+            .find(|node| node.test_id.as_deref() == Some(id.as_str()))
+            .unwrap_or_else(|| panic!("no {id}"))
+            .bounds
+            .size
+    };
+    let window = find(format!("auxiliary-player-{session}"));
+    let video = find(format!("auxiliary-video-{session}"));
+    assert_eq!(video, window, "player window {session}");
 }
 
 fn compact_prop(props: &Props, surface: usize) -> Value {
@@ -181,7 +198,16 @@ fn guide_context_menu_opens_auxiliary_players_and_browsing_keeps_main_playback()
         Duration::from_secs(5),
         |_| iptv_app::player_has_source(1),
     ));
-    assert!(app.window_state("player-window-1").unwrap().is_some());
+    // It opens at the main window's size, less at most a title bar where
+    // that fills the display.
+    let opened = app.window_state("player-window-1").unwrap().unwrap();
+    let from = app.window_state("main").unwrap().unwrap();
+    let (opened, from) = (opened.content_bounds.size, from.content_bounds.size);
+    assert_eq!(opened.width, from.width);
+    assert!(
+        (from.height.0 - 32.0..=from.height.0).contains(&opened.height.0),
+        "opened {opened:?}, from {from:?}"
+    );
     assert!(iptv_app::player_has_source(1));
     step(app.wait_for("label:Play or pause"));
     assert!(app.screen().matches("id:play-bar-play-pause").unwrap());
@@ -473,6 +499,8 @@ fn guide_context_menu_opens_auxiliary_players_and_browsing_keeps_main_playback()
     let third_node = player_node(&props, 2);
     assert_eq!(iptv_app::player_opens(0), main_opens);
 
+    assert_video_fills_window(&mut app, 1);
+
     // PiP changes the existing player window, rather than mounting another
     // video host/window or opening another stream. Both can be compact at once.
     let original = app.window_state("player-window-1").unwrap().unwrap();
@@ -486,6 +514,8 @@ fn guide_context_menu_opens_auxiliary_players_and_browsing_keeps_main_playback()
     assert_eq!(compact_prop(&props, 2), json!(false));
     let compact = app.window_state("player-window-1").unwrap().unwrap();
     assert_eq!(compact.bounds.size, Size::new(px(600.0), px(338.0)));
+    // And follows that window as it is resized.
+    assert_video_fills_window(&mut app, 1);
     step(app.press_key("space"));
     app.settle();
     assert_eq!(prop(&props, 1, "paused"), json!(true));

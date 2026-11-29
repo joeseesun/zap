@@ -72,8 +72,12 @@ pub(super) fn header(ui: Ui) -> impl IntoElement {
     };
     let fps = computed(move || fps_label(ui.playback.player.main().format.with(|f| f.fps)));
     let live = move || !ui.playback.paused.get() && ui.playback.playback.get() == Playback::Live;
-    let show_quality = move || window().width.0 >= QUALITY_MIN_WIDTH && !crate::kit::scale::phone();
-    let show_next = move || next.with(Option::is_some) && window().width.0 >= NEXT_MIN_WIDTH;
+    let show_quality = move || {
+        crate::kit::viewport::size().width.0 >= QUALITY_MIN_WIDTH && !crate::kit::scale::phone()
+    };
+    let show_next = move || {
+        next.with(Option::is_some) && crate::kit::viewport::size().width.0 >= NEXT_MIN_WIDTH
+    };
     let has_title = move || {
         crate::playback::on_demand::title(ui.playback)
             .or_else(|| program.with(|p| p.as_ref().map(|p| p.title.clone())))

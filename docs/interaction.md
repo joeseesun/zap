@@ -244,8 +244,8 @@ visible entry point for touch and pointer users.
   time block. The channel menu opens on Favorites, followed by the recording
   action for the selected block. A live block can start or stop a recording;
   an upcoming block has no recording action. The player list uses the
-  live block. On Linux and macOS, **Open in new window** plays the channel
-  live in a [separate Patina window](#several-players).
+  live block. On Linux, macOS and Windows, **Open in new window** plays the
+  channel live in a [separate Patina window](#several-players).
 - **Reorder channel** and **Reorder channels** open a draft order in the guide
   from channel, group and program menus. OK or Enter picks up or places a
   channel. Up and Down move it one row, and Left and Right move it to either
@@ -472,7 +472,7 @@ Windows and Command on macOS.
 | F | Full screen in Patina's window, and back (in each window) |
 | O | The guide over the video, and back (in each window) |
 | F11 (Linux, Windows), Ctrl+Cmd+F (macOS) | The operating system's full screen for the window |
-| Ctrl+N (Linux), Cmd+N (macOS, also File ▸ New window) | [New window](#several-players) |
+| Ctrl+N (Linux, Windows), Cmd+N (macOS, also File ▸ New window) | [New window](#several-players) |
 | Mod+, (macOS) | Settings |
 
 - **Now:** the set above (`crates/iptv-app/src/kit/input.rs`,
@@ -832,16 +832,20 @@ never moves the sound (#135). The state is the core's
 
 ### Several players
 
-**Open in new window** in a guide channel's menu (Linux and macOS) opens a player
-window beside the main one; they all follow the one-heard rule.
+**Open in new window** in a guide channel's menu (Linux, macOS and Windows)
+opens a player window beside the main one; they all follow the one-heard rule.
 
 - **Now: New window** (#459). The play bar's **New window** (two windows, one
-  in front of the other), Ctrl+N on Linux and Cmd+N or File ▸ New window on
-  macOS open another player window on its own guide, from any window. Its
+  in front of the other), Ctrl+N on Linux and Windows and Cmd+N or File ▸
+  New window on macOS open another player window on its own guide, from any window. Its
   guide focuses the channel the window it came from plays (else the one that
   guide focuses), and nothing plays until the viewer picks a channel: it
   opens no stream and takes no sound. It shows while a player surface is
   free and multiview is closed; up to three player windows are open at once.
+- **Now: a new player window's size.** It opens at the size of the window it
+  is opened from (from a maximized or full-screen one, the size that window
+  returns to), no larger than the display. Each window then resizes on its
+  own.
 - **Now: each player window has its own guide** (#459). It opens full screen
   on its channel; Back, Escape, G and its "TV guide" show its own guide,
   with its video in the preview, as in the main window. A channel picked
@@ -954,7 +958,7 @@ system menu may first say that Patina is recording.
 | Host | Window positions | Compact window above others | After a display goes away | Fallback |
 |---|---|---|---|---|
 | macOS | Read and set | Floating level | Patina moves the main window and player windows when unreachable (above) | — |
-| Windows | Read and set for the main window | Floating level (topmost) requested for a compact window (not checked on Windows) | Patina moves the main window | Separate player windows (**Open in new window**) are offered on Linux and macOS only |
+| Windows | Read and set; player windows open cascaded on the display of the window they open from | Floating level (topmost) requested for a compact window (not checked on Windows) | Patina moves the main window and player windows when unreachable | — |
 | Linux, X11 | Not available: GTK 4 neither reports nor sets positions | Keep-above and sticky asked of the window manager (EWMH) | The window manager keeps windows on screen | The compact window is titled "Picture-in-Picture", so window-manager rules written for browsers' picture-in-picture apply |
 | Linux, Wayland (Hyprland) | Not through GTK; Patina places a window only when it first becomes compact, through Hyprland's IPC, and never moves one the viewer arranged | Hyprland rules that match the title | The compositor moves windows off removed outputs | As X11 |
 | Linux, other Wayland compositors | Not available | Compositor policy | The compositor | As X11 |

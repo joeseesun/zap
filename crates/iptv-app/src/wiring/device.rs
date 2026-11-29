@@ -148,7 +148,7 @@ pub fn window_class() -> Class {
         return Class::Expanded;
     }
     Class::of(
-        window().width.0,
+        crate::kit::viewport::size().width.0,
         crate::kit::scale::now() * crate::wiring::settings::text_factor(),
     )
 }

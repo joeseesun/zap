@@ -68,6 +68,7 @@ const SHELL_STATICS: &[(&str, &str)] = &[
     ("wiring/tasks.rs", "APP_OWNER"),               // UI root owner for detached local tasks.
     ("shell/desktop.rs", "WINDOW"),                 // Native window handle.
     ("playback/player_windows.rs", "FOCUSED"), // The focused player window, for the macOS app menu.
+    ("playback/player_windows.rs", "WINDOWS"), // Player window handles, for a new window's size.
     ("shell/desktop.rs", "POINTER"),           // Pointer position within the window.
     ("shell/desktop.rs", "LAST_MOVE"),         // Pointer gesture clock.
     ("shell/desktop.rs", "TRAVELED"),          // Last pointer place, for Keys to Pointer.

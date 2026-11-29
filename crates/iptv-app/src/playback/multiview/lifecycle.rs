@@ -104,7 +104,7 @@ pub fn bind(ui: Ui) {
     // the actual offer above separately handles metered-network gating.
     let capacity = computed(move || {
         let device = crate::wiring::device::current();
-        let bounds = window();
+        let bounds = crate::kit::viewport::size();
         match iptv_presentation::capabilities::multiview_offer(
             device,
             bounds.width.0 > bounds.height.0,

@@ -73,7 +73,7 @@ impl Gesture {
             }
             let outcome = self.swipe.with(|swipe| {
                 if swipe.pointer().is_some_and(|id| id != point.id) {
-                    let size = window();
+                    let size = crate::kit::viewport::size();
                     swipe.down(
                         point.id,
                         (point.page.x.0, point.page.y.0),
@@ -224,7 +224,7 @@ pub(crate) fn watch<E: Interactive>(video: E, ui: Ui, gesture: Gesture) -> E {
                         // Another finger down still cancels a swipe under
                         // way (a pinch is none).
                         if admitted || s.swiping() {
-                            let size = window();
+                            let size = crate::kit::viewport::size();
                             s.down(id, at, t, (size.width.0, size.height.0))
                         } else {
                             s.reset()
@@ -337,7 +337,10 @@ pub(crate) fn layer(ui: Ui) -> impl IntoElement {
                 let y = preview.get().map_or(0.0, |p| p.y);
                 let (high, low) = (
                     safe_area().top.0 + 8.0,
-                    window().height.0 - safe_area().bottom.0 - PREVIEW_HEIGHT - 8.0,
+                    crate::kit::viewport::size().height.0
+                        - safe_area().bottom.0
+                        - PREVIEW_HEIGHT
+                        - 8.0,
                 );
                 px((y - PREVIEW_HEIGHT / 2.0).clamp(high, low.max(high)))
             };
