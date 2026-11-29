@@ -12,7 +12,7 @@ subscriptions, so each selected lane runs once. Selection and the aggregate use
 | iOS device/simulator adapters | Compile shared production Rust/iOS input changes with verified MPVKit | Compile | Compile |
 | Production Linux credential broker | Credential/storage/build changes, isolated DBus and disposable keyring | Full | Full |
 | Portable crates and the Tizen core (`iptv-web`) built for wasm | Once, on Linux | Once, on Linux | Once, on Linux |
-| macOS/Windows | Compile all test targets, native player tests, Windows chrome and application tests, production app build | Full host suites | Full host suites |
+| macOS/Windows | Compile all test targets, native player tests, Windows chrome and application tests, production app build; ready PRs reaching macOS app paths also run the macOS application harnesses | Full host suites | Full host suites |
 | Linux GTK PiP/context-loss and correlated first-render journeys | Ordinary host checks; no dependency on coverage | Full | Full |
 | Reader/writer/analysis independence gates | Exact isolated gates on Linux | Exact gates on every host | Exact gates on every host |
 | Android compile | Both ARM ABIs for production Rust/dependency/Android changes | Both ARM ABIs | Shipping package jobs compile both |
@@ -31,7 +31,15 @@ the ordinary suite. The stress lane uses the existing `memory` executable and
 The PR native tier checks every test target, executes the native player suite
 and Windows chrome tests, and builds the production app without test-support.
 On Windows it also runs the application integration harness, so a failure that
-only Windows shows is caught before merge.
+only Windows shows is caught before merge. A ready PR that changes
+`crates/iptv-app`, `crates/iptv-player-mpv`, `crates/iptv-cast`,
+`crates/iptv-runtime`, a build input (manifests, `Cargo.lock`, `nsh.rev`,
+`vendor/nsh-tv`) or the CI plan and workflows runs the same application
+harnesses on macOS (`check-plan.py --app-tests`, about 15 minutes), on whichever
+runner holds the macOS host checks; the aggregate requires its
+`macos-app-verified` evidence. macOS-only paths, such as the File menu and
+`host::MACOS` branches, run nowhere else (#466 reached master untested). A draft
+defers it as `macos_app`; documentation-only and other-host changes skip it.
 Nightly and release tiers also execute shared suites on macOS and Windows,
 covering filesystem, process and platform behavior beyond Linux. wasm output
 and ordinary doctests are checked once on Linux rather than on three hosts.
@@ -209,8 +217,8 @@ including optional iOS packaging. Publication still attests the final signed
 bytes under the release workflow/tag/SHA and verifies public bytes afterwards.
 
 PR validation cancels older runs of that PR. A draft PR runs only the fast lanes;
-its packaging, Windows installer, coverage and emulator smoke lanes wait until it
-is marked ready for review, which starts a complete run. Open a PR as a draft
+its packaging, Windows installer, coverage, emulator smoke and macOS application
+harness lanes wait until it is marked ready for review, which starts a complete run. Open a PR as a draft
 while pushing fixups. A draft run always fails its gate, naming the lanes it
 deferred, so its result never satisfies the required checks for that commit.
 Master validation lets a running candidate finish and keeps only the newest
@@ -258,8 +266,9 @@ problem with the published bytes.
 bash tools/check.sh
 # PR correctness tier: allocation measurements run through the selected stress lane.
 bash tools/check.sh pr
-# Inspect exact commands without compiling.
+# Inspect exact commands without compiling (--app-tests: a ready PR reaching macOS app paths).
 python3 tools/ci/check-plan.py list --tier native --host macos --json
+python3 tools/ci/check-plan.py list --tier native --host macos --app-tests --json
 # Nightly/release allocation fixtures, including the ignored large EPG case.
 bash tools/ci/import-stress.sh
 ```
@@ -396,8 +405,8 @@ compilation with the checked unsigned shipping artifacts. The release depends
 on the candidate's full validation, never a different nightly SHA. Workflow failures
 remain visible in Actions; maintainers should enable GitHub workflow-failure
 notifications and inspect the full nightly result before release preparation.
-The [nightly observer](#nightly-failure-signal-and-bounded-infrastructure-retry)
-maintains a tracking issue for scheduled failures. Account notification settings
+The [master observer](#master-failure-signal-and-bounded-infrastructure-retry)
+maintains a tracking issue for scheduled and master push failures. Account notification settings
 remain the maintainer's choice.
 
 ## Dependency update candidates
@@ -412,24 +421,43 @@ review the diff, reconcile generated shipping-runner locks and submit it through
 normal PR/native/package gates before adoption. Actions and Gradle updates remain
 on Dependabot. A workflow definition is not evidence its scheduled run passed.
 
-## Nightly failure signal and bounded infrastructure retry
+## Master failure signal and bounded infrastructure retry
 
-[Nightly Validation alert](../.github/workflows/nightly-alert.yml) observes
-completed scheduled Validation runs on master. It executes only the observer
+[Master Validation alert](../.github/workflows/nightly-alert.yml) observes
+completed scheduled and master push Validation runs on master. Master push runs
+are not a merge gate, so without it a failure that only master runs (for
+example the full macOS host suite) went unnoticed across several merges (#466).
+It executes only the observer
 from the trusted default branch, without downloading run artifacts. Its token
 can read contents/checks, update issues and re-run Actions. It does not modify
 the Validation plan, selected lanes, aggregate gate or required checks.
 
 The observer creates one bot-owned tracking issue with a stable hidden marker,
-updates it on failures, closes it after the latest observed successful schedule,
-and reopens that same issue on a later failure. The issue records run/attempt
-links, unsuccessful jobs and schedule delay separately. Duplicate deliveries and
+updates it on failures and reopens that same issue on a later failure. Each
+record names its event (`schedule` or `push`), and the issue shows the latest
+run of each. It stays open while either event's latest observed run is
+unsuccessful, and closes once both have succeeded: a successful push does not
+hide a failed nightly, nor the reverse. Push runs that concluded `skipped`, and
+`cancelled` push runs whose jobs did not fail, are not recorded: master
+validation cancels the pending push a newer push replaces, which says nothing
+about master's health. A cancelled push in which a real job (not the gate or
+another proxy) had already failed or timed out is recorded as a failure, so a
+superseded run cannot hide a red master. The issue records
+run/attempt links, unsuccessful jobs and, for schedules, schedule delay
+separately. Duplicate deliveries and
 out-of-order events are harmless. A workflow concurrency group serializes issue
-writes, and each observer reconciles ten recent schedules so replacement of a
-pending observer does not drop the previous nightly. The issue retains thirty
-attempts in its state journal and displays twenty. Missing/corrupt state and API
-errors fail the observer visibly rather than discarding retry history.
+writes, and each observer reconciles the ten most recent runs of each event so
+replacement of a pending observer does not drop the previous result. The
+journal retains thirty attempts per event (frequent pushes cannot evict the
+reconciled schedules or their retry claims) and the issue displays twenty.
+Missing/corrupt state and API errors fail the observer visibly rather than
+discarding retry history. Journals written before push runs were observed read
+as scheduled records.
 
+Only scheduled runs are retried automatically. A failed master push is reported
+and never re-run by the observer: a re-run joins the `validation-master`
+concurrency group and could displace a newer pending push. Re-run a push's
+failed jobs manually (see [Runner setup and re-runs](#runner-setup-and-re-runs)).
 An automatic retry requires the newest scheduled run's first attempt to fail
 solely because a selected job was cancelled before any steps and its check has
 the exact GitHub annotation: “The job was not acquired by Runner of type hosted
