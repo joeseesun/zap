@@ -47,28 +47,12 @@ use serde_json::Value;
 
 /// A step of picture in picture, logged and printed: the device console
 /// (`devicectl --console`) shows the app's standard output, not its log.
-/// Each line carries the time since the last tap of the button or of the
-/// window's button back to the app ([`mark`]).
 macro_rules! say {
     ($($arg:tt)*) => {{
         let line = format!($($arg)*);
-        let line = match MARK.with(Cell::get) {
-            Some(since) => format!("{line} [+{} ms]", since.elapsed().as_millis()),
-            None => line,
-        };
         log::warn!("{line}");
         println!("{line}");
     }};
-}
-
-thread_local! {
-    /// When the viewer last asked for the window or back to the app.
-    static MARK: Cell<Option<Instant>> = const { Cell::new(None) };
-}
-
-/// The viewer acted: later lines say how long after.
-fn mark() {
-    MARK.with(|m| m.set(Some(Instant::now())));
 }
 
 use super::worker::Cmd;
@@ -84,9 +68,6 @@ const START_WITHIN: Duration = Duration::from_secs(4);
 /// How long mpv may take to let the video track go before a switch of
 /// render context goes ahead anyway.
 const RELEASE_WITHIN: Duration = Duration::from_millis(1500);
-/// How long the layer's last frame may cover the view after the switch
-/// back to OpenGL ES, waiting for its first new frame.
-const COVER_AT_MOST: Duration = Duration::from_secs(4);
 /// How often a switch waiting for that looks again.
 const RELEASE_POLL: Duration = Duration::from_millis(30);
 /// How often a start waiting for the window to be possible looks again.
@@ -327,9 +308,6 @@ pub(super) struct Pip {
     /// A switch waits for mpv to let the video track go: to software
     /// rendering or back.
     switching: Cell<Option<bool>>,
-    /// Back on OpenGL ES since then, the layer's last frame covering the
-    /// view until it draws the stream's next one.
-    cover_until_opengl: Cell<Option<Instant>>,
     /// Since when the software renderer waits for mpv's first frame.
     awaiting_frame: Cell<Option<Instant>>,
     /// The window's picture size in pixels, once it said.
@@ -516,7 +494,6 @@ fn start(p: &Inner) {
         };
         *pip.host.borrow_mut() = Some(host);
     }
-    mark();
     say!(
         "iptv mpv {}: picture in picture asked for (software {}, video {:?})",
         p.id,
@@ -529,10 +506,6 @@ fn start(p: &Inner) {
     pip.frames_asked.set(0);
     pip.starting.set(Some(Instant::now()));
     pip.start_sent.set(None);
-    p.send(Cmd::Stats("before picture in picture".to_owned()));
-    if let Some(host) = pip.host.borrow().as_ref() {
-        host.set_hidden(false);
-    }
     switch(p, true);
     p.video.redraw();
     try_start(p);
@@ -632,6 +605,7 @@ fn failed(p: &Inner) {
     pip.starting.set(None);
     pip.start_sent.set(None);
     pip.active.set(false);
+    flush(p);
     if in_background() {
         // The viewer left before it opened: the stream stops as the
         // background stops it.
@@ -642,15 +616,13 @@ fn failed(p: &Inner) {
     report(p);
 }
 
-/// Empties the layer and hides it, so the OpenGL ES picture shows alone
-/// again (a layer over the view costs compositing every frame).
+/// Empties the layer, so the OpenGL ES picture shows through it again.
 fn flush(p: &Inner) {
     if let Some(host) = p.video.pip.host.borrow().as_ref() {
         // SAFETY: AVFoundation's method on a live layer.
         unsafe {
             let _: () = msg_send![&*host.layer, flushAndRemoveImage];
         }
-        host.set_hidden(true);
     }
 }
 
@@ -751,14 +723,13 @@ fn finish_switch(p: &Inner) {
             }
         }
         if software {
-            // The held picture lives in the OpenGL ES context. The view
-            // keeps its last frame until the layer over it has one.
+            // The held picture lives in the OpenGL ES context; the view
+            // shows black under the window rather than a frozen frame.
             p.held.borrow_mut().clear();
             p.gl.set(None);
+            p.video.draw_now();
         } else {
-            // The layer's last frame stays over the view until OpenGL ES
-            // draws the stream's next one ([`drew_opengl`]): no black gap.
-            pip.cover_until_opengl.set(Some(Instant::now()));
+            flush(p);
         }
         pip.software.set(software);
         let made = if software {
@@ -785,47 +756,7 @@ fn finish_switch(p: &Inner) {
         && p.state.borrow().url.is_some()
         && let Some(id) = video
     {
-        // The track again, and an exact seek to where it plays: mpv decodes
-        // from the last keyframe in its cache at once, rather than waiting
-        // for the live stream's next one.
-        p.send(Cmd::Reselect(id));
-    }
-}
-
-/// OpenGL ES drew (after a switch back): the layer's cover goes once the
-/// frame was the stream's own, new one (or after [`COVER_AT_MOST`]).
-pub(super) fn drew_opengl(p: &Inner, fresh: bool) {
-    let pip = &p.video.pip;
-    let Some(since) = pip.cover_until_opengl.get() else {
-        return;
-    };
-    if !fresh && since.elapsed() < COVER_AT_MOST {
-        return;
-    }
-    pip.cover_until_opengl.set(None);
-    say!(
-        "iptv mpv {}: first OpenGL ES frame after the switch (fresh {fresh}); the layer clears",
-        p.id
-    );
-    flush(p);
-    for after in (5..=30).step_by(5) {
-        stats_after(p.id, after);
-    }
-}
-
-/// Logs the decoder and dropped frames `seconds` after the return.
-fn stats_after(id: u64, seconds: u64) {
-    let when = DispatchTime::NOW.time(Duration::from_secs(seconds).as_nanos() as i64);
-    let scheduled = DispatchQueue::main().after(when, move || {
-        if let Some(p) = find(id) {
-            p.send(Cmd::Stats(format!(
-                "{seconds} s after picture in picture (software rendering {})",
-                p.video.pip.software.get()
-            )));
-        }
-    });
-    if let Err(e) = scheduled {
-        say!("iptv mpv {id}: no stats timer ({e:?})");
+        p.send(Cmd::Set("vid", id.to_string()));
     }
 }
 
@@ -1079,8 +1010,6 @@ impl Host {
             let bounds: CGRect = msg_send![&*view, bounds];
             let _: () = msg_send![&*layer, setFrame: bounds];
             let _: () = msg_send![&*view, addSublayer: &*layer];
-            // Hidden until a window is asked for.
-            let _: () = msg_send![&*layer, setHidden: Bool::YES];
             let source: Option<Retained<AnyObject>> = msg_send![
                 msg_send![source_class, alloc],
                 initWithSampleBufferDisplayLayer: &*layer,
@@ -1209,20 +1138,6 @@ impl Host {
         }
     }
 
-    /// Hides the layer (while no window is asked for) or shows it.
-    fn set_hidden(&self, hidden: bool) {
-        // SAFETY: QuartzCore's setter on a live layer, without animation.
-        unsafe {
-            let Some(transaction) = AnyClass::get(c"CATransaction") else {
-                return;
-            };
-            let _: () = msg_send![transaction, begin];
-            let _: () = msg_send![transaction, setDisableActions: Bool::YES];
-            let _: () = msg_send![&*self.layer, setHidden: Bool::new(hidden)];
-            let _: () = msg_send![transaction, commit];
-        }
-    }
-
     /// The layer follows the view's bounds.
     fn layout(&self, bounds: CGRect) {
         // SAFETY: QuartzCore's setter on a live layer, without animation.
@@ -1298,6 +1213,7 @@ fn stopped(p: &Inner) {
     pip.start_sent.set(None);
     pip.window.set(None);
     let restoring = pip.restoring.replace(false);
+    flush(p);
     if restoring && in_background() {
         // The app is coming back: OpenGL ES again once it is active
         // ([`became_active`]).
@@ -1406,14 +1322,9 @@ define_class!(
 
         #[unsafe(method(pictureInPictureController:restoreUserInterfaceForPictureInPictureStopWithCompletionHandler:))]
         fn restore(&self, _controller: &AnyObject, done: Block) {
-            mark();
             // The app's own screen is there as it was: nothing to restore.
-            say!("iptv mpv {}: picture in picture brings the app back", self.ivars().player);
             if let Some(p) = find(self.ivars().player) {
                 p.video.pip.restoring.set(true);
-                // The app goes back to the full-screen player before the
-                // window closes.
-                p.emit(vec![PlayerEvent::PipAction(PipAction::Restore).wire()]);
             }
             done.call_bool(true);
         }

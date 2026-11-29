@@ -117,15 +117,6 @@ pub fn layout_rect(ui: Ui, surface: usize) -> (f32, f32, f32, f32) {
         return crate::playback::multiview::surface_rect(ui.playback, surface)
             .unwrap_or((0.0, 0.0, 0.0, 0.0));
     }
-    // The iPad's window plays the video beside the app: browsing, the
-    // player shows nothing here (kept a point, never hidden: the window's
-    // layer is in its view).
-    if surface == 0
-        && crate::playback::pip::beside_app(ui.playback)
-        && ui.chrome.mode.get() != ViewMode::Fullscreen
-    {
-        return (0.0, 0.0, 1.0, 1.0);
-    }
     if surface != 0 {
         return (0.0, 0.0, 0.0, 0.0);
     }

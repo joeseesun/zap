@@ -168,15 +168,12 @@ window opens from the play bar's or the control strip's button only, never on
 Home, since the window would need the video drawn inline in its own layer
 (`mpv/ios_pip.rs`). While it opens and is open, mpv draws with its software
 renderer into the window's sample buffers, a background app having no GPU; the
-same player and stream play on. As the window opens the app leaves the
-full-screen player for where the viewer came from (the guide, a title's
-details), usable at once, its own player showing nothing: the video plays only
-in the window, and a channel chosen meanwhile plays there, on the same player.
-The window's button back to the app returns to the full-screen player on the
-channel playing; its ✕ stops playback where the viewer is. The window's middle
-control pauses and plays: it is told a finite playback range ending just past
-now, under linear playback (no seeking), since an unbounded live range draws a
-stop-like control there. Where it is unavailable the control strip and the play bar leave the
+same player and stream play on. Meanwhile the app shows "Picture in picture is
+already open" where the video was, so the video plays only in the window; the
+window's button brings it back full screen. The window's middle control pauses
+and plays: it is told a finite playback range ending just past now, under
+linear playback (no seeking), since an unbounded live range draws a stop-like
+control there. Where it is unavailable the control strip and the play bar leave the
 control out, rather than show it disabled, and the setting
 `player.pip_on_leave` is hidden. Its button and action
 handler use the same current decision. A denied or changed report takes effect

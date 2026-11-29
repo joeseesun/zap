@@ -429,11 +429,7 @@ impl VideoView {
         if let Some(p) = find(self.ivars().player)
             && p.gl.get().is_some()
         {
-            p.fresh_frame.set(false);
             p.draw(w, h);
-            target.present();
-            super::ios_pip::drew_opengl(&p, p.fresh_frame.get());
-            return;
         } else if let Some(gl) = super::gl::Gl::load() {
             gl.black();
         }
@@ -459,6 +455,11 @@ impl Video {
     pub(super) fn view_layer(&self) -> Retained<AnyObject> {
         // SAFETY: UIView's layer, alive with the view.
         unsafe { msg_send![&*self.view, layer] }
+    }
+
+    /// Draws at once, on the main thread.
+    pub(super) fn draw_now(&self) {
+        self.view.draw();
     }
 
     /// The layer's storage made again for the view's size, then a frame.
