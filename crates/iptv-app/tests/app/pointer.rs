@@ -147,7 +147,7 @@ fn clicks_reach_the_guide_under_the_hidden_layers() {
     // them while the bar stays.
     for (w, h) in [(760.0, 480.0), (1600.0, 900.0)] {
         step(app.set_viewport(Size::new(px(w), px(h))));
-        bar_buttons(&mut app, step);
+        bar_buttons(&mut app, step, w);
     }
     step(app.set_viewport(Size::new(px(1280.0), px(720.0))));
     step(app.press("label:Video"));
@@ -227,12 +227,13 @@ fn moving_mouse(app: &mut Headless, step: impl Fn(Result<(), String>)) {
 
 /// Presses each enabled play-bar button over full-screen video (shown by
 /// a tap), checking the popups and disabled live-only seeking.
-fn bar_buttons(app: &mut Headless, step: impl Fn(Result<(), String>)) {
+fn bar_buttons(app: &mut Headless, step: impl Fn(Result<(), String>), width: f32) {
     let gone = |app: &mut Headless, s: &str| app.wait_for_gone(s, Duration::from_secs(2));
     if !app.screen().matches("label:Mute").unwrap() {
         step(app.press("label:Video"));
     }
     step(app.wait_for("label:Mute"));
+    crate::ipad_windows::assert_clusters(app, width, &format!("a desktop {width} wide"));
     let opens = iptv_app::player_opens(0);
     for name in ["Rewind", "Fast-forward"] {
         let selector = format!("label:{name}");

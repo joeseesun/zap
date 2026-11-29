@@ -2,7 +2,7 @@
 
 use crate::layout::Class;
 use crate::pip::Pip;
-use iptv_core::capabilities::{FormFactor, Host, Input, Platform};
+use iptv_core::capabilities::{FormFactor, Host, Input};
 use iptv_core::message::key;
 
 /// The signals features are gated by, as they are now: the device's form
@@ -71,11 +71,10 @@ pub enum Reason {
     MainPlayerRequired,
     ExtraPlayerWindows,
     DecoderLimit,
-    /// Not on this device yet (an iPad, until measured on one).
-    NotOnThisDevice,
     /// A phone held upright: multiview needs it on its side.
     PhoneUpright,
-    /// The window is too small for the tiles (a tablet in split screen).
+    /// The window is too small for the tiles (a tablet in split screen or
+    /// Slide Over).
     WindowTooSmall,
     /// The account allows no second stream at once.
     ConnectionLimit,
@@ -145,11 +144,10 @@ fn form_tiles(form_factor: FormFactor) -> usize {
 }
 
 /// Whether multiview can ever exist on `host`, whatever its window: not on
-/// a host with one decoder (the browser TV packages), and not on an iPad
-/// until it is measured on one (it draws every mpv frame on the main
-/// thread).
+/// a host with one decoder (the browser TV packages, an Android device
+/// that measured one).
 pub fn multiview_exists(host: Host) -> bool {
-    host.platform != Platform::Ipad && host.decoder_slots() >= 2
+    host.decoder_slots() >= 2
 }
 
 /// Whether "Sound follows the selected tile" is offered: not on a phone,
@@ -166,8 +164,10 @@ pub fn sound_follows_tile(host: Host) -> bool {
 ///
 /// - A phone: two tiles, on its side only, and left out at the account's
 ///   connection limit or on a reported metered network.
-/// - A tablet: two tiles in an expanded window; left out in a smaller one
-///   (split screen, a compact window).
+/// - A tablet (an iPad too): two tiles full screen, on its side (an
+///   expanded window) or upright (a medium one, the tiles one above the
+///   other); left out in a smaller window (split screen, Slide Over, a
+///   compact window), see `tablet_least`.
 /// - A TV: two tiles; disabled with its reason at the account's limit.
 /// - A desktop: four tiles (Windows has no separate player windows).
 /// - Left out where it never exists ([`multiview_exists`]).
@@ -183,9 +183,6 @@ pub fn multiview_offer(
 ) -> MultiviewOffer {
     use MultiviewOffer::{Disabled, Omitted, Tiles};
     let host = device.host;
-    if host.platform == Platform::Ipad {
-        return Omitted(Reason::NotOnThisDevice);
-    }
     if !multiview_exists(host) {
         return Omitted(Reason::DecoderLimit);
     }
@@ -194,9 +191,23 @@ pub fn multiview_offer(
         FormFactor::Phone if metered == Some(true) => Omitted(Reason::MeteredNetwork),
         FormFactor::Phone if !landscape => Omitted(Reason::PhoneUpright),
         FormFactor::Phone if at_limit => Omitted(Reason::ConnectionLimit),
-        FormFactor::Tablet if device.window < Class::Expanded => Omitted(Reason::WindowTooSmall),
+        FormFactor::Tablet if device.window < tablet_least(landscape) => {
+            Omitted(Reason::WindowTooSmall)
+        }
         FormFactor::Tv if at_limit => Disabled(Reason::ConnectionLimit),
         form => Tiles(form_tiles(form).min(host.decoder_slots())),
+    }
+}
+
+/// The smallest window a tablet offers multiview in: on its side, an
+/// expanded one (its full screen; a side-by-side split screen is medium at
+/// most); upright, a medium one (its full screen, about 744 to 1024 points
+/// across, whose split screens are compact).
+fn tablet_least(landscape: bool) -> Class {
+    if landscape {
+        Class::Expanded
+    } else {
+        Class::Medium
     }
 }
 
@@ -351,6 +362,7 @@ pub fn record_now_notices(host: Host, limits: CaptureLimits) -> Vec<&'static str
 #[cfg(test)]
 mod tests {
     use super::*;
+    use iptv_core::capabilities::Platform;
 
     #[test]
     fn record_now_and_the_library_follow_the_host_table() {
@@ -579,33 +591,28 @@ mod tests {
             (Android, Phone, Compact, true, Some(2), Tiles(2)),
             (Android, Phone, Compact, false, None, upright),
             (Android, Phone, Medium, true, Some(1), Omitted(limit)),
-            // An Android tablet: two tiles in an expanded window only.
+            // An Android tablet: two tiles full screen, on its side (an
+            // expanded window) or upright (a medium one); not in split
+            // screen, on its side medium, upright compact.
             (Android, Tablet, Expanded, true, None, Tiles(2)),
             (Android, Tablet, Expanded, false, Some(1), Tiles(2)),
+            (Android, Tablet, Medium, false, None, Tiles(2)),
             (Android, Tablet, Medium, true, None, small),
             (Android, Tablet, Compact, false, None, small),
+            (Android, Tablet, Compact, true, None, small),
             // An Android TV: two tiles, disabled at the account's limit.
             (Android, Tv, Expanded, true, None, Tiles(2)),
             (Android, Tv, Medium, true, Some(4), Tiles(2)),
             (Android, Tv, Expanded, true, Some(1), Disabled(limit)),
             (Android, Tv, Expanded, true, Some(0), Disabled(limit)),
-            // An iPad: not until measured, in any window.
-            (
-                Ipad,
-                Tablet,
-                Expanded,
-                true,
-                None,
-                Omitted(Reason::NotOnThisDevice),
-            ),
-            (
-                Ipad,
-                Tablet,
-                Compact,
-                false,
-                None,
-                Omitted(Reason::NotOnThisDevice),
-            ),
+            // An iPad: an Android tablet's rule, the account's limit
+            // asking first.
+            (Ipad, Tablet, Expanded, true, None, Tiles(2)),
+            (Ipad, Tablet, Expanded, false, Some(1), Tiles(2)),
+            (Ipad, Tablet, Medium, false, Some(1), Tiles(2)),
+            (Ipad, Tablet, Medium, true, None, small),
+            (Ipad, Tablet, Compact, false, None, small),
+            (Ipad, Tablet, Compact, true, None, small),
             // Desktops keep four tiles, whatever the window.
             (Linux, Desktop, Expanded, true, None, Tiles(4)),
             (Macos, Desktop, Compact, false, Some(1), Tiles(4)),
@@ -659,6 +666,12 @@ mod tests {
             multiview_offer(phone, false, Some(1), Some(true)),
             MultiviewOffer::Omitted(Reason::MeteredNetwork),
         );
+        // An iPad is a tablet here too.
+        let ipad = device(Platform::Ipad, FormFactor::Tablet, Class::Expanded);
+        assert_eq!(
+            multiview_offer(ipad, true, Some(2), Some(true)),
+            MultiviewOffer::Tiles(2),
+        );
     }
 
     #[test]
@@ -675,6 +688,13 @@ mod tests {
             multiview_offer(tv, true, None, None),
             MultiviewOffer::Tiles(2)
         );
+        // An iPad's report, should its host make one, lowers it the same way.
+        let mut ipad = device(Platform::Ipad, FormFactor::Tablet, Class::Expanded);
+        ipad.host.decoders = Some(1);
+        assert_eq!(
+            multiview_offer(ipad, true, None, None),
+            MultiviewOffer::Omitted(Reason::DecoderLimit)
+        );
     }
 
     #[test]
@@ -686,7 +706,7 @@ mod tests {
             (Platform::Android, Tv, true),
             (Platform::Linux, Desktop, true),
             (Platform::Linux, Phone, false),
-            (Platform::Ipad, Tablet, false),
+            (Platform::Ipad, Tablet, true),
             (Platform::Unknown, Tv, false),
         ] {
             let host = Host {

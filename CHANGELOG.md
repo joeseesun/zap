@@ -18,6 +18,15 @@ is below 1.0, a minor release may change behavior.
   focuses when nothing plays). Nothing plays there until you pick a
   channel.
 - Pause and resume AirPlay casts from Android, Linux and Windows.
+- **Multiview** on iPad (preview): two channels side by side in a full-size
+  window, as on Android tablets, on iPads with more than 2 GB of memory.
+  Performance on older iPads is still being measured.
+- **Multiview** on iPad and Android tablets held upright: the two channels
+  play one above the other, and the play bar keeps Multiview in its row.
+- **Picture in picture** on iPad: the play bar's button plays the channel in
+  the system's floating window, which keeps playing when you leave Patina.
+  While the window plays, Patina shows that picture in picture is open, and
+  the window's button back to the app returns to the full-screen player.
 
 ### Changed
 
@@ -31,6 +40,10 @@ is below 1.0, a minor release may change behavior.
   receivers appear in **Cast to TV** alongside Chromecast. You can turn it off
   in **Settings → General**. On Linux, your first AirPlay cast shows the
   firewall command that lets your TV connect back; **Continue** starts the cast.
+- The play bar groups its buttons at its two edges on every device: sound,
+  picture, tracks, **Channels** and **Guide** on the left; **Favorite**,
+  **Program details**, **Record** and the ways to watch on the right; the
+  playback buttons stay in the middle.
 - A new player window (**Open in new window** or **New window**) opens at the
   size of the window you opened it from, instead of a fixed size.
 - On macOS the play bar has a separate **AirPlay** button next to **Cast to

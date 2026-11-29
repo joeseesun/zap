@@ -93,6 +93,8 @@ use mac as platform;
 #[cfg(target_os = "ios")]
 mod ios;
 #[cfg(target_os = "ios")]
+mod ios_pip;
+#[cfg(target_os = "ios")]
 use ios as platform;
 
 use std::cell::{Cell, RefCell};
@@ -249,6 +251,11 @@ struct State {
     /// The app is in the background (iOS): the stream stopped and opens
     /// again in the foreground ([`Inner::suspend`]).
     suspended: bool,
+    /// The video track mpv last reported selected, if any: selected again
+    /// after a change of render context (iPad picture in picture).
+    video_id: Option<i64>,
+    /// mpv's last `track-list` has a video track selected.
+    video_selected: bool,
 }
 
 /// One player: its mpv instance, control thread, render context and the
@@ -359,6 +366,8 @@ impl Inner {
                 channels: 0,
                 format_sent: (0.0, 0),
                 suspended: false,
+                video_id: None,
+                video_selected: false,
             }),
             waker,
         });
@@ -438,6 +447,8 @@ impl Inner {
                 let paused = value.and_then(Value::as_bool).unwrap_or(false);
                 self.state.borrow_mut().paused = paused;
                 self.send(Cmd::Set("pause", if paused { "yes" } else { "no" }.into()));
+                #[cfg(target_os = "ios")]
+                ios_pip::paused(self, paused);
             }
             PlayerProp::PictureSize => {
                 let mode = value.and_then(Value::as_str).unwrap_or("normal");
@@ -474,8 +485,13 @@ impl Inner {
                 let secs = ms.clamp(-10_000.0, 10_000.0) / 1000.0;
                 self.send(Cmd::Set("audio-delay", format!("{secs:.3}")));
             }
-            // The desktops' picture-in-picture window shows this player.
-            PlayerProp::Pip => pip::set_prop(self.id, value),
+            // The desktops' picture-in-picture window shows this player;
+            // the iPad's is the system's.
+            PlayerProp::Pip => {
+                pip::set_prop(self.id, value);
+                #[cfg(target_os = "ios")]
+                ios_pip::set_prop(self, value);
+            }
         }
     }
 
@@ -591,6 +607,8 @@ impl Inner {
             st.fps = 0.0;
             st.channels = 0;
             st.format_sent = (0.0, 0);
+            st.video_id = None;
+            st.video_selected = false;
             st.url.clone()
         };
         self.video.redraw();
@@ -999,10 +1017,16 @@ impl Inner {
                 }
             }
             Note::Tracks(json) => {
-                let st = self.state.borrow();
+                let mut st = self.state.borrow_mut();
                 if !self.current(&st) {
                     return; // a file the viewer left
                 }
+                let selected = map::selected_video(&json);
+                st.video_selected = selected.is_some();
+                if selected.is_some() {
+                    st.video_id = selected;
+                }
+                let st = &*st;
                 if let Some(tracks) = map::tracks(&json, st.video_auto) {
                     // The typed event of what the shell read from that
                     // JSON all along, so it reads the same tracks from it.

@@ -119,6 +119,117 @@ fn bounds_of(app: &Headless, selector: &str, what: &str) -> [f32; 4] {
     find(app, |n| n.id == id).unwrap_or_else(|| panic!("{selector} shown: {what}"))
 }
 
+/// The play bar's controls row in its order across the bar, Back aside.
+const ROW_CONTROLS: [&str; 22] = [
+    "play-bar-mute",
+    "play-bar-volume",
+    "play-bar-listen",
+    "play-bar-picture",
+    "play-bar-tracks",
+    "play-bar-channels",
+    "play-bar-guide",
+    "play-bar-previous-channel",
+    "play-bar-rewind",
+    "play-bar-play-pause",
+    "play-bar-forward",
+    "play-bar-next-channel",
+    "play-bar-favorite",
+    "play-bar-details",
+    "play-bar-record",
+    "play-bar-multiview",
+    "play-bar-new-window",
+    "play-bar-pip",
+    "play-bar-airplay",
+    "play-bar-cast",
+    "play-bar-fullscreen",
+    "play-bar-more",
+];
+const TRANSPORT: [&str; 5] = [
+    "play-bar-previous-channel",
+    "play-bar-rewind",
+    "play-bar-play-pause",
+    "play-bar-forward",
+    "play-bar-next-channel",
+];
+
+/// The play bar's three clusters (#478): the controls before the
+/// transport packed from the leading edge, those after it packed against
+/// the trailing edge, both edges the same distance in from the window's;
+/// the room to spare lies only on either side of the transport, which is
+/// centered when both clusters fit in half of it. Within a cluster the
+/// controls neither overlap nor spread: a button gap (2 points) apart, or
+/// a group gap (6, or 4 under 360 points) between groups.
+#[track_caller]
+pub(crate) fn assert_clusters(app: &Headless, width: f32, what: &str) {
+    let mut row: Vec<(&str, [f32; 4])> = app
+        .screen()
+        .layout_nodes()
+        .into_iter()
+        .filter(|n| !n.hidden)
+        .filter_map(|n| {
+            let id = n.test_id.as_deref()?;
+            let id = *ROW_CONTROLS.iter().find(|c| **c == id)?;
+            let r = n.bounds;
+            Some((
+                id,
+                [r.origin.x.0, r.origin.y.0, r.size.width.0, r.size.height.0],
+            ))
+        })
+        .collect();
+    row.sort_by(|a, b| a.1[0].total_cmp(&b.1[0]));
+    let ids: Vec<_> = row.iter().map(|(id, _)| *id).collect();
+    let in_order: Vec<_> = ROW_CONTROLS
+        .iter()
+        .copied()
+        .filter(|id| ids.contains(id))
+        .collect();
+    assert_eq!(ids, in_order, "the bar's order: {what}");
+    let first = ids
+        .iter()
+        .position(|id| TRANSPORT.contains(id))
+        .expect("the transport");
+    let last = ids.iter().rposition(|id| TRANSPORT.contains(id)).unwrap();
+    let gap = |i: usize| row[i + 1].1[0] - (row[i].1[0] + row[i].1[2]);
+    for i in 0..row.len() - 1 {
+        if i + 1 == first || i == last {
+            assert!(gap(i) >= 3.5, "{} apart from the transport: {what}", ids[i]);
+        } else {
+            assert!(
+                (1.5..=6.5).contains(&gap(i)),
+                "packed: {} to {} is {}: {what}",
+                ids[i],
+                ids[i + 1],
+                gap(i)
+            );
+        }
+    }
+    if first > 0 && last + 1 < row.len() {
+        let lead = row[0].1[0];
+        let end = row[row.len() - 1].1;
+        let trail = width - (end[0] + end[2]);
+        assert!(
+            (lead - trail).abs() <= 0.5,
+            "the clusters reach both edges ({lead}, {trail}): {ids:?}, {what}"
+        );
+        // `Measures::place`: the transport centered between equal sides
+        // when each cluster fits in half the room the transport and its
+        // two group gaps leave.
+        let group_gap = if width < 360.0 { 4.0 } else { 6.0 };
+        let transport_start = row[first].1[0];
+        let transport_end = row[last].1[0] + row[last].1[2];
+        let leading = row[first - 1].1[0] + row[first - 1].1[2] - lead;
+        let trailing = width - trail - row[last + 1].1[0];
+        let spare = (width - 2.0 * lead) - (transport_end - transport_start) - 2.0 * group_gap;
+        if leading <= spare / 2.0 && trailing <= spare / 2.0 {
+            let middle = (transport_start + transport_end) / 2.0;
+            assert!(
+                (middle - width / 2.0).abs() <= 0.5,
+                "the transport centered at {middle} of {width}: {ids:?}, {what}"
+            );
+        }
+    }
+}
+
 /// A control lies wholly inside the window, with a size.
 #[track_caller]
 fn inside(b: [f32; 4], (w, h): (f32, f32), what: &str) {
@@ -467,6 +578,7 @@ fn ipad_full_screen_and_details_keep_progress_and_episode_in_every_window() {
                 );
             }
             let pause = bounds(&app, "play-bar-play-pause", &what);
+            assert_clusters(&app, size.0, &what);
             // Landscape centers the transport. Upright, the headless desktop
             // build's volume slider (an iPad has none) can make the sound and
             // picture side too wide for half the row: the transport then

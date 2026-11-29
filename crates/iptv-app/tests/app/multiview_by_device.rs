@@ -1,7 +1,8 @@
 //! Multiview by device and window size (#279), run headless with
 //! Android's device observer simulated (`device.rs`): a tablet offers two
-//! tiles in an expanded window, and a session collapses to the tile being
-//! heard when its window goes to split screen, which plays on in the same
+//! tiles on its side and upright (an iPad too), upright one above the
+//! other, and a session collapses to the tile being heard when its window
+//! goes to split screen, which plays on in the same
 //! player with no stream opened; a phone offers Multiview in the play bar
 //! (under More when the row is short) on its side only and not at the
 //! account's limit; a TV at the account's
@@ -113,10 +114,19 @@ fn a_tablet_collapses_multiview_to_the_heard_tile_in_split_screen() {
     let main = seen.player(0).expect("the full-screen player");
     let second = seen.player(1).expect("the second tile's player");
 
-    // Split screen (a medium window): the grid goes, Desk 03 (heard, on
-    // the full-screen player) plays on in that same player, filling the
-    // window, with no stream opened; the second tile's player goes.
-    resize(app, (600.0, 720.0));
+    // Upright (an 800 × 1280 window): the session stays, its tiles one
+    // above the other across the width, with no stream opened.
+    resize(app, (800.0, 1280.0));
+    assert_eq!(app.screen().count(TILE).unwrap(), 2);
+    assert_stacked(app, main, second, 800.0);
+    assert_eq!(iptv_app::player_opens(0), opens, "no stream opened");
+    resize(app, (1280.0, 720.0));
+
+    // Split screen on its side (a medium window wider than tall): the
+    // grid goes, Desk 03 (heard, on the full-screen player) plays on in
+    // that same player, filling the window, with no stream opened; the
+    // second tile's player goes.
+    resize(app, (700.0, 500.0));
     step(app.wait_for_gone(TILE, Duration::from_secs(2)));
     let nodes = app.screen().layout_nodes();
     let player = nodes
@@ -125,7 +135,7 @@ fn a_tablet_collapses_multiview_to_the_heard_tile_in_split_screen() {
         .expect("the same player");
     assert_eq!(
         (player.bounds.size.width.0, player.bounds.size.height.0),
-        (600.0, 720.0),
+        (700.0, 500.0),
         "the heard tile full screen"
     );
     assert!(
@@ -134,10 +144,14 @@ fn a_tablet_collapses_multiview_to_the_heard_tile_in_split_screen() {
     );
     assert!(iptv_app::player_has_source(0), "the heard tile plays on");
     assert_eq!(iptv_app::player_opens(0), opens, "no stream opened");
-    // Multiview is left out there, and comes back in the full window.
+    // Multiview is left out there, and comes back in the full window,
+    // in the row on its side and upright.
     bar(app);
     assert!(app.screen().count(BAR_MULTIVIEW).unwrap() == 0);
     assert!(!more_lists_multiview(app));
+    resize(app, (800.0, 1280.0));
+    bar(app);
+    step(app.wait_for(BAR_MULTIVIEW));
     resize(app, (1280.0, 720.0));
     bar(app);
     step(app.wait_for(BAR_MULTIVIEW));
@@ -146,11 +160,107 @@ fn a_tablet_collapses_multiview_to_the_heard_tile_in_split_screen() {
     // A collapse while the picker chooses a tile closes the picker too.
     step(app.press(BAR_MULTIVIEW));
     step(app.wait_for(PICKER));
-    resize(app, (600.0, 720.0));
+    // Split screen upright (a compact window).
+    resize(app, (480.0, 720.0));
     step(app.wait_for_gone(PICKER, Duration::from_secs(2)));
     assert_eq!(app.screen().count(TILE).unwrap(), 0);
     assert!(iptv_app::player_has_source(0), "Desk 03 plays on");
     assert_eq!(iptv_app::player_opens(0), opens, "no stream opened");
+}
+
+#[test]
+fn an_ipad_offers_multiview_as_an_android_tablet_does() {
+    fn here() {}
+    let Some(home) = crate::isolated::run_with_env(
+        std::any::type_name_of_val(&here),
+        &[
+            ("IPTV_TEST_DEVICE_SIGNALS", "1"),
+            ("IPTV_TEST_PLATFORM", "ipad"),
+        ],
+    ) else {
+        return;
+    };
+    let mut fixture = start(home, |_| {});
+    let app = &mut fixture.app;
+    report(app, "tablet", false, false);
+    // An iPad on its side (an expanded window): two tiles; at the
+    // account's limit it says so rather than leaving it out (#482).
+    resize(app, (1180.0, 820.0));
+    full_screen(app);
+    bar(app);
+    step(app.wait_for(BAR_MULTIVIEW));
+    account_streams(app, Some(1));
+    assert!(
+        offers_multiview(app),
+        "at the account's limit it asks first"
+    );
+    // With a stream to spare it adds the channel, which then plays (the
+    // limit's warning itself is #482's to cover, in multiview_menu).
+    account_streams(app, Some(2));
+    app.settle();
+    bar(app);
+    step(app.press(BAR_MULTIVIEW));
+    let row = format!("{PICKER} >> text:/  {}$/", channel(5));
+    step(app.wait_for(&row));
+    assert!(!iptv_app::player_has_source(1), "nor while picking");
+    step(app.press(&row));
+    step(app.wait_for_gone(PICKER, Duration::from_secs(2)));
+    step(
+        app.wait_until("two tiles play", Duration::from_secs(5), |_| {
+            (0..2).all(iptv_app::player_has_source)
+        }),
+    );
+    assert_eq!(app.screen().count(TILE).unwrap(), 2);
+    // Upright (an iPad, 10th generation: 820 × 1180): the tiles one above
+    // the other, and Multiview in the bar's row.
+    let main = fixture.seen.player(0).expect("the full-screen player");
+    let second = fixture.seen.player(1).expect("the second tile's player");
+    resize(app, (820.0, 1180.0));
+    assert_eq!(app.screen().count(TILE).unwrap(), 2);
+    assert_stacked(app, main, second, 820.0);
+    // Split View or Slide Over (a compact window): the grid goes, and
+    // Multiview with it.
+    resize(app, (480.0, 820.0));
+    step(app.wait_for_gone(TILE, Duration::from_secs(2)));
+    assert!(iptv_app::player_has_source(0), "the heard tile plays on");
+    assert!(!offers_multiview(app), "left out in a smaller window");
+    // Full screen upright, Multiview is in the bar's row again (an iPad
+    // mini's 744 points too).
+    for (width, height) in [(820.0, 1180.0), (744.0, 1133.0)] {
+        resize(app, (width, height));
+        bar(app);
+        step(app.wait_for(BAR_MULTIVIEW));
+    }
+}
+
+/// Tile players `first` and `second` sit one above the other, each about
+/// `width` wide (less the grid's gaps), the first on top.
+fn assert_stacked(
+    app: &mut Headless,
+    first: nsh_core::NodeId,
+    second: nsh_core::NodeId,
+    width: f32,
+) {
+    let nodes = app.screen().layout_nodes();
+    let bounds = |id| {
+        nodes
+            .iter()
+            .find(|n| n.id == id)
+            .expect("a tile player")
+            .bounds
+    };
+    let (a, b) = (bounds(first), bounds(second));
+    for r in [a, b] {
+        assert!(r.size.width.0 > width - 40.0, "{r:?} spans the width");
+        assert!(
+            (r.size.width.0 / r.size.height.0 - 16.0 / 9.0).abs() < 0.05,
+            "{r:?}"
+        );
+    }
+    assert!(
+        b.origin.y.0 >= a.origin.y.0 + a.size.height.0,
+        "{a:?} above {b:?}"
+    );
 }
 
 #[test]

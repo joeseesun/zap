@@ -73,6 +73,65 @@ fn the_grid_holds_just_the_tiles() {
 }
 
 #[test]
+fn an_upright_tablet_stacks_the_tiles() {
+    // An iPad (10th generation) upright: 820 × 1180 points.
+    let (w, h) = (820.0, 1180.0);
+    let grid = |n: usize, i: usize| px(Layout::Grid { tiles: n }.rect(i, w / h), w, h);
+    // One keeps its half width, centered.
+    assert_eq!(grid(1, 0), (205, 475, 410, 231));
+    // Two one above the other, each the full width, centered together.
+    assert_eq!(grid(2, 0), (0, 129, 820, 461));
+    assert_eq!(grid(2, 1), (0, 590, 820, 461));
+    // Three and four in a column, as large as the height allows.
+    let three = Layout::Grid { tiles: 3 }.rect(1, w / h);
+    assert!(near(three.x * 2.0 + three.w, 1.0) && three.w > 0.5);
+    let four: Vec<Rect> = (0..4)
+        .map(|i| Layout::Grid { tiles: 4 }.rect(i, w / h))
+        .collect();
+    assert!(
+        four.windows(2)
+            .all(|p| near(p[0].x, p[1].x) && p[1].y > p[0].y)
+    );
+    // A square area or a wider one keeps them side by side.
+    assert_eq!(
+        Layout::Grid { tiles: 2 }.rect(1, 1.0).y,
+        Layout::Grid { tiles: 2 }.rect(0, 1.0).y
+    );
+    // On its side the iPad keeps them side by side.
+    assert_eq!(
+        px(Layout::Grid { tiles: 2 }.rect(1, h / w), h, w),
+        (590, 244, 590, 332)
+    );
+    // The Enlarged layout already fits upright: the big tile spans the width.
+    let big = Layout::Enlarged { tiles: 2, big: 0 }.rect(0, w / h);
+    assert!(near(big.w, 1.0));
+}
+
+#[test]
+fn the_arrows_follow_the_tiles_upright() {
+    let mut mv = Multiview::open(10, BOX);
+    add(&mut mv, 11);
+    assert_eq!(mv.active_index(), 1);
+    // Side by side on a 16:9 screen.
+    mv.key(Key::Up, ok);
+    assert_eq!(mv.active_index(), 1, "nothing above");
+    mv.key(Key::Left, ok);
+    assert_eq!(mv.active_index(), 0);
+    // One above the other on a tablet upright.
+    mv.set_aspect(820.0 / 1180.0);
+    mv.key(Key::Right, ok);
+    assert_eq!(mv.active_index(), 0, "nothing beside it");
+    mv.key(Key::Down, ok);
+    assert_eq!(mv.active_index(), 1);
+    mv.key(Key::Up, ok);
+    assert_eq!(mv.active_index(), 0);
+    // A bogus area keeps the last one.
+    mv.set_aspect(0.0);
+    mv.key(Key::Down, ok);
+    assert_eq!(mv.active_index(), 1);
+}
+
+#[test]
 fn enlarged_puts_one_big_over_a_centered_strip() {
     let (w, h) = (2560.0, 1600.0);
     let two = |i| px(Layout::Enlarged { tiles: 2, big: 1 }.rect(i, TABLET), w, h);

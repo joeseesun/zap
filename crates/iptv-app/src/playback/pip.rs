@@ -18,11 +18,21 @@
 //! In Android's window only the video shows (`lib.rs` hides every other
 //! layer, [`ui_shown`]).
 //!
+//! **The iPad**: the system's window too, from the same button only (leaving
+//! the app opens nothing: the window would need the video playing inline in
+//! its own layer). Surface 0's player reports it as Android's does, when
+//! AVKit says the device supports it (`mpv/ios_pip.rs`): the same prop and
+//! events, its window's button playing and pausing. The app stays on
+//! screen behind the window: its own layers hide as in Android's window,
+//! and a note that the window plays the video covers it there
+//! ([`beside_app`]), so the video shows only in the window, until the
+//! window closes or its button brings the video back full screen.
+//!
 //! **Android TV** has none, on every build: no control, no setting, no
 //! entry on Home (its host reports it unsupported and refuses to enter,
-//! `PipHost.kt`). Nor do the iPad and the browser TVs, which have no
-//! window yet: where the host has none the control strip and the play bar
-//! leave the control out rather than show it disabled.
+//! `PipHost.kt`). Nor do the browser TVs, which have no window: where the
+//! host has none the control strip and the play bar leave the control out
+//! rather than show it disabled.
 //!
 //! **The desktops** (Linux, macOS, Windows), from the same buttons (leaving
 //! the app opens nothing there): the window the viewer is in becomes the
@@ -65,6 +75,14 @@ pub fn fills_app(playback: crate::PlaybackUi) -> bool {
     playback.pip.with(|p| p.active)
 }
 
+/// Whether the iPad's window is open beside the app (reading subscribes):
+/// the app stays on screen, so it covers its own video with a note that
+/// the window plays it, as Apple's apps do, until the window closes or its
+/// button brings the video back here.
+pub fn beside_app(playback: crate::PlaybackUi) -> bool {
+    crate::host::IPAD && playback.pip.with(|p| p.active && !p.separate)
+}
+
 /// Whether the app's layers over the video show: not in Android's window,
 /// nor in a desktop's compact one.
 pub fn ui_shown(playback: crate::PlaybackUi) -> bool {
@@ -91,9 +109,10 @@ pub fn can_enter(ui: Ui) -> bool {
 /// closes when nothing plays any more or multiview opens.
 pub fn bind(ui: Ui) {
     if !crate::host::DESKTOP {
-        // Android reports through its persistent player. Other hosts have no
-        // native PiP implementation to acknowledge availability later.
-        if !crate::host::ANDROID {
+        // Android and the iPad report through their persistent player. Other
+        // hosts have no native PiP implementation to acknowledge
+        // availability later.
+        if !crate::host::ANDROID && !crate::host::IPAD {
             ui.playback.pip.update(|p| {
                 p.report(false, false, false);
             });
@@ -130,6 +149,10 @@ pub fn enter(ui: Ui) {
     let playing = untracked(|| playing(ui));
     let mut asked = false;
     ui.playback.pip.update(|p| asked = p.request(playing));
+    if crate::host::IPAD {
+        // The device console shows standard output, not the log.
+        println!("iptv pip: the button asked for the window (accepted {asked})");
+    }
     if !asked {
         if let Some(reason) = ui
             .playback

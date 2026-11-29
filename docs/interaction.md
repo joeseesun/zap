@@ -733,14 +733,18 @@ needs at the current text size, not from the device type.
   (`iptv_presentation::vod::Screen::one_pane`).
 - **Planned:** collapsing the categories beside the posters in Compact; until then
   they share the width with the poster grid.
-- **Now:** the play bar places its controls by function, in the same order on
-  every device: Mute, Volume, Listen, Display and Tracks at the leading edge;
-  Channels and Guide beside the transport (Previous channel, Rewind,
-  Play/pause, Fast-forward, Next channel); Favorite, Program details and
-  Record after it; Multiview, New window (desktops with player windows),
-  Picture in picture, Cast and Full screen at the trailing edge, then More. Guide is just before the transport and Favorite
-  just after it, on screen and for the remote: on a TV's live bar, whose
-  transport is Play/pause alone, they are one step either side of it. Every
+- **Now:** the play bar places its controls by function, in the same order and
+  the same three clusters on every device (#478): at the leading edge, packed
+  from it, Mute, Volume, Listen, Display, Tracks, then Channels and Guide; the
+  transport centered (Previous channel, Rewind, Play/pause, Fast-forward,
+  Next channel); at the trailing edge, packed against it, Favorite, Program
+  details and Record, then Multiview, New window (desktops with player
+  windows), Picture in picture, Cast and Full screen, then More. The room to
+  spare lies on either side of the transport; a side too wide for half the
+  row moves the transport toward the other side only as far as it needs. For
+  the remote, Guide is still the step before the transport and Favorite the
+  step after it: on a TV's live bar, whose transport is Play/pause alone,
+  they are one step either side of it. Every
   control the device offers shows when the row has room, and More then does
   not. A narrower row keeps what the input uses most: a TV's remote keeps
   Guide, Favorite and Channels; a desktop keeps Mute, full screen and the
@@ -795,6 +799,10 @@ They issue no playback command of their own.
 
 [Platform support](platform-support.md#feature-availability) says where multiview is
 offered and when an open session collapses to the heard tile.
+Multiview's tiles keep the video's 16:9 in a window of any shape
+(`iptv_presentation::multiview::layout`): side by side in a wide one, one
+above the other in a window taller than wide (a tablet upright), where the
+arrow keys then move up and down between them.
 
 Exactly one player is heard at a time, and the viewer chooses it; focus
 never moves the sound (#135). The state is the core's
@@ -1062,7 +1070,7 @@ pauses and resumes: it never opens, retunes or restarts a stream.
 | A notification's sound | Plays on, quieter (the system ducks it) |
 | Home or another app, picture in picture off | Stops and closes the stream; on return it reopens what played, after fresh admission |
 | Another app beside Patina takes the focus (iPad Split View, Slide Over, Stage Manager; the window stays visible) | Plays on; nothing pauses or reopens |
-| Home with picture in picture on (phones and tablets, from full-screen playback only; never a TV) | Plays on in the window, on the same player and stream |
+| Home with picture in picture on (Android phones and tablets, from full-screen playback only; never a TV), or with the iPad's window open (from its button) | Plays on in the window, on the same player and stream |
 | The picture-in-picture window closed | Stops as above |
 
 In multiview the policy pauses and resumes the heard tile (the one the

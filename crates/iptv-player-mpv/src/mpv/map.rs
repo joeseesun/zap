@@ -179,6 +179,19 @@ pub fn text_choice(value: Option<&str>) -> String {
     }
 }
 
+/// The id of the video track mpv's `track-list` (JSON) has selected, if
+/// any (cover art aside).
+pub fn selected_video(track_list: &str) -> Option<i64> {
+    let list: Vec<serde_json::Value> = serde_json::from_str(track_list).ok()?;
+    list.iter()
+        .find(|t| {
+            t["type"].as_str() == Some("video")
+                && t["selected"].as_bool() == Some(true)
+                && t["albumart"].as_bool() != Some(true)
+        })
+        .and_then(|t| t["id"].as_i64())
+}
+
 /// The `tracks` event for mpv's `track-list` (JSON): its video, audio and
 /// subtitle tracks (no cover art), and what plays; `video_auto`: the
 /// viewer left the video to mpv. `None` when the JSON is not a list.
@@ -625,6 +638,12 @@ mod tests {
             {"id":2,"type":"audio","selected":true,"lang":"fre","title":"Version française","audio-channels":6,"codec":"ac3"},
             {"id":1,"type":"sub","selected":false,"lang":"ger","codec":"webvtt"}
         ]"#;
+        assert_eq!(selected_video(list), Some(2));
+        assert_eq!(
+            selected_video(r#"[{"id":1,"type":"audio","selected":true}]"#),
+            None
+        );
+        assert_eq!(selected_video("not json"), None);
         let auto = tracks(list, true).unwrap();
         let t = crate::parse_tracks(&auto);
         assert_eq!(t.video.len(), 2, "cover art is no rendition");

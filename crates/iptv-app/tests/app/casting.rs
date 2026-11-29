@@ -1073,6 +1073,9 @@ fn start_with_airplay_beside_cast(
     fixture
 }
 
+/// The width of `personalization`'s window.
+const WINDOW_WIDTH: f32 = 1920.0;
+
 /// The play bar's own AirPlay control, beside Cast to TV.
 fn press_airplay(app: &mut Headless) {
     show_controls(app);
@@ -1132,6 +1135,10 @@ fn an_ipad_offers_airplay_as_its_only_destination_control() {
         env.os = nsh_core::platform::Os::Ios;
     }));
     browse_fixture::choose_fullscreen(app);
+    show_controls(app);
+    step(app.wait_for("id:play-bar-airplay"));
+    // AirPlay ends the trailing cluster (#478).
+    crate::ipad_windows::assert_clusters(app, WINDOW_WIDTH, "an iPad with AirPlay");
     press_airplay(app);
     assert!(!app.screen().matches("id:play-bar-cast").unwrap());
     step(
@@ -1168,6 +1175,8 @@ fn the_cast_chooser_beside_airplay_lists_only_network_receivers() {
             .0
     };
     assert!(x("id:play-bar-airplay") < x("id:play-bar-cast"));
+    // Both sit in the trailing cluster (#478).
+    crate::ipad_windows::assert_clusters(app, WINDOW_WIDTH, "a Mac with AirPlay");
     open_cast(app);
     step(app.wait_for(generated_tv_row(false)));
     let screen = app.screen();

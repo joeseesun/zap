@@ -116,6 +116,9 @@ H.264 decoder the player picks supports at once
 decoder, when Media3 decodes in software. The
 report can only lower the platform's surface budget, so a device that cannot
 run two hardware decoders at once loses multiview rather than gaining tiles.
+iOS has no such query, so the iPad reports a conservative count by its
+memory (`host/native/ios_device.rs`): one stream on a 2 GB iPad, which then
+has no multiview, two on larger ones.
 A lower decoder or form-factor budget collapses an open session to its heard
 tile, even when the smaller budget still offers a new multiview session.
 
@@ -160,8 +163,19 @@ also distinguishes a TV, which never has picture in picture on any build: its
 host reports it unsupported and refuses to enter, by request or on Home.
 
 PiP starts unknown until the player reports support; hosts without a native
-implementation (the iPad, browser TVs) acknowledge it as unavailable during
-setup. Where it is unavailable the control strip and the play bar leave the
+implementation (browser TVs) acknowledge it as unavailable during setup. The
+iPad's player reports it when AVKit says the device supports it
+(`AVPictureInPictureController.isPictureInPictureSupported`): the system's
+window opens from the play bar's or the control strip's button only, never on
+Home, since the window would need the video drawn inline in its own layer
+(`mpv/ios_pip.rs`). While it opens and is open, mpv draws with its software
+renderer into the window's sample buffers, a background app having no GPU; the
+same player and stream play on. Meanwhile the app shows "Picture in picture is
+already open" where the video was, so the video plays only in the window; the
+window's button brings it back full screen. The window's middle control pauses
+and plays: it is told a finite playback range ending just past now, under
+linear playback (no seeking), since an unbounded live range draws a stop-like
+control there. Where it is unavailable the control strip and the play bar leave the
 control out, rather than show it disabled, and the setting
 `player.pip_on_leave` is hidden. Its button and action
 handler use the same current decision. A denied or changed report takes effect
@@ -176,9 +190,9 @@ way through the play bar, the control strip and the info card's action card:
 | Host | Multiview |
 | --- | --- |
 | Android phone | Two tiles, in the play bar when it has room (otherwise under More), with the phone on its side (its window wider than tall). Left out upright, at the account's connection limit and on a reported metered network. No "Sound follows the selected tile" setting. |
-| Android tablet | Two tiles in an expanded window; left out in a medium or compact one (split screen). |
+| Android tablet | Two tiles full screen in either orientation: on its side (an expanded window) side by side, upright (a medium one) one above the other. Left out in split screen: a medium window on its side, a compact one upright. |
 | Android TV | Two tiles. At the account's connection limit it is shown disabled, and choosing it says why. |
-| iPad | Left out until measured on a device (iPad draws every mpv frame on the main thread), so never in Slide Over or a compact window. |
+| iPad | As an Android tablet: two tiles full screen on its side or upright (one above the other); left out in Split View, Slide Over or a compact window. Left out on a 2 GB iPad, by its decoder report (above). Each tile is its own `tv.player` drawing through its own OpenGL ES context on the main thread. Preview: two-tile decoding is still being measured on physical iPads (CPU, dropped frames, heat), so the decoder report's thresholds may change. |
 | Desktop | Four tiles. |
 | Tizen and other one-decoder hosts | Left out, never drawn disabled. |
 

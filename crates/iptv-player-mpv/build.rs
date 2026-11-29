@@ -74,9 +74,10 @@ const FRAMEWORKS: &[&str] = &[
 ];
 
 /// The system's, as MPVKit's package links them (and OpenGL ES for the
-/// view, MoltenVK's for its Vulkan).
+/// view, AVKit for picture in picture, MoltenVK's for its Vulkan).
 const SYSTEM_FRAMEWORKS: &[&str] = &[
     "AVFoundation",
+    "AVKit",
     "AudioToolbox",
     "CoreAudio",
     "CoreFoundation",

@@ -4,12 +4,13 @@
 //! Four separate decisions:
 //!
 //! - **Position** follows the function, the same on every device
-//!   ([`GROUPS`]): sound and picture at the leading edge, then browsing
-//!   (Guide just before the transport), the transport in the middle, the
-//!   playing program (Favorite just after it; on a TV's live bar, whose
-//!   transport is Play/pause alone, the two flank it), and the ways
-//!   to watch (multiview, a new window, picture in picture, AirPlay, Cast,
-//!   the window's full screen) at the trailing edge, with More last.
+//!   ([`GROUPS`]), in three clusters ([`Measures::place`]): at the leading
+//!   edge sound and picture, then browsing (Guide last); the transport
+//!   centered; at the trailing edge the playing program (Favorite first),
+//!   then the ways to watch (multiview, a new window, picture in picture,
+//!   AirPlay, Cast, the window's full screen), with More last. The room
+//!   to spare lies between the clusters. In focus order Guide and Favorite still
+//!   flank the transport (on a TV's live bar, Play/pause alone).
 //! - **Availability** follows the platform: the host passes only the
 //!   controls it offers now.
 //! - **Priority** follows the input ([`Input::priority`]): what a TV
@@ -33,7 +34,7 @@ pub const ADJUST: &[Control] = &[
     Control::Picture,
     Control::Tracks,
 ];
-/// Somewhere else to watch, beside the transport.
+/// Somewhere else to watch, ending the leading cluster.
 pub const BROWSE: &[Control] = &[Control::Channels, Control::Guide];
 /// Playback, in the middle.
 pub const TRANSPORT: &[Control] = &[
@@ -43,7 +44,7 @@ pub const TRANSPORT: &[Control] = &[
     Control::Forward,
     Control::NextChannel,
 ];
-/// The playing program, beside the transport.
+/// The playing program, opening the trailing cluster.
 pub const PROGRAM: &[Control] = &[Control::Favorite, Control::Details, Control::Record];
 /// Ways to watch, at the trailing edge, then the overflow.
 pub const VIEW: &[Control] = &[
@@ -214,6 +215,51 @@ impl Measures {
             + self.side(PROGRAM, VIEW, row)
             + 2.0 * self.group_gap
     }
+
+    /// Where each control of `row` starts in `available` points, in the
+    /// bar's order: the leading cluster (sound and picture, then browsing)
+    /// packed against the leading edge, the trailing one (the program,
+    /// then the ways to watch) against the trailing edge, and the
+    /// transport centered between equal sides. A side too wide for half
+    /// the room keeps its own width and moves the transport toward the
+    /// other only as far as it needs. The app's bar lays out the same way.
+    pub fn place(&self, row: &[Control], available: f32) -> Vec<(Control, f32)> {
+        let (leading, trailing) = (
+            self.side(ADJUST, BROWSE, row),
+            self.side(PROGRAM, VIEW, row),
+        );
+        let transport = self.group(TRANSPORT, row);
+        let spare = available - transport - 2.0 * self.group_gap;
+        let half = spare / 2.0;
+        let leading_width = if leading > half {
+            leading
+        } else if trailing > half {
+            (spare - trailing).max(leading)
+        } else {
+            half
+        };
+        let transport_at = leading_width + self.group_gap;
+        let trailing_at = transport_at + transport + self.group_gap;
+        let trailing_end = trailing_at + (spare - leading_width).max(trailing);
+        let mut placed = Vec::with_capacity(row.len());
+        let mut run = |groups: &[&[Control]], mut x: f32| {
+            for group in groups {
+                let mut any = false;
+                for &c in group.iter().filter(|c| row.contains(c)) {
+                    placed.push((c, x));
+                    x += self.control(c) + self.button_gap;
+                    any = true;
+                }
+                if any {
+                    x += self.group_gap - self.button_gap;
+                }
+            }
+        };
+        run(&[ADJUST, BROWSE], 0.0);
+        run(&[TRANSPORT], transport_at);
+        run(&[PROGRAM, VIEW], trailing_end - trailing);
+        placed
+    }
 }
 
 /// The controls in the row, in the bar's order, and those under More, in
@@ -366,6 +412,137 @@ mod tests {
             }
             assert!(!list.contains(&More), "{input:?}: More is not ranked");
         }
+    }
+
+    /// The gap after `a` up to `b` in `placed`.
+    fn gap(m: Measures, placed: &[(Control, f32)], a: Control, b: Control) -> f32 {
+        let at = |c| placed.iter().find(|(x, _)| *x == c).expect("placed").1;
+        at(b) - (at(a) + m.control(a))
+    }
+
+    fn assert_clusters(m: Measures, offered: &[Control], input: Input, available: f32) {
+        let got = arrange(offered, input.priority(), m, available);
+        assert!(got.more.is_empty(), "{input:?}: {got:?}");
+        let placed = m.place(&got.row, available);
+        let order: Vec<_> = placed.iter().map(|(c, _)| *c).collect();
+        assert_eq!(order, got.row, "{input:?}: the bar's order");
+        // The leading cluster starts at the edge, the trailing one ends at
+        // the other, each packed: one group gap between its groups.
+        assert_eq!(placed[0].1, 0.0, "{input:?}");
+        let (last, at) = *placed.last().unwrap();
+        assert!((at + m.control(last) - available).abs() < 0.01, "{input:?}");
+        let has = |c| got.row.contains(&c);
+        let adjust = ADJUST.iter().rev().copied().find(|c| has(*c));
+        let browse = BROWSE.iter().copied().find(|c| has(*c));
+        if let (Some(a), Some(b)) = (adjust, browse) {
+            assert_eq!(
+                gap(m, &placed, a, b),
+                m.group_gap,
+                "{input:?}: {a:?}, {b:?}"
+            );
+        }
+        let program = PROGRAM.iter().rev().copied().find(|c| has(*c));
+        let view = VIEW.iter().copied().find(|c| has(*c));
+        if let (Some(a), Some(b)) = (program, view) {
+            assert_eq!(
+                gap(m, &placed, a, b),
+                m.group_gap,
+                "{input:?}: {a:?}, {b:?}"
+            );
+        }
+        // The transport is centered, the room to spare around it.
+        let first = TRANSPORT.iter().copied().find(|c| has(*c)).unwrap();
+        let start = placed.iter().find(|(c, _)| *c == first).unwrap().1;
+        let middle = start + m.group(TRANSPORT, &got.row) / 2.0;
+        assert!(
+            (middle - available / 2.0).abs() < 0.01,
+            "{input:?}: {middle}"
+        );
+        if let Some(b) = BROWSE.iter().rev().copied().find(|c| has(*c)) {
+            assert!(gap(m, &placed, b, first) > m.group_gap, "{input:?}");
+        }
+    }
+
+    #[test]
+    fn every_device_aligns_three_clusters_around_a_centered_transport() {
+        // A TV's live bar (1080p, 960 points).
+        let tv = [
+            Mute, Picture, Tracks, Channels, Guide, PlayPause, Favorite, Details, Record,
+            Multiview, Pip,
+        ];
+        assert_clusters(TV, &tv, Input::Dpad, 892.0);
+        // An Android tablet on its side, and an iPad, whose way to cast
+        // is AirPlay.
+        let tablet = [
+            Mute,
+            Picture,
+            Tracks,
+            Channels,
+            Guide,
+            PreviousChannel,
+            PlayPause,
+            NextChannel,
+            Favorite,
+            Details,
+            Record,
+            Multiview,
+            Pip,
+            Cast,
+        ];
+        assert_clusters(TOUCH, &tablet, Input::Touch, 1134.0);
+        let ipad = tablet.map(|c| if c == Cast { AirPlay } else { c });
+        assert_clusters(TOUCH, &ipad, Input::Touch, 1134.0);
+        // A phone on its side, catch-up's whole transport.
+        let phone = [
+            Mute, Picture, Channels, Guide, Rewind, PlayPause, Forward, Favorite, Details,
+            Multiview, Pip,
+        ];
+        assert_clusters(TOUCH, &phone, Input::Touch, 748.0);
+        // A wide macOS window, with AirPlay beside Cast.
+        let desktop = [
+            Mute,
+            Volume,
+            Listen,
+            Picture,
+            Tracks,
+            Channels,
+            Guide,
+            PreviousChannel,
+            Rewind,
+            PlayPause,
+            Forward,
+            NextChannel,
+            Favorite,
+            Details,
+            Record,
+            Multiview,
+            NewWindow,
+            Pip,
+            AirPlay,
+            Cast,
+            Fullscreen,
+        ];
+        assert_clusters(DESKTOP, &desktop, Input::Pointer, 1212.0);
+    }
+
+    #[test]
+    fn a_side_too_wide_for_half_the_bar_packs_and_moves_the_transport() {
+        let offered = [
+            Mute, Volume, Picture, Tracks, Channels, Guide, PlayPause, Pip,
+        ];
+        let m = DESKTOP;
+        let exact = m.row(&offered);
+        let got = arrange(&offered, Input::Pointer.priority(), m, exact + 20.0);
+        assert!(got.more.is_empty());
+        let placed = m.place(&got.row, exact + 20.0);
+        // The heavy leading side keeps its width; the spare room goes to
+        // the trailing side, Picture in picture still at the edge.
+        assert_eq!(gap(m, &placed, Guide, PlayPause), m.group_gap);
+        assert_eq!(gap(m, &placed, PlayPause, Pip), m.group_gap + 20.0);
+        // With no room to spare the clusters close up.
+        let placed = m.place(&got.row, exact);
+        assert_eq!(gap(m, &placed, Guide, PlayPause), m.group_gap);
+        assert_eq!(gap(m, &placed, PlayPause, Pip), m.group_gap);
     }
 
     #[test]
@@ -615,6 +792,97 @@ mod tests {
         let room = TOUCH.row(&[PlayPause, AirPlay, More]);
         let got = arrange(&offered, &ranked, TOUCH, room);
         assert_eq!(got.row, vec![PlayPause, AirPlay, More]);
+    }
+
+    #[test]
+    fn an_upright_tablet_keeps_multiview_and_pip_in_the_row() {
+        // A tablet's bar: 48-point buttons, 24-point margins and 10-point
+        // padding at each side (`play_bar.rs`).
+        const TABLET: Measures = Measures {
+            button: 48.0,
+            ..TOUCH
+        };
+        let room = |width: f32| width - 2.0 * (24.0 + 10.0);
+        // Everything a touch tablet can offer at once: an Android
+        // tablet's Record and Cast, an iPad's AirPlay and Cast, and
+        // catch-up's whole transport.
+        let android = [
+            Mute,
+            Listen,
+            Picture,
+            Tracks,
+            Channels,
+            Guide,
+            PreviousChannel,
+            Rewind,
+            PlayPause,
+            Forward,
+            NextChannel,
+            Favorite,
+            Details,
+            Record,
+            Multiview,
+            Pip,
+            Cast,
+        ];
+        let ipad = [
+            Mute,
+            Listen,
+            Picture,
+            Tracks,
+            Channels,
+            Guide,
+            PreviousChannel,
+            Rewind,
+            PlayPause,
+            Forward,
+            NextChannel,
+            Favorite,
+            Details,
+            Multiview,
+            Pip,
+            AirPlay,
+            Cast,
+        ];
+        // An iPad mini, an iPad (10th generation) and an iPad Air or Pro
+        // upright; an Android tablet upright (800 dp).
+        for (offered, width, record_secondary) in [
+            (&ipad[..], 744.0, false),
+            (&ipad[..], 820.0, false),
+            (&ipad[..], 834.0, false),
+            (&android[..], 800.0, true),
+        ] {
+            let ranked = ranking(Input::Touch, record_secondary, false);
+            let got = arrange(offered, &ranked, TABLET, room(width));
+            for kept in [Multiview, Pip, PlayPause, Guide, Favorite] {
+                assert!(got.row.contains(&kept), "{width}: {kept:?} in {got:?}");
+            }
+            assert!(TABLET.row(&got.row) <= room(width), "{width}: {got:?}");
+        }
+        // The live bar most tablets show (no catch-up transport, no
+        // second sound) holds every control on an iPad upright, More left
+        // out; an iPad mini's moves the display controls under it.
+        let live = [
+            Mute,
+            Picture,
+            Tracks,
+            Channels,
+            Guide,
+            PreviousChannel,
+            PlayPause,
+            NextChannel,
+            Favorite,
+            Details,
+            Multiview,
+            Pip,
+            AirPlay,
+            Cast,
+        ];
+        let got = arrange(&live, Input::Touch.priority(), TABLET, room(820.0));
+        assert!(got.more.is_empty(), "{got:?}");
+        let got = arrange(&live, Input::Touch.priority(), TABLET, room(744.0));
+        assert_eq!(got.more, vec![Picture, Tracks]);
+        assert!(got.row.contains(&Multiview) && got.row.contains(&Pip));
     }
 
     #[test]

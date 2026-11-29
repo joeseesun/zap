@@ -245,6 +245,7 @@ fn phone_play_bar_keeps_transport_centered_on_its_side_where_it_can() {
             );
             let pause = bounds(app, "play-bar-play-pause").expect("play/pause");
             let offset = pause[0] + pause[2] / 2.0 - size.0 / 2.0;
+            crate::ipad_windows::assert_clusters(app, size.0, &what);
             // From the small phone up both sides fit in half the row.
             assert!(
                 size.0 < SIDEWAYS[0].0 || offset.abs() <= 0.5,
@@ -340,6 +341,7 @@ fn phone_play_bar_keeps_transport_centered_on_its_side_where_it_can() {
     let next_ch = bounds(app, "play-bar-next-channel").expect("Ch+ remains direct");
     let favorite = bounds(app, "play-bar-favorite").expect("Favorite remains direct");
     let more = bounds(app, "play-bar-more").expect("overflow remains direct");
+    crate::ipad_windows::assert_clusters(app, 370.0, "a narrow landscape player");
     assert!(
         guide[0] + guide[2] <= prev_ch[0]
             && next_ch[0] + next_ch[2] <= favorite[0]

@@ -325,7 +325,12 @@ pub fn key(ui: Ui, action: Action) {
         Action::Stop => return crate::playback::player_keys::stop_playback(ui),
         _ => return,
     };
-    apply(ui, |m, failed| m.key(key, failed));
+    let area = untracked(crate::kit::viewport::size);
+    let aspect = area.width.0 / area.height.0.max(1.0);
+    apply(ui, |m, failed| {
+        m.set_aspect(aspect);
+        m.key(key, failed)
+    });
 }
 
 /// Back (`lib.rs`): closes a dialog, else leaves to the active tile.
