@@ -261,20 +261,17 @@ pub fn on_state(ui: Ui, supported: bool, tv: bool, active: bool) {
     ui.playback.pip.set(next);
     match change {
         Change::Entered => entered(ui),
-        Change::Left => left(ui),
+        // Beside the app (the iPad), unless its button brought the viewer
+        // back to the full-screen player (or they went there), the
+        // window's ✕ stops playback where the viewer is, as elsewhere.
+        Change::Left => {
+            log::info!("iptv pip: left");
+            if next.beside && ui.chrome.mode.get_untracked() != ViewMode::Fullscreen {
+                log::info!("iptv pip: closed beside the app; playback stops");
+                crate::playback::player_keys::stop_playback(ui);
+            }
+        }
         Change::None => log::info!("iptv pip: supported {supported}, tv {tv}"),
-    }
-}
-
-/// The window closed. Beside the app (the iPad), unless its button brought
-/// the viewer back to the full-screen player (or they went there), its ✕
-/// stops playback where the viewer is, as everywhere else.
-fn left(ui: Ui) {
-    log::info!("iptv pip: left");
-    let beside = ui.playback.pip.with_untracked(|p| p.beside);
-    if beside && ui.chrome.mode.get_untracked() != ViewMode::Fullscreen {
-        log::info!("iptv pip: closed beside the app; playback stops");
-        crate::playback::player_keys::stop_playback(ui);
     }
 }
 
@@ -302,7 +299,7 @@ fn entered(ui: Ui) {
     if ui.playback.pip.with_untracked(|p| p.beside)
         && ui.chrome.mode.get_untracked() == ViewMode::Fullscreen
     {
-        crate::shell::back::go_back(ui);
+        crate::wiring::navigation::go_back(ui);
     }
 }
 
