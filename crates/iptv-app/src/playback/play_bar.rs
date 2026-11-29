@@ -498,9 +498,6 @@ fn bar_now(ui: Ui) -> impl IntoElement {
 /// An icon button shared by touch, pointer and D-pad. Admission and actions
 /// are resolved from the same stable identity on every input path.
 fn button(ui: Ui, control: Control, size: f32) -> View {
-    if control == Control::Cast && crate::screens::airplay::direct() {
-        return crate::screens::airplay::button(ui, size, control_id(control));
-    }
     // Apple's own button lies over Patina's AirPlay icon and takes its
     // clicks and its screen reader focus (`screens::airplay::overlay`).
     let apple_picker = control == Control::AirPlay
@@ -548,7 +545,7 @@ fn button(ui: Ui, control: Control, size: f32) -> View {
         .border_color(move || {
             tint(
                 ui.app.theme.with(|t| t.accent.light),
-                if focused(ui, control) || destination_open(ui, control) {
+                if focused(ui, control) || destination_open(ui.screens, ui.cast, control) {
                     255
                 } else {
                     0
@@ -588,7 +585,7 @@ fn button(ui: Ui, control: Control, size: f32) -> View {
                             && crate::screens::recordings_view::recording_active(ui)
                         {
                             crate::theme::RECORDING
-                        } else if destination_active(ui, control) {
+                        } else if destination_active(ui.cast, control) {
                             ui.app.theme.with(|t| t.accent.light)
                         } else {
                             WHITE
@@ -604,32 +601,36 @@ fn button(ui: Ui, control: Control, size: f32) -> View {
     if control == Control::PlayPause {
         button.bg(tint(WHITE, RESTING_ALPHA * 2))
     } else if apple_picker {
-        button.child(crate::screens::airplay::overlay(ui, size))
+        button.child(crate::screens::airplay::overlay(ui.cast, size))
     } else {
         button
     }
 }
 
-/// Cast's chooser or Apple's AirPlay menu is open from this button: it
-/// keeps the focused look meanwhile.
-fn destination_open(ui: Ui, control: Control) -> bool {
+/// Beside each other (macOS), Cast's chooser or Apple's AirPlay menu open
+/// from its button keeps that button's focused look meanwhile.
+fn destination_open(
+    screens: crate::ScreensUi,
+    cast: crate::screens::casting::CastUi,
+    control: Control,
+) -> bool {
     match control {
-        Control::Cast => ui.screens.chooser.with(|c| {
+        Control::Cast if crate::screens::airplay::beside_cast() => screens.chooser.with(|c| {
             c.as_ref()
                 .is_some_and(|c| c.kind == crate::wiring::navigation::ChooserKind::Cast)
         }),
-        Control::AirPlay => ui.cast.picker_open.get(),
+        Control::AirPlay => cast.picker_open.get(),
         _ => false,
     }
 }
 
 /// Its destination plays the channel: the icon takes the accent color.
-fn destination_active(ui: Ui, control: Control) -> bool {
+fn destination_active(cast: crate::screens::casting::CastUi, control: Control) -> bool {
     match control {
-        Control::AirPlay => crate::screens::airplay::in_use(ui),
+        Control::AirPlay => crate::screens::airplay::in_use(cast),
         // Beside AirPlay, Cast is active for its network receivers only.
         Control::Cast if crate::screens::airplay::beside_cast() => {
-            ui.cast.remote.get() && !crate::screens::airplay::in_use(ui)
+            cast.remote.get() && !crate::screens::airplay::in_use(cast)
         }
         _ => false,
     }
@@ -732,7 +733,11 @@ fn enabled(ui: Ui, control: Control) -> bool {
         Control::Multiview => {
             !ui.cast.remote.get() && crate::playback::multiview::availability(ui).available()
         }
-        Control::Cast => crate::screens::casting::available(ui),
+        // Network receivers only: AirPlay through Apple's menu has its own control.
+        Control::Cast => {
+            crate::screens::casting::available(ui)
+                && crate::wiring::runtime_owner::runtime().network_cast_available()
+        }
         Control::AirPlay => crate::screens::airplay::offered(ui),
         Control::Pip => !ui.cast.remote.get() && crate::playback::pip::can_enter(ui),
         // A desktop's own screen only: never a TV, tablet or phone layout.

@@ -548,6 +548,49 @@ mod tests {
     }
 
     #[test]
+    fn an_ipad_keeps_airplay_as_its_destination_control() {
+        // An iPad offers AirPlay without Cast; it ranks with Cast's place.
+        let offered = [
+            Mute,
+            Channels,
+            Guide,
+            PreviousChannel,
+            PlayPause,
+            NextChannel,
+            Favorite,
+            Details,
+            Multiview,
+            Pip,
+            AirPlay,
+        ];
+        let wide = arrange(&offered, Input::Touch.priority(), TOUCH, 1100.0);
+        assert_eq!(wide.row, offered.to_vec());
+        assert_eq!(wide.row.last(), Some(&AirPlay));
+        // A Slide Over window: AirPlay stays ahead of Pip and Multiview.
+        let room = TOUCH.row(&[
+            Guide,
+            PreviousChannel,
+            PlayPause,
+            NextChannel,
+            Favorite,
+            AirPlay,
+            More,
+        ]);
+        let narrow = arrange(&offered, Input::Touch.priority(), TOUCH, room);
+        assert!(narrow.row.contains(&AirPlay), "{narrow:?}");
+        assert!(narrow.more.contains(&Pip), "{narrow:?}");
+        // Narrower still, it is left out rather than listed under More.
+        let tight = arrange(&offered, Input::Touch.priority(), TOUCH, 4.0 * 44.0 + 20.0);
+        assert!(!tight.row.contains(&AirPlay) && !tight.more.contains(&AirPlay));
+        // While AirPlay plays it stays beside Play/pause.
+        let ranked = ranking(Input::Touch, false, true);
+        assert_eq!(&ranked[..3], &[PlayPause, Cast, AirPlay]);
+        let room = TOUCH.row(&[PlayPause, AirPlay, More]);
+        let got = arrange(&offered, &ranked, TOUCH, room);
+        assert_eq!(got.row, vec![PlayPause, AirPlay, More]);
+    }
+
+    #[test]
     fn more_lists_in_the_bars_order() {
         let offered = row_controls();
         let got = arrange(&offered, Input::Touch.priority(), TOUCH, 300.0);

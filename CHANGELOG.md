@@ -32,6 +32,8 @@ is below 1.0, a minor release may change behavior.
   only when AirPlay displays are around or while AirPlay plays. **Cast to
   TV** now lists only this Mac and your Chromecast receivers, with no second
   device button inside the list.
+- On iPad the play bar's cast button is now the **AirPlay** button, drawn
+  like the other play bar buttons, and lights up while AirPlay plays.
 - On Android TV, **Press Back twice to leave** is now on by default so a single
   Back press on the main menu does not leave Patina by accident. You can turn it
   off in **Settings → General**.

@@ -37,7 +37,6 @@ unsafe extern "C" {
     fn patina_airplay_owner(view: *const c_void, owner: u64);
     fn patina_cast_button_create() -> *mut c_void;
     fn patina_cast_button_owner(view: *const c_void, owner: u64);
-    fn patina_cast_button_accent(view: *const c_void, rgb: u32);
     fn patina_cast_button_hide_glyph(view: *const c_void);
 }
 
@@ -315,15 +314,6 @@ impl NativeComponent for RouteButton {
                     // SAFETY: the native setter changes only this retained view's colors.
                     unsafe { patina_cast_button_hide_glyph(Retained::as_ptr(&self.view).cast()) };
                 }
-            }
-            "accent" => {
-                // SAFETY: the native setter reads only this view and the supplied RGB value.
-                unsafe {
-                    patina_cast_button_accent(
-                        Retained::as_ptr(&self.view).cast(),
-                        u32::try_from(number).unwrap_or(0),
-                    )
-                };
             }
             _ => {}
         }

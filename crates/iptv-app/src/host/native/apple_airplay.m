@@ -624,9 +624,10 @@ void *patina_cast_button_create(void) {
 void patina_cast_button_owner(const void *view, uint64_t owner) {
     [(__bridge PatinaCastButton *)view setOwnerID:owner];
 }
-// Over Patina's own AirPlay icon (macOS): clear Apple's glyph in every state
-// and drop its bezel. The view stays visible and opaque to hit testing, so
-// a click on the icon reaches Apple's button and opens Apple's menu.
+// Over Patina's own AirPlay icon: clear Apple's glyph in every state (and,
+// on macOS, drop its bezel). The view is neither hidden nor transparent, so
+// AppKit's and UIKit's hit tests still reach it: a click or a tap on the
+// icon lands on Apple's button and opens Apple's menu.
 void patina_cast_button_hide_glyph(const void *view) {
 #if TARGET_OS_OSX
     PatinaCastButton *button = (__bridge PatinaCastButton *)view;
@@ -639,19 +640,9 @@ void patina_cast_button_hide_glyph(const void *view) {
                                  forState:(AVRoutePickerViewButtonState)state.integerValue];
     }
 #else
-    (void)view;
-#endif
-}
-void patina_cast_button_accent(const void *view, uint32_t rgb) {
-#if TARGET_OS_OSX
     PatinaCastButton *button = (__bridge PatinaCastButton *)view;
-    NSColor *accent = [NSColor colorWithSRGBRed:((rgb >> 16) & 255) / 255.0
-        green:((rgb >> 8) & 255) / 255.0 blue:(rgb & 255) / 255.0 alpha:1.0];
-    [button setRoutePickerButtonColor:NSColor.whiteColor forState:AVRoutePickerViewButtonStateNormal];
-    [button setRoutePickerButtonColor:accent forState:AVRoutePickerViewButtonStateActive];
-#else
-    ((__bridge PatinaCastButton *)view).activeTintColor = [UIColor colorWithRed:((rgb >> 16) & 255) / 255.0
-        green:((rgb >> 8) & 255) / 255.0 blue:(rgb & 255) / 255.0 alpha:1.0];
+    button.tintColor = UIColor.clearColor;
+    button.activeTintColor = UIColor.clearColor;
 #endif
 }
 

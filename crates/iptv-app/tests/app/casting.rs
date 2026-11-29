@@ -209,11 +209,14 @@ impl Remote for FakeCast {
     }
 }
 
-fn ready_controls(app: &mut Headless) {
+fn show_controls(app: &mut Headless) {
     if !app.screen().matches("id:play-bar-back").unwrap() {
         step(app.press("id:video"));
     }
     step(app.wait_for("id:play-bar-back"));
+}
+fn ready_controls(app: &mut Headless) {
+    show_controls(app);
     step(
         app.wait_until("Cast button accepts input", Duration::from_secs(10), |s| {
             s.accessibility_state("id:play-bar-cast")
@@ -1067,7 +1070,7 @@ fn start_with_airplay_beside_cast(
 
 /// The play bar's own AirPlay control, beside Cast to TV.
 fn press_airplay(app: &mut Headless) {
-    ready_controls(app);
+    show_controls(app);
     step(
         app.wait_until("AirPlay accepts input", Duration::from_secs(10), |s| {
             s.accessibility_state("id:play-bar-airplay")
@@ -1095,6 +1098,46 @@ fn count(fake: &FakeCast, event: &str) -> usize {
         .iter()
         .filter(|seen| **seen == event)
         .count()
+}
+
+#[test]
+fn an_ipad_offers_airplay_as_its_only_destination_control() {
+    let Some(home) = isolated!() else { return };
+    let fake = FakeCast::default();
+    // iPadOS has no network sender: Apple's AirPlay is the only destination.
+    iptv_app::remove_test_network_cast_port();
+    iptv_app::install_test_native_cast_port(Arc::new(FakeNative {
+        cast: fake.clone(),
+        cancel: Arc::default(),
+        wait_for_approval: false,
+        prepare_gate: None,
+    }));
+    let mut settings = Settings::new();
+    settings
+        .set("guide.after_choosing", Value::choice("stay"))
+        .unwrap();
+    settings
+        .set("playlists.max_connections", Value::Int(1))
+        .unwrap();
+    let mut fixture = personalization::start(home, settings, false);
+    let app = &mut fixture.app;
+    step(app.set_environment("iPad", |env| {
+        env.idiom = nsh_core::platform::Idiom::Pad;
+        env.os = nsh_core::platform::Os::Ios;
+    }));
+    browse_fixture::choose_fullscreen(app);
+    press_airplay(app);
+    assert!(!app.screen().matches("id:play-bar-cast").unwrap());
+    step(
+        app.wait_until("AirPlay plays", Duration::from_secs(10), |_| {
+            count(&fake, "native admission") == 1
+        }),
+    );
+    assert!(!iptv_app::player_has_source(0));
+    // AirPlay keeps its control while it plays; Cast never appears.
+    show_controls(app);
+    step(app.wait_for("id:play-bar-airplay"));
+    assert!(!app.screen().matches("id:play-bar-cast").unwrap());
 }
 
 #[test]

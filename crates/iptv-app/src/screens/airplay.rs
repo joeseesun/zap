@@ -1,85 +1,63 @@
 //! Apple owns the named-device picker. Its transient controls share one
 //! persistent runtime player; the play bar remains the playback remote.
 //!
-//! With no network sender (iPad) the play bar's Cast button is Apple's
-//! button ([`direct`]). Beside a network sender (macOS) the bar has its own
-//! AirPlay control ([`beside_cast`]): Patina draws the icon, and Apple's
-//! button lies on top of it, its glyph cleared, so a click opens Apple's
-//! menu. Apple has no public call that opens that menu, so only a click on
-//! its button can.
+//! On macOS and iPad the play bar has its own AirPlay control: Patina draws
+//! the icon, and Apple's button lies on top of it, its glyph cleared, so a
+//! click or a tap opens Apple's menu. Apple has no public call that opens
+//! that menu, so only a press on its button can. Beside a network sender
+//! (macOS) the Cast control lists the network receivers; without one
+//! (iPad) AirPlay is the only destination control.
 use crate::{Ui, wiring::runtime_owner::runtime};
 use iptv_core::cast::Target;
 use nsh_core::prelude::*;
 use serde_json::json;
 
-pub(crate) fn direct() -> bool {
-    runtime().native_cast_view().is_some() && !runtime().network_cast_available()
-}
-
-/// AirPlay has its own play-bar control beside Cast's network receivers.
+/// AirPlay's control sits beside Cast's network receivers (macOS).
 pub(crate) fn beside_cast() -> bool {
     runtime().native_cast_available() && runtime().network_cast_available()
 }
 
 /// AirPlay owns the current remote playback.
-pub(crate) fn in_use(ui: Ui) -> bool {
-    ui.cast.remote.get()
+pub(crate) fn in_use(cast: crate::screens::casting::CastUi) -> bool {
+    cast.remote.get()
         && runtime()
             .cast_target()
             .is_some_and(|(target, _)| target == Target::AirPlay)
 }
 
-/// The AirPlay control shows while Apple reports AirPlay destinations, its
-/// menu is open or AirPlay plays. A port without Apple's view (the
-/// headless fixtures) has no detector and always offers it.
+/// The AirPlay control. Beside Cast (macOS) it shows while Apple reports
+/// AirPlay destinations, its menu is open or AirPlay plays; alone (iPad) it
+/// always shows, as the iPad's only destination control. A port without
+/// Apple's view (the headless fixtures) has no detector and always offers it.
 pub(crate) fn offered(ui: Ui) -> bool {
-    beside_cast()
+    runtime().native_cast_available()
         && crate::screens::casting::available(ui)
-        && (runtime().native_cast_view().is_none()
+        && (!runtime().network_cast_available()
+            || runtime().native_cast_view().is_none()
             || ui.cast.airplay_routes.get()
             || ui.cast.picker_open.get()
-            || in_use(ui))
+            || in_use(ui.cast))
 }
 
 /// Apple's button over Patina's AirPlay icon: invisible, but it takes the
-/// click (its glyph is cleared; it is neither hidden nor transparent, which
-/// would stop AppKit's hit test from reaching it).
-pub(crate) fn overlay(ui: Ui, size: f32) -> View {
+/// click or tap (its glyph is cleared; it is neither hidden nor transparent, which
+/// would stop AppKit's and UIKit's hit tests from reaching it).
+pub(crate) fn overlay(cast: crate::screens::casting::CastUi, size: f32) -> View {
     view().absolute().inset_0().child(
         native("tv.cast-picker")
             .test_id("play-bar-airplay-picker")
             .w(px(size))
             .h(px(size))
             .accessibility_state(move || AccessibilityState {
-                busy: ui.cast.busy.get(),
+                busy: cast.busy.get(),
                 has_popup: true,
-                expanded: Some(ui.cast.picker_open.get()),
-                selected: in_use(ui),
+                expanded: Some(cast.picker_open.get()),
+                selected: in_use(cast),
                 ..Default::default()
             })
             .label(move || crate::kit::i18n::tr("AirPlay"))
             .prop("owner", move || json!(runtime().native_cast_view()))
             .prop("glyph", move || json!("hidden")),
-    )
-}
-
-pub(crate) fn button(ui: Ui, size: f32, id: &'static str) -> View {
-    view().w(px(size)).h(px(size)).child(
-        native("tv.cast-picker")
-            .test_id(id)
-            .accessibility_state(move || AccessibilityState {
-                busy: ui.cast.busy.get(),
-                has_popup: true,
-                expanded: Some(ui.cast.picker_open.get()),
-                ..Default::default()
-            })
-            .w(px(size))
-            .h(px(size))
-            .label(move || crate::kit::i18n::tr("Cast to TV"))
-            .prop("owner", move || json!(runtime().native_cast_view()))
-            .prop("accent", move || {
-                json!(ui.app.theme.with(|t| t.accent.light))
-            }),
     )
 }
 
