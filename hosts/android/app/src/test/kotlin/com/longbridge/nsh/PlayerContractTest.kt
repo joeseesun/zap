@@ -291,6 +291,7 @@ class PlayerContractTest {
                 PlayerEvent.PipAction(PipButton.PAUSE),
                 PlayerEvent.PipAction(PipButton.NEXT),
                 PlayerEvent.PipAction(PipButton.PREVIOUS),
+                PlayerEvent.PipAction(PipButton.RESTORE),
                 PlayerEvent.Audio(AudioChange.FOCUS_LOSS),
                 PlayerEvent.Audio(AudioChange.FOCUS_LOSS_TRANSIENT),
                 PlayerEvent.Audio(AudioChange.FOCUS_GAIN),

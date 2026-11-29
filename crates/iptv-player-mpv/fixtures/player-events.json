@@ -43,6 +43,7 @@
   { "name": "pipAction", "data": { "action": "pause" } },
   { "name": "pipAction", "data": { "action": "next" } },
   { "name": "pipAction", "data": { "action": "previous" } },
+  { "name": "pipAction", "data": { "action": "restore" } },
   { "name": "audio", "data": { "change": "focusLoss" } },
   { "name": "audio", "data": { "change": "focusLossTransient" } },
   { "name": "audio", "data": { "change": "focusGain" } },
