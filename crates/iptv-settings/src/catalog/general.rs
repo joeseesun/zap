@@ -168,19 +168,16 @@ pub static PLAYLISTS: &[Setting] = &[
         key("Import movies and series from a playlist that offers them."),
     )
     .scope(Scope::Playlist),
-    // default: ours. Set per playlist among its actions on the playlists
-    // screen (#282): a playlist's own value overrides the allowance its
-    // provider reports, which applies otherwise. A global value stored by
-    // an earlier version is copied to each playlist at startup, then
-    // cleared.
+    // default: ours. One value in Settings (#482): a number caps every
+    // playlist; Automatic (0) takes each provider's reported allowance,
+    // else 2. Playlists' own values from #282 fold into it on load.
     playlists(
         "content",
         "playlists.max_connections",
-        int(1, 20, 1, IntUnit::Count, 1),
+        // 0 is Automatic: the allowance the provider reports, else 2 (#482).
+        int(0, 20, 1, IntUnit::Count, 0),
         key("Streams the provider allows at once; limits multiview and background recording."),
-    )
-    .scope(Scope::Playlist)
-    .advanced(),
+    ),
     // default: ours
     playlists(
         "content",

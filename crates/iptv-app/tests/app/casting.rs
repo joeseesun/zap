@@ -2371,3 +2371,43 @@ fn a_new_window_plays_after_airplay_returns() {
     let Some(home) = isolated!() else { return };
     a_new_window_plays_after_a_cast_returns(home, Via::AirPlay);
 }
+
+/// Streams at once left Automatic (#482): an M3U playlist, which reports no
+/// allowance, gets two, so a New window plays its own channel beside the
+/// main window's.
+#[test]
+fn a_new_window_plays_a_second_stream_at_the_default_streams_at_once() {
+    let Some(home) = isolated!() else { return };
+    let fake = FakeCast::default();
+    let mut app = start_with_apple_view_held(home, &fake, false, false, None, 0);
+    play_in_a_new_window(&mut app, "/Local B$/");
+    step(
+        app.wait_until("the new window plays", Duration::from_secs(10), |_| {
+            iptv_app::player_has_source(1)
+        }),
+    );
+    assert!(iptv_app::player_has_source(0));
+}
+
+/// The same default lets multiview add its second tile.
+#[test]
+fn multiview_adds_a_second_tile_at_the_default_streams_at_once() {
+    let Some(home) = isolated!() else { return };
+    let fake = FakeCast::default();
+    let mut app = start_with_apple_view_held(home, &fake, false, false, None, 0);
+    show_controls(&mut app);
+    step(app.press("id:app-ui >> label:Multiview"));
+    let row = "id:multiview-picker >> text:/Local B$/";
+    step(app.wait_for(row));
+    step(app.press(row));
+    step(
+        app.wait_until("two tiles play", Duration::from_secs(10), |_| {
+            (0..2).all(iptv_app::player_has_source)
+        }),
+    );
+    assert!(
+        !app.screen()
+            .matches("text:/No provider connection available/")
+            .unwrap()
+    );
+}

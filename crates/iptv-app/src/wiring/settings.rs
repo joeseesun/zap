@@ -11,10 +11,8 @@
 //!   reads. Only the UI thread writes.
 //!
 //! Values are global, except a playlist's own movie and series import
-//! (`playlists.include_vod`) and streams-at-once ceiling
-//! (`playlists.max_connections`), which its actions on the playlists
-//! screen set (`Runtime::set_playlist_setting`,
-//! `Runtime::set_connection_limit`). Other playlist-scoped settings read
+//! (`playlists.include_vod`), which its actions on the playlists screen
+//! set (`Runtime::set_playlist_setting`). Other playlist-scoped settings read
 //! their global value; a deleted playlist's own values go with it. The
 //! catalog's Sort keeps `vod.sort` itself.
 //!

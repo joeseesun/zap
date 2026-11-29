@@ -1168,11 +1168,7 @@ async fn refresh_accounts(
         {
             data.provider_limits.remove(&source.id.0);
         }
-        let limit = connection_limit(
-            &settings,
-            source.id.0,
-            data.provider_limits.get(&source.id.0).copied(),
-        );
+        let limit = connection_limit(&settings, data.provider_limits.get(&source.id.0).copied());
         data.scopes.insert(
             source.id.0,
             (incarnation.clone(), source.source.config.clone()),
@@ -1191,18 +1187,25 @@ async fn refresh_accounts(
     Ok(())
 }
 
-fn connection_limit(settings: &iptv_settings::Settings, source: i64, observed: Option<u32>) -> u32 {
-    const KEY: &str = "playlists.max_connections";
-    let target = iptv_settings::Target::playlist(source.to_string());
-    if settings.source(KEY, &target).ok().flatten().is_some()
-        && let Ok(iptv_settings::Value::Int(limit)) = settings.get_in(KEY, &target)
-    {
-        return limit.clamp(1, 20) as u32;
+/// The streams at once a playlist allows (#482): the number chosen in
+/// Settings, or with Automatic the allowance its provider reports, else
+/// [`DEFAULT_STREAMS`].
+pub(crate) fn connection_limit(settings: &iptv_settings::Settings, observed: Option<u32>) -> u32 {
+    let chosen = settings.int(
+        iptv_settings::keys::PLAYLISTS_MAX_CONNECTIONS,
+        &iptv_settings::Target::Global,
+    );
+    if chosen > 0 {
+        return chosen.clamp(1, 20) as u32;
     }
-    // The conservative schema default is for unknown providers. It must not
-    // override an allowance actually reported by an authenticated provider.
-    observed.filter(|limit| *limit > 0).unwrap_or(1)
+    observed
+        .filter(|limit| *limit > 0)
+        .unwrap_or(DEFAULT_STREAMS)
 }
+
+/// Automatic's streams at once for a provider that reports none (an M3U
+/// playlist, a portal): multiview's second tile, or a second window.
+pub(crate) const DEFAULT_STREAMS: u32 = 2;
 async fn transition(
     services: &Services,
     job: &Job,

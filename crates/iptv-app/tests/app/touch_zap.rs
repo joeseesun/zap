@@ -154,11 +154,7 @@ fn start_with(
         .unwrap();
     // The fresh database imports the generated playlist as source 1.
     settings
-        .set_in(
-            "playlists.max_connections",
-            &Target::playlist("1"),
-            Value::Int(2),
-        )
+        .set("playlists.max_connections", Value::Int(2))
         .unwrap();
     for (key, value) in extra {
         settings.set(key, value.clone()).unwrap();

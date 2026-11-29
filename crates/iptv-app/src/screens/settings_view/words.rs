@@ -472,6 +472,8 @@ fn zero(key: &str) -> Option<&'static str> {
         "history.add_after" | "history.recent_add_after" => tr("At once"),
         "recordings.reminder_lead" => tr("At the start"),
         "epg.keep_past" => tr("None"),
+        // The provider's reported allowance, else 2 (#482).
+        "playlists.max_connections" => tr("Automatic"),
         _ => return None,
     })
 }

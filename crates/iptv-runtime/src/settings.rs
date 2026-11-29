@@ -307,68 +307,6 @@ pub(crate) fn forget_import_switches(
     })
 }
 
-/// Before #282 one streams-at-once ceiling (a global
-/// `playlists.max_connections`) applied to every playlist. Each stored
-/// playlist in `stored` without its own value takes it, then the global
-/// value goes, so a playlist added later starts from its provider's
-/// allowance. Runs when the library opens, so a value from a restored
-/// backup (of any version, from any device) moves the same way. With no
-/// playlist stored the global value stays until one is.
-pub(crate) fn adopt_global_connection_limit(
-    owner: &std::rc::Rc<super::Runtime>,
-    stored: &[iptv_library::SourceId],
-) -> Result<(), SaveError> {
-    let key = iptv_settings::keys::PLAYLISTS_MAX_CONNECTIONS.as_str();
-    let settings = owner.settings();
-    let Some(global) = settings.stored(key, &Target::Global).cloned() else {
-        return Ok(());
-    };
-    if stored.is_empty() {
-        return Ok(());
-    }
-    apply(owner, key, |next| {
-        let mut changes = Vec::new();
-        for id in stored {
-            let at = Target::playlist(id.0.to_string());
-            if next.stored(key, &at).is_none() {
-                changes.extend(next.set_in(key, &at, global.clone())?);
-            }
-        }
-        changes.extend(next.clear_in(key, &Target::Global)?);
-        Ok(changes)
-    })
-}
-
-/// Stores `value` as `at`'s own value of `key`, even when it equals what
-/// `at` would inherit, or (`None`) removes it. For a value whose absence
-/// means something else (a playlist's streams at once: without one, the
-/// provider's allowance applies).
-pub(crate) fn set_own(
-    owner: &std::rc::Rc<super::Runtime>,
-    key: &'static str,
-    at: &Target,
-    value: Option<Value>,
-) -> Result<(), SaveError> {
-    check_setting_write(owner, key)?;
-    apply(owner, key, |next| {
-        let before = next.stored(key, at).cloned();
-        let mut changes = match value {
-            Some(value) => next.set_in(key, at, value)?,
-            None => next.clear_in(key, at)?,
-        };
-        // The resolved value can stay the same (Automatic to an explicit
-        // value equal to the default): what is stored changed, so the
-        // views that show it still hear of it.
-        if changes.is_empty() && next.stored(key, at) != before.as_ref() {
-            changes.push(iptv_settings::Change {
-                key,
-                target: at.clone(),
-            });
-        }
-        Ok(changes)
-    })
-}
-
 /// Replaces the settings with what `edit` makes of them, tells the views
 /// and saves in the background.
 fn apply(
@@ -395,6 +333,9 @@ fn apply_with_reply(
     let json = next.to_json_string();
     let next = Arc::new(next);
     publish(owner, &before, next.clone());
+    if key == iptv_settings::keys::PLAYLISTS_MAX_CONNECTIONS.as_str() {
+        owner.stream_limit_changed();
+    }
     if key.starts_with("parental.") {
         owner.parental_policy_changed();
     }

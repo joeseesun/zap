@@ -33,11 +33,12 @@
 //! channel plays on.
 //!
 //! Limits: the tiles the device and its window hold ([`tiles`]) and the
-//! streams the account allows at once (an Xtream account's
-//! `max_connections`, from its last import). Nothing else of the app opens
-//! streams (no recordings), so the whole allowance is multiview's: adding
-//! the stream that goes past it asks first. A window or a device that no
-//! longer offers multiview collapses the session (`lifecycle::collapse`).
+//! playlist's streams at once (Settings, #482: a number, or Automatic, the
+//! provider's reported allowance, else 2), counted as the runtime admits
+//! streams, recordings and a cast included. A stream past it is not
+//! added: the warning says so and points to the setting. A window or a
+//! device that no longer offers multiview collapses the session
+//! (`lifecycle::collapse`).
 
 mod lifecycle;
 mod pointer;
@@ -76,22 +77,23 @@ pub fn offer_on(ui: Ui, device: Device) -> MultiviewOffer {
     )
 }
 
-/// The streams the playing channel's account allows at once, when it
-/// says: the shown source's, or in All playlists the playing channel's
-/// own source's (`data::combined::connection_limit`).
+/// The streams at once the playing channel's playlist allows
+/// ([`streams_for`]).
 fn account_streams(ui: Ui) -> Option<u32> {
-    ui.app.account_streams.get().or_else(|| {
-        let channel = ui.playback.playing.get()?;
-        let schedule = crate::wiring::runtime_owner::schedule();
-        let all = schedule
-            .as_any()?
-            .downcast_ref::<iptv_guide::combined::CombinedSchedule>()?;
-        let (source, _) = all.channel_source(channel)?;
-        crate::wiring::data::combined::connection_limit(
-            &crate::wiring::runtime_owner::runtime(),
-            iptv_runtime::model::SourceId(source.id),
-        )
-    })
+    // Follows Settings' streams at once and the provider's report.
+    ui.app.settings.get();
+    ui.app.account_streams.get();
+    streams_for(ui.playback.playing.get()?)
+}
+
+/// The streams at once `channel`'s playlist allows now (#482): Settings'
+/// number, or with Automatic its provider's reported allowance, else 2;
+/// the count admission uses.
+fn streams_for(channel: usize) -> Option<u32> {
+    let owner = crate::wiring::runtime_owner::runtime();
+    let key = crate::wiring::runtime_owner::schedule().channel_key(channel)?;
+    let (source, _) = crate::wiring::data::combined::owner(&owner, &key)?;
+    Some(owner.streams_at_once(source))
 }
 
 /// The reason multiview is drawn disabled in `ui`'s window now (a TV at
@@ -268,7 +270,7 @@ pub fn open(ui: Ui) {
     crate::screens::channels_view::close(ui.playback);
     let limits = Limits {
         decoders: untracked(|| tiles(ui)),
-        connections: crate::wiring::runtime_owner::runtime().account_limit(),
+        connections: streams_for(channel),
     };
     log::info!(
         "iptv multiview: open (device {} streams, account {:?})",
@@ -312,15 +314,7 @@ pub fn key(ui: Ui, action: Action) {
         Action::Stop => return crate::playback::player_keys::stop_playback(ui),
         _ => return,
     };
-    apply(ui, |m, failed| {
-        if key == Key::Ok
-            && let Some(iptv_presentation::multiview::Dialog::Warning { focus, .. }) = m.dialog()
-            && !can_confirm_pick(m, *focus)
-        {
-            return m.key(Key::Back, failed);
-        }
-        m.key(key, failed)
-    });
+    apply(ui, |m, failed| m.key(key, failed));
 }
 
 /// Back (`lib.rs`): closes a dialog, else leaves to the active tile.
@@ -364,14 +358,6 @@ pub fn paused(ui: Ui, surface: usize) -> bool {
     })
 }
 
-fn can_confirm_pick(state: &State, index: usize) -> bool {
-    use iptv_presentation::multiview::{WARNING_CHOICES, WarningChoice};
-    WARNING_CHOICES.get(index) != Some(&WarningChoice::AddAnyway)
-        || state
-            .pending_pick_channel()
-            .is_none_or(|&channel| crate::playback::player::allow_guide_channel(channel))
-}
-
 /// Whether the picker can close after choosing this channel for multiview.
 pub fn picked(ui: Ui, channel: usize) -> bool {
     if !picking(ui.playback) || !crate::playback::player::allow_guide_channel(channel) {
@@ -379,33 +365,21 @@ pub fn picked(ui: Ui, channel: usize) -> bool {
     }
     log::info!("iptv multiview: picked {channel}");
     let schedule = crate::wiring::runtime_owner::schedule();
-    let all = schedule
-        .as_any()
-        .and_then(|s| s.downcast_ref::<iptv_guide::combined::CombinedSchedule>());
     apply(ui, |m, _| {
-        let exceeded = all.and_then(|all| {
-            let (source, _) = all.channel_source(channel)?;
-            let allowed = crate::wiring::data::combined::connection_limit(
-                &crate::wiring::runtime_owner::runtime(),
-                iptv_runtime::model::SourceId(source.id),
-            )?;
-            let replacing = match m.pick() {
-                Some(iptv_presentation::multiview::Pick::Replace(tile)) => Some(tile),
-                _ => None,
-            };
-            let count = m
-                .tiles()
-                .iter()
-                .enumerate()
-                .filter(|(at, t)| {
-                    Some(*at) != replacing
-                        && all
-                            .channel_source(t.channel)
-                            .is_some_and(|(s, _)| s.id == source.id)
-                })
-                .count();
-            (count as u32 >= allowed).then_some(allowed)
-        });
+        // Counted as the runtime admits the stream, everything else open
+        // (recordings, a cast) included: past it, the warning, nothing added.
+        let replacing = match m.pick() {
+            Some(iptv_presentation::multiview::Pick::Replace(tile)) => {
+                m.tiles().get(tile).map(|t| t.surface)
+            }
+            _ => None,
+        };
+        let owner = crate::wiring::runtime_owner::runtime();
+        let exceeded = schedule
+            .channel_key(channel)
+            .and_then(|key| crate::wiring::data::combined::owner(&owner, &key))
+            .filter(|(source, key)| !owner.live_viewing_fits(replacing, *source, key))
+            .map(|(source, _)| owner.streams_at_once(source));
         m.picked_with_warning(channel, exceeded)
     });
     true

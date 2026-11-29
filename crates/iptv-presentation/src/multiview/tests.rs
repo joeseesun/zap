@@ -429,31 +429,30 @@ fn the_connection_limit_warns_before_adding() {
     assert_eq!(mv.over_connections(), None);
     add(&mut mv, 11);
     assert_eq!(mv.over_connections(), Some(2));
-    // The third stream: a warning, Cancel focused.
+    // The third stream: the warning instead, its only choice OK (#482).
     assert_eq!(mv.add(), Outcome::Stay);
     assert_eq!(
         mv.dialog(),
         Some(&Dialog::Warning {
             allowed: 2,
-            focus: 1,
+            focus: 0,
             search: false,
         })
     );
-    assert_eq!(mv.key(Key::Ok, ok), Outcome::Stay, "Cancel");
+    mv.key(Key::Left, ok);
+    assert_eq!(mv.key(Key::Ok, ok), Outcome::Stay, "OK");
+    assert!(mv.dialog().is_none());
     assert_eq!(mv.tiles().len(), 2);
     assert!(mv.pick().is_none());
-    // Again from the menu's Add, and insist.
+    // Again from the menu's Add: the same, nothing picked.
     mv.key(Key::Ok, ok);
     assert_eq!(mv.choose(0), Outcome::Stay);
     assert!(matches!(mv.dialog(), Some(Dialog::Warning { .. })));
-    mv.key(Key::Left, ok);
-    assert_eq!(mv.key(Key::Ok, ok), Outcome::PickChannel);
-    mv.picked(12);
-    assert_eq!(mv.tiles().len(), 3);
-    // Insisting once is enough for this multiview.
-    assert_eq!(mv.add(), Outcome::PickChannel);
+    assert_eq!(mv.choose(0), Outcome::Stay);
+    assert_eq!(mv.tiles().len(), 2);
+    assert_eq!(mv.add(), Outcome::Stay, "it asks every time");
+    mv.key(Key::Back, ok);
     // Replacing opens no new stream: no warning.
-    mv.cancel_pick();
     let mut at_limit = Multiview::open(
         1u32,
         Limits {
@@ -501,7 +500,7 @@ fn search_and_add_picks_a_new_tile_from_search() {
     mv.cancel_pick();
     assert_eq!(mv.picked(12), Outcome::Stay);
     assert_eq!(mv.tiles().len(), 2);
-    // Past the account's limit it warns first, then opens the search.
+    // Past the account's limit it warns instead of opening the search.
     let mut limited = Multiview::open(
         1u32,
         Limits {
@@ -514,12 +513,12 @@ fn search_and_add_picks_a_new_tile_from_search() {
         limited.dialog(),
         Some(&Dialog::Warning {
             allowed: 1,
-            focus: 1,
+            focus: 0,
             search: true,
         })
     );
-    assert_eq!(limited.choose(0), Outcome::SearchChannel);
-    assert_eq!(limited.pick(), Some(Pick::Add));
+    assert_eq!(limited.choose(0), Outcome::Stay);
+    assert_eq!(limited.pick(), None);
     // At the device's cap: nothing to search for.
     let mut full = Multiview::open(1u32, BOX);
     add(&mut full, 2);
@@ -573,7 +572,7 @@ fn pause_holds_one_tile_only() {
 }
 
 #[test]
-fn source_specific_warning_waits_for_confirmation_and_cancels_safely() {
+fn a_source_past_its_streams_warns_and_adds_nothing() {
     let mut mv = Multiview::open(10, DESKTOP);
     mv.add();
     mv.picked_with_warning(20, Some(1));
@@ -582,26 +581,21 @@ fn source_specific_warning_waits_for_confirmation_and_cancels_safely() {
         mv.dialog(),
         Some(Dialog::Warning {
             allowed: 1,
-            focus: 1,
+            focus: 0,
             ..
         })
     ));
     assert_eq!(mv.pick(), None);
-    mv.choose(1); // Cancel
+    assert_eq!(mv.choose(0), Outcome::Stay, "OK");
     assert_eq!(surfaces(&mv), vec![(0, 10)]);
-    mv.add();
-    mv.picked_with_warning(20, Some(1));
-    mv.choose(0);
-    assert_eq!(surfaces(&mv), vec![(0, 10), (1, 20)]);
     mv.add();
     mv.picked_with_warning(30, Some(1));
     mv.key(Key::Back, ok);
     assert!(mv.dialog().is_none());
+    assert_eq!(surfaces(&mv), vec![(0, 10)]);
+    // Within the source's streams: added.
     mv.add();
-    mv.picked_with_warning(30, Some(1));
-    // A data replacement cancels any pending old row identity.
-    mv.retain(|_, _| true);
-    mv.choose(0);
+    mv.picked_with_warning(20, None);
     assert_eq!(surfaces(&mv), vec![(0, 10), (1, 20)]);
     // Selecting a tile already present never consumes another connection.
     mv.add();

@@ -1146,11 +1146,7 @@ async fn matching_owner_at_capacity(capture: bool) {
     let dir = tempfile::tempdir().unwrap();
     let mut settings = iptv_settings::Settings::new();
     settings
-        .set_in(
-            "playlists.max_connections",
-            &iptv_settings::Target::playlist("1"),
-            iptv_settings::Value::Int(2),
-        )
+        .set("playlists.max_connections", iptv_settings::Value::Int(2))
         .unwrap();
     std::fs::write(dir.path().join("settings.json"), settings.to_json_string()).unwrap();
     let owner = owner(dir.path());

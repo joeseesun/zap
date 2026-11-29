@@ -85,12 +85,7 @@ fn documented() -> Vec<(&'static str, ValueType, Scope, &'static str)> {
         // Playlists.
         ("playlists.include_live", boolean(true), PL, ""),
         ("playlists.include_vod", boolean(true), PL, ""),
-        (
-            "playlists.max_connections",
-            int(1, 20, 1, Count, 1),
-            PL,
-            "a",
-        ),
+        ("playlists.max_connections", int(0, 20, 1, Count, 0), GL, ""),
         (
             "playlists.sort",
             choice(&c::PLAYLIST_SORT, "manual"),

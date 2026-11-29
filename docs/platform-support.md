@@ -181,8 +181,11 @@ way through the play bar, the control strip and the info card's action card:
 | Tizen and other one-decoder hosts | Left out, never drawn disabled. |
 
 The account's connection limit is reached when it allows one stream, the one
-already playing full screen; elsewhere adding a stream past the limit asks
-first. A phone's network change applies at once, and an unknown network report
+already playing full screen; elsewhere a stream past the limit is not added:
+a warning says how many streams are allowed and points to **Streams at once**
+in Settings. The limit is that setting (**Automatic**: the provider's reported
+allowance, else two; or a number from 1 to 20), counted as playback admits
+streams, with recordings, player windows and a cast included. A phone's network change applies at once, and an unknown network report
 leaves the other limits in effect. When the window or the device stops offering multiview during a
 session (a tablet's window going to split screen, a phone turned upright), the
 session collapses to the tile being heard, which plays on full screen. When that
@@ -192,9 +195,10 @@ view moves. "Sound follows the selected tile" is hidden on phones and wherever
 multiview never exists; its stored value is kept, unused.
 
 Multiview checks the main player, available decoder surfaces and extra player
-windows at both presentation and action time. The provider's connection budget
-and parental authorization remain separate checks at native admission; a
-feature being available grants no permission to play content.
+windows at both presentation and action time. Parental authorization remains a
+separate check at native admission, and a refused stream shows that it is past
+**Streams at once** without retrying; a feature being available grants no
+permission to play content.
 
 ## Record now and the Recordings library
 

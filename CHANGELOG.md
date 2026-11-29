@@ -21,6 +21,12 @@ is below 1.0, a minor release may change behavior.
 
 ### Changed
 
+- **Streams at once** is now one setting in **Settings → Playlists**, for
+  every playlist, instead of an action of each playlist. **Automatic**, the
+  default, uses the allowance your provider reports, or two streams when it
+  reports none (before, one), so a second multiview screen or window plays
+  without changing anything. A value you set for a playlist carries over: the
+  largest becomes the setting.
 - **AirPlay casting** is now on by default on Linux and Windows, so AirPlay
   receivers appear in **Cast to TV** alongside Chromecast. You can turn it off
   in **Settings → General**. On Linux, your first AirPlay cast shows the
@@ -74,9 +80,12 @@ is below 1.0, a minor release may change behavior.
 - On iPad, the **AirPlay** button now stays in the play bar in the narrowest
   windows (Slide Over), instead of disappearing.
 - A new player window (**New window**, **Open in new window**) now tells you
-  at once when its channel would exceed the playlist's **Streams at once**,
-  instead of showing it reconnecting forever. A playlist that reports no
-  allowance counts one stream, as playback already did.
+  at once when its channel would exceed **Streams at once**, instead of
+  showing it reconnecting forever. A stream Patina itself holds back for the
+  limit (a multiview screen too) now says so and stops retrying.
+- At its streams limit, multiview no longer offers **Add it anyway**, which
+  then failed: it says how many streams are allowed and points to **Streams at
+  once** in Settings.
 - A cast that ends while a pause or play is on its way to the TV now asks
   **Casting ended.** with **Play here**, instead of leaving nothing playing.
 - A window from **Open in new window** now sizes its channel list, menus and
