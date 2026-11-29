@@ -1087,3 +1087,13 @@ fn an_older_backup_with_schedules_restores_and_keeps_this_devices_recordings() {
         iptv_settings::Value::Duration(600_000)
     );
 }
+
+#[test]
+fn a_restore_keeps_this_computers_firewall_notice() {
+    let previous = tempfile::tempdir().unwrap();
+    let root = tempfile::tempdir().unwrap();
+    let name = crate::cast::FIREWALL_NOTICE_FILE;
+    fs::write(previous.path().join(name), "").unwrap();
+    preserve_non_backup_entries(previous.path(), root.path()).unwrap();
+    assert!(root.path().join(name).exists());
+}

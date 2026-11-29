@@ -45,16 +45,16 @@ pub(crate) fn show_airplay_setup(cast: crate::screens::casting::CastUi, then: Op
     // An undetected subnet stays a visible placeholder, never a guess.
     let subnet = crate::host::local_ipv4_subnet();
     cast.pairing.replace(None);
-    cast.state.update(|state| {
-        state.open_firewall_help(FirewallHelp {
-            peer_ip: None,
-            tcp_port: Some(tcp_port),
-            udp_port: Some(udp_port),
-            subnet,
-            copy_selected: true,
-            then,
-        });
-    });
+    let mut help = FirewallHelp {
+        peer_ip: None,
+        tcp_port: Some(tcp_port),
+        udp_port: Some(udp_port),
+        subnet,
+        copy_selected: true,
+        then,
+    };
+    help.copy_selected = !firewall_commands(&help).is_empty();
+    cast.state.update(|state| state.open_firewall_help(help));
 }
 
 pub(crate) fn show_firewall_blocked(
@@ -166,23 +166,19 @@ fn copy_firewall_commands(cast: crate::screens::casting::CastUi) {
     }
 }
 
-/// Done with the firewall commands, as against dismissing them.
-fn finish_firewall_help(ui: Ui) {
-    let help = ui
-        .cast
+/// Done with the firewall commands, as against dismissing them. Returns the
+/// receiver still waiting to be cast to.
+fn finish_firewall_help(cast: crate::screens::casting::CastUi) -> Option<Receiver> {
+    let help = cast
         .state
         .with_untracked(|state| state.firewall_help().cloned());
-    close(ui.cast);
-    let Some(help) = help else {
-        return;
-    };
+    close(cast);
+    let help = help?;
     // Commands for a refused connection are not the setup notice.
     if help.peer_ip.is_none() {
         runtime().acknowledge_airplay_firewall();
     }
-    if let Some(receiver) = help.then {
-        crate::screens::casting::connect(ui, receiver);
-    }
+    help.then
 }
 
 pub(crate) fn is_open(cast: crate::screens::casting::CastUi) -> bool {
@@ -266,7 +262,11 @@ pub(crate) fn key(ui: Ui, action: iptv_nav::Action) {
                 .state
                 .update(|state| state.select_firewall_copy(action == Action::MoveLeft)),
             Action::Select if copy_selected => copy_firewall_commands(ui.cast),
-            Action::Select => finish_firewall_help(ui),
+            Action::Select => {
+                if let Some(receiver) = finish_firewall_help(ui.cast) {
+                    crate::screens::casting::select(ui, receiver);
+                }
+            }
             Action::Back | Action::ShowMenu => close(ui.cast),
             _ => {}
         }
@@ -321,6 +321,17 @@ fn firewall_card(ui: Ui, scale: Scale) -> View {
     };
     let help = move || ui.cast.state.with(|state| state.firewall_help().cloned());
     let continues = move || help().is_some_and(|h| h.then.is_some());
+    let finish = move || {
+        if let Some(receiver) = finish_firewall_help(ui.cast) {
+            crate::screens::casting::select(ui, receiver);
+        }
+    };
+    // A cast still waiting here has nothing to send once playback ends.
+    effect(move || {
+        if ui.playback.playing.get().is_none() && untracked(continues) {
+            untracked(|| close(ui.cast));
+        }
+    });
     view()
         .gap(move || scale.px(14.0))
         .child(ui_kit::title(scale, move || {
@@ -368,6 +379,15 @@ fn firewall_card(ui: Ui, scale: Scale) -> View {
                     wants_copy,
                     move || copy_firewall_commands(ui.cast),
                 ))
+                .child(when(continues, move || {
+                    ui_kit::button(
+                        ui,
+                        scale,
+                        tr("Cancel"),
+                        || false,
+                        move || close(ui.cast),
+                    )
+                }))
                 .child(
                     when(continues, move || {
                         ui_kit::button(
@@ -375,17 +395,11 @@ fn firewall_card(ui: Ui, scale: Scale) -> View {
                             scale,
                             tr("Continue"),
                             move || !wants_copy(),
-                            move || finish_firewall_help(ui),
+                            finish,
                         )
                     })
                     .otherwise(move || {
-                        ui_kit::button(
-                            ui,
-                            scale,
-                            tr("Done"),
-                            move || !wants_copy(),
-                            move || finish_firewall_help(ui),
-                        )
+                        ui_kit::button(ui, scale, tr("Done"), move || !wants_copy(), finish)
                     }),
                 ),
         )

@@ -28,7 +28,8 @@ handheld Android (Android TV does not register a cast sender). On Linux and
 Windows, **AirPlay casting** in **Settings → General** (on by default) shows
 AirPlay receivers alongside Chromecast; they carry an AirPlay label. On Linux,
 the first AirPlay cast shows the firewall commands before connecting: **Continue**
-starts the cast and is remembered on that computer, while Back cancels. Windows
+starts the cast and is remembered on that computer (as is **Done** on the same
+commands when you turn the setting on), while **Cancel** or Back drops the cast. Windows
 asks with its [own firewall prompt](interaction.md#windows-firewall). On macOS and iPad, AirPlay opens
 Apple's native video picker inside Patina; on iPad the play bar's Cast button opens the named-device
 picker directly. On desktop and handheld Android the destination sheet lists

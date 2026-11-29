@@ -329,6 +329,96 @@ fn pairing_cancel_keeps_local_playback_and_retry_preserves_leading_zeroes() {
 }
 
 #[test]
+fn a_first_airplay_cast_shows_the_firewall_commands_until_the_viewer_continues() {
+    fn here() {}
+    let Some(home) = crate::isolated::run_with_env(
+        std::any::type_name_of_val(&here),
+        &[("IPTV_TEST_AIRPLAY_FIREWALL", "1")],
+    ) else {
+        return;
+    };
+    let fake = FakeCast {
+        airplay: true,
+        ..Default::default()
+    };
+    let mut fixture = select_generated_tv(home, &fake);
+    let app = &mut fixture.app;
+    let title = "text:Allow AirPlay in this computer's firewall";
+    step(app.wait_for(title));
+    assert!(fake.events.lock().unwrap().is_empty());
+    assert!(iptv_app::player_has_source(0));
+
+    // Back and Cancel drop the cast and leave the notice for next time.
+    step(app.back());
+    step(app.wait_for_gone(title, Duration::from_secs(10)));
+    open_cast(app);
+    pick_generated_tv(app, true);
+    step(app.wait_for(title));
+    step(app.press("text:Cancel"));
+    step(app.wait_for_gone(title, Duration::from_secs(10)));
+    assert!(fake.events.lock().unwrap().is_empty());
+    assert!(iptv_app::player_has_source(0));
+
+    open_cast(app);
+    pick_generated_tv(app, true);
+    step(app.wait_for(title));
+    step(app.press("text:Continue"));
+    step(
+        app.wait_until("cast after continuing", Duration::from_secs(10), |_| {
+            fake.events.lock().unwrap().contains(&"allow") && !iptv_app::player_has_source(0)
+        }),
+    );
+
+    open_cast(app);
+    step(app.press("id:chooser-items >> text:This device"));
+    step(
+        app.wait_until("local playback resumes", Duration::from_secs(10), |_| {
+            iptv_app::player_has_source(0)
+        }),
+    );
+    open_cast(app);
+    pick_generated_tv(app, true);
+    step(app.wait_until(
+        "the next cast connects at once",
+        Duration::from_secs(10),
+        |_| !iptv_app::player_has_source(0),
+    ));
+    assert!(!app.screen().matches(title).unwrap());
+}
+
+#[test]
+fn stopping_playback_closes_a_firewall_notice_that_was_waiting_to_cast() {
+    fn here() {}
+    let Some(home) = crate::isolated::run_with_env(
+        std::any::type_name_of_val(&here),
+        &[("IPTV_TEST_AIRPLAY_FIREWALL", "1")],
+    ) else {
+        return;
+    };
+    let fake = FakeCast {
+        extra_airplay: true,
+        ..Default::default()
+    };
+    // A Chromecast cast is active when the AirPlay receiver is chosen.
+    let mut fixture = select_generated_tv(home, &fake);
+    let app = &mut fixture.app;
+    step(
+        app.wait_until("first cast started", Duration::from_secs(10), |_| {
+            fake.events.lock().unwrap().contains(&"allow") && !iptv_app::player_has_source(0)
+        }),
+    );
+    open_cast(app);
+    let row = "id:chooser-items >> text:Generated AirPlay · AirPlay";
+    step(app.wait_for(row));
+    step(app.press(row));
+    let title = "text:Allow AirPlay in this computer's firewall";
+    step(app.wait_for(title));
+    step(app.press_remote(nsh_tv::RemoteKey::Stop));
+    step(app.wait_for_gone(title, Duration::from_secs(10)));
+    assert!(!iptv_app::player_has_source(0));
+}
+
+#[test]
 fn a_changed_airplay_identity_requires_an_explicit_forget_and_new_selection() {
     let Some(home) = isolated!() else { return };
     let fake = FakeCast {

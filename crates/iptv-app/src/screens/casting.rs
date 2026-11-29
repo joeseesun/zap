@@ -176,9 +176,6 @@ pub(crate) fn select(ui: Ui, receiver: Receiver) {
         crate::screens::cast_pairing::show_airplay_setup(ui.cast, Some(receiver));
         return;
     }
-    connect(ui, receiver);
-}
-pub(crate) fn connect(ui: Ui, receiver: Receiver) {
     if let Some(channel) = ui.playback.playing.get_untracked() {
         start(ui, channel, Target::Network(receiver));
     }

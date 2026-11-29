@@ -1001,9 +1001,11 @@ sudo ufw allow from 192.0.2.10 to any port 49153 proto udp
 Windows Defender Firewall asks the first time Patina listens for a receiver.
 Select **Allow access** for the kind of network your TV is on, usually
 **Private networks**. If you dismissed the prompt, or casting reports that the
-TV did not request the stream, open **Windows Security → Firewall & network
-protection → Allow an app through firewall** and allow Patina (`Patina.exe`)
-on that network.
+TV did not request the stream or that AirPlay timing did not arrive, open
+**Windows Security → Firewall & network protection → Allow an app through
+firewall** and allow Patina on that network: `Patina.exe` when installed,
+`iptv-app.exe` for a build from source. The receiver connects to TCP port 49152
+and, for AirPlay, UDP port 49153 (or another free port if that one is busy).
 
 ### Other ports
 

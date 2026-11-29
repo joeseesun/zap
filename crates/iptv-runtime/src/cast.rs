@@ -14,7 +14,7 @@ use std::{
 
 /// Present once the viewer has continued past the firewall commands. It is this
 /// computer's state, so it stays out of settings and backups.
-const FIREWALL_NOTICE_FILE: &str = "airplay_firewall_notice";
+pub(crate) const FIREWALL_NOTICE_FILE: &str = "airplay_firewall_notice";
 
 mod pairing;
 pub(crate) mod port;
