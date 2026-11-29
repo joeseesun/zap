@@ -330,6 +330,10 @@ fn start(ui: Ui, channel: usize, receiver: Target) {
             ui.playback.paused.set(true);
             let prepared = owner.load_cast(ticket, prepared, grant).await?;
             check().await?;
+            // A multiview session (its grid waiting while one tile plays
+            // full screen) ends with the main player: its other tiles
+            // would stream on, and Back would bring the grid over the cast.
+            crate::playback::multiview::close(ui);
             crate::playback::player::stop_for_handoff(ui, &target);
             transferred = true;
             retired = true;

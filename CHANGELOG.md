@@ -68,6 +68,9 @@ is below 1.0, a minor release may change behavior.
 - On macOS, choosing this Mac in the AirPlay menu now plays the channel on
   the Mac again even when the Apple TV takes a few seconds to let go, instead
   of ending with **Casting ended.** and nothing playing.
+- Casting a multiview tile you are watching full screen now ends the
+  multiview session: its other screens stop streaming, and Back no longer
+  brings the grid back over the cast.
 - A cast that ends while a pause or play is on its way to the TV now asks
   **Casting ended.** with **Play here**, instead of leaving nothing playing.
 - A window from **Open in new window** now sizes its channel list, menus and

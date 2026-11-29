@@ -1662,7 +1662,7 @@ fn bar_controls(screen: &nsh_testing::Screen) -> Vec<String> {
 
 /// macOS (beside Cast) or an iPad (alone), with Apple's own AirPlay view.
 fn start_with_apple_view(home: crate::isolated::Home, fake: &FakeCast, ipad: bool) -> Headless {
-    start_with_apple_view_held(home, fake, ipad, false, None)
+    start_with_apple_view_held(home, fake, ipad, false, None, 1)
 }
 
 /// [`start_with_apple_view`], its handoff waiting for the receiver's
@@ -1673,6 +1673,7 @@ fn start_with_apple_view_held(
     ipad: bool,
     wait_for_approval: bool,
     prepare_gate: Option<Arc<tokio::sync::Notify>>,
+    connections: i64,
 ) -> Headless {
     if ipad {
         iptv_app::remove_test_network_cast_port();
@@ -1691,9 +1692,10 @@ fn start_with_apple_view_held(
         .set("guide.after_choosing", Value::choice("stay"))
         .unwrap();
     settings.set("guide.switch_delay", Value::ms(0)).unwrap();
-    // One stream at once: the cast holds the account's only connection.
+    // One stream at once by default: the cast holds the account's only
+    // connection.
     settings
-        .set("playlists.max_connections", Value::Int(1))
+        .set("playlists.max_connections", Value::Int(connections))
         .unwrap();
     let mut fixture = personalization::start(home, settings, false);
     step(
@@ -1824,7 +1826,7 @@ fn this_device_during_the_handoff_restores_the_bar(
 ) {
     let fake = FakeCast::default();
     let gate = (!approval).then(|| Arc::new(tokio::sync::Notify::new()));
-    let mut app = start_with_apple_view_held(home, &fake, ipad, approval, gate.clone());
+    let mut app = start_with_apple_view_held(home, &fake, ipad, approval, gate.clone(), 1);
     show_controls(&mut app);
     app.settle();
     let before = bar_controls(app.screen());
@@ -2091,4 +2093,58 @@ fn stopping_a_chromecast_then_playing_restores_the_play_bar() {
 fn stopping_airplay_then_playing_restores_the_play_bar_as_after_a_chromecast() {
     let Some(home) = isolated!() else { return };
     stop_then_play_restores_the_bar(home, Via::AirPlay);
+}
+
+/// Multiview's other tile, while one of its tiles plays full screen, is
+/// retired with the main player when either kind of cast takes over, and
+/// Back cannot bring the grid back over the cast.
+fn casting_from_a_multiview_detour_ends_the_session(home: crate::isolated::Home, via: Via) {
+    let fake = FakeCast::default();
+    let mut app = start_with_apple_view_held(home, &fake, false, false, None, 2);
+    show_controls(&mut app);
+    step(app.press("id:app-ui >> label:Multiview"));
+    let row = "id:multiview-picker >> text:/Local B$/";
+    step(app.wait_for(row));
+    step(app.press(row));
+    step(
+        app.wait_until("two tiles play", Duration::from_secs(10), |_| {
+            (0..2).all(iptv_app::player_has_source)
+        }),
+    );
+    // Local A's tile full screen, from its menu.
+    let tile = "id:multiview-ui >> role:button[/^Local A/]";
+    for _ in 0..2 {
+        if app.screen().matches("id:multiview-menu").unwrap() {
+            break;
+        }
+        step(app.press(tile));
+    }
+    step(app.press("id:multiview-menu >> text:Full screen"));
+    step(app.wait_for_gone("id:multiview-tile", Duration::from_secs(2)));
+    assert!(
+        iptv_app::player_has_source(1),
+        "the grid waits with its tile"
+    );
+    cast_via(&mut app, &fake, via);
+    step(
+        app.wait_until("the other tile stopped", Duration::from_secs(10), |_| {
+            !iptv_app::player_has_source(1)
+        }),
+    );
+    step(app.back());
+    app.settle();
+    assert!(!app.screen().matches("id:multiview-tile").unwrap());
+    assert!(!iptv_app::player_has_source(0));
+}
+
+#[test]
+fn a_chromecast_from_a_multiview_detour_ends_the_session() {
+    let Some(home) = isolated!() else { return };
+    casting_from_a_multiview_detour_ends_the_session(home, Via::Chromecast);
+}
+
+#[test]
+fn airplay_from_a_multiview_detour_ends_the_session_as_a_chromecast_does() {
+    let Some(home) = isolated!() else { return };
+    casting_from_a_multiview_detour_ends_the_session(home, Via::AirPlay);
 }
