@@ -556,8 +556,13 @@ mod row_tests {
 
     #[test]
     fn inserting_a_discovered_route_preserves_the_existing_actions() {
-        let before = cast_rows(&["local", "generated:known", "native"]);
-        let after = cast_rows(&["local", "generated:new", "generated:known", "native"]);
+        let before = cast_rows(&["local", "generated:known", "generated:other"]);
+        let after = cast_rows(&[
+            "local",
+            "generated:new",
+            "generated:known",
+            "generated:other",
+        ]);
         let before_keys = row_keys(Some(&before), before.list.len);
         let after_keys = row_keys(Some(&after), after.list.len);
         assert_eq!(

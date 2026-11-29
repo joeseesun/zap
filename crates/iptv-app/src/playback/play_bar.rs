@@ -512,7 +512,13 @@ fn button(ui: Ui, control: Control, size: f32) -> View {
         .then(nsh_core::element::desktop::current_window);
     let icon_window = target_window.clone();
     let button = view()
-        .role(AccessibilityRole::Button)
+        // Over Apple's button this is no element at all, or VoiceOver
+        // would stop on a second AirPlay button.
+        .role(if apple_picker {
+            AccessibilityRole::None
+        } else {
+            AccessibilityRole::Button
+        })
         .accessible(!apple_picker)
         .test_id(control_id(control))
         .disabled(move || !shown(ui, control))
@@ -885,6 +891,9 @@ pub(crate) fn activate(
                 .is_none()
             {
                 crate::screens::casting::select_airplay(ui);
+            } else {
+                // A key or the remote: Apple's button opens its menu.
+                ui.cast.airplay_menu.update(|n| *n += 1);
             }
         }
         Control::Pip => {
