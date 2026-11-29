@@ -989,12 +989,23 @@ address:
 sudo ufw allow from 192.0.2.10 to any port 49152 proto tcp
 ```
 
-For AirPlay on Linux (enabled in **Settings → General → AirPlay casting**), also
-allow the UDP timing port (49153 by default, or `PATINA_AIRPLAY_TIMING_PORT`):
+For AirPlay on Linux (**Settings → General → AirPlay casting**, on by default),
+also allow the UDP timing port (49153 by default, or `PATINA_AIRPLAY_TIMING_PORT`):
 
 ```sh
 sudo ufw allow from 192.0.2.10 to any port 49153 proto udp
 ```
+
+### Windows firewall
+
+Windows Defender Firewall asks the first time Patina listens for a receiver.
+Select **Allow access** for the kind of network your TV is on, usually
+**Private networks**. If you dismissed the prompt, or casting reports that the
+TV did not request the stream, open **Windows Security → Firewall & network
+protection → Allow an app through firewall** and allow Patina (`Patina.exe`)
+on that network.
+
+### Other ports
 
 If your firewall already permits a different port from the receiver, quit
 Patina and launch it with that port. For example, if TCP 53317 is available

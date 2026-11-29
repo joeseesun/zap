@@ -331,7 +331,7 @@ fn store(cast: crate::screens::casting::CastUi, key: &'static str, value: Value)
         && value == Value::Bool(true);
     match save_setting(key, value) {
         Ok(()) if enabling_linux_airplay => {
-            crate::screens::cast_pairing::show_linux_airplay_setup(cast);
+            crate::screens::cast_pairing::show_airplay_setup(cast, None);
         }
         Ok(()) => {}
         Err(error) => notify_setting_error(error),

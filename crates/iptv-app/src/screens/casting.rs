@@ -8,7 +8,7 @@ use crate::{
 };
 use iptv_core::{
     capabilities::FormFactor,
-    cast::{Command, Controls, Error, Receiver, RemoteState, Target},
+    cast::{Command, Controls, Error, NetworkProtocol, Receiver, RemoteState, Target},
 };
 use iptv_presentation::cast::{Prompt, State};
 use iptv_runtime::model::{ResolveFailure, StreamPurpose};
@@ -168,6 +168,17 @@ pub(crate) fn select(ui: Ui, receiver: Receiver) {
         play_here(ui);
         return;
     }
+    if receiver.protocol == NetworkProtocol::AirPlay
+        && crate::host::airplay_firewall_notice()
+        && !ui.cast.busy.get_untracked()
+        && !runtime().airplay_firewall_acknowledged()
+    {
+        crate::screens::cast_pairing::show_airplay_setup(ui.cast, Some(receiver));
+        return;
+    }
+    connect(ui, receiver);
+}
+pub(crate) fn connect(ui: Ui, receiver: Receiver) {
     if let Some(channel) = ui.playback.playing.get_untracked() {
         start(ui, channel, Target::Network(receiver));
     }

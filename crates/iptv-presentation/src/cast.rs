@@ -46,6 +46,8 @@ pub struct FirewallHelp {
     pub udp_port: Option<u16>,
     pub subnet: Option<String>,
     pub copy_selected: bool,
+    /// The receiver to cast to once the viewer continues.
+    pub then: Option<Receiver>,
 }
 
 #[derive(Clone, PartialEq, Eq)]
@@ -220,6 +222,7 @@ mod tests {
             udp_port: None,
             subnet: None,
             copy_selected: true,
+            then: None,
         });
         assert_eq!(
             state.prompt(),

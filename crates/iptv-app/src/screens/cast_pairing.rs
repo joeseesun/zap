@@ -38,7 +38,9 @@ pub(crate) fn offer_forget(
         .update(|state| state.offer_forget(ticket, receiver, reason));
 }
 
-pub(crate) fn show_linux_airplay_setup(cast: crate::screens::casting::CastUi) {
+/// The commands that let receivers connect back, before any has been refused.
+/// Continuing casts to `then`.
+pub(crate) fn show_airplay_setup(cast: crate::screens::casting::CastUi, then: Option<Receiver>) {
     let (tcp_port, udp_port) = airplay_ports();
     // An undetected subnet stays a visible placeholder, never a guess.
     let subnet = crate::host::local_ipv4_subnet();
@@ -50,6 +52,7 @@ pub(crate) fn show_linux_airplay_setup(cast: crate::screens::casting::CastUi) {
             udp_port: Some(udp_port),
             subnet,
             copy_selected: true,
+            then,
         });
     });
 }
@@ -68,6 +71,7 @@ pub(crate) fn show_firewall_blocked(
             udp_port,
             subnet: None,
             copy_selected: true,
+            then: None,
         });
     });
 }
@@ -162,6 +166,25 @@ fn copy_firewall_commands(cast: crate::screens::casting::CastUi) {
     }
 }
 
+/// Done with the firewall commands, as against dismissing them.
+fn finish_firewall_help(ui: Ui) {
+    let help = ui
+        .cast
+        .state
+        .with_untracked(|state| state.firewall_help().cloned());
+    close(ui.cast);
+    let Some(help) = help else {
+        return;
+    };
+    // Commands for a refused connection are not the setup notice.
+    if help.peer_ip.is_none() {
+        runtime().acknowledge_airplay_firewall();
+    }
+    if let Some(receiver) = help.then {
+        crate::screens::casting::connect(ui, receiver);
+    }
+}
+
 pub(crate) fn is_open(cast: crate::screens::casting::CastUi) -> bool {
     cast.prompt.with(Option::is_some)
 }
@@ -243,7 +266,8 @@ pub(crate) fn key(ui: Ui, action: iptv_nav::Action) {
                 .state
                 .update(|state| state.select_firewall_copy(action == Action::MoveLeft)),
             Action::Select if copy_selected => copy_firewall_commands(ui.cast),
-            Action::Select | Action::Back | Action::ShowMenu => close(ui.cast),
+            Action::Select => finish_firewall_help(ui),
+            Action::Back | Action::ShowMenu => close(ui.cast),
             _ => {}
         }
         return;
@@ -296,6 +320,7 @@ fn firewall_card(ui: Ui, scale: Scale) -> View {
         )
     };
     let help = move || ui.cast.state.with(|state| state.firewall_help().cloned());
+    let continues = move || help().is_some_and(|h| h.then.is_some());
     view()
         .gap(move || scale.px(14.0))
         .child(ui_kit::title(scale, move || {
@@ -343,13 +368,26 @@ fn firewall_card(ui: Ui, scale: Scale) -> View {
                     wants_copy,
                     move || copy_firewall_commands(ui.cast),
                 ))
-                .child(ui_kit::button(
-                    ui,
-                    scale,
-                    tr("Done"),
-                    move || !wants_copy(),
-                    move || close(ui.cast),
-                )),
+                .child(
+                    when(continues, move || {
+                        ui_kit::button(
+                            ui,
+                            scale,
+                            tr("Continue"),
+                            move || !wants_copy(),
+                            move || finish_firewall_help(ui),
+                        )
+                    })
+                    .otherwise(move || {
+                        ui_kit::button(
+                            ui,
+                            scale,
+                            tr("Done"),
+                            move || !wants_copy(),
+                            move || finish_firewall_help(ui),
+                        )
+                    }),
+                ),
         )
 }
 
@@ -444,6 +482,7 @@ mod tests {
             udp_port: Some(49153),
             subnet: Some("192.0.2.0/24".into()),
             copy_selected: true,
+            then: None,
         };
         assert_eq!(
             firewall_commands_for(&setup, LinuxFirewall::Ufw),
@@ -474,6 +513,7 @@ mod tests {
             udp_port: Some(49153),
             subnet: None,
             copy_selected: true,
+            then: None,
         };
         assert_eq!(
             firewall_commands_for(&blocked, LinuxFirewall::Ufw),

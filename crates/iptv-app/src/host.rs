@@ -94,6 +94,20 @@ pub(crate) fn video_under_page() -> bool {
     }
 }
 
+/// A first AirPlay cast shows this computer's firewall commands before it
+/// connects: on the Linux desktop. Windows asks with its own firewall prompt.
+pub(crate) fn airplay_firewall_notice() -> bool {
+    #[cfg(all(not(target_family = "wasm"), feature = "test-support"))]
+    {
+        // Let an isolated native test see the notice on any desktop.
+        std::env::var_os("IPTV_TEST_AIRPLAY_FIREWALL").as_deref() == Some("1".as_ref())
+    }
+    #[cfg(not(all(not(target_family = "wasm"), feature = "test-support")))]
+    {
+        LINUX
+    }
+}
+
 /// Keys come from a TV remote that reports each key's press and release
 /// (Android's, and a browser TV's through its NSH platform), not from a
 /// keyboard whose bindings NSH's keymap fires.

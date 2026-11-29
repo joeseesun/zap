@@ -21,6 +21,10 @@ is below 1.0, a minor release may change behavior.
 
 ### Changed
 
+- **AirPlay casting** is now on by default on Linux and Windows, so AirPlay
+  receivers appear in **Cast to TV** alongside Chromecast. You can turn it off
+  in **Settings → General**. On Linux, your first AirPlay cast shows the
+  firewall command that lets your TV connect back; **Continue** starts the cast.
 - A new player window (**Open in new window** or **New window**) opens at the
   size of the window you opened it from, instead of a fixed size.
 - On Android TV, **Press Back twice to leave** is now on by default so a single

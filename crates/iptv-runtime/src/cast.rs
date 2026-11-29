@@ -12,6 +12,10 @@ use std::{
     sync::{Arc, Mutex, mpsc},
 };
 
+/// Present once the viewer has continued past the firewall commands. It is this
+/// computer's state, so it stays out of settings and backups.
+const FIREWALL_NOTICE_FILE: &str = "airplay_firewall_notice";
+
 mod pairing;
 pub(crate) mod port;
 pub use pairing::{PairingPrompt, PairingRequest, pairing_prompt};
@@ -141,6 +145,18 @@ impl Runtime {
         if let Some(port) = &self.services().ports().native_cast {
             port.flush().await;
         }
+    }
+    /// Whether the viewer has continued past the AirPlay firewall commands.
+    pub fn airplay_firewall_acknowledged(&self) -> bool {
+        let services = self.services();
+        let path = services.directory().join(FIREWALL_NOTICE_FILE);
+        services.files().read(&path).is_some()
+    }
+    pub fn acknowledge_airplay_firewall(&self) {
+        let services = self.services();
+        let path = services.directory().join(FIREWALL_NOTICE_FILE);
+        // A failed write only shows the commands once more.
+        drop(services.files().write(path, Vec::new()));
     }
     fn configured_cast_port(&self) -> Result<Arc<dyn Port>, Error> {
         let port = self
