@@ -74,7 +74,8 @@ const FRAMEWORKS: &[&str] = &[
 ];
 
 /// The system's, as MPVKit's package links them (and OpenGL ES for the
-/// view, AVKit for picture in picture, MoltenVK's for its Vulkan).
+/// view, AVKit for picture in picture, MediaPlayer for the remote
+/// commands, MoltenVK's for its Vulkan).
 const SYSTEM_FRAMEWORKS: &[&str] = &[
     "AVFoundation",
     "AVKit",
@@ -84,6 +85,7 @@ const SYSTEM_FRAMEWORKS: &[&str] = &[
     "CoreMedia",
     "CoreVideo",
     "IOSurface",
+    "MediaPlayer",
     "Metal",
     "OpenGLES",
     "QuartzCore",

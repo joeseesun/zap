@@ -22,8 +22,9 @@
 //! count opens the window now; a count from before the first prop is no
 //! request), event `pip` `{supported, tv, active}` once the prop first
 //! arrives and whenever the window opens or closes, and event `pipAction`
-//! `{action: play|pause}` from the window's button. `supported` is
-//! `AVPictureInPictureController.isPictureInPictureSupported()`. Leaving
+//! `{action: play|pause|next|previous}` from the window's buttons (skip
+//! back and forward change the channel) and the system's track commands.
+//! `supported` is `AVPictureInPictureController.isPictureInPictureSupported()`. Leaving
 //! the app does not open the window by itself: that needs the content
 //! playing inline in the layer, which shows the OpenGL ES picture instead.
 //!
@@ -75,8 +76,11 @@ const START_POLL: Duration = Duration::from_millis(100);
 /// How long the software renderer may wait for mpv's first frame after a
 /// switch before the stream reopens.
 const FIRST_FRAME: Duration = Duration::from_secs(5);
-/// The playback range's length (seconds) the window is told.
+/// The playback range's length (seconds) the window is told, before now.
 const WINDOW_SECONDS: i32 = 8 * 60 * 60;
+/// And after now (seconds): room for the window's skip forward, which
+/// AVKit may leave out near the range's end.
+const AHEAD_SECONDS: i32 = 30 * 60;
 /// The picture's size before the window says its own: 16:9 at 960 wide.
 const DEFAULT_SIZE: (i32, i32) = (960, 540);
 /// The largest picture drawn for the window (its pixels, at most).
@@ -287,6 +291,8 @@ pub(super) struct Pip {
     host: RefCell<Option<Host>>,
     /// The first `pip` prop arrived (and `pip` was reported).
     seen: Cell<bool>,
+    /// The target of the system's next and previous track commands.
+    remote: RefCell<Option<Retained<PipDelegate>>>,
     /// The last `enter` count seen.
     asked: Cell<u64>,
     /// Asked for, not started or failed yet: since when.
@@ -426,6 +432,7 @@ pub(super) fn set_prop(p: &Inner, value: Option<&Value>) {
     if !pip.seen.replace(true) {
         // A count from before this player is no request.
         pip.asked.set(enter);
+        *pip.remote.borrow_mut() = remote_commands(p.id);
         // Made now, so the button's request can start the window at once.
         if supported() && pip.host.borrow().is_none() {
             let host = Host::new(p);
@@ -454,6 +461,65 @@ pub(super) fn paused(p: &Inner, paused: bool) {
         // SAFETY: AVKit's method on a live controller.
         unsafe {
             let _: () = msg_send![&*host.controller, invalidatePlaybackState];
+        }
+    }
+}
+
+/// The system's next and previous track commands (headphones, Control
+/// Center, the lock screen) change the channel, as the window's skip
+/// buttons do; their target is returned for the player to keep.
+fn remote_commands(player: u64) -> Option<Retained<PipDelegate>> {
+    let mtm = MainThreadMarker::new()?;
+    let center = AnyClass::get(c"MPRemoteCommandCenter")?;
+    let target = PipDelegate::new(mtm, player);
+    // SAFETY: MediaPlayer's documented shared center and commands; the
+    // target is kept by the player while it lives and removed on its drop.
+    unsafe {
+        let center: *mut AnyObject = msg_send![center, sharedCommandCenter];
+        if center.is_null() {
+            return None;
+        }
+        let next: *mut AnyObject = msg_send![center, nextTrackCommand];
+        let previous: *mut AnyObject = msg_send![center, previousTrackCommand];
+        for (command, action) in [
+            (next, objc2::sel!(nextChannel:)),
+            (previous, objc2::sel!(previousChannel:)),
+        ] {
+            if command.is_null() {
+                continue;
+            }
+            let _: () = msg_send![command, setEnabled: Bool::YES];
+            let _: () = msg_send![command, addTarget: &*target, action: action];
+        }
+    }
+    say!("iptv mpv {player}: next and previous track commands change the channel");
+    Some(target)
+}
+
+/// The commands' target goes with its player.
+impl Drop for Pip {
+    fn drop(&mut self) {
+        let Some(target) = self.remote.take() else {
+            return;
+        };
+        let Some(center) = AnyClass::get(c"MPRemoteCommandCenter") else {
+            return;
+        };
+        // SAFETY: as in `remote_commands`, removing this target only.
+        unsafe {
+            let center: *mut AnyObject = msg_send![center, sharedCommandCenter];
+            if center.is_null() {
+                return;
+            }
+            for command in [
+                msg_send![center, nextTrackCommand],
+                msg_send![center, previousTrackCommand],
+            ] {
+                let command: *mut AnyObject = command;
+                if !command.is_null() {
+                    let _: () = msg_send![command, removeTarget: &*target];
+                }
+            }
         }
     }
 }
@@ -1020,8 +1086,9 @@ impl Host {
                 msg_send![msg_send![controller_class, alloc], initWithContentSource: &*source];
             let controller = controller?;
             let _: () = msg_send![&*controller, setDelegate: &*delegate];
-            // Live television: no skipping, no scrubbing.
-            let _: () = msg_send![&*controller, setRequiresLinearPlayback: Bool::YES];
+            // Not linear: the window draws its skip back and forward
+            // buttons, which change the channel.
+            let _: () = msg_send![&*controller, setRequiresLinearPlayback: Bool::NO];
             Some(Host {
                 layer,
                 controller,
@@ -1231,10 +1298,11 @@ fn stopped(p: &Inner) {
 }
 
 /// The playback range the window is told: the last [`WINDOW_SECONDS`] of
-/// the layer's clock (the host's), the picture always at its end. An
+/// the layer's clock (the host's) and the next [`AHEAD_SECONDS`]. An
 /// unbounded range (AVKit's live content) drew a square, stop-like control
 /// in the middle of the window; a finite one draws pause and play, and
-/// linear playback (`requiresLinearPlayback`) keeps it from seeking.
+/// its skip buttons (no linear playback), which change the channel
+/// ([`PipDelegate`]'s `skip`).
 fn playback_range() -> CMTimeRange {
     // SAFETY: CoreMedia's host clock.
     let now = unsafe { CMClockGetTime(CMClockGetHostTimeClock()) };
@@ -1244,9 +1312,9 @@ fn playback_range() -> CMTimeRange {
         1_000_000_000
     };
     let window = i64::from(WINDOW_SECONDS) * i64::from(timescale);
-    // A moment past now, so the picture is never at the range's end
-    // (which reads as finished).
-    let ahead = i64::from(timescale);
+    // Past now, so the picture is never at the range's end (which reads
+    // as finished) and skip forward stays.
+    let ahead = i64::from(AHEAD_SECONDS) * i64::from(timescale);
     CMTimeRange {
         start: CMTime {
             value: now.value - window,
@@ -1377,9 +1445,34 @@ define_class!(
         }
 
         #[unsafe(method(pictureInPictureController:skipByInterval:completionHandler:))]
-        fn skip(&self, _controller: &AnyObject, _interval: CMTime, done: Block) {
-            // Linear playback: the window offers no skipping.
+        fn skip(&self, _controller: &AnyObject, interval: CMTime, done: Block) {
+            // Skip back: the previous channel; forward: the next, as the
+            // play bar's buttons. The picture stays where it is.
+            let action = if interval.value < 0 {
+                PipAction::Previous
+            } else {
+                PipAction::Next
+            };
+            say!(
+                "iptv mpv {}: picture in picture's skip {} s: {}",
+                self.ivars().player,
+                interval.value / i64::from(interval.timescale.max(1)),
+                action.wire()
+            );
+            if let Some(p) = find(self.ivars().player) {
+                p.emit(vec![PlayerEvent::PipAction(action).wire()]);
+            }
             done.call();
+        }
+
+        #[unsafe(method(nextChannel:))]
+        fn next_channel(&self, _event: &AnyObject) -> isize {
+            self.remote(PipAction::Next)
+        }
+
+        #[unsafe(method(previousChannel:))]
+        fn previous_channel(&self, _event: &AnyObject) -> isize {
+            self.remote(PipAction::Previous)
         }
 
         #[unsafe(method(pictureInPictureControllerShouldProhibitBackgroundAudioPlayback:))]
@@ -1390,6 +1483,24 @@ define_class!(
 );
 
 impl PipDelegate {
+    /// A remote command (headphones, Control Center, the lock screen):
+    /// `MPRemoteCommandHandlerStatusSuccess`, or `NoActionableNowPlayingItem`
+    /// without a player.
+    fn remote(&self, action: PipAction) -> isize {
+        say!(
+            "iptv mpv {}: remote command {}",
+            self.ivars().player,
+            action.wire()
+        );
+        match find(self.ivars().player) {
+            Some(p) => {
+                p.emit(vec![PlayerEvent::PipAction(action).wire()]);
+                0
+            }
+            None => 110,
+        }
+    }
+
     fn new(mtm: MainThreadMarker, player: u64) -> Retained<PipDelegate> {
         conform();
         let this = PipDelegate::alloc(mtm).set_ivars(DelegateIvars {

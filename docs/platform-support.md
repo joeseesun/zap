@@ -171,9 +171,13 @@ renderer into the window's sample buffers, a background app having no GPU; the
 same player and stream play on. Meanwhile the app shows "Picture in picture is
 already open" where the video was, so the video plays only in the window; the
 window's button brings it back full screen. The window's middle control pauses
-and plays: it is told a finite playback range ending just past now, under
-linear playback (no seeking), since an unbounded live range draws a stop-like
-control there. Where it is unavailable the control strip and the play bar leave the
+and plays: it is told a finite playback range around now, since an unbounded
+live range draws a stop-like control there. Its skip back and skip forward
+buttons change to the previous and next channel, as the play bar's buttons do;
+AVKit draws them with its skip glyphs, which an app cannot change. The
+system's previous and next track commands (headphones, Control Center) change
+the channel too. Android's window has its own previous channel, play/pause and
+next channel buttons (`PipHost.kt`). Where it is unavailable the control strip and the play bar leave the
 control out, rather than show it disabled, and the setting
 `player.pip_on_leave` is hidden. Its button and action
 handler use the same current decision. A denied or changed report takes effect
