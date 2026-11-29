@@ -109,6 +109,10 @@ pub enum Cmd {
     /// (iPad picture in picture, after a change of render context).
     #[cfg_attr(not(target_os = "ios"), allow(dead_code))]
     Reselect(i64),
+    /// Logs (and prints) the decoder and the frames dropped so far, with
+    /// `label` (iPad picture in picture: before it, and after the return).
+    #[cfg_attr(not(target_os = "ios"), allow(dead_code))]
+    Stats(String),
 }
 
 /// What mpv said, as owned values (in mpv's order).
@@ -573,6 +577,25 @@ fn execute(mpv: &Mpv, cmd: Cmd, bridge: &mut Bridge) -> Vec<Note> {
             if !mpv.command(&["seek", "0", "relative+exact"]) {
                 log::info!("iptv mpv: no seek into the cache after selecting video again");
             }
+            Vec::new()
+        }
+        Cmd::Stats(label) => {
+            let get = |name: &std::ffi::CStr| mpv.get(name).unwrap_or_else(|| "?".to_owned());
+            let line = format!(
+                "iptv mpv: {label}: hwdec {}, vo {}, video {}, fps {} (estimated {}), \
+                 dropped {} (decoder {}), delayed {}, cache {} s",
+                get(c"hwdec-current"),
+                get(c"current-vo"),
+                get(c"vid"),
+                get(c"container-fps"),
+                get(c"estimated-vf-fps"),
+                get(c"frame-drop-count"),
+                get(c"decoder-frame-drop-count"),
+                get(c"vo-delayed-frame-count"),
+                get(c"demuxer-cache-duration"),
+            );
+            log::warn!("{line}");
+            println!("{line}");
             Vec::new()
         }
         Cmd::Format => {

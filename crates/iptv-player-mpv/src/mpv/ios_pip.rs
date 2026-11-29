@@ -529,6 +529,10 @@ fn start(p: &Inner) {
     pip.frames_asked.set(0);
     pip.starting.set(Some(Instant::now()));
     pip.start_sent.set(None);
+    p.send(Cmd::Stats("before picture in picture".to_owned()));
+    if let Some(host) = pip.host.borrow().as_ref() {
+        host.set_hidden(false);
+    }
     switch(p, true);
     p.video.redraw();
     try_start(p);
@@ -638,13 +642,15 @@ fn failed(p: &Inner) {
     report(p);
 }
 
-/// Empties the layer, so the OpenGL ES picture shows through it again.
+/// Empties the layer and hides it, so the OpenGL ES picture shows alone
+/// again (a layer over the view costs compositing every frame).
 fn flush(p: &Inner) {
     if let Some(host) = p.video.pip.host.borrow().as_ref() {
         // SAFETY: AVFoundation's method on a live layer.
         unsafe {
             let _: () = msg_send![&*host.layer, flushAndRemoveImage];
         }
+        host.set_hidden(true);
     }
 }
 
@@ -802,6 +808,25 @@ pub(super) fn drew_opengl(p: &Inner, fresh: bool) {
         p.id
     );
     flush(p);
+    for after in (5..=30).step_by(5) {
+        stats_after(p.id, after);
+    }
+}
+
+/// Logs the decoder and dropped frames `seconds` after the return.
+fn stats_after(id: u64, seconds: u64) {
+    let when = DispatchTime::NOW.time(Duration::from_secs(seconds).as_nanos() as i64);
+    let scheduled = DispatchQueue::main().after(when, move || {
+        if let Some(p) = find(id) {
+            p.send(Cmd::Stats(format!(
+                "{seconds} s after picture in picture (software rendering {})",
+                p.video.pip.software.get()
+            )));
+        }
+    });
+    if let Err(e) = scheduled {
+        say!("iptv mpv {id}: no stats timer ({e:?})");
+    }
 }
 
 /// The app is active again: back to OpenGL ES if the window closed while
@@ -1054,6 +1079,8 @@ impl Host {
             let bounds: CGRect = msg_send![&*view, bounds];
             let _: () = msg_send![&*layer, setFrame: bounds];
             let _: () = msg_send![&*view, addSublayer: &*layer];
+            // Hidden until a window is asked for.
+            let _: () = msg_send![&*layer, setHidden: Bool::YES];
             let source: Option<Retained<AnyObject>> = msg_send![
                 msg_send![source_class, alloc],
                 initWithSampleBufferDisplayLayer: &*layer,
@@ -1179,6 +1206,20 @@ impl Host {
                 !superlayer.is_null(),
                 ready.as_bool()
             );
+        }
+    }
+
+    /// Hides the layer (while no window is asked for) or shows it.
+    fn set_hidden(&self, hidden: bool) {
+        // SAFETY: QuartzCore's setter on a live layer, without animation.
+        unsafe {
+            let Some(transaction) = AnyClass::get(c"CATransaction") else {
+                return;
+            };
+            let _: () = msg_send![transaction, begin];
+            let _: () = msg_send![transaction, setDisableActions: Bool::YES];
+            let _: () = msg_send![&*self.layer, setHidden: Bool::new(hidden)];
+            let _: () = msg_send![transaction, commit];
         }
     }
 
