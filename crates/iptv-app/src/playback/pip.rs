@@ -18,11 +18,19 @@
 //! In Android's window only the video shows (`lib.rs` hides every other
 //! layer, [`ui_shown`]).
 //!
+//! **The iPad**: the system's window too, from the same button only (leaving
+//! the app opens nothing: the window would need the video playing inline in
+//! its own layer). Surface 0's player reports it as Android's does, when
+//! AVKit says the device supports it (`mpv/ios_pip.rs`): the same prop and
+//! events, its window's button playing and pausing. The app stays on
+//! screen behind the window, showing only the video as in Android's window
+//! until the window closes or brings the app back.
+//!
 //! **Android TV** has none, on every build: no control, no setting, no
 //! entry on Home (its host reports it unsupported and refuses to enter,
-//! `PipHost.kt`). Nor do the iPad and the browser TVs, which have no
-//! window yet: where the host has none the control strip and the play bar
-//! leave the control out rather than show it disabled.
+//! `PipHost.kt`). Nor do the browser TVs, which have no window: where the
+//! host has none the control strip and the play bar leave the control out
+//! rather than show it disabled.
 //!
 //! **The desktops** (Linux, macOS, Windows), from the same buttons (leaving
 //! the app opens nothing there): the window the viewer is in becomes the
@@ -91,9 +99,10 @@ pub fn can_enter(ui: Ui) -> bool {
 /// closes when nothing plays any more or multiview opens.
 pub fn bind(ui: Ui) {
     if !crate::host::DESKTOP {
-        // Android reports through its persistent player. Other hosts have no
-        // native PiP implementation to acknowledge availability later.
-        if !crate::host::ANDROID {
+        // Android and the iPad report through their persistent player. Other
+        // hosts have no native PiP implementation to acknowledge
+        // availability later.
+        if !crate::host::ANDROID && !crate::host::IPAD {
             ui.playback.pip.update(|p| {
                 p.report(false, false, false);
             });

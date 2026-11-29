@@ -22,6 +22,8 @@ is below 1.0, a minor release may change behavior.
   on Android tablets.
 - **Multiview** on iPad and Android tablets held upright: the two channels
   play one above the other, and the play bar keeps Multiview in its row.
+- **Picture in picture** on iPad: the play bar's button plays the channel in
+  the system's floating window, which keeps playing when you leave Patina.
 
 ### Changed
 

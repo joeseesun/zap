@@ -158,8 +158,14 @@ also distinguishes a TV, which never has picture in picture on any build: its
 host reports it unsupported and refuses to enter, by request or on Home.
 
 PiP starts unknown until the player reports support; hosts without a native
-implementation (the iPad, browser TVs) acknowledge it as unavailable during
-setup. Where it is unavailable the control strip and the play bar leave the
+implementation (browser TVs) acknowledge it as unavailable during setup. The
+iPad's player reports it when AVKit says the device supports it
+(`AVPictureInPictureController.isPictureInPictureSupported`): the system's
+window opens from the play bar's or the control strip's button only, never on
+Home, since the window would need the video drawn inline in its own layer
+(`mpv/ios_pip.rs`). While it opens and is open, mpv draws with its software
+renderer into the window's sample buffers, a background app having no GPU; the
+same player and stream play on. Where it is unavailable the control strip and the play bar leave the
 control out, rather than show it disabled, and the setting
 `player.pip_on_leave` is hidden. Its button and action
 handler use the same current decision. A denied or changed report takes effect

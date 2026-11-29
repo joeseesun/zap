@@ -9,7 +9,8 @@
 //! context current, the framebuffer bound, the player draws its frame or
 //! black, the renderbuffer is presented. Touches pass through to NSH's
 //! view (`hitTest:` answers nil). GCD's main queue runs what mpv's threads
-//! ask for, as on macOS.
+//! ask for, as on macOS. Picture in picture draws with mpv's software
+//! renderer instead while its window is open ([`super::ios_pip`]).
 
 // Apple marks OpenGL ES deprecated; mpv's render API needs it.
 #![allow(deprecated)]
@@ -48,6 +49,7 @@ pub(super) fn on_main(f: impl FnOnce() + Send + 'static) {
 
 /// The desktops' picture-in-picture window (`desktop/pip_window.rs`)
 /// has no iPad counterpart: no player moves anywhere ([`super::pip`]).
+/// The iPad's picture in picture is the system's ([`super::ios_pip`]).
 pub(super) fn pip_sync() {}
 
 /// Calls `f` once a second while player `id` lives.
@@ -291,6 +293,9 @@ struct ViewIvars {
     player: u64,
     target: Option<Target>,
     queued: Cell<bool>,
+    /// A resize came while the app was in the background (no OpenGL ES
+    /// there): the storage is made again once it is active.
+    stale: Cell<bool>,
 }
 
 define_class!(
@@ -340,6 +345,7 @@ impl VideoView {
             player,
             target,
             queued: Cell::new(false),
+            stale: Cell::new(false),
         });
         // SAFETY: UIView's designated initializer.
         let view: Retained<VideoView> =
@@ -356,8 +362,23 @@ impl VideoView {
     }
 
     /// The layer's pixels follow the view's size and the screen's scale:
-    /// new storage, then a frame at once.
+    /// new storage, then a frame at once. While mpv draws for the
+    /// picture-in-picture window no OpenGL ES call is made (the app may be
+    /// in the background): only its layer follows.
     fn resized(&self) {
+        let player = find(self.ivars().player);
+        if let Some(p) = &player {
+            super::ios_pip::layout(&p.video.pip, self.bounds());
+            if p.video.pip.software() {
+                return;
+            }
+        }
+        drop(player);
+        if super::ios_pip::in_background() {
+            self.ivars().stale.set(true);
+            return;
+        }
+        self.ivars().stale.set(false);
         let Some(target) = &self.ivars().target else {
             return;
         };
@@ -378,9 +399,21 @@ impl VideoView {
         self.draw();
     }
 
-    /// Draws a frame now (the player's, or black), on the main thread.
+    /// Draws a frame now (the player's, or black), on the main thread; or,
+    /// while mpv draws for the picture-in-picture window, a frame for it.
     fn draw(&self) {
         self.ivars().queued.set(false);
+        if let Some(p) = find(self.ivars().player)
+            && p.video.pip.software()
+        {
+            super::ios_pip::frame(&p);
+            return;
+        }
+        // A background app may not use the GPU (the picture-in-picture
+        // window keeps the app running there).
+        if super::ios_pip::in_background() {
+            return;
+        }
         let Some(target) = &self.ivars().target else {
             return;
         };
@@ -404,16 +437,34 @@ impl VideoView {
     }
 }
 
-/// The view the player draws in.
+/// The view the player draws in, and its picture in picture.
 pub(super) struct Video {
     view: Retained<VideoView>,
+    pub(super) pip: super::ios_pip::Pip,
 }
 
 impl Video {
     fn new(mtm: MainThreadMarker, player: u64) -> Video {
         Video {
             view: VideoView::new(mtm, player),
+            pip: super::ios_pip::Pip::default(),
         }
+    }
+
+    /// The view's layer (the picture-in-picture layer goes over it).
+    pub(super) fn view_layer(&self) -> Retained<AnyObject> {
+        // SAFETY: UIView's layer, alive with the view.
+        unsafe { msg_send![&*self.view, layer] }
+    }
+
+    /// Draws at once, on the main thread.
+    pub(super) fn draw_now(&self) {
+        self.view.draw();
+    }
+
+    /// The layer's storage made again for the view's size, then a frame.
+    pub(super) fn layout(&self) {
+        self.view.resized();
     }
 
     /// Draws again soon: once per turn of the main queue, however many
@@ -461,6 +512,10 @@ define_class!(
         #[unsafe(method(background:))]
         fn background(&self, _note: &AnyObject) {
             if let Some(p) = find(*self.ivars()) {
+                if p.video.pip.keeps_playing() {
+                    log::info!("iptv mpv {}: background, playing on in picture in picture", self.ivars());
+                    return;
+                }
                 log::info!("iptv mpv {}: background, the stream stops", self.ivars());
                 p.suspend();
             }
@@ -473,12 +528,26 @@ define_class!(
                 p.resume();
             }
         }
+
+        #[unsafe(method(active:))]
+        fn active(&self, _note: &AnyObject) {
+            if let Some(p) = find(*self.ivars()) {
+                // OpenGL ES again: the picture-in-picture window closed
+                // while the app was in the background, or a resize came
+                // there.
+                super::ios_pip::became_active(&p);
+                if p.video.view.ivars().stale.get() {
+                    p.video.layout();
+                }
+            }
+        }
     }
 );
 
 /// UIKit's notifications (their names are their constants' values).
 const BACKGROUND: &str = "UIApplicationDidEnterBackgroundNotification";
 const FOREGROUND: &str = "UIApplicationWillEnterForegroundNotification";
+const ACTIVE: &str = "UIApplicationDidBecomeActiveNotification";
 
 fn notification_center() -> Option<Retained<AnyObject>> {
     let class = AnyClass::get(c"NSNotificationCenter")?;
@@ -495,6 +564,7 @@ impl Lifecycle {
             for (selector, name) in [
                 (sel!(background:), BACKGROUND),
                 (sel!(foreground:), FOREGROUND),
+                (sel!(active:), ACTIVE),
             ] {
                 let name = objc2_foundation::NSString::from_str(name);
                 // SAFETY: the observer lives until it is removed (Drop of
