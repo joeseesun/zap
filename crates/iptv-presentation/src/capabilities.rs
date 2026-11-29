@@ -167,7 +167,7 @@ pub fn sound_follows_tile(host: Host) -> bool {
 /// - A tablet (an iPad too): two tiles full screen, on its side (an
 ///   expanded window) or upright (a medium one, the tiles one above the
 ///   other); left out in a smaller window (split screen, Slide Over, a
-///   compact window), see [`tablet_least`].
+///   compact window), see `tablet_least`.
 /// - A TV: two tiles; disabled with its reason at the account's limit.
 /// - A desktop: four tiles (Windows has no separate player windows).
 /// - Left out where it never exists ([`multiview_exists`]).

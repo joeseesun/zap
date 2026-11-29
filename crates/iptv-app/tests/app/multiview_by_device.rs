@@ -183,8 +183,8 @@ fn an_ipad_offers_multiview_as_an_android_tablet_does() {
     let mut fixture = start(home, |_| {});
     let app = &mut fixture.app;
     report(app, "tablet", false, false);
-    // An iPad on its side (an expanded window): two tiles, the account's
-    // limit asking first rather than leaving it out.
+    // An iPad on its side (an expanded window): two tiles; at the
+    // account's limit it says so rather than leaving it out (#482).
     resize(app, (1180.0, 820.0));
     full_screen(app);
     bar(app);
@@ -194,21 +194,26 @@ fn an_ipad_offers_multiview_as_an_android_tablet_does() {
         offers_multiview(app),
         "at the account's limit it asks first"
     );
-    // Still at the limit: adding the second tile asks first, before any
-    // stream opens; confirming goes on to the channel, which then plays.
+    // Still at the limit: adding the second tile says so, before any
+    // stream opens, and adds none (#482); with a stream to spare it adds
+    // the channel, which then plays.
     bar(app);
     step(app.press(BAR_MULTIVIEW));
     step(app.wait_for("text:Your account allows 1 stream at once"));
     assert_eq!(
         app.screen().count(PICKER).unwrap(),
         0,
-        "asks before picking"
+        "no picker at the limit"
     );
     assert!(
         !iptv_app::player_has_source(1),
-        "no second stream before confirming"
+        "no second stream at the limit"
     );
-    step(app.press("text:Add it anyway"));
+    step(app.press("text:OK"));
+    account_streams(app, Some(2));
+    app.settle();
+    bar(app);
+    step(app.press(BAR_MULTIVIEW));
     let row = format!("{PICKER} >> text:/  {}$/", channel(5));
     step(app.wait_for(&row));
     assert!(!iptv_app::player_has_source(1), "nor while picking");
