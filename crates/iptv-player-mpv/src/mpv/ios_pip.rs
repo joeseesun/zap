@@ -295,6 +295,8 @@ pub(super) struct Pip {
     possible: Cell<Option<bool>>,
     /// Frames enqueued on the layer since the window was asked for.
     shown: Cell<u64>,
+    /// Software frames asked for since then (diagnostics).
+    frames_asked: Cell<u64>,
     /// `startPictureInPicture` was called for this request, when.
     start_sent: Cell<Option<Instant>>,
     /// The window's button brings the app back as the window closes.
@@ -501,6 +503,7 @@ fn start(p: &Inner) {
     activate_audio_session();
     pip.possible.set(None);
     pip.shown.set(0);
+    pip.frames_asked.set(0);
     pip.starting.set(Some(Instant::now()));
     pip.start_sent.set(None);
     switch(p, true);
@@ -529,9 +532,12 @@ fn try_start(p: &Inner) -> bool {
             pip.shown.get()
         );
     }
-    if !possible.as_bool() {
+    // AVKit says possible before the layer has a picture, then fails to
+    // start (PGPegasusErrorDomain -1003): wait for the first frame shown.
+    if !possible.as_bool() || pip.shown.get() == 0 || !pip.software.get() {
         return false;
     }
+    host.log_layer(p.id, "before start");
     say!(
         "iptv mpv {}: picture in picture: startPictureInPicture",
         p.id
@@ -586,6 +592,15 @@ fn poll_start(id: u64) {
 /// The window did not open: back to OpenGL ES (in the foreground).
 fn failed(p: &Inner) {
     let pip = &p.video.pip;
+    if let Some(host) = pip.host.borrow().as_ref() {
+        host.log_layer(p.id, "on failure");
+    }
+    say!(
+        "iptv mpv {}: picture in picture gave up (frames asked {}, shown {})",
+        p.id,
+        pip.frames_asked.get(),
+        pip.shown.get()
+    );
     pip.restoring.set(false);
     pip.starting.set(None);
     pip.start_sent.set(None);
@@ -654,6 +669,10 @@ fn wait_for_release(id: u64, since: Instant) {
         }
         let released = !p.state.borrow().video_selected;
         if released || since.elapsed() > RELEASE_WITHIN {
+            say!(
+                "iptv mpv {id}: video track released {released} after {} ms",
+                since.elapsed().as_millis()
+            );
             if !released {
                 say!("iptv mpv {id}: the video track stayed while switching renderers");
             }
@@ -677,6 +696,16 @@ fn finish_switch(p: &Inner) {
     let Some(software) = pip.switching.take() else {
         return;
     };
+    say!(
+        "iptv mpv {}: finishing the switch to {} (now {})",
+        p.id,
+        if software { "software" } else { "OpenGL ES" },
+        if pip.software.get() {
+            "software"
+        } else {
+            "OpenGL ES"
+        }
+    );
     let video = p.state.borrow().video_id;
     let made = if pip.software.get() == software {
         // Asked back before the switch happened: only the track returns.
@@ -781,11 +810,19 @@ pub(super) fn frame(p: &Inner) {
     if !pip.keeps_playing() {
         return;
     }
+    let calls = pip.frames_asked.get() + 1;
+    pip.frames_asked.set(calls);
     let (shutter, playing, video) = {
         let st = p.state.borrow();
         (st.shutter, st.playing, (st.width, st.height))
     };
     if shutter || !playing {
+        if calls <= 3 || calls.is_multiple_of(50) {
+            say!(
+                "iptv mpv {}: picture in picture frame {calls} skipped (shutter {shutter}, playing {playing})",
+                p.id
+            );
+        }
         return;
     }
     let new_frame = update & ffi::MPV_RENDER_UPDATE_FRAME != 0;
@@ -793,6 +830,7 @@ pub(super) fn frame(p: &Inner) {
     let Some(host) = guard.as_ref() else { return };
     let (width, height) = picture_size(pip.window.get(), video);
     let Some(buffer) = host.buffer(width, height) else {
+        say!("iptv mpv {}: no pixel buffer for {width}x{height}", p.id);
         return;
     };
     // SAFETY: a pool buffer of `width`×`height` BGRA, locked for writing
@@ -823,6 +861,12 @@ pub(super) fn frame(p: &Inner) {
         CVPixelBufferUnlockBaseAddress(buffer, 0);
         ok
     };
+    if calls <= 3 || calls.is_multiple_of(100) {
+        say!(
+            "iptv mpv {}: picture in picture frame {calls}: {width}x{height}, rendered {rendered}, new {new_frame}",
+            p.id
+        );
+    }
     if rendered {
         if new_frame {
             pip.awaiting_frame.set(None);
@@ -835,6 +879,12 @@ pub(super) fn frame(p: &Inner) {
                     "iptv mpv {}: picture in picture: first frame on the layer",
                     p.id
                 );
+                host.log_layer(p.id, "first frame");
+                // Possible may have come before it: start now.
+                drop(guard);
+                try_start(p);
+                reopen_if_stuck(p);
+                return;
             }
         }
     } else {
@@ -1057,6 +1107,37 @@ impl Host {
         }
     }
 
+    /// The layer's state, logged: its status and error, frame, visibility
+    /// and whether it is in a layer tree.
+    fn log_layer(&self, id: u64, when: &str) {
+        // SAFETY: QuartzCore's and AVFoundation's getters on a live layer.
+        unsafe {
+            let status: isize = msg_send![&*self.layer, status];
+            let error: Option<Retained<AnyObject>> = msg_send![&*self.layer, error];
+            let reason = error
+                .map(|e| {
+                    let d: Option<Retained<NSString>> = msg_send![&*e, localizedDescription];
+                    d.map(|d| d.to_string()).unwrap_or_default()
+                })
+                .unwrap_or_default();
+            let frame: CGRect = msg_send![&*self.layer, frame];
+            let hidden: Bool = msg_send![&*self.layer, isHidden];
+            let opacity: f32 = msg_send![&*self.layer, opacity];
+            let superlayer: *mut AnyObject = msg_send![&*self.layer, superlayer];
+            let ready: Bool = msg_send![&*self.layer, isReadyForMoreMediaData];
+            say!(
+                "iptv mpv {id}: picture-in-picture layer {when}: status {status} {reason:?}, frame {}x{} at {},{}, hidden {}, opacity {opacity}, in a layer {}, ready {}",
+                frame.size.width,
+                frame.size.height,
+                frame.origin.x,
+                frame.origin.y,
+                hidden.as_bool(),
+                !superlayer.is_null(),
+                ready.as_bool()
+            );
+        }
+    }
+
     /// The layer follows the view's bounds.
     fn layout(&self, bounds: CGRect) {
         // SAFETY: QuartzCore's setter on a live layer, without animation.
@@ -1153,6 +1234,9 @@ fn stopped(p: &Inner) {
 struct DelegateIvars {
     player: u64,
     paused: Cell<bool>,
+    /// Diagnostics: the time range was asked for; what paused said last.
+    asked_range: Cell<bool>,
+    said_paused: Cell<Option<bool>>,
 }
 
 define_class!(
@@ -1228,6 +1312,9 @@ define_class!(
 
         #[unsafe(method(pictureInPictureControllerTimeRangeForPlayback:))]
         fn time_range(&self, _controller: &AnyObject) -> CMTimeRange {
+            if !self.ivars().asked_range.replace(true) {
+                say!("iptv mpv {}: picture in picture asks the time range: live, unbounded", self.ivars().player);
+            }
             // Live: an unbounded range.
             // SAFETY: CoreMedia's constants.
             unsafe {
@@ -1240,7 +1327,11 @@ define_class!(
 
         #[unsafe(method(pictureInPictureControllerIsPlaybackPaused:))]
         fn is_paused(&self, _controller: &AnyObject) -> Bool {
-            Bool::new(self.ivars().paused.get())
+            let paused = self.ivars().paused.get();
+            if self.ivars().said_paused.replace(Some(paused)) != Some(paused) {
+                say!("iptv mpv {}: picture in picture asks if paused: {paused}", self.ivars().player);
+            }
+            Bool::new(paused)
         }
 
         #[unsafe(method(pictureInPictureController:didTransitionToRenderSize:))]
@@ -1269,6 +1360,8 @@ impl PipDelegate {
         let this = PipDelegate::alloc(mtm).set_ivars(DelegateIvars {
             player,
             paused: Cell::new(false),
+            asked_range: Cell::new(false),
+            said_paused: Cell::new(None),
         });
         // SAFETY: NSObject's initializer.
         unsafe { msg_send![super(this), init] }
