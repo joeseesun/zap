@@ -31,6 +31,18 @@ static NSMapTable<NSNumber *, PatinaAirPlayPlayer *> *PatinaPlayers;
 static NSHashTable *PatinaRouteButtons;
 static void PatinaBindRoutePickers(uint64_t owner);
 
+// Each route transition, on stdout, so a run on a device shows how AirPlay
+// came back (no device names or identifiers).
+static void PatinaRouteLog(NSString *format, ...) NS_FORMAT_FUNCTION(1, 2);
+static void PatinaRouteLog(NSString *format, ...) {
+    va_list args;
+    va_start(args, format);
+    NSString *line = [[NSString alloc] initWithFormat:format arguments:args];
+    va_end(args);
+    fprintf(stdout, "iptv airplay: %s\n", line.UTF8String);
+    fflush(stdout);
+}
+
 @interface PatinaAirPlayPlayer : PlatformView <AVRoutePickerViewDelegate>
 - (instancetype)initWithContext:(const void *)context emit:(StateCallback)emit poll:(void (*)(const void *))poll;
 - (void)remote:(uint8_t)command value:(int16_t)value;
@@ -239,6 +251,8 @@ static void PatinaBindRoutePickers(uint64_t owner);
 #else
     _pickerOpeningRoute = [self airPlayOutput];
 #endif
+    PatinaRouteLog(@"menu opened (serial %lu, route active %d)",
+                   (unsigned long)_routeChoiceSerial, _routeWasActive);
     _emit(_context, false, 6);
 }
 
@@ -246,6 +260,7 @@ static void PatinaBindRoutePickers(uint64_t owner);
     _routeUIOpen = NO;
     _routeRecentlyClosed = [NSDate timeIntervalSinceReferenceDate];
     _routeSwitchDeadline = _routeRecentlyClosed + 90.0;
+    PatinaRouteLog(@"menu closed (serial %lu)", (unsigned long)_routeChoiceSerial);
     if (_ownerID && _emit) _emit(_context, false, 7);
     NSUInteger serial = _routeChoiceSerial;
     __weak PatinaAirPlayPlayer *weakSelf = self;
@@ -308,6 +323,7 @@ static void PatinaBindRoutePickers(uint64_t owner);
         !_source && _pickerFrame && _player.currentItem == _pickerFrame) {
         _routeChoiceArmed = NO;
         _handoffRequested = YES;
+        PatinaRouteLog(@"receiver chosen (serial %lu)", (unsigned long)_routeChoiceSerial);
         _emit(_context, true, 8);
     }
 }
@@ -330,6 +346,7 @@ static void PatinaBindRoutePickers(uint64_t owner);
         [NSDate timeIntervalSinceReferenceDate] - _routeRecentlyClosed < 2.0) {
         _handoffRequested = NO;
         _routeChoiceArmed = NO;
+        PatinaRouteLog(@"this device: the chosen route did not take");
         _emit(_context, false, 9);
         [self stopWithState:ProbeIdle];
         _wasRouted = NO;
@@ -359,6 +376,8 @@ static void PatinaBindRoutePickers(uint64_t owner);
                 _routeWasActive = NO;
                 _routeChoiceArmed = NO;
                 _handoffRequested = NO;
+                PatinaRouteLog(@"this device: chosen in the menu (%.1f s after it closed)",
+                               now - _routeRecentlyClosed);
                 _emit(_context, false, 9);
                 [self stopWithState:ProbeIdle];
                 _wasRouted = NO;
@@ -369,7 +388,15 @@ static void PatinaBindRoutePickers(uint64_t owner);
                 [self publish:ProbeWaiting external:external];
                 return;
             }
+#if TARGET_OS_OSX
+            // A Mac reads only AVPlayer's video route, and a hand-back to
+            // this Mac can take longer than the iPad's audio route: until
+            // the switch deadline, losing the route after the menu means
+            // this Mac was chosen (handled above), not a lost receiver.
+            if (now >= _routeSwitchDeadline) _routeWasActive = NO;
+#else
             if (now - _routeRecentlyClosed >= 2.0) _routeWasActive = NO;
+#endif
         }
     }
 #if !TARGET_OS_OSX
@@ -380,6 +407,7 @@ static void PatinaBindRoutePickers(uint64_t owner);
     if (_ownerID && _wasRouted && !routed && _intent != ProbeStop) {
         _routeChoiceArmed = NO;
         _handoffRequested = NO;
+        PatinaRouteLog(@"this device: the audio route left AirPlay outside the menu");
         _emit(_context, false, 9);
         [self stopWithState:ProbeIdle];
         _wasRouted = NO;
@@ -393,6 +421,7 @@ static void PatinaBindRoutePickers(uint64_t owner);
         NSTimeInterval now = [NSDate timeIntervalSinceReferenceDate];
         if (!_externalDroppedAt) {
             _externalDroppedAt = now;
+            PatinaRouteLog(@"external video stopped while the route reads AirPlay; waiting");
             __weak PatinaAirPlayPlayer *weakSelf = self;
             dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(2.1 * NSEC_PER_SEC)),
                            dispatch_get_main_queue(), ^{ [weakSelf refresh]; });
@@ -407,7 +436,11 @@ static void PatinaBindRoutePickers(uint64_t owner);
 #endif
     if ((_wasRouted && !routed) || (_playIssued && !external)) {
         [_failedSources removeAllObjects];
-        if (_intent != ProbeStop) [self stopWithState:ProbeRouteLost];
+        if (_intent != ProbeStop) {
+            PatinaRouteLog(@"route lost (was routed %d, routed %d, external %d)",
+                           _wasRouted, routed, external);
+            [self stopWithState:ProbeRouteLost];
+        }
     }
     _wasRouted = routed;
     if (_intent == ProbeStop) {

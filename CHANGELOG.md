@@ -65,6 +65,9 @@ is below 1.0, a minor release may change behavior.
   AirPlay menu (Control Center, the Apple TV ending it, or a slow switch)
   now plays the channel on the iPad again, with all its play bar buttons,
   instead of ending with nothing playing.
+- On macOS, choosing this Mac in the AirPlay menu now plays the channel on
+  the Mac again even when the Apple TV takes a few seconds to let go, instead
+  of ending with **Casting ended.** and nothing playing.
 - A cast that ends while a pause or play is on its way to the TV now asks
   **Casting ended.** with **Play here**, instead of leaving nothing playing.
 - A window from **Open in new window** now sizes its channel list, menus and
