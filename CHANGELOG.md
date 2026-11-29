@@ -74,6 +74,24 @@ is below 1.0, a minor release may change behavior.
 
 ### Fixed
 
+- On iPad, AirPlay that comes back to the iPad another way than Patina's
+  AirPlay menu (Control Center, the Apple TV ending it, or a slow switch)
+  now plays the channel on the iPad again, with all its play bar buttons,
+  instead of ending with nothing playing.
+- On macOS, choosing this Mac in the AirPlay menu now plays the channel on
+  the Mac again even when the Apple TV takes a few seconds to let go, instead
+  of ending with **Casting ended.** and nothing playing.
+- Casting a multiview tile you are watching full screen now ends the
+  multiview session: its other screens stop streaming, and Back no longer
+  brings the grid back over the cast.
+- On iPad, the **AirPlay** button now stays in the play bar in the narrowest
+  windows (Slide Over), instead of disappearing.
+- A new player window (**New window**, **Open in new window**) now tells you
+  at once when its channel would exceed the playlist's **Streams at once**,
+  instead of showing it reconnecting forever. A playlist that reports no
+  allowance counts one stream, as playback already did.
+- A cast that ends while a pause or play is on its way to the TV now asks
+  **Casting ended.** with **Play here**, instead of leaving nothing playing.
 - A window from **Open in new window** now sizes its channel list, menus and
   controls to itself, not to the main window.
 - Casting to a Chromecast or Google TV no longer gives up while the TV is

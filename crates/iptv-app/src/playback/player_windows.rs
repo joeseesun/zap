@@ -33,13 +33,21 @@ pub fn can_open(playback: crate::PlaybackUi, channel: usize) -> bool {
     {
         return true;
     }
-    let (windows, playing) = playback
-        .player_windows
-        .with(|w| (w.sessions().len(), w.playing()));
+    let windows = playback.player_windows.with(|w| w.sessions().len());
     // Every window holds a surface; only the playing ones hold a stream.
-    windows < crate::playback::player::SURFACES - 1
-        && crate::playback::multiview::account_limit()
-            .is_none_or(|limit| playing + usize::from(main_holds_stream(playback)) < limit as usize)
+    windows < crate::playback::player::SURFACES - 1 && live_stream_fits(None, channel)
+}
+
+/// Whether one more stream of `channel` (on a new surface, or `replacing`
+/// a surface's own) fits the playlist's streams at once now, counted as the
+/// runtime admits it: the main player, the other windows, recordings and a
+/// cast, a channel already playing sharing its connection.
+fn live_stream_fits(replacing: Option<usize>, channel: usize) -> bool {
+    let owner = crate::wiring::runtime_owner::runtime();
+    crate::wiring::runtime_owner::schedule()
+        .channel_key(channel)
+        .and_then(|key| crate::wiring::data::combined::owner(&owner, &key))
+        .is_none_or(|(source, key)| owner.live_viewing_fits(replacing, source, &key))
 }
 
 /// Whether New window can open another window now: on the desktops with
@@ -226,32 +234,12 @@ pub fn close(ui: Ui, id: SessionId) {
     }
 }
 
-/// Whether the player window `playback` may play: playing already, or one
-/// more stream fits the account's allowance beside the main player's and
-/// the other playing windows'.
-pub fn stream_fits(playback: crate::PlaybackUi) -> bool {
-    let surface = playback.player_surface;
-    let (already, playing) = playback.player_windows.with_untracked(|w| {
-        (
-            w.on_surface(surface).is_some_and(|s| s.playing),
-            w.playing(),
-        )
-    });
-    let main = untracked(|| main_holds_stream(playback));
-    already
-        || crate::playback::multiview::account_limit()
-            .is_none_or(|limit| playing + usize::from(main) < limit as usize)
-}
-
-/// Whether the main window's full-screen player holds a stream: from tuning
-/// on (resolving, loading), live or on demand, not only once it has a
-/// source (reading subscribes).
-fn main_holds_stream(playback: crate::PlaybackUi) -> bool {
-    playback
-        .player
-        .primary()
-        .health
-        .with(|h| !matches!(h.phase(), iptv_presentation::playback_health::Phase::Idle))
+/// Whether the player window `playback` may play `channel`: its stream,
+/// replacing the window's own, fits the playlist's streams at once as the
+/// runtime counts them (`live_stream_fits`), so a refusal is said here
+/// rather than met as a provider error the player retries.
+pub fn stream_fits(playback: crate::PlaybackUi, channel: usize) -> bool {
+    untracked(|| live_stream_fits(Some(playback.player_surface), channel))
 }
 
 /// The session of the player window on `surface`, if one is open.

@@ -169,6 +169,15 @@ impl Runtime {
     pub fn reserve_live_viewing(&self, surface: usize, source: SourceId, _channel: &str) -> bool {
         self.reserve_viewing(surface, source)
     }
+    /// Nothing here counts streams: the player's own connection decides.
+    pub fn live_viewing_fits(
+        &self,
+        _replacing: Option<usize>,
+        _source: SourceId,
+        _channel: &str,
+    ) -> bool {
+        !self.recordings.is_detached()
+    }
     /// The player opens the source itself; nothing on this side owns it.
     pub fn owns_viewing_source(&self, _surface: usize, _source: &PlaySource) -> bool {
         false
