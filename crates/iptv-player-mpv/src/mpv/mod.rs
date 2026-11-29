@@ -278,6 +278,10 @@ struct Inner {
     held: RefCell<held::Held>,
     state: RefCell<State>,
     waker: Arc<Waker>,
+    /// The last draw was of a new frame of mpv's (iPad picture in picture
+    /// waits for one after a change of render context).
+    #[cfg(target_os = "ios")]
+    fresh_frame: Cell<bool>,
 }
 
 /// Events to send once the state is no longer borrowed (an app handler
@@ -370,6 +374,8 @@ impl Inner {
                 video_selected: false,
             }),
             waker,
+            #[cfg(target_os = "ios")]
+            fresh_frame: Cell::new(false),
         });
         PLAYERS.with(|p| p.borrow_mut().insert(id, Rc::downgrade(&inner)));
         // `position` once a second while playing (catch-up seeking).
@@ -791,6 +797,9 @@ impl Inner {
         };
         let target = held.target(view, width, height);
         let rendered = Self::render_into(render, target.unwrap_or(view), width, height);
+        #[cfg(target_os = "ios")]
+        self.fresh_frame
+            .set(rendered && update & ffi::MPV_RENDER_UPDATE_FRAME != 0);
         if target.is_some() {
             held.show(view, width, height);
         }

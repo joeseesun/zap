@@ -104,6 +104,11 @@ pub enum Cmd {
     /// Answered by [`Note::Fps`] and [`Note::Channels`], as far as known
     /// (an unchanged value is not observed again for the next file).
     Format,
+    /// Selects video track `id` again and seeks exactly to where playback
+    /// is: the decoder starts from the cached keyframe before it, at once
+    /// (iPad picture in picture, after a change of render context).
+    #[cfg_attr(not(target_os = "ios"), allow(dead_code))]
+    Reselect(i64),
 }
 
 /// What mpv said, as owned values (in mpv's order).
@@ -562,6 +567,13 @@ fn execute(mpv: &Mpv, cmd: Cmd, bridge: &mut Bridge) -> Vec<Note> {
                 })
                 .into_iter()
                 .collect()
+        }
+        Cmd::Reselect(id) => {
+            mpv.set("vid", &id.to_string());
+            if !mpv.command(&["seek", "0", "relative+exact"]) {
+                log::info!("iptv mpv: no seek into the cache after selecting video again");
+            }
+            Vec::new()
         }
         Cmd::Format => {
             let fps = mpv.get_f64(c"container-fps").map(Note::Fps);

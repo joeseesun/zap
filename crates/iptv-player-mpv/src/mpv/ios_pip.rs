@@ -47,12 +47,28 @@ use serde_json::Value;
 
 /// A step of picture in picture, logged and printed: the device console
 /// (`devicectl --console`) shows the app's standard output, not its log.
+/// Each line carries the time since the last tap of the button or of the
+/// window's button back to the app ([`mark`]).
 macro_rules! say {
     ($($arg:tt)*) => {{
         let line = format!($($arg)*);
+        let line = match MARK.with(Cell::get) {
+            Some(since) => format!("{line} [+{} ms]", since.elapsed().as_millis()),
+            None => line,
+        };
         log::warn!("{line}");
         println!("{line}");
     }};
+}
+
+thread_local! {
+    /// When the viewer last asked for the window or back to the app.
+    static MARK: Cell<Option<Instant>> = const { Cell::new(None) };
+}
+
+/// The viewer acted: later lines say how long after.
+fn mark() {
+    MARK.with(|m| m.set(Some(Instant::now())));
 }
 
 use super::worker::Cmd;
@@ -68,6 +84,9 @@ const START_WITHIN: Duration = Duration::from_secs(4);
 /// How long mpv may take to let the video track go before a switch of
 /// render context goes ahead anyway.
 const RELEASE_WITHIN: Duration = Duration::from_millis(1500);
+/// How long the layer's last frame may cover the view after the switch
+/// back to OpenGL ES, waiting for its first new frame.
+const COVER_AT_MOST: Duration = Duration::from_secs(4);
 /// How often a switch waiting for that looks again.
 const RELEASE_POLL: Duration = Duration::from_millis(30);
 /// How often a start waiting for the window to be possible looks again.
@@ -308,6 +327,9 @@ pub(super) struct Pip {
     /// A switch waits for mpv to let the video track go: to software
     /// rendering or back.
     switching: Cell<Option<bool>>,
+    /// Back on OpenGL ES since then, the layer's last frame covering the
+    /// view until it draws the stream's next one.
+    cover_until_opengl: Cell<Option<Instant>>,
     /// Since when the software renderer waits for mpv's first frame.
     awaiting_frame: Cell<Option<Instant>>,
     /// The window's picture size in pixels, once it said.
@@ -494,6 +516,7 @@ fn start(p: &Inner) {
         };
         *pip.host.borrow_mut() = Some(host);
     }
+    mark();
     say!(
         "iptv mpv {}: picture in picture asked for (software {}, video {:?})",
         p.id,
@@ -605,7 +628,6 @@ fn failed(p: &Inner) {
     pip.starting.set(None);
     pip.start_sent.set(None);
     pip.active.set(false);
-    flush(p);
     if in_background() {
         // The viewer left before it opened: the stream stops as the
         // background stops it.
@@ -723,13 +745,14 @@ fn finish_switch(p: &Inner) {
             }
         }
         if software {
-            // The held picture lives in the OpenGL ES context; the view
-            // shows black under the window rather than a frozen frame.
+            // The held picture lives in the OpenGL ES context. The view
+            // keeps its last frame until the layer over it has one.
             p.held.borrow_mut().clear();
             p.gl.set(None);
-            p.video.draw_now();
         } else {
-            flush(p);
+            // The layer's last frame stays over the view until OpenGL ES
+            // draws the stream's next one ([`drew_opengl`]): no black gap.
+            pip.cover_until_opengl.set(Some(Instant::now()));
         }
         pip.software.set(software);
         let made = if software {
@@ -756,8 +779,29 @@ fn finish_switch(p: &Inner) {
         && p.state.borrow().url.is_some()
         && let Some(id) = video
     {
-        p.send(Cmd::Set("vid", id.to_string()));
+        // The track again, and an exact seek to where it plays: mpv decodes
+        // from the last keyframe in its cache at once, rather than waiting
+        // for the live stream's next one.
+        p.send(Cmd::Reselect(id));
     }
+}
+
+/// OpenGL ES drew (after a switch back): the layer's cover goes once the
+/// frame was the stream's own, new one (or after [`COVER_AT_MOST`]).
+pub(super) fn drew_opengl(p: &Inner, fresh: bool) {
+    let pip = &p.video.pip;
+    let Some(since) = pip.cover_until_opengl.get() else {
+        return;
+    };
+    if !fresh && since.elapsed() < COVER_AT_MOST {
+        return;
+    }
+    pip.cover_until_opengl.set(None);
+    say!(
+        "iptv mpv {}: first OpenGL ES frame after the switch (fresh {fresh}); the layer clears",
+        p.id
+    );
+    flush(p);
 }
 
 /// The app is active again: back to OpenGL ES if the window closed while
@@ -1213,7 +1257,6 @@ fn stopped(p: &Inner) {
     pip.start_sent.set(None);
     pip.window.set(None);
     let restoring = pip.restoring.replace(false);
-    flush(p);
     if restoring && in_background() {
         // The app is coming back: OpenGL ES again once it is active
         // ([`became_active`]).
@@ -1322,6 +1365,7 @@ define_class!(
 
         #[unsafe(method(pictureInPictureController:restoreUserInterfaceForPictureInPictureStopWithCompletionHandler:))]
         fn restore(&self, _controller: &AnyObject, done: Block) {
+            mark();
             // The app's own screen is there as it was: nothing to restore.
             say!("iptv mpv {}: picture in picture brings the app back", self.ivars().player);
             if let Some(p) = find(self.ivars().player) {
