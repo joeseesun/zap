@@ -260,7 +260,37 @@ pub(super) fn owner(directory: &Path) -> Runtime {
         Ok(iptv_store_sqlite::DatabaseKey::from_bytes([17; 32]))
     }));
     owner.start_services();
+    one_stream(&owner);
     owner
+}
+
+/// These scenarios count connections against one stream at once, the
+/// default before #482 (Automatic gives an unreported provider two). A
+/// scenario that wrote its own settings keeps them.
+pub(super) fn one_stream(owner: &Runtime) {
+    streams_at_once(owner, 1, false);
+}
+
+/// Streams at once left Automatic, so a provider's reported allowance
+/// applies (#482).
+pub(super) fn automatic_streams(owner: &Runtime) {
+    streams_at_once(owner, 0, true);
+}
+
+fn streams_at_once(owner: &Runtime, value: i64, replace: bool) {
+    let path = owner.services().directory().join("settings.json");
+    if replace || !path.exists() {
+        let mut settings = iptv_settings::Settings::new();
+        settings
+            .set(
+                "playlists.max_connections",
+                iptv_settings::Value::Int(value),
+            )
+            .unwrap();
+        std::fs::create_dir_all(owner.services().directory()).unwrap();
+        std::fs::write(&path, settings.to_json_string()).unwrap();
+    }
+    crate::settings::load(owner);
 }
 pub(super) async fn seed(owner: &Runtime, url: &str) -> Request {
     let url = url.to_owned();
@@ -297,6 +327,7 @@ pub(super) async fn seed(owner: &Runtime, url: &str) -> Request {
 async fn record_now_uses_the_reported_spare_connection_and_preserves_viewing() {
     let directory = tempfile::tempdir().unwrap();
     let owner = owner(&directory.path().join("generated-app"));
+    automatic_streams(&owner);
     let mut request = seed(&owner, &server()).await;
     owner
         .recordings
@@ -566,6 +597,7 @@ async fn an_expired_active_capture_keeps_its_media_and_reports_recovery_once() {
 async fn a_reused_playlist_id_does_not_inherit_an_old_connection_allowance() {
     let directory = tempfile::tempdir().unwrap();
     let owner = owner(&directory.path().join("generated-app"));
+    automatic_streams(&owner);
     let request = seed(&owner, "https://example.test/generated.ts").await;
     owner
         .recordings
@@ -590,7 +622,7 @@ async fn a_reused_playlist_id_does_not_inherit_an_old_connection_allowance() {
         .unwrap();
     assert_eq!(
         owner.recordings.shared().lock().limits[&replacement.source],
-        1
+        crate::recordings::DEFAULT_STREAMS
     );
     assert!(owner.drain_services());
 }
@@ -928,6 +960,7 @@ async fn a_connection_conflict_fails_recording_without_stopping_the_viewer() {
     };
     let owner = Runtime::new(ports);
     owner.start_services();
+    one_stream(&owner);
     let mut request = seed(&owner, "https://example.test/generated.ts").await;
     assert!(owner.reserve_viewing(0, SourceId(request.source)));
     request.start = now() + 2;
@@ -1200,6 +1233,7 @@ async fn a_surviving_ui_and_a_restarted_host_keep_one_recording_budget() {
     ports.background_recordings = true;
     let owner = Runtime::new(ports.clone());
     owner.start_services();
+    one_stream(&owner);
     let mut request = seed(&owner, &server()).await;
     owner.start_recordings();
     for _ in 0..100 {

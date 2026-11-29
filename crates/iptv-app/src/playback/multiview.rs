@@ -82,8 +82,18 @@ pub fn offer_on(ui: Ui, device: Device) -> MultiviewOffer {
 fn account_streams(ui: Ui) -> Option<u32> {
     // Follows Settings' streams at once and the provider's report.
     ui.app.settings.get();
-    ui.app.account_streams.get();
-    streams_for(ui.playback.playing.get()?)
+    let chosen = crate::wiring::settings::get().int(
+        iptv_settings::keys::PLAYLISTS_MAX_CONNECTIONS,
+        &iptv_settings::Target::Global,
+    );
+    let reported = ui.app.account_streams.get().filter(|n| *n > 0);
+    if chosen > 0 {
+        // A number caps every playlist; a provider's lower allowance still
+        // holds, as admission keeps it.
+        let chosen = chosen.clamp(1, 20) as u32;
+        return Some(reported.map_or(chosen, |reported| reported.min(chosen)));
+    }
+    reported.or_else(|| streams_for(ui.playback.playing.get()?))
 }
 
 /// The streams at once `channel`'s playlist allows now (#482): Settings'
@@ -270,7 +280,8 @@ pub fn open(ui: Ui) {
     crate::screens::channels_view::close(ui.playback);
     let limits = Limits {
         decoders: untracked(|| tiles(ui)),
-        connections: streams_for(channel),
+        // The limit multiview is offered by (`account_streams`).
+        connections: untracked(|| account_streams(ui)).or_else(|| streams_for(channel)),
     };
     log::info!(
         "iptv multiview: open (device {} streams, account {:?})",

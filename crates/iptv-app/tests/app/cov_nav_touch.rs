@@ -115,9 +115,11 @@ fn pointer_and_touch_drive_search_the_channel_list_and_multiview() {
         .set("guide.stay_on_list", Value::Bool(true))
         .unwrap();
     settings.set("guide.switch_delay", Value::ms(0)).unwrap();
-    // Streams at once stays Automatic (#482): the synthetic M3U playlist
-    // gets two, and the later Xtream account its observed one-stream limit
-    // and warning.
+    // Four tiles of the synthetic M3U playlist; the Xtream account's own
+    // one-stream allowance still holds under that number (#482).
+    settings
+        .set("playlists.max_connections", Value::Int(4))
+        .unwrap();
     settings
         .set("search.show_history", Value::Bool(false))
         .unwrap();

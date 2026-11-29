@@ -66,16 +66,15 @@ fn aggregate_policy_and_deletion_never_reassign_another_sources_channel_identity
                 .set_in("playlists.include_vod", at, Value::Bool(false))
                 .unwrap();
         }
-        settings
-            .set_in("playlists.max_connections", &kept, Value::Int(4))
-            .unwrap();
-        // Before #282 one streams-at-once value applied to every playlist:
-        // a playlist without its own value takes it, then it goes.
-        settings
-            .set("playlists.max_connections", Value::Int(3))
-            .unwrap();
+        // Settings from before #482: a playlist's own streams at once (as #282
+        // kept them) and a global value fold into the one global value.
         let other = iptv_settings::Target::playlist(sources[1].0.to_string());
-        std::fs::write(dir.path().join("settings.json"), settings.to_json_string()).unwrap();
+        let mut doc: serde_json::Value = serde_json::from_str(&settings.to_json_string()).unwrap();
+        doc["version"] = serde_json::json!(6);
+        doc["global"]["playlists.max_connections"] = serde_json::json!(3);
+        doc["playlists"][sources[0].0.to_string()]["playlists.max_connections"] =
+            serde_json::json!(4);
+        std::fs::write(dir.path().join("settings.json"), doc.to_string()).unwrap();
         let owner = Rc::new(Runtime::new(Ports::new(dir.path().into(), move |_| {
             Ok(key.clone())
         })));
@@ -147,9 +146,14 @@ fn aggregate_policy_and_deletion_never_reassign_another_sources_channel_identity
                 .stored("playlists.max_connections", at)
                 .cloned()
         };
-        assert_eq!(streams(&kept), Some(Value::Int(4)), "its own value stays");
-        assert_eq!(streams(&other), Some(Value::Int(3)), "the shared value");
-        assert_eq!(streams(&iptv_settings::Target::Global), None);
+        assert_eq!(
+            streams(&iptv_settings::Target::Global),
+            Some(Value::Int(4)),
+            "the largest becomes the one value"
+        );
+        for at in [&kept, &other] {
+            assert_eq!(streams(at), None, "no playlist keeps its own");
+        }
         assert!(data::has_multiple_enabled(&owner));
         let keys: Vec<_> = (0..8)
             .map(|i| owner.schedule().channel_key(i).unwrap())

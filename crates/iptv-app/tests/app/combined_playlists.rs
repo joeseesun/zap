@@ -2185,20 +2185,10 @@ fn automatic_join_keeps_account_format_limit_and_the_original_guide_job_and_time
     step(app.press("label:Video"));
     step(app.wait_for("label:Multiview"));
     step(app.press("label:Multiview"));
-    // Playlist parents in the picker expand their categories without closing
-    // it or changing the guide's list. The source filter survives both toggles.
-    let picker = "id:multiview-picker";
-    step(app.press(&format!("{picker} >> role:tab[Alpha] >> text:▼")));
-    step(app.wait_for(&format!("{picker} >> role:tab[Alpha] >> text:▶")));
-    step(app.press(&format!("{picker} >> role:tab[Alpha] >> text:▶")));
-    step(app.wait_for(&format!("{picker} >> role:tab[Alpha] >> text:▼")));
-    step(app.press(&format!("{picker} >> text:/^    News$/ >> nth=0")));
-    step(app.type_text("id:multiview-channel-search", "Imported Beta"));
-    step(app.wait_for("text:No matching channels. Clear the search or choose another group."));
-    step(app.press(&format!("{picker} >> text:All playlists")));
-    step(app.wait_for(&format!("{picker} >> text:4  Imported Beta Two")));
-    step(app.press(&format!("{picker} >> text:4  Imported Beta Two")));
+    // The joined account keeps its one-stream allowance: multiview adds no
+    // tile and says so at once (#482).
     step(app.wait_for("text:Your account allows 1 stream at once"));
+    assert!(!app.screen().matches("id:multiview-picker").unwrap());
 }
 
 #[test]
