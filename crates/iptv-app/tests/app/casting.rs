@@ -2225,3 +2225,31 @@ fn apples_menu_is_forgotten_when_its_button_goes() {
         Some(false)
     );
 }
+
+/// An iPad's narrowest window (Slide Over, 320 points) keeps AirPlay, its
+/// only destination control, in the row: Apple's menu opens only from its
+/// own button, never from More.
+#[test]
+fn an_ipads_narrowest_window_keeps_airplay_in_the_play_bar() {
+    let Some(home) = isolated!() else { return };
+    let fake = FakeCast::default();
+    let mut app = start_with_apple_view(home, &fake, true);
+    step(app.set_viewport(nsh_core::Size::new(
+        nsh_core::prelude::px(320.0),
+        nsh_core::prelude::px(1180.0),
+    )));
+    app.settle();
+    show_controls(&mut app);
+    step(app.wait_for("id:play-bar-airplay"));
+    let nodes = app.screen().layout_nodes();
+    let bounds = |id: &str| {
+        let id = app.screen().id(&format!("id:{id}")).unwrap();
+        nodes.iter().find(|node| node.id == id).unwrap().bounds
+    };
+    let airplay = bounds("play-bar-airplay");
+    assert!(airplay.size.width.0 >= 44.0, "{airplay:?}");
+    assert!(
+        airplay.origin.x.0 + airplay.size.width.0 <= 320.0,
+        "{airplay:?}"
+    );
+}

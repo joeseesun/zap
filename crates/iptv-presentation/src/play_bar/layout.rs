@@ -19,8 +19,9 @@
 //!   when the row has room for all of them, and then More does not.
 //!   Otherwise More takes a place and the lowest priorities go under it.
 //!   No control goes under More while the row has room for it. AirPlay
-//!   never goes under More: Apple's menu opens only from its own button,
-//!   so a row too narrow for it leaves it out.
+//!   never goes under More: Apple's menu opens only from its own button.
+//!   Beside Cast (a Mac) a row too narrow for it leaves it out; alone (an
+//!   iPad, its only destination) it keeps its place after Play/pause.
 
 use super::Control;
 
@@ -284,10 +285,21 @@ pub fn arrange(
             }
         })
     };
-    let ranked = priority
+    let mut ranked: Vec<_> = priority
         .iter()
         .copied()
-        .chain(offered.iter().copied().filter(|c| !priority.contains(c)));
+        .chain(offered.iter().copied().filter(|c| !priority.contains(c)))
+        .collect();
+    // AirPlay alone (an iPad) is the only destination control and cannot go
+    // under More: the row keeps room for it right after Play/pause.
+    if offered.contains(&Control::AirPlay) && !offered.contains(&Control::Cast) {
+        ranked.retain(|c| *c != Control::AirPlay);
+        let at = ranked
+            .iter()
+            .position(|c| *c == Control::PlayPause)
+            .map_or(0, |i| i + 1);
+        ranked.insert(at, Control::AirPlay);
+    }
     for control in ranked {
         if !offered.contains(&control) || row.contains(&control) {
             continue;
@@ -579,9 +591,24 @@ mod tests {
         let narrow = arrange(&offered, Input::Touch.priority(), TOUCH, room);
         assert!(narrow.row.contains(&AirPlay), "{narrow:?}");
         assert!(narrow.more.contains(&Pip), "{narrow:?}");
-        // Narrower still, it is left out rather than listed under More.
-        let tight = arrange(&offered, Input::Touch.priority(), TOUCH, 4.0 * 44.0 + 20.0);
-        assert!(!tight.row.contains(&AirPlay) && !tight.more.contains(&AirPlay));
+        // Narrower still, it keeps its place beside Play/pause (never
+        // under More): the narrowest iPad window, 320 points (276 for the
+        // row) with 48-point targets, and narrower.
+        let ipad = Measures {
+            button: 48.0,
+            ..TOUCH
+        };
+        for room in [
+            276.0,
+            4.0 * 44.0 + 20.0,
+            ipad.row(&[PlayPause, AirPlay, More]),
+        ] {
+            let tight = arrange(&offered, Input::Touch.priority(), ipad, room);
+            assert!(tight.row.contains(&AirPlay), "{room}: {tight:?}");
+            assert!(tight.row.contains(&PlayPause), "{room}: {tight:?}");
+            assert!(!tight.more.contains(&AirPlay), "{room}: {tight:?}");
+            assert!(ipad.row(&tight.row) <= room, "{room}: {tight:?}");
+        }
         // While AirPlay plays it stays beside Play/pause.
         let ranked = ranking(Input::Touch, false, true);
         assert_eq!(&ranked[..3], &[PlayPause, Cast, AirPlay]);

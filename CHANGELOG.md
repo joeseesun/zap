@@ -71,6 +71,8 @@ is below 1.0, a minor release may change behavior.
 - Casting a multiview tile you are watching full screen now ends the
   multiview session: its other screens stop streaming, and Back no longer
   brings the grid back over the cast.
+- On iPad, the **AirPlay** button now stays in the play bar in the narrowest
+  windows (Slide Over), instead of disappearing.
 - A cast that ends while a pause or play is on its way to the TV now asks
   **Casting ended.** with **Play here**, instead of leaving nothing playing.
 - A window from **Open in new window** now sizes its channel list, menus and
