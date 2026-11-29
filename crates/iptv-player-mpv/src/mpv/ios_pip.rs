@@ -45,12 +45,25 @@ use objc2_core_foundation::CGRect;
 use objc2_foundation::{NSObject, NSObjectProtocol, NSString};
 use serde_json::Value;
 
+/// A step of picture in picture, logged and printed: the device console
+/// (`devicectl --console`) shows the app's standard output, not its log.
+macro_rules! say {
+    ($($arg:tt)*) => {{
+        let line = format!($($arg)*);
+        log::warn!("{line}");
+        println!("{line}");
+    }};
+}
+
 use super::worker::Cmd;
 use super::{Inner, ffi, find, param};
 use crate::{PipAction, PipProps, PlayerEvent};
 
-/// How long the window may take to become possible after it was asked for,
-/// and then to open after it was started.
+/// How long the window may take to become possible after it was asked for
+/// (the switch of renderers, then mpv's first frame of the stream on the
+/// new one: a live stream's next keyframe).
+const POSSIBLE_WITHIN: Duration = Duration::from_secs(12);
+/// How long the window may take to open after it was started.
 const START_WITHIN: Duration = Duration::from_secs(4);
 /// How long mpv may take to let the video track go before a switch of
 /// render context goes ahead anyway.
@@ -147,6 +160,15 @@ unsafe impl Encode for SampleBuffer {
     const ENCODING: Encoding = Encoding::Pointer(&Encoding::Struct("opaqueCMSampleBuffer", &[]));
 }
 
+/// A `CMTimebaseRef`, as `setControlTimebase:` takes it.
+#[repr(transparent)]
+struct Timebase(CFTypeRef);
+
+// SAFETY: a pointer to CoreMedia's opaque timebase.
+unsafe impl Encode for Timebase {
+    const ENCODING: Encoding = Encoding::Pointer(&Encoding::Struct("OpaqueCMTimebase", &[]));
+}
+
 /// A block AVKit passes in (Apple's block ABI: its invoke function after
 /// the isa, the flags and a reserved word).
 #[repr(transparent)]
@@ -203,6 +225,13 @@ unsafe extern "C" {
     static kCMSampleAttachmentKey_DisplayImmediately: CFTypeRef;
     fn CMClockGetHostTimeClock() -> CFTypeRef;
     fn CMClockGetTime(clock: CFTypeRef) -> CMTime;
+    fn CMTimebaseCreateWithSourceClock(
+        allocator: CFTypeRef,
+        source: CFTypeRef,
+        out: *mut CFTypeRef,
+    ) -> i32;
+    fn CMTimebaseSetTime(timebase: CFTypeRef, time: CMTime) -> i32;
+    fn CMTimebaseSetRate(timebase: CFTypeRef, rate: f64) -> i32;
     fn CMVideoFormatDescriptionCreateForImageBuffer(
         allocator: CFTypeRef,
         image: CFTypeRef,
@@ -262,6 +291,10 @@ pub(super) struct Pip {
     asked: Cell<u64>,
     /// Asked for, not started or failed yet: since when.
     starting: Cell<Option<Instant>>,
+    /// What `isPictureInPicturePossible` said last (logged on a change).
+    possible: Cell<Option<bool>>,
+    /// Frames enqueued on the layer since the window was asked for.
+    shown: Cell<u64>,
     /// `startPictureInPicture` was called for this request, when.
     start_sent: Cell<Option<Instant>>,
     /// The window's button brings the app back as the window closes.
@@ -337,6 +370,25 @@ fn supported() -> bool {
     ok.as_bool()
 }
 
+/// The playback audio session active, as AVKit wants it for the window.
+fn activate_audio_session() {
+    let Some(class) = AnyClass::get(c"AVAudioSession") else {
+        return;
+    };
+    // SAFETY: AVAudioSession's documented class method and setter; a null
+    // error out-param is allowed.
+    let ok: Bool = unsafe {
+        let session: *mut AnyObject = msg_send![class, sharedInstance];
+        if session.is_null() {
+            return;
+        }
+        msg_send![session, setActive: Bool::YES, error: std::ptr::null_mut::<*mut AnyObject>()]
+    };
+    if !ok.as_bool() {
+        say!("iptv mpv: the audio session could not be made active");
+    }
+}
+
 /// Whether the app is in the background now (on the main thread).
 pub(super) fn in_background() -> bool {
     let Some(class) = AnyClass::get(c"UIApplication") else {
@@ -361,12 +413,26 @@ pub(super) fn set_prop(p: &Inner, value: Option<&Value>) {
     };
     let enter = value[PipProps::ENTER].as_u64().unwrap_or(0);
     let pip = &p.video.pip;
+    if enter != pip.asked.get() || !pip.seen.get() {
+        say!(
+            "iptv mpv {}: picture in picture prop enter {enter} (seen {}, asked {})",
+            p.id,
+            pip.seen.get(),
+            pip.asked.get()
+        );
+    }
     if !pip.seen.replace(true) {
         // A count from before this player is no request.
         pip.asked.set(enter);
         // Made now, so the button's request can start the window at once.
         if supported() && pip.host.borrow().is_none() {
-            *pip.host.borrow_mut() = Host::new(p);
+            let host = Host::new(p);
+            say!(
+                "iptv mpv {}: picture in picture controller {}",
+                p.id,
+                if host.is_some() { "made" } else { "not made" }
+            );
+            *pip.host.borrow_mut() = host;
         }
         report(p);
         return;
@@ -394,7 +460,7 @@ pub(super) fn paused(p: &Inner, paused: bool) {
 fn report(p: &Inner) {
     let active = p.video.pip.active.get();
     let supported = supported();
-    log::info!(
+    say!(
         "iptv mpv {}: picture in picture supported {supported}, active {active}",
         p.id
     );
@@ -416,17 +482,25 @@ fn start(p: &Inner) {
         return;
     }
     if !supported() {
-        log::info!("iptv mpv {}: picture in picture not supported here", p.id);
+        say!("iptv mpv {}: picture in picture not supported here", p.id);
         return;
     }
     if pip.host.borrow().is_none() {
         let Some(host) = Host::new(p) else {
-            log::warn!("iptv mpv {}: no picture-in-picture controller", p.id);
+            say!("iptv mpv {}: no picture-in-picture controller", p.id);
             return;
         };
         *pip.host.borrow_mut() = Some(host);
     }
-    log::info!("iptv mpv {}: picture in picture asked for", p.id);
+    say!(
+        "iptv mpv {}: picture in picture asked for (software {}, video {:?})",
+        p.id,
+        pip.software.get(),
+        p.state.borrow().video_id
+    );
+    activate_audio_session();
+    pip.possible.set(None);
+    pip.shown.set(0);
     pip.starting.set(Some(Instant::now()));
     pip.start_sent.set(None);
     switch(p, true);
@@ -447,9 +521,21 @@ fn try_start(p: &Inner) -> bool {
     };
     // SAFETY: AVKit's methods on a live controller, on the main thread.
     let possible: Bool = unsafe { msg_send![&*host.controller, isPictureInPicturePossible] };
+    if pip.possible.replace(Some(possible.as_bool())) != Some(possible.as_bool()) {
+        say!(
+            "iptv mpv {}: picture in picture possible {} (frames shown {})",
+            p.id,
+            possible.as_bool(),
+            pip.shown.get()
+        );
+    }
     if !possible.as_bool() {
         return false;
     }
+    say!(
+        "iptv mpv {}: picture in picture: startPictureInPicture",
+        p.id
+    );
     pip.start_sent.set(Some(Instant::now()));
     // SAFETY: as above.
     unsafe {
@@ -479,21 +565,21 @@ fn poll_start(id: u64) {
         let Some(asked) = pip.starting.get() else {
             return;
         };
-        let (since, sent) = match pip.start_sent.get() {
-            Some(sent) => (sent, true),
-            None => (asked, try_start(&p)),
+        let (since, sent, within) = match pip.start_sent.get() {
+            Some(sent) => (sent, true, START_WITHIN),
+            None => (asked, try_start(&p), POSSIBLE_WITHIN),
         };
-        if since.elapsed() <= START_WITHIN || (sent && pip.start_sent.get() != Some(since)) {
+        if since.elapsed() <= within || (sent && pip.start_sent.get() != Some(since)) {
             poll_start(id);
         } else if controller_active(&p) {
             started(&p);
         } else {
-            log::warn!("iptv mpv {id}: picture in picture did not open");
+            say!("iptv mpv {id}: picture in picture did not open");
             failed(&p);
         }
     });
     if let Err(e) = scheduled {
-        log::error!("iptv mpv {id}: no picture-in-picture timer ({e:?})");
+        say!("iptv mpv {id}: no picture-in-picture timer ({e:?})");
     }
 }
 
@@ -544,6 +630,11 @@ fn switch(p: &Inner, software: bool) {
         let st = p.state.borrow();
         (st.url.is_some(), st.video_selected && st.video_id.is_some())
     };
+    say!(
+        "iptv mpv {}: switching to {} rendering (playing {plays}, video selected {selected})",
+        p.id,
+        if software { "software" } else { "OpenGL ES" }
+    );
     if plays && selected {
         p.send(Cmd::Set("vid", "no".to_owned()));
         wait_for_release(p.id, Instant::now());
@@ -564,7 +655,7 @@ fn wait_for_release(id: u64, since: Instant) {
         let released = !p.state.borrow().video_selected;
         if released || since.elapsed() > RELEASE_WITHIN {
             if !released {
-                log::warn!("iptv mpv {id}: the video track stayed while switching renderers");
+                say!("iptv mpv {id}: the video track stayed while switching renderers");
             }
             finish_switch(&p);
         } else {
@@ -572,7 +663,7 @@ fn wait_for_release(id: u64, since: Instant) {
         }
     });
     if let Err(e) = scheduled {
-        log::error!("iptv mpv {id}: no renderer switch timer ({e:?})");
+        say!("iptv mpv {id}: no renderer switch timer ({e:?})");
         if let Some(p) = find(id) {
             finish_switch(&p);
         }
@@ -620,7 +711,7 @@ fn finish_switch(p: &Inner) {
             p.video.layout();
             made
         };
-        log::info!(
+        say!(
             "iptv mpv {}: {} rendering ({})",
             p.id,
             if software { "software" } else { "OpenGL ES" },
@@ -662,7 +753,7 @@ fn create_software(p: &Inner) -> bool {
     // SAFETY: a live handle and a terminated parameter array.
     let r = unsafe { ffi::mpv_render_context_create(&mut render, mpv.0, params.as_mut_ptr()) };
     if r < 0 || render.is_null() {
-        log::error!("iptv mpv {}: no software render context ({r})", p.id);
+        say!("iptv mpv {}: no software render context ({r})", p.id);
         return false;
     }
     let data = std::sync::Arc::as_ptr(&p.waker) as *mut c_void;
@@ -736,7 +827,16 @@ pub(super) fn frame(p: &Inner) {
         if new_frame {
             pip.awaiting_frame.set(None);
         }
-        host.show(buffer);
+        if host.show(buffer) {
+            let shown = pip.shown.get() + 1;
+            pip.shown.set(shown);
+            if shown == 1 {
+                say!(
+                    "iptv mpv {}: picture in picture: first frame on the layer",
+                    p.id
+                );
+            }
+        }
     } else {
         // SAFETY: the buffer the pool gave, released once.
         unsafe { CFRelease(buffer) };
@@ -771,7 +871,7 @@ fn check_first_frame(id: u64) {
         }
     });
     if let Err(e) = scheduled {
-        log::error!("iptv mpv {id}: no first-frame timer ({e:?})");
+        say!("iptv mpv {id}: no first-frame timer ({e:?})");
     }
 }
 
@@ -796,7 +896,7 @@ fn reopen_if_stuck(p: &Inner) {
         return;
     }
     pip.awaiting_frame.set(None);
-    log::warn!(
+    say!(
         "iptv mpv {}: no frame after switching renderers; reopening",
         p.id
     );
@@ -839,6 +939,23 @@ impl Host {
             let layer: Retained<AnyObject> = msg_send![layer_class, new];
             let gravity = NSString::from_str("AVLayerVideoGravityResizeAspect");
             let _: () = msg_send![&*layer, setVideoGravity: &*gravity];
+            // A clock for the layer: the host's, running. The frames carry
+            // its time and show at once.
+            let mut timebase = std::ptr::null();
+            let clock = CMClockGetHostTimeClock();
+            if CMTimebaseCreateWithSourceClock(std::ptr::null(), clock, &mut timebase) == 0
+                && !timebase.is_null()
+            {
+                CMTimebaseSetTime(timebase, CMClockGetTime(clock));
+                CMTimebaseSetRate(timebase, 1.0);
+                let _: () = msg_send![&*layer, setControlTimebase: Timebase(timebase)];
+                CFRelease(timebase);
+            } else {
+                say!(
+                    "iptv mpv {}: no timebase for the picture-in-picture layer",
+                    p.id
+                );
+            }
             let view = p.video.view_layer();
             let bounds: CGRect = msg_send![&*view, bounds];
             let _: () = msg_send![&*layer, setFrame: bounds];
@@ -886,8 +1003,9 @@ impl Host {
         (r == 0 && !buffer.is_null()).then_some(buffer)
     }
 
-    /// Shows `buffer` (released here) at once on the layer.
-    fn show(&self, buffer: CFTypeRef) {
+    /// Shows `buffer` (released here) at once on the layer; whether it was
+    /// enqueued.
+    fn show(&self, buffer: CFTypeRef) -> bool {
         // SAFETY: CoreMedia's documented calls on a live pixel buffer; every
         // object created here is released once; the layer is live.
         unsafe {
@@ -897,7 +1015,7 @@ impl Host {
                 || format.is_null()
             {
                 CFRelease(buffer);
-                return;
+                return false;
             }
             let now = CMClockGetTime(CMClockGetHostTimeClock());
             let timing = CMSampleTimingInfo {
@@ -916,7 +1034,8 @@ impl Host {
             CFRelease(format);
             CFRelease(buffer);
             if made != 0 || sample.is_null() {
-                return;
+                say!("iptv mpv: no sample buffer ({made})");
+                return false;
             }
             let attachments = CMSampleBufferGetSampleAttachmentsArray(sample, 1);
             if !attachments.is_null() && CFArrayGetCount(attachments) > 0 {
@@ -929,10 +1048,12 @@ impl Host {
             }
             let status: isize = msg_send![&*self.layer, status];
             if status == LAYER_FAILED {
+                say!("iptv mpv: the picture-in-picture layer failed; flushed");
                 let _: () = msg_send![&*self.layer, flush];
             }
             let _: () = msg_send![&*self.layer, enqueueSampleBuffer: SampleBuffer(sample)];
             CFRelease(sample);
+            true
         }
     }
 
@@ -986,7 +1107,7 @@ fn make_pool(width: i32, height: i32) -> Option<CFTypeRef> {
             &mut pool,
         );
         if r != 0 || pool.is_null() {
-            log::warn!("iptv mpv: no pixel buffer pool for {width}x{height} ({r})");
+            say!("iptv mpv: no pixel buffer pool for {width}x{height} ({r})");
             return None;
         }
         Some(pool)
@@ -1015,9 +1136,9 @@ fn stopped(p: &Inner) {
     if restoring && in_background() {
         // The app is coming back: OpenGL ES again once it is active
         // ([`became_active`]).
-        log::info!("iptv mpv {}: picture in picture restores the app", p.id);
+        say!("iptv mpv {}: picture in picture restores the app", p.id);
     } else if in_background() {
-        log::info!(
+        say!(
             "iptv mpv {}: picture in picture closed in the background",
             p.id
         );
@@ -1047,17 +1168,30 @@ define_class!(
     unsafe impl NSObjectProtocol for PipDelegate {}
 
     impl PipDelegate {
+        #[unsafe(method(pictureInPictureControllerWillStartPictureInPicture:))]
+        fn will_start(&self, _controller: &AnyObject) {
+            say!("iptv mpv {}: picture in picture will start", self.ivars().player);
+        }
+
         #[unsafe(method(pictureInPictureControllerDidStartPictureInPicture:))]
         fn did_start(&self, _controller: &AnyObject) {
-            log::info!("iptv mpv {}: picture in picture started", self.ivars().player);
+            say!("iptv mpv {}: picture in picture started", self.ivars().player);
             if let Some(p) = find(self.ivars().player) {
                 started(&p);
             }
         }
 
         #[unsafe(method(pictureInPictureController:failedToStartPictureInPictureWithError:))]
-        fn failed_to_start(&self, _controller: &AnyObject, _error: &AnyObject) {
-            log::warn!("iptv mpv {}: picture in picture failed to start", self.ivars().player);
+        fn failed_to_start(&self, _controller: &AnyObject, error: &AnyObject) {
+            // SAFETY: NSError's description, an NSString.
+            let reason: Option<Retained<NSString>> = unsafe { msg_send![error, localizedDescription] };
+            // SAFETY: NSError's code, an NSInteger.
+            let code: isize = unsafe { msg_send![error, code] };
+            say!(
+                "iptv mpv {}: picture in picture failed to start: {} ({code})",
+                self.ivars().player,
+                reason.map(|r| r.to_string()).unwrap_or_default()
+            );
             if let Some(p) = find(self.ivars().player) {
                 failed(&p);
             }
@@ -1065,7 +1199,7 @@ define_class!(
 
         #[unsafe(method(pictureInPictureControllerDidStopPictureInPicture:))]
         fn did_stop(&self, _controller: &AnyObject) {
-            log::info!("iptv mpv {}: picture in picture stopped", self.ivars().player);
+            say!("iptv mpv {}: picture in picture stopped", self.ivars().player);
             if let Some(p) = find(self.ivars().player) {
                 stopped(&p);
             }

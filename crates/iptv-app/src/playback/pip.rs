@@ -139,6 +139,10 @@ pub fn enter(ui: Ui) {
     let playing = untracked(|| playing(ui));
     let mut asked = false;
     ui.playback.pip.update(|p| asked = p.request(playing));
+    if crate::host::IPAD {
+        // The device console shows standard output, not the log.
+        println!("iptv pip: the button asked for the window (accepted {asked})");
+    }
     if !asked {
         if let Some(reason) = ui
             .playback
