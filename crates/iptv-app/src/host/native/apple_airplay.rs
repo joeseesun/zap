@@ -35,6 +35,7 @@ unsafe extern "C" {
     fn patina_airplay_choice_serial(view: *const c_void) -> u64;
     fn patina_airplay_finish_choice(view: *const c_void, serial: u64);
     fn patina_airplay_owner(view: *const c_void, owner: u64);
+    fn patina_airplay_detect_routes(view: *const c_void, wanted: bool);
     fn patina_cast_button_create() -> *mut c_void;
     fn patina_cast_button_owner(view: *const c_void, owner: u64);
     fn patina_cast_button_hide_glyph(view: *const c_void);
@@ -202,6 +203,14 @@ impl NativeComponent for Picker {
 
     fn set_prop(&mut self, name: &str, value: Option<&Value>) {
         match name {
+            "detectRoutes" => {
+                let wanted = value.and_then(Value::as_bool).unwrap_or(false);
+                // SAFETY: the retained view is live on main; the native setter
+                // only starts or stops this host's route detector.
+                unsafe {
+                    patina_airplay_detect_routes(Retained::as_ptr(&self.view).cast(), wanted)
+                };
+            }
             "finishedChoice" => {
                 if let Some(serial) = value.and_then(Value::as_u64) {
                     // SAFETY: the view is retained on main; native code checks both

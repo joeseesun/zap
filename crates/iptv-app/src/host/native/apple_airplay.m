@@ -84,6 +84,8 @@ static void PatinaRouteLog(NSString *format, ...) {
     NSTimeInterval _routeRecentlyClosed;
     NSURL *_pickerFrameURL;
     AVPlayerItem *_pickerFrame;
+    // The app wants route detection now (`setDetectRoutes:`).
+    BOOL _detectRoutes;
 #if TARGET_OS_OSX
     // Whether AirPlay destinations exist, for showing the play bar's control.
     AVRouteDetector *_routeDetector;
@@ -133,12 +135,24 @@ static void PatinaRouteLog(NSString *format, ...) {
     return self;
 }
 
+// Whether the app could offer AirPlay now (something plays and the play
+// bar or Apple's menu shows): route detection costs power, so it runs only
+// then, and only while a runtime owns this host.
+- (void)setDetectRoutes:(BOOL)wanted {
+    _detectRoutes = wanted;
 #if TARGET_OS_OSX
-// Detection runs only while a runtime owns this host. Status 10 carries
-// whether AirPlay destinations exist in the `external` flag.
+    if (_emit) [self setRouteDetection:_ownerID != 0 && wanted];
+#endif
+}
+
+#if TARGET_OS_OSX
+// Status 10 carries whether AirPlay destinations exist in the `external`
+// flag. Stopping detection keeps the last report, so the control shows at
+// once when the play bar comes back; losing the owner clears it.
 - (void)setRouteDetection:(BOOL)enabled {
+    if (_routeDetector.routeDetectionEnabled == enabled && enabled) return;
     _routeDetector.routeDetectionEnabled = enabled;
-    [self routesDetected:nil];
+    if (enabled || !_ownerID) [self routesDetected:nil];
 }
 
 - (void)routesDetected:(NSNotification *)notification {
@@ -146,8 +160,9 @@ static void PatinaRouteLog(NSString *format, ...) {
     dispatch_async(dispatch_get_main_queue(), ^{
         PatinaAirPlayPlayer *owner = weakSelf;
         if (!owner || !owner->_emit) return;
-        BOOL detected = owner->_ownerID && owner->_routeDetector.routeDetectionEnabled &&
-            owner->_routeDetector.multipleRoutesDetected;
+        BOOL enabled = owner->_routeDetector.routeDetectionEnabled;
+        if (owner->_ownerID && !enabled) return;
+        BOOL detected = owner->_ownerID && enabled && owner->_routeDetector.multipleRoutesDetected;
         owner->_emit(owner->_context, detected, 10);
     });
 }
@@ -180,7 +195,7 @@ static void PatinaRouteLog(NSString *format, ...) {
     PatinaBindRoutePickers(previous);
     PatinaBindRoutePickers(owner);
 #if TARGET_OS_OSX
-    if (_emit) [self setRouteDetection:owner != 0];
+    if (_emit) [self setRouteDetection:owner != 0 && _detectRoutes];
 #endif
 }
 
@@ -693,6 +708,9 @@ uint64_t patina_airplay_choice_serial(const void *view) {
 }
 void patina_airplay_finish_choice(const void *view, uint64_t serial) {
     [(__bridge PatinaAirPlayPlayer *)view finishPickerChoice:serial];
+}
+void patina_airplay_detect_routes(const void *view, bool wanted) {
+    [(__bridge PatinaAirPlayPlayer *)view setDetectRoutes:wanted];
 }
 void patina_airplay_owner(const void *view, uint64_t owner) {
     [(__bridge PatinaAirPlayPlayer *)view setOwnerID:owner];
