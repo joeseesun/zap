@@ -233,9 +233,8 @@ fn time_label(at: i64) -> String {
     crate::guide::clock::label(at, crate::guide::clock::wall_unix())
 }
 
-fn contents_hidden(ui: Ui) -> bool {
-    editing(ui.screens)
-        || state(ui.screens, |screen| screen.layer() != Layer::List).unwrap_or(false)
+fn contents_hidden(screens: crate::ScreensUi) -> bool {
+    editing(screens) || state(screens, |screen| screen.layer() != Layer::List).unwrap_or(false)
 }
 
 pub fn layer(ui: Ui) -> impl IntoElement {
@@ -267,10 +266,13 @@ pub fn layer(ui: Ui) -> impl IntoElement {
                 .accessibility_elements_hidden(move || {
                     crate::kit::overlay::Overlay::GuideSources.accessibility_covered(ui)
                 })
-                .child(header(ui, size).accessibility_elements_hidden(move || contents_hidden(ui)))
+                .child(
+                    header(ui, size)
+                        .accessibility_elements_hidden(move || contents_hidden(ui.screens)),
+                )
                 .child(
                     ui_kit::caption(size, move || hint(ui))
-                        .accessibility_elements_hidden(move || contents_hidden(ui)),
+                        .accessibility_elements_hidden(move || contents_hidden(ui.screens)),
                 )
                 .child(when(
                     move || state(ui.screens, |s| s.notice().is_some()).unwrap_or(false),
@@ -280,7 +282,7 @@ pub fn layer(ui: Ui) -> impl IntoElement {
                                 .flatten()
                                 .unwrap_or_default()
                         })
-                        .accessibility_elements_hidden(move || contents_hidden(ui))
+                        .accessibility_elements_hidden(move || contents_hidden(ui.screens))
                         .text_color(rgb(ERROR))
                     },
                 ))
@@ -352,7 +354,7 @@ fn list(ui: Ui, size: Scale) -> impl IntoElement {
         })
     })
     .test_id("guide-data-list")
-    .accessibility_elements_hidden(move || contents_hidden(ui))
+    .accessibility_elements_hidden(move || contents_hidden(ui.screens))
     .estimated_item_size(list_rows::pitch(size, ROW_THREE))
     .element_ref(&rows)
     .flex_1()

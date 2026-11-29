@@ -80,7 +80,7 @@ fn cancelling_authorization_drops_the_wait_and_busy_guard_without_dispatching_a_
 }
 
 #[test]
-fn completing_after_later_focuses_the_ready_notice_review_action() {
+fn completing_after_later_focuses_the_ready_notice_accept_action() {
     let runtime = nsh_core::element::Runtime::default();
     let _entered = runtime.enter();
     let (owner, ()) = create_root(|| {
@@ -93,17 +93,17 @@ fn completing_after_later_focuses_the_ready_notice_review_action() {
             operation.revision,
         );
         // The accepted task outlives the panel. Later is control 3, while the
-        // ready notice has only Review (0) and Later (1).
+        // ready notice has only Yes (0) and No (1).
         focus.set(3);
         panel_open.set(false);
         drop(operation);
         assert!(!busy.get_untracked());
         assert!(!dismissed.get_untracked(), "the ready notice is eligible");
         assert_eq!(revision.get_untracked(), 8, "the view is notified");
-        assert_eq!(focus.get_untracked(), 0, "Review has visible remote focus");
+        assert_eq!(focus.get_untracked(), 0, "Yes has visible remote focus");
         assert_eq!(
             notice_navigation(focus, Action::Select),
-            Some(NoticeAction::Review)
+            Some(NoticeAction::Accept)
         );
 
         // The other visible button remains reachable and routes to dismissal.
@@ -324,5 +324,79 @@ host::native_update_tests! {
             app.screen().opened_urls(),
             ["https://example.test/synthetic-3.0.0"]
         );
+    }
+
+    #[component]
+    fn NoticeAcceptHandoff() -> impl IntoElement {
+        use iptv_runtime::app_updates::github::{DownloadLink, ReleaseCheck, ReleaseInfo};
+        use std::rc::Rc;
+        let directory = tempfile::tempdir().unwrap();
+        crate::wiring::tasks::bind_owner();
+        let application = Rc::new(crate::wiring::runtime_owner::new_runtime(
+            directory.path().to_owned(),
+        ));
+        crate::wiring::runtime_owner::with_runtime(application.clone(), || {
+            let ui = Ui::new(
+                crate::SharedUi::new(),
+                crate::playback::player::Player::new(),
+            );
+            update_ui(ui.screens).ready.set(true);
+            let check = ReleaseCheck {
+                installed_version: "1.0.0".into(),
+                status: ReleaseStatus::UpdateAvailable,
+                release: ReleaseInfo {
+                    version: "2.0.0".into(),
+                    notes: "Generated notes".into(),
+                    published_at: None,
+                    url: "https://github.com/synthetic/patina/releases".into(),
+                    download: Some(DownloadLink {
+                        name: "synthetic-package".into(),
+                        url: "https://example.test/synthetic-2.0.0".into(),
+                        size: 9,
+                    }),
+                },
+            };
+            let token = application
+                .begin_app_update_check(1, Trigger::Startup, Frequency::OnLaunch)
+                .unwrap();
+            assert!(application.finish_app_update_check(token, 2, Ok(check)));
+            assert!(application.app_update_snapshot().notice.is_some());
+
+            // Pressing Yes while a check or install is in progress must not
+            // dismiss or consume the pending notice.
+            update_ui(ui.screens).install_busy.set(true);
+            assert!(!accept_notice_unlocked(ui.screens, true));
+            assert!(application.app_update_snapshot().notice.is_some());
+            assert!(!update_ui(ui.screens).pending_dismissed.get_untracked());
+            assert!(!Prompts(ui).is_open());
+            update_ui(ui.screens).install_busy.set(false);
+
+            let held = application
+                .begin_app_update_check(3, Trigger::Manual, Frequency::OnLaunch)
+                .unwrap();
+            assert!(!accept_notice_unlocked(ui.screens, false));
+            assert!(application.app_update_snapshot().notice.is_some());
+            assert!(!update_ui(ui.screens).pending_dismissed.get_untracked());
+            assert!(application.finish_app_update_check(held, 4, Err(CheckError::Network)));
+
+            // Once unblocked, accepting on an automatic-install platform opens
+            // the update panel so `Prompts::is_open()` authorizes native handoff
+            // and surfaces download progress and cancellation.
+            assert!(accept_notice_unlocked(ui.screens, true));
+            assert!(application.app_update_snapshot().notice.is_none());
+            assert!(update_ui(ui.screens).pending_dismissed.get_untracked());
+            assert!(Prompts(ui).is_open());
+        });
+        cleanup(move || drop(directory));
+        view().child(text("Notice handoff verified"))
+    }
+
+    #[test]
+    fn accept_notice_guards_blocked_downloads_and_opens_panel_for_automatic_install() {
+        let mut app = nsh_testing::Headless::start(nsh_engine::EngineConfig::new(
+            nsh_core::element::Root::of::<NoticeAcceptHandoff>(),
+        ))
+        .unwrap();
+        app.wait_for("text:Notice handoff verified").unwrap();
     }
 }

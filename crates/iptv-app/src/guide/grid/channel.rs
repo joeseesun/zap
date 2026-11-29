@@ -127,7 +127,7 @@ pub(super) fn cell(
         .on_press(move || {
             ui.touched();
             if crate::library_ui::organization_view::guide_order_open(ui.screens)
-                || crate::guide::grid::closed_columns(ui)
+                || crate::guide::grid::closed_columns(ui.guide)
             {
                 return;
             }

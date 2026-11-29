@@ -376,11 +376,11 @@ type Geometry = (fn() -> f32, Pan, Scale);
 /// closes them, as a tap beside a side panel does there, and does nothing
 /// else (it plays nothing). Whether they were open. Elsewhere a tap or
 /// click keeps acting at once.
-pub(crate) fn closed_columns(ui: Ui) -> bool {
-    if !crate::IOS || ui.guide.focus.with_untracked(|f| f.pane) == Pane::Guide {
+pub(crate) fn closed_columns(guide: crate::GuideUi) -> bool {
+    if !crate::IOS || guide.focus.with_untracked(|f| f.pane) == Pane::Guide {
         return false;
     }
-    ui.guide.focus.update(|f| f.close_columns());
+    guide.focus.update(|f| f.close_columns());
     true
 }
 

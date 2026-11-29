@@ -61,8 +61,8 @@ pub(crate) fn dismiss_notice(screens: crate::ScreensUi) {
     }
 }
 
-pub(crate) fn notice_key(screens: crate::ScreensUi, action: iptv_nav::Action) {
+pub(crate) fn notice_key(ui: crate::Ui, action: iptv_nav::Action) {
     if AVAILABLE {
-        view::notice_key(screens, action);
+        view::notice_key(ui, action);
     }
 }

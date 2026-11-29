@@ -326,8 +326,8 @@ pub fn bind(ui: Ui) {
 pub fn key(ui: Ui, action: Action) {
     match action {
         Action::Back => close(ui),
-        Action::MoveUp => move_focus(ui.screens, -vertical_step(ui)),
-        Action::MoveDown => move_focus(ui.screens, vertical_step(ui)),
+        Action::MoveUp => move_focus(ui.screens, -vertical_step(ui.screens)),
+        Action::MoveDown => move_focus(ui.screens, vertical_step(ui.screens)),
         Action::MoveLeft => move_focus(ui.screens, -1),
         Action::MoveRight => move_focus(ui.screens, 1),
         Action::Select => {
@@ -408,9 +408,9 @@ pub fn remote(ui: Ui, key: RemoteKey) {
         _ => {}
     }
 }
-fn vertical_step(ui: Ui) -> isize {
-    if managing(ui.screens)
-        || phase(ui.screens).is_some_and(|p| matches!(p, Phase::Recovery | Phase::RecoveryNotice))
+fn vertical_step(screens: crate::ScreensUi) -> isize {
+    if managing(screens)
+        || phase(screens).is_some_and(|p| matches!(p, Phase::Recovery | Phase::RecoveryNotice))
     {
         1
     } else {

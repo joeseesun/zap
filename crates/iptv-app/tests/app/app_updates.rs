@@ -155,15 +155,37 @@ impl Drop for Api {
         self.thread.take().unwrap().join().unwrap();
     }
 }
-pub(super) fn release(version: &str, assets: bool) -> String {
-    let suffix = if cfg!(target_os = "macos") {
+fn release_suffix() -> &'static str {
+    if cfg!(target_os = "macos") {
         "macos-arm64.dmg"
     } else if cfg!(windows) {
         "windows-x86_64-setup.exe"
     } else {
         "linux-x86_64.AppImage"
-    };
-    release_for_suffix(version, assets, suffix)
+    }
+}
+
+/// What Yes on the update notice opens in the scenarios: the platform's
+/// package on macOS and Windows. A Linux build names its package format
+/// beside its executable (`patina-package`), which a test build lacks, so
+/// no package matches and Yes opens the release page instead.
+fn yes_opens(version: &str) -> String {
+    if cfg!(target_os = "linux") {
+        format!("https://github.com/teng-lin/patina-iptv/releases/tag/v{version}")
+    } else {
+        release_download_url(version)
+    }
+}
+
+fn release_download_url(version: &str) -> String {
+    let suffix = release_suffix();
+    format!(
+        "https://github.com/teng-lin/patina-iptv/releases/download/v{version}/Patina-{version}-{suffix}"
+    )
+}
+
+pub(super) fn release(version: &str, assets: bool) -> String {
+    release_for_suffix(version, assets, release_suffix())
 }
 
 fn release_for_suffix(version: &str, assets: bool, suffix: &str) -> String {
@@ -360,8 +382,17 @@ fn android_store_report_releases_startup_check_without_offering_a_direct_apk() {
     android_distribution(app, serde_json::json!({"directApk":false}));
     step(app.wait_for("id:app-update-notice"));
     step(app.press_key("enter"));
-    step(app.wait_for("id:app-update-panel >> text:A newer version is available, but there is no compatible package for this installation."));
+    step(app.wait_for_gone("id:app-update-notice", Duration::from_secs(5)));
+    step(app.wait_until(
+        "store update opens release notes instead of direct APK",
+        Duration::from_secs(5),
+        |screen| {
+            screen.opened_urls() == ["https://github.com/teng-lin/patina-iptv/releases/tag/v9.8.7"]
+        },
+    ));
     assert_eq!(api.requests(), 1);
+    about(app);
+    step(app.wait_for("id:app-update-panel >> text:A newer version is available, but there is no compatible package for this installation."));
     assert!(
         !app.screen()
             .matches("id:app-update-panel >> text:Download package")
@@ -459,58 +490,85 @@ fn newer_release_without_matching_package_is_not_reported_as_up_to_date() {
 }
 
 #[test]
-fn default_weekly_notice_is_remote_actionable_and_monthly_choice_is_saved() {
+fn default_launch_notice_yes_triggers_update_and_about_hides_frequency_picker() {
     let Some(home) = isolated!() else { return };
     let api = Api::start();
     api.serve(200, release("9.8.7", true));
     let mut fixture = personalization::launch(home, Settings::new(), false, |_| {}, |_| {});
     let app = &mut fixture.app;
-    step(app.wait_for("id:app-update-notice"));
-    // Physical left/right must route through the notice's input context, not
-    // merely work when its action handler is called directly.
+    step(app.wait_for(
+        "id:app-update-notice >> text:A new version of Patina is available. Update now?",
+    ));
+    let focused = nsh_core::Color((iptv_app::theme::FOCUSED_TEXT << 8) | 0xff);
+    // Physical left/right and up/down must route through the notice's input
+    // context between Yes and No.
     step(app.press_key("right"));
     assert_eq!(
         app.screen()
-            .span_style("id:app-update-notice >> text:Later")
+            .span_style("id:app-update-notice >> text:No")
             .unwrap()
             .color,
-        nsh_core::Color((iptv_app::theme::FOCUSED_TEXT << 8) | 0xff),
-        "Right reaches the visible Later action"
+        focused,
+        "Right reaches the visible No action"
     );
     step(app.press_key("left"));
     assert_eq!(
         app.screen()
-            .span_style("id:app-update-notice >> text:View update")
+            .span_style("id:app-update-notice >> text:Yes")
             .unwrap()
             .color,
-        nsh_core::Color((iptv_app::theme::FOCUSED_TEXT << 8) | 0xff),
-        "Left returns to Review"
+        focused,
+        "Left returns to Yes"
+    );
+    step(app.press_key("down"));
+    assert_eq!(
+        app.screen()
+            .span_style("id:app-update-notice >> text:No")
+            .unwrap()
+            .color,
+        focused,
+        "Down reaches No"
+    );
+    step(app.press_key("up"));
+    assert_eq!(
+        app.screen()
+            .span_style("id:app-update-notice >> text:Yes")
+            .unwrap()
+            .color,
+        focused,
+        "Up returns to Yes"
     );
     step(app.press_key("enter"));
+    step(app.wait_for_gone("id:app-update-notice", Duration::from_secs(5)));
+    assert!(
+        !app.screen().matches("id:app-update-panel").unwrap(),
+        "Yes invokes the update action directly without opening the full panel"
+    );
+    let expected_url = yes_opens("9.8.7");
+    step(app.wait_until(
+        "Yes opens the package download or, without one, the release page",
+        Duration::from_secs(5),
+        |screen| screen.opened_urls() == [expected_url.as_str()],
+    ));
+    // Settings -> About still exposes Check for updates and no longer shows
+    // the update-frequency picker.
+    step(app.open_guide_groups());
+    step(app.press("id:navigation-rail >> role:tab[Settings]"));
+    step(app.press("id:settings-content >> text:About >> nth=0"));
+    step(app.wait_for("id:settings-content >> text:Check for updates"));
+    assert!(
+        !app.screen()
+            .matches("id:settings-content >> text:Automatically check for app updates")
+            .unwrap(),
+        "frequency picker is removed from Settings -> About"
+    );
+    step(app.press("id:settings-content >> text:Check for updates"));
     step(app.wait_for("id:app-update-panel"));
     step(app.wait_for("id:app-update-notes >> text:/The complete ending of the notes/"));
-    step(app.press("id:app-update-panel >> text:Later"));
-    step(app.wait_for_gone("id:app-update-notice", Duration::from_secs(5)));
-    about(app);
-    step(app.wait_for("id:settings-content >> text:Weekly"));
-    step(app.press("id:app-update-panel >> text:Later"));
-    step(app.press("id:settings-content >> text:Automatically check for app updates"));
-    step(app.wait_for("role:option[/Monthly/]"));
-    step(app.press("role:option[/Monthly/]"));
-    personalization::saved_settings(
-        app,
-        &fixture.path.parent().unwrap().join("settings.json"),
-        |settings| {
-            settings.choice(
-                iptv_settings::keys::APP_UPDATE_FREQUENCY,
-                &iptv_settings::Target::Global,
-            ) == "monthly"
-        },
-    );
 }
 
 #[test]
-fn default_weekly_notice_physical_right_selects_later_without_opening_or_downloading() {
+fn default_launch_notice_physical_right_selects_no_without_opening_or_downloading() {
     let Some(home) = isolated!() else { return };
     let api = Api::start();
     api.serve(200, release("9.8.7", true));
@@ -522,11 +580,11 @@ fn default_weekly_notice_physical_right_selects_later_without_opening_or_downloa
     step(app.wait_for_gone("id:app-update-notice", Duration::from_secs(5)));
     assert!(
         !app.screen().matches("id:app-update-panel").unwrap(),
-        "Later dismisses rather than reviewing the update"
+        "No dismisses rather than opening the update panel"
     );
     assert!(
         app.screen().opened_urls().is_empty(),
-        "Later never opens a browser or starts a download"
+        "No never opens a browser or starts a download"
     );
 }
 
@@ -555,17 +613,19 @@ fn closing_a_joined_manual_check_keeps_the_unseen_result_and_notice_remote_focus
     let focused = nsh_core::Color((iptv_app::theme::FOCUSED_TEXT << 8) | 0xff);
     assert_eq!(
         app.screen()
-            .span_style("id:app-update-notice >> text:View update")
+            .span_style("id:app-update-notice >> text:Yes")
             .unwrap()
             .color,
         focused
     );
     step(app.press_key("enter"));
-    step(app.wait_for("id:app-update-panel"));
-    step(app.wait_for("id:app-update-notes >> text:/The complete ending of the notes/"));
-    step(app.press("id:app-update-panel >> text:Later"));
     step(app.wait_for_gone("id:app-update-notice", Duration::from_secs(5)));
-    assert!(app.screen().opened_urls().is_empty());
+    let expected_url = yes_opens("9.8.7");
+    step(app.wait_until(
+        "Yes starts the update action after returning from the joined check",
+        Duration::from_secs(5),
+        |screen| screen.opened_urls() == [expected_url.as_str()],
+    ));
 }
 
 #[test]
@@ -747,8 +807,15 @@ fn closing_a_manual_check_before_android_metadata_does_not_discard_it_under_neve
         "the accepted manual request survives closing the waiting panel"
     );
     step(app.press_key("enter"));
-    step(app.wait_for("id:app-update-panel >> text:Update available"));
-    step(app.wait_for("id:app-update-notes >> text:/The complete ending of the notes/"));
+    step(app.wait_for_gone("id:app-update-notice", Duration::from_secs(5)));
+    step(app.wait_until(
+        "Yes opens the direct APK download URL",
+        Duration::from_secs(5),
+        |screen| {
+            screen.opened_urls()
+                == ["https://github.com/teng-lin/patina-iptv/releases/download/v9.8.7/Patina-9.8.7-android-tablet-tv.apk"]
+        },
+    ));
 }
 
 #[test]
@@ -772,7 +839,7 @@ fn first_discovery_failure_keeps_the_public_releases_browser_route() {
 }
 
 #[test]
-fn update_notice_review_requires_the_settings_pin_and_cancellation_keeps_the_notice() {
+fn update_notice_accept_requires_the_settings_pin_and_cancellation_keeps_the_notice() {
     let Some(home) = isolated!() else { return };
     let api = Api::start();
     api.serve(200, release("9.8.7", true));
@@ -809,17 +876,68 @@ fn update_notice_review_requires_the_settings_pin_and_cancellation_keeps_the_not
     step(app.wait_for("id:app-update-notice"));
     step(app.press_key("enter"));
     step(app.wait_for("id:parental-layer >> text:Enter parental PIN"));
-    assert!(!app.screen().matches("id:app-update-panel").unwrap());
+    assert!(app.screen().opened_urls().is_empty());
     step(app.back());
     step(app.wait_for("id:app-update-notice"));
+    assert!(app.screen().opened_urls().is_empty());
     step(app.press_key("enter"));
     step(app.wait_for("id:parental-layer >> text:Enter parental PIN"));
     for digit in ["2", "4", "6", "8"] {
         step(app.press_key(digit));
     }
     step(app.press("id:parental-layer >> text:Continue"));
-    step(app.wait_for("id:app-update-panel"));
-    step(app.wait_for("id:app-update-notes >> text:/The complete ending of the notes/"));
-    step(app.press("id:app-update-panel >> text:Later"));
     step(app.wait_for_gone("id:app-update-notice", Duration::from_secs(5)));
+    let expected_url = yes_opens("9.8.7");
+    step(app.wait_until(
+        "Yes invokes the update action after PIN verification",
+        Duration::from_secs(5),
+        |screen| screen.opened_urls() == [expected_url.as_str()],
+    ));
+}
+
+#[test]
+fn legacy_weekly_setting_with_recent_check_still_checks_on_launch_and_prompts() {
+    let Some(home) = isolated!() else { return };
+    let api = Api::start();
+    api.serve(200, release("9.8.7", true));
+    let mut settings = Settings::new();
+    settings
+        .set("general.app_update_frequency", Value::choice("weekly"))
+        .unwrap();
+    let recent = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap()
+        .as_secs() as i64
+        - 60;
+    let mut fixture = personalization::launch_prepared(
+        home,
+        settings,
+        false,
+        move |path, _| {
+            let schedule = iptv_runtime::backup::sibling(path.parent().unwrap(), "app-update")
+                .join("schedule.json");
+            std::fs::create_dir_all(schedule.parent().unwrap()).unwrap();
+            std::fs::write(
+                &schedule,
+                serde_json::json!({
+                    "version": 1,
+                    "last_success": recent,
+                    "last_attempt": recent,
+                })
+                .to_string(),
+            )
+            .unwrap();
+        },
+        |_| {},
+        |_| {},
+    );
+    let app = &mut fixture.app;
+    step(app.wait_for(
+        "id:app-update-notice >> text:A new version of Patina is available. Update now?",
+    ));
+    assert_eq!(
+        api.requests(),
+        1,
+        "legacy weekly setting checks on launch even when a check succeeded recently"
+    );
 }

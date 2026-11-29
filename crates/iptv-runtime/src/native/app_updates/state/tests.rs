@@ -29,9 +29,10 @@ fn complete(
 }
 
 #[test]
-fn weekly_default_checks_due_at_startup_resume_and_while_running() {
-    assert_eq!(Frequency::default(), Frequency::Weekly);
-    assert_eq!(Frequency::from_setting("unknown"), Frequency::Weekly);
+fn weekly_schedule_checks_due_at_startup_resume_and_while_running() {
+    assert_eq!(Frequency::default(), Frequency::OnLaunch);
+    assert_eq!(Frequency::from_setting("unknown"), Frequency::OnLaunch);
+    assert_eq!(Frequency::from_setting("weekly"), Frequency::Weekly);
     let mut state = Controller::default();
     complete(
         &mut state,
@@ -92,7 +93,7 @@ fn never_is_manual_only_and_on_launch_is_once_per_owner() {
 }
 
 #[test]
-fn on_launch_waits_out_persisted_backoff_then_checks_once() {
+fn on_launch_waits_out_backoff_and_retries_failed_attempts_until_success() {
     let mut previous = Controller::default();
     let token = previous
         .begin_check(1000, Trigger::Startup, Frequency::OnLaunch)
@@ -113,8 +114,19 @@ fn on_launch_waits_out_persisted_backoff_then_checks_once() {
     let token = restarted
         .begin_check(1901, Trigger::Automatic, Frequency::OnLaunch)
         .unwrap();
-    // A failed actual launch attempt is still a single attempt for this owner.
+    // A failed launch attempt uses bounded backoff (1h on the second failure)
+    // and retries automatically once the backoff elapses.
     restarted.finish_check(token, 1902, Err(CheckError::Network));
+    assert!(
+        restarted
+            .begin_check(1902 + 3600 - 1, Trigger::Automatic, Frequency::OnLaunch)
+            .is_none()
+    );
+    let retry = restarted
+        .begin_check(1902 + 3600, Trigger::Automatic, Frequency::OnLaunch)
+        .unwrap();
+    assert!(restarted.finish_check(retry, 1902 + 3601, Ok(release("2.0.0"))));
+    // Once a launch check succeeds, no further automatic checks run this session.
     assert!(
         restarted
             .begin_check(10_000, Trigger::Automatic, Frequency::OnLaunch)

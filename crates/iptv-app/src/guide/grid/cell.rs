@@ -203,7 +203,7 @@ pub(super) fn cell(
         .on_press(move || {
             let Some(p) = program() else { return };
             ui.touched();
-            if super::closed_columns(ui) {
+            if super::closed_columns(ui.guide) {
                 return;
             }
             if focus_program(p) {
