@@ -1696,12 +1696,19 @@ fn start_with_apple_view_held(
         .set("playlists.max_connections", Value::Int(1))
         .unwrap();
     let mut fixture = personalization::start(home, settings, false);
-    if ipad {
-        step(fixture.app.set_environment("iPad", |env| {
-            env.idiom = nsh_core::platform::Idiom::Pad;
-            env.os = nsh_core::platform::Os::Ios;
-        }));
-    }
+    step(
+        fixture
+            .app
+            .set_environment(if ipad { "iPad" } else { "Mac" }, |env| {
+                if ipad {
+                    env.idiom = nsh_core::platform::Idiom::Pad;
+                    env.os = nsh_core::platform::Os::Ios;
+                } else {
+                    env.idiom = nsh_core::platform::Idiom::Desktop;
+                    env.os = nsh_core::platform::Os::MacOs;
+                }
+            }),
+    );
     browse_fixture::choose_fullscreen(&mut fixture.app);
     if !ipad {
         // Apple's detector sees a destination: the Mac shows the control.
@@ -1773,12 +1780,6 @@ fn choosing_this_device_in_apples_menu_restores_the_bar(home: crate::isolated::H
 }
 
 #[test]
-fn choosing_this_mac_in_apples_menu_restores_the_play_bar() {
-    let Some(home) = isolated!() else { return };
-    choosing_this_device_in_apples_menu_restores_the_bar(home, false);
-}
-
-#[test]
 fn choosing_this_ipad_in_apples_menu_restores_the_play_bar() {
     let Some(home) = isolated!() else { return };
     choosing_this_device_in_apples_menu_restores_the_bar(home, true);
@@ -1808,12 +1809,6 @@ fn a_dropped_airplay_route_offers_play_here_and_restores_the_bar(
         |_| iptv_app::player_has_source(0),
     ));
     expect_bar_restored(&mut app, &before);
-}
-
-#[test]
-fn a_dropped_airplay_route_on_a_mac_restores_the_play_bar() {
-    let Some(home) = isolated!() else { return };
-    a_dropped_airplay_route_offers_play_here_and_restores_the_bar(home, false);
 }
 
 #[test]
@@ -1910,12 +1905,6 @@ fn stopping_airplay_on_an_ipad_then_playing_restores_the_play_bar() {
 }
 
 #[test]
-fn stopping_airplay_on_a_mac_then_playing_restores_the_play_bar() {
-    let Some(home) = isolated!() else { return };
-    stopping_airplay_from_the_bar_then_playing_restores_it(home, false);
-}
-
-#[test]
 fn a_cast_that_ends_during_a_remote_command_offers_play_here_after_it() {
     let Some(home) = isolated!() else { return };
     let fake = FakeCast::default();
@@ -1947,4 +1936,159 @@ fn a_cast_that_ends_during_a_remote_command_offers_play_here_after_it() {
             iptv_app::player_has_source(0)
         }),
     );
+}
+
+/// Where a parity scenario casts: a network (Chromecast) receiver from Cast
+/// to TV, or AirPlay from Apple's menu. Both come back the same way.
+#[derive(Clone, Copy)]
+enum Via {
+    Chromecast,
+    AirPlay,
+}
+
+fn cast_via(app: &mut Headless, fake: &FakeCast, via: Via) {
+    match via {
+        Via::Chromecast => {
+            open_cast(app);
+            pick_generated_tv(app, false);
+            step(
+                app.wait_until("the Chromecast plays", Duration::from_secs(10), |s| {
+                    count(fake, "allow") == 1
+                        && s.accessibility_state("id:play-bar-cast")
+                            .is_ok_and(|state| !state.busy)
+                }),
+            );
+        }
+        Via::AirPlay => choose_airplay_in_apples_menu(app, fake),
+    }
+    assert!(!iptv_app::player_has_source(0));
+}
+
+/// This device, chosen where the viewer chose the receiver.
+fn choose_this_device(app: &mut Headless, via: Via) {
+    match via {
+        Via::Chromecast => {
+            open_cast(app);
+            step(app.press("id:chooser-items >> text:/This device/"));
+        }
+        Via::AirPlay => {
+            airplay_event(app, "routes-open", serde_json::json!({}));
+            airplay_event(app, "routes-closed", serde_json::json!({}));
+            airplay_event(app, "local-selected", serde_json::json!({}));
+        }
+    }
+}
+
+/// A Mac with both senders: each receiver returns playback here with the
+/// play bar it had before casting, by the same path.
+fn returning_here_restores_the_bar(home: crate::isolated::Home, via: Via) {
+    let fake = FakeCast::default();
+    let mut app = start_with_apple_view(home, &fake, false);
+    show_controls(&mut app);
+    app.settle();
+    let before = bar_controls(app.screen());
+    for control in ["play-bar-multiview", "play-bar-pip", "play-bar-new-window"] {
+        assert!(
+            before.contains(&control.to_owned()),
+            "{control}: {before:?}"
+        );
+    }
+    cast_via(&mut app, &fake, via);
+    show_controls(&mut app);
+    let casting = bar_controls(app.screen());
+    assert!(
+        !casting.contains(&"play-bar-multiview".to_owned()),
+        "{casting:?}"
+    );
+    choose_this_device(&mut app, via);
+    step(
+        app.wait_until("local playback", Duration::from_secs(10), |_| {
+            iptv_app::player_has_source(0)
+        }),
+    );
+    expect_bar_restored(&mut app, &before);
+}
+
+#[test]
+fn this_mac_after_a_chromecast_restores_the_play_bar() {
+    let Some(home) = isolated!() else { return };
+    returning_here_restores_the_bar(home, Via::Chromecast);
+}
+
+#[test]
+fn this_mac_after_airplay_restores_the_play_bar_as_after_a_chromecast() {
+    let Some(home) = isolated!() else { return };
+    returning_here_restores_the_bar(home, Via::AirPlay);
+}
+
+/// The receiver ends the session: both offer Casting ended's Play here.
+fn a_lost_receiver_offers_play_here(home: crate::isolated::Home, via: Via) {
+    let fake = FakeCast::default();
+    let mut app = start_with_apple_view(home, &fake, false);
+    show_controls(&mut app);
+    app.settle();
+    let before = bar_controls(app.screen());
+    cast_via(&mut app, &fake, via);
+    fake.states
+        .lock()
+        .unwrap()
+        .push_back(Ok(RemoteState::Ended));
+    step(app.wait_for("text:Casting ended."));
+    step(app.press("id:chooser-items >> text:Play here"));
+    step(
+        app.wait_until("local playback", Duration::from_secs(10), |_| {
+            iptv_app::player_has_source(0)
+        }),
+    );
+    expect_bar_restored(&mut app, &before);
+}
+
+#[test]
+fn a_lost_chromecast_offers_play_here_and_restores_the_play_bar() {
+    let Some(home) = isolated!() else { return };
+    a_lost_receiver_offers_play_here(home, Via::Chromecast);
+}
+
+#[test]
+fn a_lost_airplay_receiver_offers_play_here_as_a_chromecast_does() {
+    let Some(home) = isolated!() else { return };
+    a_lost_receiver_offers_play_here(home, Via::AirPlay);
+}
+
+/// Stop ends either cast with nothing playing; playing again restores the bar.
+fn stop_then_play_restores_the_bar(home: crate::isolated::Home, via: Via) {
+    let fake = FakeCast::default();
+    let mut app = start_with_apple_view(home, &fake, false);
+    show_controls(&mut app);
+    app.settle();
+    let before = bar_controls(app.screen());
+    cast_via(&mut app, &fake, via);
+    step(app.press_remote(nsh_tv::RemoteKey::Stop));
+    step(
+        app.wait_until("the cast stopped", Duration::from_secs(10), |_| {
+            count(&fake, "retire") + count(&fake, "native retire") == 1
+        }),
+    );
+    assert!(!iptv_app::player_has_source(0));
+    step(app.play_bar_option("Channel list"));
+    step(app.wait_for("id:channel-list >> text:/Local A/"));
+    step(app.press("id:channel-list >> text:/Local A/"));
+    step(
+        app.wait_until("local playback", Duration::from_secs(10), |_| {
+            iptv_app::player_has_source(0)
+        }),
+    );
+    expect_bar_restored(&mut app, &before);
+}
+
+#[test]
+fn stopping_a_chromecast_then_playing_restores_the_play_bar() {
+    let Some(home) = isolated!() else { return };
+    stop_then_play_restores_the_bar(home, Via::Chromecast);
+}
+
+#[test]
+fn stopping_airplay_then_playing_restores_the_play_bar_as_after_a_chromecast() {
+    let Some(home) = isolated!() else { return };
+    stop_then_play_restores_the_bar(home, Via::AirPlay);
 }
