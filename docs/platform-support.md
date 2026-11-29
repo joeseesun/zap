@@ -173,14 +173,10 @@ full-screen player for where the viewer came from (the guide, a title's
 details), usable at once, its own player showing nothing: the video plays only
 in the window, and a channel chosen meanwhile plays there, on the same player.
 The window's button back to the app returns to the full-screen player on the
-channel playing; its ✕ stops playback where the viewer is. The window's middle control pauses
-and plays: it is told a finite playback range around now, since an unbounded
-live range draws a stop-like control there. Its skip back and skip forward
-buttons change to the previous and next channel, as the play bar's buttons do;
-AVKit draws them with its skip glyphs, which an app cannot change. The
-system's previous and next track commands (headphones, Control Center) change
-the channel too. Android's window has its own previous channel, play/pause and
-next channel buttons (`PipHost.kt`). Where it is unavailable the control strip and the play bar leave the
+channel playing; its ✕ stops playback where the viewer is. The window's middle
+control pauses and plays: it is told a finite playback range ending just past
+now, under linear playback (no seeking), since an unbounded live range draws a
+stop-like control there. Where it is unavailable the control strip and the play bar leave the
 control out, rather than show it disabled, and the setting
 `player.pip_on_leave` is hidden. Its button and action
 handler use the same current decision. A denied or changed report takes effect

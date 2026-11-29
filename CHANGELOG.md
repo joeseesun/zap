@@ -27,10 +27,6 @@ is below 1.0, a minor release may change behavior.
   the system's floating window, which keeps playing when you leave Patina.
   Patina returns to the guide (or where you came from) while the window
   plays, and its button back to the app returns to the full-screen player.
-  Its pause button pauses and plays; its skip back and skip forward buttons
-  (drawn by iPadOS with skip arrows) change to the previous and next
-  channel, as do the next and previous track controls of headphones and
-  Control Center.
 
 ### Changed
 
