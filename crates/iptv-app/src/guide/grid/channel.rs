@@ -93,7 +93,7 @@ pub(super) fn cell(
         })
         .on_context_menu(move |_: &nsh_core::ContextMenuEvent| {
             // Every desktop: the menu itself leaves out what a platform
-            // lacks (Open in new window is Linux and macOS only).
+            // lacks.
             if !crate::library_ui::organization_view::guide_order_open(ui.screens)
                 && let Some(ch) = channel.get()
             {

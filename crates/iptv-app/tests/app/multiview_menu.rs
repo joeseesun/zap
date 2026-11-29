@@ -440,7 +440,6 @@ fn the_tile_menu_is_a_side_panel_with_pause_and_search_and_add() {
     step(app.wait_for(&format!("{TILE} >> text:/Test Channel Four$/")));
 }
 
-#[cfg(any(target_os = "linux", target_os = "macos"))]
 #[test]
 fn closing_the_main_window_stops_grid_streams_and_keeps_pending_recordings() {
     let Some(home) = isolated!() else { return };

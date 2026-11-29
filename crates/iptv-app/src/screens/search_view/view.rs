@@ -107,7 +107,7 @@ fn button(ui: Ui, size: Scale, label: &'static str, act: fn(Ui)) -> impl IntoEle
 fn compact_header(size: Scale) -> bool {
     use crate::kit::layout::Class;
     let text = size.of(1.0) * crate::wiring::settings::text_factor();
-    Class::of(window().width.0, text) == Class::Compact
+    Class::of(crate::kit::viewport::size().width.0, text) == Class::Compact
 }
 
 fn header(ui: Ui, size: Scale) -> impl IntoElement {

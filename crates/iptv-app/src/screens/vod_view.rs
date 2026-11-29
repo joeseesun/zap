@@ -1398,9 +1398,11 @@ fn details(ui: Ui, size: Scale) -> impl IntoElement {
     );
     page.view().flex_1().child(
         view()
-            .min_h(move || px(window().height.0 * 0.9))
+            .min_h(move || px(crate::kit::viewport::size().height.0 * 0.9))
             .gap(move || size.px(12.0))
-            .child(browser::hero(ui, size).h(move || px(window().height.0 * 0.75)))
+            .child(
+                browser::hero(ui, size).h(move || px(crate::kit::viewport::size().height.0 * 0.75)),
+            )
             .child(page.control(actions, move || {
                 ui.screens.vod.with(|s| {
                     matches!(

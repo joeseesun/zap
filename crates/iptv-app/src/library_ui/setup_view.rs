@@ -14,7 +14,8 @@ const PANEL_WIDTH: f32 = 1120.0;
 const MIN_SPLIT_WIDTH: f32 = 740.0;
 
 fn split(size: Scale) -> bool {
-    window().width.0 >= size.of(MIN_SPLIT_WIDTH) * crate::wiring::settings::text_factor().max(1.0)
+    crate::kit::viewport::size().width.0
+        >= size.of(MIN_SPLIT_WIDTH) * crate::wiring::settings::text_factor().max(1.0)
 }
 
 pub(crate) fn frame(

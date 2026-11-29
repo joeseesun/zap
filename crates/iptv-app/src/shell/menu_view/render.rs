@@ -110,7 +110,11 @@ fn menu_layer(ui: Ui, overlay: crate::shell::overlays::Overlay) -> impl IntoElem
         .child(
             view()
                 .test_id("menu-panel")
-                .w(move || px(size.whole(PANEL_W).min(window().width.0)))
+                .w(move || {
+                    px(size
+                        .whole(PANEL_W)
+                        .min(crate::kit::viewport::size().width.0))
+                })
                 .accessibility_elements_hidden(move || overlay.accessibility_hidden(ui))
                 .opacity(menu_opacity)
                 .pt_safe_area()

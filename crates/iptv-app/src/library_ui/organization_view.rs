@@ -1305,7 +1305,7 @@ fn sort_sheet(ui: Ui, size: Scale) -> impl IntoElement {
         title,
         scroll
             .view()
-            .max_h(move || px(window().height.0 * 0.67))
+            .max_h(move || px(crate::kit::viewport::size().height.0 * 0.67))
             .children(sorts.iter().copied().map(|sort| {
                 let focused =
                     move || state(ui.screens, |s| s.editor.sort_focus) == Some(Some(sort));
@@ -1646,7 +1646,7 @@ fn inline_order(ui: Ui, size: Scale) -> impl IntoElement {
                 .absolute()
                 .right(move || size.px(20.0))
                 .bottom(move || {
-                    px(window().height.0
+                    px(crate::kit::viewport::size().height.0
                         - safe_area().top.0
                         - crate::playback::panels::header_now().0
                         + size.of(12.0))
@@ -1658,7 +1658,7 @@ fn inline_order(ui: Ui, size: Scale) -> impl IntoElement {
                 .child(ui_kit::label(size, move || {
                     state(ui.screens, screen_title).unwrap_or("")
                 }))
-                .max_w(move || px((window().width.0 - size.of(40.0)).max(0.0)))
+                .max_w(move || px((crate::kit::viewport::size().width.0 - size.of(40.0)).max(0.0)))
                 .child(ui_kit::caption(size, move || reorder_hint(ui)))
                 .child(when(
                     move || {

@@ -241,7 +241,6 @@ fn zapping_away_cancels_a_pending_stalker_link_request() {
 }
 
 #[test]
-#[cfg(any(target_os = "linux", target_os = "macos"))]
 fn retrying_an_auxiliary_player_keeps_the_main_stalker_request_alive() {
     use nsh_core::{EventKind, EventPayload, MountItem};
     use serde_json::json;

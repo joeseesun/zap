@@ -42,7 +42,7 @@ pub(crate) fn phone() -> bool {
 fn idiom_phone() -> bool {
     // NSH reads the idiom untracked. Subscribe to the viewport for iOS
     // and headless Android layout fixtures.
-    let _ = window();
+    let _ = crate::kit::viewport::size();
     idiom() == Idiom::Phone && (!SCALES || os() == Os::Android)
 }
 
@@ -71,7 +71,7 @@ pub fn scale_for(width: f32, height: f32, scales: bool) -> f32 {
 /// of idiom comes with: read before the TV's and the phone's fixed scales,
 /// so a foldable phone unfolded takes the tablet's).
 pub fn now() -> f32 {
-    let w = window();
+    let w = crate::kit::viewport::size();
     if let Some(form) = crate::wiring::device::reported_android_form() {
         return match form {
             FormFactor::Tv => TV,
