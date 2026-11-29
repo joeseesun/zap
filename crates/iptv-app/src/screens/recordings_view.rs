@@ -348,13 +348,30 @@ fn start_origin(ui: Ui, origin: Origin, remembered: bool) {
         crate::kit::toast::notify(tr("Recording started"));
         return;
     }
-    request.start = now;
-    if request.end <= now {
-        request.end = now + 3600;
-    }
+    record_now_window(&mut request, now);
     let target = iptv_core::parental::Target::live(request.source, request.channel.clone());
     crate::wiring::navigation::request(ui.screens, target, move || start(ui, request));
 }
+
+/// The least Record now asks for. The program on now can end within
+/// seconds (a channel without guide data shows hour slots, so at hh:59:59
+/// its slot ends at the next hour), and the recorder takes up a due job
+/// only on its next pass, about a second later: a shorter window ended
+/// Missed with nothing captured (#488).
+const RECORD_NOW_MIN_SECS: i64 = 60;
+/// What Record now captures when the program on now has ended or ends
+/// within [`RECORD_NOW_MIN_SECS`].
+const RECORD_NOW_FALLBACK_SECS: i64 = 3600;
+
+/// Record now captures from `now` to the program's end, or for the fallback
+/// hour when that end is less than a minute away.
+fn record_now_window(request: &mut Request, now: i64) {
+    request.start = now;
+    if request.end < now + RECORD_NOW_MIN_SECS {
+        request.end = now + RECORD_NOW_FALLBACK_SECS;
+    }
+}
+
 fn request(origin: Origin) -> Option<Request> {
     let schedule = crate::wiring::runtime_owner::schedule();
     let (source, channel) = schedule.channel_key(origin.channel).and_then(|key| {
@@ -371,8 +388,11 @@ fn request(origin: Origin) -> Option<Request> {
         end: crate::guide::unix_of(&*schedule, program.end),
     })
 }
-/// The active job must belong to the selected occurrence, including its end
-/// when a recording started after the program began.
+/// The active job must belong to the selected occurrence. A scheduled job
+/// matches its exact window. A started one matches when it began during the
+/// occurrence and runs at least to its end: Record now in a program's last
+/// minute records the fallback hour (`record_now_window`), and the menu must
+/// still offer to stop it.
 fn occurrence_job(request: &Request, jobs: Vec<Job>) -> Option<Job> {
     jobs.into_iter()
         .filter(|job| {
@@ -380,10 +400,14 @@ fn occurrence_job(request: &Request, jobs: Vec<Job>) -> Option<Job> {
                 && job.status.active()
                 && job.request.source == request.source
                 && job.request.channel == request.channel
-                && job.request.end == request.end
                 && match job.status {
-                    Status::Scheduled => job.request.start == request.start,
-                    _ => (request.start..request.end).contains(&job.request.start),
+                    Status::Scheduled => {
+                        job.request.start == request.start && job.request.end == request.end
+                    }
+                    _ => {
+                        (request.start..request.end).contains(&job.request.start)
+                            && job.request.end >= request.end
+                    }
                 }
         })
         .max_by_key(|job| job.status == Status::Recording)
@@ -1050,6 +1074,31 @@ mod tests {
     use super::*;
 
     #[test]
+    fn record_now_never_asks_for_a_window_the_recorder_cannot_claim() {
+        let program = |end| Request {
+            source: 1,
+            channel: "generated-channel".into(),
+            channel_name: "Generated channel".into(),
+            title: "Generated program".into(),
+            start: 1_800_000_000,
+            end,
+        };
+        let now = 1_800_003_599;
+        // The hour slot of a channel without guide data, pressed at hh:59:59.
+        let mut request = program(1_800_003_600);
+        record_now_window(&mut request, now);
+        assert_eq!((request.start, request.end), (now, now + 3600));
+        // An ended program falls back the same way.
+        let mut request = program(now - 5);
+        record_now_window(&mut request, now);
+        assert_eq!(request.end, now + 3600);
+        // A program with a minute or more left records to its end.
+        let mut request = program(now + 60);
+        record_now_window(&mut request, now);
+        assert_eq!((request.start, request.end), (now, now + 60));
+    }
+
+    #[test]
     fn channel_recording_matches_the_airing_and_owning_playlist() {
         let request = Request {
             source: 1,
@@ -1082,12 +1131,36 @@ mod tests {
         );
         assert_eq!(occurrence_job(&request, vec![next]), None);
         // Record now starts after the program began; it still matches.
-        let mut started = job;
+        let mut started = job.clone();
         started.status = Status::Recording;
         started.request.start += 1200;
         assert_eq!(
-            occurrence_job(&request, vec![started]).map(|job| job.id),
+            occurrence_job(&request, vec![started.clone()]).map(|job| job.id),
             Some(JobId(7))
         );
+        // Record now in the program's last minute records the fallback hour
+        // past its end (#488); the menu still finds it to stop it.
+        let mut extended = started.clone();
+        extended.request.start = request.end - 30;
+        extended.request.end = extended.request.start + 3600;
+        assert_eq!(
+            occurrence_job(&request, vec![extended.clone()]).map(|job| job.id),
+            Some(JobId(7))
+        );
+        // It belongs to that occurrence, not the next one it runs into.
+        let following = Request {
+            start: request.end,
+            end: request.end + 3600,
+            ..request.clone()
+        };
+        assert_eq!(occurrence_job(&following, vec![extended]), None);
+        // A started job ending before the occurrence does is another one.
+        let mut shorter = started;
+        shorter.request.end = request.end - 60;
+        assert_eq!(occurrence_job(&request, vec![shorter]), None);
+        // A scheduled job still needs its exact window.
+        let mut scheduled_longer = job;
+        scheduled_longer.request.end += 60;
+        assert_eq!(occurrence_job(&request, vec![scheduled_longer]), None);
     }
 }
