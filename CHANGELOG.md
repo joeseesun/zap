@@ -22,7 +22,7 @@ is below 1.0, a minor release may change behavior.
 ### Changed
 
 - A new player window (**Open in new window** or **New window**) opens at the
-  size of the window you opened it from, instead of a smaller fixed size.
+  size of the window you opened it from, instead of a fixed size.
 - On Android TV, **Press Back twice to leave** is now on by default so a single
   Back press on the main menu does not leave Patina by accident. You can turn it
   off in **Settings → General**.
@@ -45,6 +45,8 @@ is below 1.0, a minor release may change behavior.
 
 ### Fixed
 
+- A window from **Open in new window** now sizes its channel list, menus and
+  controls to itself, not to the main window.
 - Casting to a Chromecast or Google TV no longer gives up while the TV is
   already playing and then returns playback to your phone or tablet. Starting
   a cast when the TV's media receiver isn't running no longer fails after a

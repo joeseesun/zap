@@ -377,12 +377,18 @@ fn opening_size(
             return (content.width.0, content.height.0);
         }
         // The normal bounds are the outer frame's: less what the frame
-        // takes now.
+        // takes. A full-screen window shows none, so allow for its title
+        // bar.
         let frame = from.bounds.size;
         let normal = from.placement.bounds.size;
+        let title_bar = if from.mode == WindowMode::FullScreen {
+            TITLE_BAR
+        } else {
+            (frame.height.0 - content.height.0).max(0.0)
+        };
         (
             normal.width.0 - (frame.width.0 - content.width.0).max(0.0),
-            normal.height.0 - (frame.height.0 - content.height.0).max(0.0),
+            normal.height.0 - title_bar,
         )
     });
     if let Some(area) = area {
@@ -476,7 +482,7 @@ fn cascade_position(
     area: nsh_core::Bounds<nsh_core::Points>,
     size: nsh_core::Size<nsh_core::Points>,
 ) -> nsh_core::desktop::WindowPosition {
-    // Separate title bars on the main display, including screens to the
+    // Separate title bars on the opener's display, including screens to the
     // left/above the primary. Leave room for the native title bar too.
     let x_step = ((area.size.width.0 - size.width.0).max(0.0) / 4.0).min(72.0);
     let y_step = ((area.size.height.0 - size.height.0 - TITLE_BAR).max(0.0) / 4.0).min(56.0);
@@ -707,7 +713,7 @@ fn player_content(
         // (the guide's preview, full screen), never hides or remounts it.
         .child(
             native(iptv_player_mpv::PIP_VIEW)
-                .test_id("auxiliary-video")
+                .test_id(&format!("auxiliary-video-{}", id.0))
                 .prop("surface", move || serde_json::json!(surface))
                 .prop("compact", move || {
                     serde_json::json!(crate::playback::pip::in_window(local.playback))
@@ -898,6 +904,10 @@ mod tests {
         assert_eq!(opening_size(Some(from), None), size(px(800.0), px(500.0)));
         // From a maximized window: the size it returns to.
         let from = window(WindowMode::Maximized, (1920.0, 1050.0), (800.0, 530.0));
+        assert_eq!(opening_size(Some(from), None), size(px(800.0), px(500.0)));
+        // From a full-screen one, which shows no frame to measure.
+        let mut from = window(WindowMode::FullScreen, (1920.0, 1080.0), (800.0, 532.0));
+        from.content_bounds = from.bounds;
         assert_eq!(opening_size(Some(from), None), size(px(800.0), px(500.0)));
         assert_eq!(opening_size(None, None), size(px(960.0), px(540.0)));
     }

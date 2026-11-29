@@ -2,9 +2,10 @@
 //! the main window's size everywhere, so layout reads [`size`] instead: a
 //! [player window](crate::playback::player_windows) provides its own.
 //!
-//! The size is found through the reactive owner: read it while rendering or
-//! in a computed value or effect. A listener finds no player window around
-//! it and gets the main window's.
+//! The size is found through the reactive owner: whatever is made under a
+//! player window (its views, computed values, effects, listeners and timers)
+//! gets that window's. Code run under an owner outside it, such as an
+//! app-owned task, gets the main window's.
 
 use nsh_core::prelude::*;
 

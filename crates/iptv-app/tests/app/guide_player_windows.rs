@@ -54,15 +54,8 @@ fn assert_video_fills_window(app: &mut crate::Headless, session: u64) {
             .size
     };
     let window = find(format!("auxiliary-player-{session}"));
-    let video = nodes
-        .iter()
-        .filter(|node| node.test_id.as_deref() == Some("auxiliary-video"))
-        .map(|node| node.bounds.size)
-        .collect::<Vec<_>>();
-    assert!(
-        video.contains(&window),
-        "video {video:?}, window {window:?}"
-    );
+    let video = find(format!("auxiliary-video-{session}"));
+    assert_eq!(video, window, "player window {session}");
 }
 
 fn compact_prop(props: &Props, surface: usize) -> Value {
@@ -205,7 +198,16 @@ fn guide_context_menu_opens_auxiliary_players_and_browsing_keeps_main_playback()
         Duration::from_secs(5),
         |_| iptv_app::player_has_source(1),
     ));
-    assert!(app.window_state("player-window-1").unwrap().is_some());
+    // It opens at the main window's size, less at most a title bar where
+    // that fills the display.
+    let opened = app.window_state("player-window-1").unwrap().unwrap();
+    let from = app.window_state("main").unwrap().unwrap();
+    let (opened, from) = (opened.content_bounds.size, from.content_bounds.size);
+    assert_eq!(opened.width, from.width);
+    assert!(
+        (from.height.0 - 32.0..=from.height.0).contains(&opened.height.0),
+        "opened {opened:?}, from {from:?}"
+    );
     assert!(iptv_app::player_has_source(1));
     step(app.wait_for("label:Play or pause"));
     assert!(app.screen().matches("id:play-bar-play-pause").unwrap());
