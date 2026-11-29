@@ -7,6 +7,7 @@ pub(super) async fn fixture(root: &Path) -> (Runtime, Request) {
         Ok(crate::model::DatabaseKey::from_bytes([0x75; 32]))
     }));
     owner.start_services();
+    super::tests::one_stream(&owner);
     let request = owner
         .services()
         .call(|store| {

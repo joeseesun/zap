@@ -150,6 +150,11 @@ fn keys_drive_the_guide_search_the_channel_list_and_multiview() {
     let playlist = playlist(&guide_path.display().to_string());
     // Search comes back after watching a result.
     let mut settings = Settings::new();
+    // Multiview's four tiles each take a stream (#482: Automatic gives the
+    // synthetic M3U playlist two).
+    settings
+        .set("playlists.max_connections", Value::Int(4))
+        .unwrap();
     // These journeys exercise the two-step preview and list interaction;
     // dedicated personalization tests cover the default close/delay policy.
     settings

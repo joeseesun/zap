@@ -500,6 +500,7 @@ fn background_owner(directory: &Path) -> Runtime {
     ports.background_recordings = true;
     let runtime = Runtime::new(ports);
     runtime.start_services();
+    super::tests::one_stream(&runtime);
     runtime
 }
 
@@ -706,6 +707,7 @@ async fn a_new_incarnation_uses_fresh_provider_limit_after_a_stale_view_reservat
     let fixture = Fixture::start().await;
     let dir = tempfile::tempdir().unwrap();
     let owner = owner(dir.path());
+    super::tests::automatic_streams(&owner);
     let request = seed(&owner, &fixture.url).await;
     let first = open(&owner, &request).await;
     let playback = player(&first).await;

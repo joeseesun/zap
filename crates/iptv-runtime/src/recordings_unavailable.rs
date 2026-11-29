@@ -176,12 +176,13 @@ impl Runtime {
             iptv_settings::keys::PLAYLISTS_MAX_CONNECTIONS,
             &iptv_settings::Target::Global,
         );
+        let reported = self.reported_streams(source).filter(|n| *n > 0);
         if chosen > 0 {
-            chosen.clamp(1, 20) as u32
+            // A provider's lower allowance still holds under a number.
+            let chosen = chosen.clamp(1, 20) as u32;
+            reported.map_or(chosen, |reported| reported.min(chosen))
         } else {
-            self.reported_streams(source)
-                .filter(|n| *n > 0)
-                .unwrap_or(2)
+            reported.unwrap_or(2)
         }
     }
     pub(crate) fn stream_limit_changed(self: &std::rc::Rc<Self>) {}

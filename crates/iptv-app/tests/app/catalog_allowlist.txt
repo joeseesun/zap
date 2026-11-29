@@ -317,7 +317,6 @@ iptv-app/src/library_ui/playlists_view.rs	custom groups {}
 iptv-app/src/library_ui/playlists_view.rs	details of {}
 iptv-app/src/library_ui/playlists_view.rs	guide sources of {}
 iptv-app/src/library_ui/playlists_view.rs	movie and series import of {}
-iptv-app/src/library_ui/playlists_view.rs	streams at once of {}
 iptv-app/src/library_ui/playlists_view.rs	playlist order
 iptv-app/src/library_ui/playlists_view.rs	playlist policy {}
 iptv-app/src/library_ui/playlists_view.rs	reorder playlist {}
