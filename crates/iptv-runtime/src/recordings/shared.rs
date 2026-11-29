@@ -459,14 +459,16 @@ impl Runtime {
     /// Settings' number, or with Automatic its provider's reported
     /// allowance, else 2 (#482).
     pub fn streams_at_once(&self, source: SourceId) -> u32 {
-        let observed = self
+        // The guard ends with this statement: `reported_streams` takes the
+        // same lock again.
+        let recorded = self
             .recordings
             .shared()
             .lock()
             .provider_limits
             .get(&source.0)
-            .copied()
-            .or_else(|| self.reported_streams(source));
+            .copied();
+        let observed = recorded.or_else(|| self.reported_streams(source));
         super::connection_limit(&self.services().settings(), observed)
     }
     /// Settings' streams at once changed: every playlist's allowance
