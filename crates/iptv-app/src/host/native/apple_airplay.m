@@ -382,15 +382,25 @@ static void PatinaRouteLog(NSString *format, ...) {
         NSTimeInterval now = [NSDate timeIntervalSinceReferenceDate];
         if (_routeUIOpen && !routed) {
             // Route changes are multi-step: an intermediate KVO event while
-            // the viewer chooses is no choice. Off AirPlay for a moment with
-            // the menu still open, this device was chosen.
+            // the viewer chooses is no choice. Off AirPlay for a while with
+            // the menu still open, this device was chosen. A Mac reads only
+            // AVPlayer's video route, which also drops while it moves to
+            // another receiver chosen in the same menu, so it waits longer
+            // for that route to come up (which cancels the wait); an
+            // iPad's audio route stays on AirPlay through such a move.
+#if TARGET_OS_OSX
+            const NSTimeInterval localWait = 3.0;
+#else
+            const NSTimeInterval localWait = 1.0;
+#endif
             if (!_localWhileOpenSince) {
                 _localWhileOpenSince = now;
                 __weak PatinaAirPlayPlayer *weakSelf = self;
-                dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(1.1 * NSEC_PER_SEC)),
+                dispatch_after(dispatch_time(DISPATCH_TIME_NOW,
+                                             (int64_t)((localWait + 0.1) * NSEC_PER_SEC)),
                                dispatch_get_main_queue(), ^{ [weakSelf refresh]; });
             }
-            if (now - _localWhileOpenSince >= 1.0) {
+            if (now - _localWhileOpenSince >= localWait) {
                 _localWhileOpenSince = 0;
                 _routeWasActive = NO;
                 _routeChoiceArmed = NO;

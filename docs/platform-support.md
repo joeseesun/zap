@@ -75,7 +75,9 @@ if that one is busy; `PATINA_AIRPLAY_TIMING_PORT` requires a specific port. Use 
 reachability.
 
 Casting requires a live HLS channel, a free provider viewing claim, and the main
-player outside PiP and multiview. AirPlay requires a private IPv4 LAN interface
+player outside PiP and outside the multiview grid: Cast is blocked while the
+grid shows. Casting a multiview tile watched full screen ends the multiview
+session, its other screens stopping with the main player. AirPlay requires a private IPv4 LAN interface
 and a receiver that can reach the sender's relay. The integration keeps media
 URLs and credentials inside the sender's relay; see [security](security.md#casting-on-the-local-network).
 Physical acceptance results are separate from compile and headless checks.
