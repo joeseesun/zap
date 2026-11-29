@@ -1134,8 +1134,9 @@ fn source_allowed(ui: Ui, surface: usize) -> bool {
     }
 }
 
-/// Local admission uses the same retryable refusal as a connection held by
-/// recording in open_allowed(). The channel resolved; its address is present.
+/// Admission refused the stream for the playlist's streams at once (other
+/// streams, recordings or a cast hold them). The channel resolved; its
+/// address is present.
 fn fail_capacity(ui: Ui, surface: usize, session: u64, error: &iptv_runtime::Error) -> bool {
     if !error.provider_capacity() {
         return false;
@@ -1159,11 +1160,14 @@ fn fail_capacity(ui: Ui, surface: usize, session: u64, error: &iptv_runtime::Err
         }
         return true;
     }
+    // Patina's own refusal: a card that says so and does not retry (#482).
+    // The viewer stops another stream or raises Streams at once, then
+    // tries again.
     fail(
         ui,
         surface,
         session,
-        ErrorKind::Http(429),
+        ErrorKind::StreamLimit,
         crate::kit::i18n::tr("No provider connection available; check Streams at once").into(),
     );
     true

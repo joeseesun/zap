@@ -38,8 +38,7 @@ const LONG_PRESS_MS: f32 = 800.0;
 
 fn warning_label(choice: WarningChoice) -> &'static str {
     match choice {
-        WarningChoice::AddAnyway => tr("Add it anyway"),
-        WarningChoice::Cancel => tr("Cancel"),
+        WarningChoice::Ok => tr("OK"),
     }
 }
 
@@ -300,7 +299,7 @@ fn warning_content(playback: crate::PlaybackUi) -> (String, String, usize) {
                  other {Your account allows # streams at once}}",
                 &[("count", (*allowed).into())],
             ),
-            tr("Another one may not play, or may stop one that is playing.").to_owned(),
+            tr("To watch more at once, raise Streams at once in Settings.").to_owned(),
             *focus,
         ),
         _ => (String::new(), String::new(), 0),

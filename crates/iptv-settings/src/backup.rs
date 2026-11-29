@@ -51,7 +51,7 @@ use crate::value::{KeyBinding, PressKind, Value};
 
 pub const FORMAT: &str = "iptv-rs.settings";
 /// The version [`Settings::to_json`] writes.
-pub const VERSION: u32 = 6;
+pub const VERSION: u32 = 7;
 
 const RESERVED: [&str; 5] = ["format", "version", "global", "playlists", "groups"];
 
@@ -93,7 +93,39 @@ pub static MIGRATIONS: &[Migration] = &[
                   vod.sort keeps the catalog's own four orders",
         apply: v5_guide_update_and_catalog_sort,
     },
+    Migration {
+        from: 6,
+        summary: "playlists.max_connections: playlists' own values fold into one global value",
+        apply: v6_one_streams_at_once,
+    },
 ];
+
+/// "Streams at once" is one value again (#482). Playlists' own values (from
+/// #282, which moved a global value into each) fold into the global one:
+/// the largest of them and any global value, as the viewer raised it for
+/// some provider; each playlist's entry goes.
+fn v6_one_streams_at_once(doc: &mut Map<String, Json>) {
+    const KEY: &str = "playlists.max_connections";
+    let mut most = doc
+        .get("global")
+        .and_then(|global| global.get(KEY))
+        .and_then(Json::as_i64);
+    if let Some(Json::Object(playlists)) = doc.get_mut("playlists") {
+        for layer in playlists.values_mut().filter_map(Json::as_object_mut) {
+            if let Some(own) = layer.remove(KEY).as_ref().and_then(Json::as_i64) {
+                most = Some(most.map_or(own, |most| most.max(own)));
+            }
+        }
+    }
+    if let Some(most) = most {
+        if !matches!(doc.get("global"), Some(Json::Object(_))) {
+            doc.insert("global".to_owned(), Json::Object(Map::new()));
+        }
+        if let Some(Json::Object(global)) = doc.get_mut("global") {
+            global.insert(KEY.to_owned(), Json::from(most));
+        }
+    }
+}
 
 /// Settings that #282 merged or narrowed.
 ///

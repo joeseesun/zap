@@ -122,9 +122,7 @@ const NOT_OFFERED: &[&str] = &[
     // catch-up archive (at least a week); search always ranks favorites first, offers
     // finished programs without replay as a filter in its results and
     // returns to them after watching; OK in the PIN prompt follows one
-    // rule. `vod.sort` is the catalog's own Sort, which keeps it, and a
-    // playlist's streams at once are among its actions on the playlists
-    // screen (a global value moves to each playlist at startup).
+    // rule. `vod.sort` is the catalog's own Sort, which keeps it.
     "epg.update_interval",
     "epg.update_on_start",
     "epg.update_on_playlist_change",
@@ -135,7 +133,6 @@ const NOT_OFFERED: &[&str] = &[
     "search.stay_on_search",
     "parental.pin_input",
     "vod.sort",
-    "playlists.max_connections",
 ];
 
 /// Retired (#281): fixed behavior replaced them. They stay in the catalog,
@@ -434,7 +431,6 @@ mod tests {
                 "search.stay_on_search",
                 "parental.pin_input",
                 "vod.sort",
-                "playlists.max_connections",
             ] {
                 assert_eq!(offer(key), Offer::Hidden, "{key}");
             }

@@ -87,18 +87,17 @@ fn an_idle_known_account_does_not_lower_an_unknown_playlists_configured_limit() 
 #[test]
 fn a_reported_connection_allowance_is_not_masked_by_the_default() {
     let mut settings = iptv_settings::Settings::new();
-    assert_eq!(connection_limit(&settings, 1, Some(3)), 3);
-    assert_eq!(connection_limit(&settings, 1, None), 1);
-    assert_eq!(connection_limit(&settings, 1, Some(0)), 1);
+    // Automatic: the provider's allowance, else two streams (#482).
+    assert_eq!(connection_limit(&settings, Some(3)), 3);
+    assert_eq!(connection_limit(&settings, None), 2);
+    assert_eq!(connection_limit(&settings, Some(0)), 2);
+    assert_eq!(connection_limit(&settings, Some(1)), 1);
+    // A number in Settings applies to every playlist.
     settings
-        .set_in(
-            "playlists.max_connections",
-            &iptv_settings::Target::playlist("1"),
-            iptv_settings::Value::Int(1),
-        )
+        .set("playlists.max_connections", iptv_settings::Value::Int(1))
         .unwrap();
-    assert_eq!(connection_limit(&settings, 1, Some(3)), 1);
-    assert_eq!(connection_limit(&settings, 2, Some(3)), 3);
+    assert_eq!(connection_limit(&settings, Some(3)), 1);
+    assert_eq!(connection_limit(&settings, None), 1);
     // A manual value cannot override the provider's lower hard limit.
     let mut data = Data::default();
     data.accounts.insert(1, Account::Unknown);

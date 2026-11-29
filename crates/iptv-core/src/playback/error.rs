@@ -20,6 +20,10 @@ pub enum ErrorKind {
     Account,
     /// Nothing to play: no stream address or no archive for this program.
     Unavailable,
+    /// Patina's own streams at once would be exceeded (#482): it opened
+    /// nothing, so retrying cannot help until the viewer stops a stream or
+    /// raises the setting.
+    StreamLimit,
     Other,
 }
 
@@ -72,9 +76,11 @@ impl ErrorKind {
 
     pub fn cause(&self) -> Cause {
         match self {
-            Self::Http(404 | 410) | Self::Format | Self::Unavailable | Self::Account => {
-                Cause::Fatal
-            }
+            Self::Http(404 | 410)
+            | Self::Format
+            | Self::Unavailable
+            | Self::Account
+            | Self::StreamLimit => Cause::Fatal,
             Self::Http(401 | 403 | 429 | 458 | 509) => Cause::Refused,
             Self::Network => Cause::Network,
             Self::Http(_) | Self::Ended | Self::Stalled | Self::Resolve | Self::Other => {

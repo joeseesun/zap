@@ -57,6 +57,7 @@ pub(crate) fn failure_message(kind: &ErrorKind, catch_up: bool) -> String {
         ErrorKind::Unavailable if catch_up => tr("This program can't be replayed."),
         ErrorKind::Unavailable => tr("This channel has no stream address."),
         ErrorKind::Account => tr("The provider refused this account."),
+        ErrorKind::StreamLimit => tr("No provider connection available; check Streams at once"),
         ErrorKind::Http(404 | 410) => tr("The provider doesn't have this stream."),
         _ if kind.cause() == Cause::Refused => return refused_message(),
         ErrorKind::Http(_) => tr("The provider answered with an error."),
@@ -152,6 +153,10 @@ mod tests {
                 "This channel has no stream address.",
             ),
             (ErrorKind::Account, "The provider refused this account."),
+            (
+                ErrorKind::StreamLimit,
+                "No provider connection available; check Streams at once",
+            ),
             (
                 ErrorKind::Http(410),
                 "The provider doesn't have this stream.",

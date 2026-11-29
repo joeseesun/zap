@@ -128,11 +128,7 @@ fn guide_context_menu_opens_auxiliary_players_and_browsing_keeps_main_playback()
     crate::personalization::as_catalog_playlist(&root.join("iptv.sqlite"), source);
     // This fixture intentionally plays three independent synthetic channels.
     settings
-        .set_in(
-            "playlists.max_connections",
-            &iptv_settings::Target::playlist(source.0.to_string()),
-            iptv_settings::Value::Int(3),
-        )
+        .set("playlists.max_connections", iptv_settings::Value::Int(3))
         .unwrap();
     std::fs::write(root.join("settings.json"), settings.to_json_string()).unwrap();
     let mut config = EngineConfig::new(Root::of::<iptv_app::App>());
