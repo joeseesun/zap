@@ -768,6 +768,97 @@ mod tests {
     }
 
     #[test]
+    fn an_upright_tablet_keeps_multiview_and_pip_in_the_row() {
+        // A tablet's bar: 48-point buttons, 24-point margins and 10-point
+        // padding at each side (`play_bar.rs`).
+        const TABLET: Measures = Measures {
+            button: 48.0,
+            ..TOUCH
+        };
+        let room = |width: f32| width - 2.0 * (24.0 + 10.0);
+        // Everything a touch tablet can offer at once: an Android
+        // tablet's Record and Cast, an iPad's AirPlay and Cast, and
+        // catch-up's whole transport.
+        let android = [
+            Mute,
+            Listen,
+            Picture,
+            Tracks,
+            Channels,
+            Guide,
+            PreviousChannel,
+            Rewind,
+            PlayPause,
+            Forward,
+            NextChannel,
+            Favorite,
+            Details,
+            Record,
+            Multiview,
+            Pip,
+            Cast,
+        ];
+        let ipad = [
+            Mute,
+            Listen,
+            Picture,
+            Tracks,
+            Channels,
+            Guide,
+            PreviousChannel,
+            Rewind,
+            PlayPause,
+            Forward,
+            NextChannel,
+            Favorite,
+            Details,
+            Multiview,
+            Pip,
+            AirPlay,
+            Cast,
+        ];
+        // An iPad mini, an iPad (10th generation) and an iPad Air or Pro
+        // upright; an Android tablet upright (800 dp).
+        for (offered, width, record_secondary) in [
+            (&ipad[..], 744.0, false),
+            (&ipad[..], 820.0, false),
+            (&ipad[..], 834.0, false),
+            (&android[..], 800.0, true),
+        ] {
+            let ranked = ranking(Input::Touch, record_secondary, false);
+            let got = arrange(offered, &ranked, TABLET, room(width));
+            for kept in [Multiview, Pip, PlayPause, Guide, Favorite] {
+                assert!(got.row.contains(&kept), "{width}: {kept:?} in {got:?}");
+            }
+            assert!(TABLET.row(&got.row) <= room(width), "{width}: {got:?}");
+        }
+        // The live bar most tablets show (no catch-up transport, no
+        // second sound) holds every control on an iPad upright, More left
+        // out; an iPad mini's moves the display controls under it.
+        let live = [
+            Mute,
+            Picture,
+            Tracks,
+            Channels,
+            Guide,
+            PreviousChannel,
+            PlayPause,
+            NextChannel,
+            Favorite,
+            Details,
+            Multiview,
+            Pip,
+            AirPlay,
+            Cast,
+        ];
+        let got = arrange(&live, Input::Touch.priority(), TABLET, room(820.0));
+        assert!(got.more.is_empty(), "{got:?}");
+        let got = arrange(&live, Input::Touch.priority(), TABLET, room(744.0));
+        assert_eq!(got.more, vec![Picture, Tracks]);
+        assert!(got.row.contains(&Multiview) && got.row.contains(&Pip));
+    }
+
+    #[test]
     fn more_lists_in_the_bars_order() {
         let offered = row_controls();
         let got = arrange(&offered, Input::Touch.priority(), TOUCH, 300.0);

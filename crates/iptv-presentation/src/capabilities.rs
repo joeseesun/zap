@@ -73,7 +73,8 @@ pub enum Reason {
     DecoderLimit,
     /// A phone held upright: multiview needs it on its side.
     PhoneUpright,
-    /// The window is too small for the tiles (a tablet in split screen).
+    /// The window is too small for the tiles (a tablet in split screen or
+    /// Slide Over).
     WindowTooSmall,
     /// The account allows no second stream at once.
     ConnectionLimit,
@@ -163,8 +164,10 @@ pub fn sound_follows_tile(host: Host) -> bool {
 ///
 /// - A phone: two tiles, on its side only, and left out at the account's
 ///   connection limit or on a reported metered network.
-/// - A tablet (an iPad too): two tiles in an expanded window; left out in a
-///   smaller one (split screen, Slide Over, a compact window).
+/// - A tablet (an iPad too): two tiles full screen, on its side (an
+///   expanded window) or upright (a medium one, the tiles one above the
+///   other); left out in a smaller window (split screen, Slide Over, a
+///   compact window), see [`tablet_least`].
 /// - A TV: two tiles; disabled with its reason at the account's limit.
 /// - A desktop: four tiles (Windows has no separate player windows).
 /// - Left out where it never exists ([`multiview_exists`]).
@@ -188,9 +191,23 @@ pub fn multiview_offer(
         FormFactor::Phone if metered == Some(true) => Omitted(Reason::MeteredNetwork),
         FormFactor::Phone if !landscape => Omitted(Reason::PhoneUpright),
         FormFactor::Phone if at_limit => Omitted(Reason::ConnectionLimit),
-        FormFactor::Tablet if device.window < Class::Expanded => Omitted(Reason::WindowTooSmall),
+        FormFactor::Tablet if device.window < tablet_least(landscape) => {
+            Omitted(Reason::WindowTooSmall)
+        }
         FormFactor::Tv if at_limit => Disabled(Reason::ConnectionLimit),
         form => Tiles(form_tiles(form).min(host.decoder_slots())),
+    }
+}
+
+/// The smallest window a tablet offers multiview in: on its side, an
+/// expanded one (its full screen; a side-by-side split screen is medium at
+/// most); upright, a medium one (its full screen, about 744 to 1024 points
+/// across, whose split screens are compact).
+fn tablet_least(landscape: bool) -> Class {
+    if landscape {
+        Class::Expanded
+    } else {
+        Class::Medium
     }
 }
 
@@ -574,11 +591,15 @@ mod tests {
             (Android, Phone, Compact, true, Some(2), Tiles(2)),
             (Android, Phone, Compact, false, None, upright),
             (Android, Phone, Medium, true, Some(1), Omitted(limit)),
-            // An Android tablet: two tiles in an expanded window only.
+            // An Android tablet: two tiles full screen, on its side (an
+            // expanded window) or upright (a medium one); not in split
+            // screen, on its side medium, upright compact.
             (Android, Tablet, Expanded, true, None, Tiles(2)),
             (Android, Tablet, Expanded, false, Some(1), Tiles(2)),
+            (Android, Tablet, Medium, false, None, Tiles(2)),
             (Android, Tablet, Medium, true, None, small),
             (Android, Tablet, Compact, false, None, small),
+            (Android, Tablet, Compact, true, None, small),
             // An Android TV: two tiles, disabled at the account's limit.
             (Android, Tv, Expanded, true, None, Tiles(2)),
             (Android, Tv, Medium, true, Some(4), Tiles(2)),
@@ -588,8 +609,10 @@ mod tests {
             // asking first.
             (Ipad, Tablet, Expanded, true, None, Tiles(2)),
             (Ipad, Tablet, Expanded, false, Some(1), Tiles(2)),
+            (Ipad, Tablet, Medium, false, Some(1), Tiles(2)),
             (Ipad, Tablet, Medium, true, None, small),
             (Ipad, Tablet, Compact, false, None, small),
+            (Ipad, Tablet, Compact, true, None, small),
             // Desktops keep four tiles, whatever the window.
             (Linux, Desktop, Expanded, true, None, Tiles(4)),
             (Macos, Desktop, Compact, false, Some(1), Tiles(4)),

@@ -799,6 +799,10 @@ They issue no playback command of their own.
 
 [Platform support](platform-support.md#feature-availability) says where multiview is
 offered and when an open session collapses to the heard tile.
+Multiview's tiles keep the video's 16:9 in a window of any shape
+(`iptv_presentation::multiview::layout`): side by side in a wide one, one
+above the other in a window taller than wide (a tablet upright), where the
+arrow keys then move up and down between them.
 
 Exactly one player is heard at a time, and the viewer chooses it; focus
 never moves the sound (#135). The state is the core's

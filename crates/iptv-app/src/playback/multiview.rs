@@ -312,7 +312,10 @@ pub fn key(ui: Ui, action: Action) {
         Action::Stop => return crate::playback::player_keys::stop_playback(ui),
         _ => return,
     };
+    let area = untracked(crate::kit::viewport::size);
+    let aspect = area.width.0 / area.height.0.max(1.0);
     apply(ui, |m, failed| {
+        m.set_aspect(aspect);
         if key == Key::Ok
             && let Some(iptv_presentation::multiview::Dialog::Warning { focus, .. }) = m.dialog()
             && !can_confirm_pick(m, *focus)

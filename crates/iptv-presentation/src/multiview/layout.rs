@@ -4,8 +4,10 @@
 //!
 //! - The grid: one tile centered at half the width; two side by side;
 //!   three as two above one; four two by two (five to nine would take
-//!   three columns). A row that is not full is centered, and so is the
-//!   whole grid.
+//!   three columns). In an area taller than wide (a tablet upright) the
+//!   columns are fewer where that draws every tile larger: two one above
+//!   the other, three or four in a column. A row that is not full is centered, and
+//!   so is the whole grid.
 //! - Enlarged: one tile big at the top center, the others small in a
 //!   centered strip under it (the strip's tiles [`THUMB`] of the big one's
 //!   width); together they fill the height when the width allows.
@@ -65,15 +67,15 @@ impl Layout {
 
     /// The tile next to tile `from` in a direction (`dx`, `dy`: −1, 0 or
     /// 1, one of them zero): of those whose center lies that way and that
-    /// overlap it across, the nearest (the first of equals). Laid out on a
-    /// 16:9 area.
-    pub fn neighbor(self, from: usize, dx: i8, dy: i8) -> Option<usize> {
-        let r = self.rect(from, VIDEO);
+    /// overlap it across, the nearest (the first of equals), as the tiles
+    /// sit in an area `aspect` wide.
+    pub fn neighbor(self, from: usize, dx: i8, dy: i8, aspect: f32) -> Option<usize> {
+        let r = self.rect(from, aspect);
         let at = r.center();
         (0..self.tiles())
             .filter(|&i| i != from)
             .filter_map(|i| {
-                let o = self.rect(i, VIDEO);
+                let o = self.rect(i, aspect);
                 let c = o.center();
                 let (along, across, overlap) = if dx != 0 {
                     let overlap = (r.y + r.h).min(o.y + o.h) - r.y.max(o.y);
@@ -89,16 +91,41 @@ impl Layout {
     }
 }
 
-/// Columns for `tiles` tiles: two up to four, then three.
-fn columns(tiles: usize) -> usize {
+/// The usual columns for `tiles` tiles: two up to four, then three.
+fn usual_columns(tiles: usize) -> usize {
     if tiles <= 4 { 2 } else { 3 }
 }
 
-fn grid(tiles: usize, index: usize, aspect: f32) -> Rect {
-    let cols = columns(tiles);
+/// A tile's width (share of the area's) in `cols` columns of `tiles`
+/// tiles in an area `aspect` wide: as wide as a column, unless the rows
+/// would not fit the height.
+fn tile_width(tiles: usize, cols: usize, aspect: f32) -> f32 {
     let rows = tiles.div_ceil(cols).max(1);
-    // As wide as a column, unless the rows would not fit the height.
-    let w = (1.0 / cols as f32).min(VIDEO / (aspect * rows as f32));
+    (1.0 / cols as f32).min(VIDEO / (aspect * rows as f32))
+}
+
+/// Columns for `tiles` tiles in an area `aspect` wide: the usual ones,
+/// unless the area is taller than wide and fewer draw the tiles larger.
+/// One tile keeps its half width.
+fn columns(tiles: usize, aspect: f32) -> usize {
+    let usual = usual_columns(tiles);
+    if tiles < 2 || aspect >= 1.0 {
+        return usual;
+    }
+    let mut best = (usual, tile_width(tiles, usual, aspect));
+    for cols in 1..usual {
+        let w = tile_width(tiles, cols, aspect);
+        if w > best.1 * 1.001 {
+            best = (cols, w);
+        }
+    }
+    best.0
+}
+
+fn grid(tiles: usize, index: usize, aspect: f32) -> Rect {
+    let cols = columns(tiles, aspect);
+    let rows = tiles.div_ceil(cols).max(1);
+    let w = tile_width(tiles, cols, aspect);
     let h = w * aspect / VIDEO;
     let (row, col) = (index / cols, index % cols);
     let in_row = tiles.saturating_sub(row * cols).clamp(1, cols);

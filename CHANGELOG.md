@@ -20,6 +20,8 @@ is below 1.0, a minor release may change behavior.
 - Pause and resume AirPlay casts from Android, Linux and Windows.
 - **Multiview** on iPad: two channels side by side in a full-size window, as
   on Android tablets.
+- **Multiview** on iPad and Android tablets held upright: the two channels
+  play one above the other, and the play bar keeps Multiview in its row.
 
 ### Changed
 

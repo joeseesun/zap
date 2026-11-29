@@ -142,7 +142,7 @@ pub struct Limits {
     pub connections: Option<u32>,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct Multiview<C> {
     tiles: Vec<Tile<C>>,
     /// The tile the remote's focus is on.
@@ -166,6 +166,9 @@ pub struct Multiview<C> {
     hint: bool,
     /// The tile watched full screen, the grid waiting.
     detour: Option<usize>,
+    /// The multiview area's width over its height, which the arrow keys
+    /// move across as the tiles sit in it.
+    aspect: f32,
 }
 
 impl<C: Clone + PartialEq> Multiview<C> {
@@ -196,6 +199,7 @@ impl<C: Clone + PartialEq> Multiview<C> {
             pending_pick: None,
             hint: true,
             detour: None,
+            aspect: VIDEO,
         }
     }
 
@@ -210,6 +214,15 @@ impl<C: Clone + PartialEq> Multiview<C> {
     /// Another tile fits on this device.
     pub fn can_add(&self) -> bool {
         self.tiles.len() < self.limits.decoders
+    }
+
+    /// The multiview area is now `aspect` (width over height) wide: the
+    /// arrow keys move between the tiles as they sit in it (one above the
+    /// other on a tablet upright).
+    pub fn set_aspect(&mut self, aspect: f32) {
+        if aspect.is_finite() && aspect > 0.0 {
+            self.aspect = aspect;
+        }
     }
 
     pub fn layout(&self) -> Layout {
@@ -386,7 +399,7 @@ impl<C: Clone + PartialEq> Multiview<C> {
             Key::Back => return self.leave(self.active),
         };
         if let Some((dx, dy)) = way
-            && let Some(to) = self.layout().neighbor(self.active, dx, dy)
+            && let Some(to) = self.layout().neighbor(self.active, dx, dy, self.aspect)
         {
             self.focus(to);
         }
