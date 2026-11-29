@@ -2148,3 +2148,49 @@ fn airplay_from_a_multiview_detour_ends_the_session_as_a_chromecast_does() {
     let Some(home) = isolated!() else { return };
     casting_from_a_multiview_detour_ends_the_session(home, Via::AirPlay);
 }
+
+/// Beside Cast (a Mac), the AirPlay control follows Apple's detector, and
+/// stays while its menu is open or AirPlay plays (`airplay::offered`).
+#[test]
+fn a_macs_airplay_control_shows_with_routes_its_menu_or_its_session() {
+    let Some(home) = isolated!() else { return };
+    let fake = FakeCast::default();
+    let mut app = start_with_apple_view(home, &fake, false);
+    let airplay = "id:play-bar-airplay";
+    show_controls(&mut app);
+    step(app.wait_for(airplay));
+    // No destinations: no control, Cast to TV stays.
+    airplay_event(&mut app, "routes-detected", serde_json::json!(false));
+    show_controls(&mut app);
+    step(app.wait_for_gone(airplay, Duration::from_secs(3)));
+    assert!(app.screen().matches("id:play-bar-cast").unwrap());
+    // Destinations again.
+    airplay_event(&mut app, "routes-detected", serde_json::json!(true));
+    show_controls(&mut app);
+    step(app.wait_for(airplay));
+    // Apple's menu open: it stays though the detector loses them.
+    airplay_event(&mut app, "routes-open", serde_json::json!({}));
+    airplay_event(&mut app, "routes-detected", serde_json::json!(false));
+    assert!(app.screen().matches(airplay).unwrap());
+    airplay_event(&mut app, "routes-closed", serde_json::json!({}));
+    show_controls(&mut app);
+    step(app.wait_for_gone(airplay, Duration::from_secs(3)));
+    // While AirPlay plays it stays, whatever the detector says.
+    airplay_event(&mut app, "routes-detected", serde_json::json!(true));
+    choose_airplay_in_apples_menu(&mut app, &fake);
+    airplay_event(&mut app, "routes-detected", serde_json::json!(false));
+    show_controls(&mut app);
+    assert!(app.screen().matches(airplay).unwrap());
+}
+
+/// On an iPad AirPlay is the only destination control: it shows without
+/// any detector report.
+#[test]
+fn an_ipads_airplay_control_shows_without_a_detector() {
+    let Some(home) = isolated!() else { return };
+    let fake = FakeCast::default();
+    let mut app = start_with_apple_view(home, &fake, true);
+    show_controls(&mut app);
+    step(app.wait_for("id:play-bar-airplay"));
+    assert!(!app.screen().matches("id:play-bar-cast").unwrap());
+}
