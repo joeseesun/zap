@@ -309,11 +309,9 @@ impl NativeComponent for RouteButton {
                 // SAFETY: retained main-thread view; only an opaque runtime ID crosses FFI.
                 unsafe { patina_cast_button_owner(Retained::as_ptr(&self.view).cast(), number) };
             }
-            "glyph" => {
-                if value.and_then(Value::as_str) == Some("hidden") {
-                    // SAFETY: the native setter changes only this retained view's colors.
-                    unsafe { patina_cast_button_hide_glyph(Retained::as_ptr(&self.view).cast()) };
-                }
+            "glyph" if value.and_then(Value::as_str) == Some("hidden") => {
+                // SAFETY: the native setter changes only this retained view's colors.
+                unsafe { patina_cast_button_hide_glyph(Retained::as_ptr(&self.view).cast()) };
             }
             _ => {}
         }
