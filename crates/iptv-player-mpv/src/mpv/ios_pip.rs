@@ -75,6 +75,8 @@ const START_POLL: Duration = Duration::from_millis(100);
 /// How long the software renderer may wait for mpv's first frame after a
 /// switch before the stream reopens.
 const FIRST_FRAME: Duration = Duration::from_secs(5);
+/// The playback range's length (seconds) the window is told.
+const WINDOW_SECONDS: i32 = 8 * 60 * 60;
 /// The picture's size before the window says its own: 16:9 at 960 wide.
 const DEFAULT_SIZE: (i32, i32) = (960, 540);
 /// The largest picture drawn for the window (its pixels, at most).
@@ -220,8 +222,6 @@ impl Block {
 #[link(name = "CoreMedia", kind = "framework")]
 unsafe extern "C" {
     static kCMTimeInvalid: CMTime;
-    static kCMTimeNegativeInfinity: CMTime;
-    static kCMTimePositiveInfinity: CMTime;
     static kCMSampleAttachmentKey_DisplayImmediately: CFTypeRef;
     fn CMClockGetHostTimeClock() -> CFTypeRef;
     fn CMClockGetTime(clock: CFTypeRef) -> CMTime;
@@ -1230,6 +1230,37 @@ fn stopped(p: &Inner) {
     report(p);
 }
 
+/// The playback range the window is told: the last [`WINDOW_SECONDS`] of
+/// the layer's clock (the host's), the picture always at its end. An
+/// unbounded range (AVKit's live content) drew a square, stop-like control
+/// in the middle of the window; a finite one draws pause and play, and
+/// linear playback (`requiresLinearPlayback`) keeps it from seeking.
+fn playback_range() -> CMTimeRange {
+    // SAFETY: CoreMedia's host clock.
+    let now = unsafe { CMClockGetTime(CMClockGetHostTimeClock()) };
+    let timescale = if now.timescale > 0 {
+        now.timescale
+    } else {
+        1_000_000_000
+    };
+    let window = i64::from(WINDOW_SECONDS) * i64::from(timescale);
+    // A moment past now, so the picture is never at the range's end
+    // (which reads as finished).
+    let ahead = i64::from(timescale);
+    CMTimeRange {
+        start: CMTime {
+            value: now.value - window,
+            ..now
+        },
+        duration: CMTime {
+            value: window + ahead,
+            timescale,
+            flags: now.flags,
+            epoch: 0,
+        },
+    }
+}
+
 /// What the delegate holds: its player's id and whether playback is paused.
 struct DelegateIvars {
     player: u64,
@@ -1305,6 +1336,11 @@ define_class!(
             } else {
                 PipAction::Pause
             };
+            say!(
+                "iptv mpv {}: picture in picture's button: {}",
+                self.ivars().player,
+                if playing.as_bool() { "play" } else { "pause" }
+            );
             if let Some(p) = find(self.ivars().player) {
                 p.emit(vec![PlayerEvent::PipAction(action).wire()]);
             }
@@ -1313,21 +1349,20 @@ define_class!(
         #[unsafe(method(pictureInPictureControllerTimeRangeForPlayback:))]
         fn time_range(&self, _controller: &AnyObject) -> CMTimeRange {
             if !self.ivars().asked_range.replace(true) {
-                say!("iptv mpv {}: picture in picture asks the time range: live, unbounded", self.ivars().player);
+                say!(
+                    "iptv mpv {}: picture in picture asks the time range: the last {} s, at its end",
+                    self.ivars().player,
+                    WINDOW_SECONDS
+                );
             }
-            // Live: an unbounded range.
-            // SAFETY: CoreMedia's constants.
-            unsafe {
-                CMTimeRange {
-                    start: kCMTimeNegativeInfinity,
-                    duration: kCMTimePositiveInfinity,
-                }
-            }
+            playback_range()
         }
 
         #[unsafe(method(pictureInPictureControllerIsPlaybackPaused:))]
         fn is_paused(&self, _controller: &AnyObject) -> Bool {
-            let paused = self.ivars().paused.get();
+            // The player's own state: paused only when the viewer paused.
+            let paused = find(self.ivars().player)
+                .map_or_else(|| self.ivars().paused.get(), |p| p.state.borrow().paused);
             if self.ivars().said_paused.replace(Some(paused)) != Some(paused) {
                 say!("iptv mpv {}: picture in picture asks if paused: {paused}", self.ivars().player);
             }

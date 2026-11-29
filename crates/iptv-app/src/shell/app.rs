@@ -222,6 +222,12 @@ fn ready_app(input: Stored<Option<input::InputScope>>) -> impl IntoElement {
             )
         }))
         .child(ui_layers(ui))
+        // The iPad's picture in picture: the video plays in the system's
+        // window only; the app shows where it went.
+        .child(when(
+            move || pip::beside_app(ui.playback),
+            move || pip_placeholder(ui),
+        ))
         // A desktop's picture in picture: this window made compact, its
         // controls over the video (the UI above is hidden meanwhile).
         .child(when(
@@ -235,6 +241,23 @@ fn ready_app(input: Stored<Option<input::InputScope>>) -> impl IntoElement {
             },
         ))
         .child(player_windows::windows(ui, go_back))
+}
+
+/// What covers the video while the iPad's picture-in-picture window plays
+/// it: the window's background and a line saying so.
+fn pip_placeholder(ui: Ui) -> View {
+    view()
+        .test_id("pip-placeholder")
+        .absolute()
+        .inset_0()
+        .items_center()
+        .justify_center()
+        .bg(move || rgb(ui.app.theme.with(|t| t.background.window)))
+        .child(
+            text(tr("Picture in picture is already open"))
+                .text_size(px(20.0))
+                .text_color(crate::tint(0xFF_FFFF, crate::theme::TEXT_SECONDARY_ALPHA)),
+        )
 }
 
 /// Everything over the video: the guide, the full-screen tap catcher,

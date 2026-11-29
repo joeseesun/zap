@@ -23,8 +23,10 @@
 //! its own layer). Surface 0's player reports it as Android's does, when
 //! AVKit says the device supports it (`mpv/ios_pip.rs`): the same prop and
 //! events, its window's button playing and pausing. The app stays on
-//! screen behind the window, showing only the video as in Android's window
-//! until the window closes or brings the app back.
+//! screen behind the window: its own layers hide as in Android's window,
+//! and a note that the window plays the video covers it there
+//! ([`beside_app`]), so the video shows only in the window, until the
+//! window closes or its button brings the video back full screen.
 //!
 //! **Android TV** has none, on every build: no control, no setting, no
 //! entry on Home (its host reports it unsupported and refuses to enter,
@@ -71,6 +73,14 @@ pub fn in_window(playback: crate::PlaybackUi) -> bool {
 /// or a desktop's compact one): it then shows only the video, filling it.
 pub fn fills_app(playback: crate::PlaybackUi) -> bool {
     playback.pip.with(|p| p.active)
+}
+
+/// Whether the iPad's window is open beside the app (reading subscribes):
+/// the app stays on screen, so it covers its own video with a note that
+/// the window plays it, as Apple's apps do, until the window closes or its
+/// button brings the video back here.
+pub fn beside_app(playback: crate::PlaybackUi) -> bool {
+    crate::host::IPAD && playback.pip.with(|p| p.active && !p.separate)
 }
 
 /// Whether the app's layers over the video show: not in Android's window,
