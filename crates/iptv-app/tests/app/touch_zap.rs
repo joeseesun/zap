@@ -19,7 +19,7 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use crate::headless::Headless;
 use crate::personalization::step;
 use iptv_epg::format_xmltv_time;
-use iptv_settings::{Settings, Target, Value};
+use iptv_settings::{Settings, Value};
 use nsh_core::picker::PickedFile;
 use nsh_core::platform::{Idiom, Os};
 use nsh_core::{
