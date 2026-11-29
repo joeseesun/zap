@@ -61,6 +61,12 @@ is below 1.0, a minor release may change behavior.
 
 ### Fixed
 
+- On iPad, AirPlay that comes back to the iPad another way than Patina's
+  AirPlay menu (Control Center, the Apple TV ending it, or a slow switch)
+  now plays the channel on the iPad again, with all its play bar buttons,
+  instead of ending with nothing playing.
+- A cast that ends while a pause or play is on its way to the TV now asks
+  **Casting ended.** with **Play here**, instead of leaving nothing playing.
 - A window from **Open in new window** now sizes its channel list, menus and
   controls to itself, not to the main window.
 - Casting to a Chromecast or Google TV no longer gives up while the TV is

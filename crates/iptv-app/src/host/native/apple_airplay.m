@@ -79,6 +79,9 @@ static void PatinaBindRoutePickers(uint64_t owner);
 #if !TARGET_OS_OSX
     NSString *_pickerOpeningRoute;
     BOOL _audioSessionActive;
+    // When the player lost its external video while the route still read
+    // AirPlay (zero when it has not).
+    NSTimeInterval _externalDroppedAt;
 #endif
 }
 
@@ -369,6 +372,39 @@ static void PatinaBindRoutePickers(uint64_t owner);
             if (now - _routeRecentlyClosed >= 2.0) _routeWasActive = NO;
         }
     }
+#if !TARGET_OS_OSX
+    // An iPad's output is the audio session's. Once it leaves AirPlay for
+    // this device outside the menu's window (Control Center, the receiver
+    // letting it go, a teardown slower than that window), the viewer gets
+    // playback back here, as from the menu, rather than a stopped cast.
+    if (_ownerID && _wasRouted && !routed && _intent != ProbeStop) {
+        _routeChoiceArmed = NO;
+        _handoffRequested = NO;
+        _emit(_context, false, 9);
+        [self stopWithState:ProbeIdle];
+        _wasRouted = NO;
+        [self publish:ProbeIdle external:NO];
+        return;
+    }
+    // The player's external video can go before the audio session's route
+    // does. Give the route a moment to follow, so a return to this device
+    // reads as one (above) rather than as a lost route (below).
+    if (_ownerID && _playIssued && !external && routed && _intent != ProbeStop) {
+        NSTimeInterval now = [NSDate timeIntervalSinceReferenceDate];
+        if (!_externalDroppedAt) {
+            _externalDroppedAt = now;
+            __weak PatinaAirPlayPlayer *weakSelf = self;
+            dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(2.1 * NSEC_PER_SEC)),
+                           dispatch_get_main_queue(), ^{ [weakSelf refresh]; });
+        }
+        if (now - _externalDroppedAt < 2.0) {
+            [self publish:ProbeWaiting external:NO];
+            return;
+        }
+    } else {
+        _externalDroppedAt = 0;
+    }
+#endif
     if ((_wasRouted && !routed) || (_playIssued && !external)) {
         [_failedSources removeAllObjects];
         if (_intent != ProbeStop) [self stopWithState:ProbeRouteLost];

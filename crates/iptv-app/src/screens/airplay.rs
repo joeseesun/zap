@@ -80,6 +80,7 @@ pub(crate) fn picker(ui: Ui, _shown: impl Fn() -> bool + Copy + 'static) -> View
         .pointer_events(PointerEvents::None)
         .child(
             native("tv.airplay")
+                .test_id("airplay-host")
                 .w(px(0.0))
                 .h(px(0.0))
                 .prop("owner", move || json!(runtime().native_cast_view()))

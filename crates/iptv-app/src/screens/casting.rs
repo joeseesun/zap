@@ -534,7 +534,14 @@ fn control(ui: Ui, command: Command, resume_local: bool) {
                     ui.play(ch, Playback::Live);
                 }
             }
-            _ if command != Command::Stop && !ui.cast.remote.get_untracked() => {}
+            _ if command != Command::Stop && !ui.cast.remote.get_untracked() => {
+                // The monitor ended the cast meanwhile and, this command
+                // being busy, left its Play here unasked (a Stop queued
+                // meanwhile wants nothing here).
+                if ui.playback.playing.get_untracked().is_none() && !pending_stop_current(ui.cast) {
+                    open_chooser(ui, ChooserKind::CastEnded);
+                }
+            }
             Ok(()) => ui.playback.paused.set(command == Command::Pause),
             Err(e) => report(e),
         }

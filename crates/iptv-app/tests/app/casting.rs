@@ -962,10 +962,14 @@ struct FakeNative {
     cancel: Arc<tokio::sync::Notify>,
     wait_for_approval: bool,
     prepare_gate: Option<Arc<tokio::sync::Notify>>,
+    /// Apple's host view, as on macOS and iPad: the play bar's AirPlay
+    /// control is then Apple's button, and its menu reports through
+    /// `tv.airplay`'s events.
+    view: Option<u64>,
 }
 impl iptv_runtime::cast::NativePort for FakeNative {
     fn view_id(&self) -> Option<u64> {
-        None
+        self.view
     }
     fn prepare(&self, _source: PlaySource) -> Task<'_, Box<dyn Prepared>> {
         let prepared = self.clone();
@@ -1054,6 +1058,7 @@ fn start_with_airplay_beside_cast(
         cancel: Arc::default(),
         wait_for_approval,
         prepare_gate,
+        view: None,
     }));
     let mut settings = Settings::new();
     settings
@@ -1111,6 +1116,7 @@ fn an_ipad_offers_airplay_as_its_only_destination_control() {
         cancel: Arc::default(),
         wait_for_approval: false,
         prepare_gate: None,
+        view: None,
     }));
     let mut settings = Settings::new();
     settings
@@ -1618,4 +1624,327 @@ fn native_cast_refusal_without_a_fetch_reports_the_relay_port_and_keeps_playing_
             .unwrap()
             .unwrap();
     });
+}
+
+/// Apple's host view reports `name`, as its menu and its player do
+/// (`screens::airplay::picker`).
+fn airplay_event(app: &mut Headless, name: &str, data: serde_json::Value) {
+    let host = app
+        .screen()
+        .layout_nodes()
+        .into_iter()
+        .find(|node| node.test_id.as_deref() == Some("airplay-host"))
+        .expect("Apple's AirPlay host is mounted")
+        .id;
+    app.engine().control().dispatch_event(
+        host,
+        nsh_core::EventKind::NativeEvent,
+        nsh_core::EventPayload::Native {
+            name: name.into(),
+            data,
+        },
+    );
+    app.settle();
+}
+
+/// The play bar's controls on screen now.
+fn bar_controls(screen: &nsh_testing::Screen) -> Vec<String> {
+    let mut ids: Vec<String> = screen
+        .layout_nodes()
+        .into_iter()
+        .filter_map(|node| node.test_id.map(|id| id.to_string()))
+        .filter(|id| id.starts_with("play-bar-") && id != "play-bar-airplay-picker")
+        .collect();
+    ids.sort();
+    ids.dedup();
+    ids
+}
+
+/// macOS (beside Cast) or an iPad (alone), with Apple's own AirPlay view.
+fn start_with_apple_view(home: crate::isolated::Home, fake: &FakeCast, ipad: bool) -> Headless {
+    start_with_apple_view_held(home, fake, ipad, false, None)
+}
+
+/// [`start_with_apple_view`], its handoff waiting for the receiver's
+/// approval or held while it prepares.
+fn start_with_apple_view_held(
+    home: crate::isolated::Home,
+    fake: &FakeCast,
+    ipad: bool,
+    wait_for_approval: bool,
+    prepare_gate: Option<Arc<tokio::sync::Notify>>,
+) -> Headless {
+    if ipad {
+        iptv_app::remove_test_network_cast_port();
+    } else {
+        iptv_app::install_test_cast_port(Arc::new(fake.clone()));
+    }
+    iptv_app::install_test_native_cast_port(Arc::new(FakeNative {
+        cast: fake.clone(),
+        cancel: Arc::default(),
+        wait_for_approval,
+        prepare_gate,
+        view: Some(7),
+    }));
+    let mut settings = Settings::new();
+    settings
+        .set("guide.after_choosing", Value::choice("stay"))
+        .unwrap();
+    settings.set("guide.switch_delay", Value::ms(0)).unwrap();
+    // One stream at once: the cast holds the account's only connection.
+    settings
+        .set("playlists.max_connections", Value::Int(1))
+        .unwrap();
+    let mut fixture = personalization::start(home, settings, false);
+    if ipad {
+        step(fixture.app.set_environment("iPad", |env| {
+            env.idiom = nsh_core::platform::Idiom::Pad;
+            env.os = nsh_core::platform::Os::Ios;
+        }));
+    }
+    browse_fixture::choose_fullscreen(&mut fixture.app);
+    if !ipad {
+        // Apple's detector sees a destination: the Mac shows the control.
+        airplay_event(&mut fixture.app, "routes-detected", serde_json::json!(true));
+    }
+    fixture.app
+}
+
+/// The viewer picks the receiver in Apple's menu, which then closes.
+fn pick_in_apples_menu(app: &mut Headless) {
+    show_controls(app);
+    step(app.wait_for("id:play-bar-airplay"));
+    airplay_event(app, "routes-open", serde_json::json!({}));
+    airplay_event(app, "route-selected", serde_json::json!(1));
+    airplay_event(app, "routes-closed", serde_json::json!({}));
+}
+
+/// The viewer chooses the receiver in Apple's menu, and AirPlay plays.
+fn choose_airplay_in_apples_menu(app: &mut Headless, fake: &FakeCast) {
+    pick_in_apples_menu(app);
+    step(
+        app.wait_until("AirPlay plays", Duration::from_secs(10), |s| {
+            count(fake, "native admission") == 1
+                && s.accessibility_state("id:play-bar-airplay-picker")
+                    .is_ok_and(|state| state.selected && !state.busy)
+        }),
+    );
+    assert!(!iptv_app::player_has_source(0));
+}
+
+/// The bar offers again what it offered before casting.
+#[track_caller]
+fn expect_bar_restored(app: &mut Headless, before: &[String]) {
+    show_controls(app);
+    let restored = app.wait_until("the bar's controls return", Duration::from_secs(10), |s| {
+        bar_controls(s) == before
+    });
+    assert!(
+        restored.is_ok(),
+        "before casting {before:?}, after {:?}",
+        bar_controls(app.screen())
+    );
+}
+
+fn choosing_this_device_in_apples_menu_restores_the_bar(home: crate::isolated::Home, ipad: bool) {
+    let fake = FakeCast::default();
+    let mut app = start_with_apple_view(home, &fake, ipad);
+    show_controls(&mut app);
+    app.settle();
+    let before = bar_controls(app.screen());
+    assert!(
+        before.contains(&"play-bar-airplay".to_owned()),
+        "{before:?}"
+    );
+    choose_airplay_in_apples_menu(&mut app, &fake);
+    show_controls(&mut app);
+    let casting = bar_controls(app.screen());
+    assert_ne!(casting, before);
+    // This device, in Apple's menu.
+    airplay_event(&mut app, "routes-open", serde_json::json!({}));
+    airplay_event(&mut app, "routes-closed", serde_json::json!({}));
+    airplay_event(&mut app, "local-selected", serde_json::json!({}));
+    step(app.wait_until(
+        "local playback after AirPlay",
+        Duration::from_secs(10),
+        |_| iptv_app::player_has_source(0),
+    ));
+    expect_bar_restored(&mut app, &before);
+}
+
+#[test]
+fn choosing_this_mac_in_apples_menu_restores_the_play_bar() {
+    let Some(home) = isolated!() else { return };
+    choosing_this_device_in_apples_menu_restores_the_bar(home, false);
+}
+
+#[test]
+fn choosing_this_ipad_in_apples_menu_restores_the_play_bar() {
+    let Some(home) = isolated!() else { return };
+    choosing_this_device_in_apples_menu_restores_the_bar(home, true);
+}
+
+fn a_dropped_airplay_route_offers_play_here_and_restores_the_bar(
+    home: crate::isolated::Home,
+    ipad: bool,
+) {
+    let fake = FakeCast::default();
+    let mut app = start_with_apple_view(home, &fake, ipad);
+    show_controls(&mut app);
+    app.settle();
+    let before = bar_controls(app.screen());
+    choose_airplay_in_apples_menu(&mut app, &fake);
+    // The receiver's video ends while the route stays on it (on an iPad,
+    // a return to this device reports local-selected instead).
+    fake.states
+        .lock()
+        .unwrap()
+        .push_back(Ok(RemoteState::Ended));
+    step(app.wait_for("text:Casting ended."));
+    step(app.press("id:chooser-items >> text:Play here"));
+    step(app.wait_until(
+        "local playback after AirPlay",
+        Duration::from_secs(10),
+        |_| iptv_app::player_has_source(0),
+    ));
+    expect_bar_restored(&mut app, &before);
+}
+
+#[test]
+fn a_dropped_airplay_route_on_a_mac_restores_the_play_bar() {
+    let Some(home) = isolated!() else { return };
+    a_dropped_airplay_route_offers_play_here_and_restores_the_bar(home, false);
+}
+
+#[test]
+fn a_dropped_airplay_route_on_an_ipad_restores_the_play_bar() {
+    let Some(home) = isolated!() else { return };
+    a_dropped_airplay_route_offers_play_here_and_restores_the_bar(home, true);
+}
+
+fn this_device_during_the_handoff_restores_the_bar(
+    home: crate::isolated::Home,
+    ipad: bool,
+    approval: bool,
+) {
+    let fake = FakeCast::default();
+    let gate = (!approval).then(|| Arc::new(tokio::sync::Notify::new()));
+    let mut app = start_with_apple_view_held(home, &fake, ipad, approval, gate.clone());
+    show_controls(&mut app);
+    app.settle();
+    let before = bar_controls(app.screen());
+    pick_in_apples_menu(&mut app);
+    let reached = if approval {
+        "native admission"
+    } else {
+        "preparing"
+    };
+    step(
+        app.wait_until("the handoff waits", Duration::from_secs(10), |_| {
+            fake.events.lock().unwrap().contains(&reached)
+        }),
+    );
+    // The route did not take: Apple's view reports this device again.
+    airplay_event(&mut app, "local-selected", serde_json::json!({}));
+    if let Some(gate) = gate {
+        gate.notify_one();
+    }
+    step(
+        app.wait_until("local playback", Duration::from_secs(10), |s| {
+            iptv_app::player_has_source(0)
+                && s.accessibility_state("id:play-bar-airplay-picker")
+                    .is_ok_and(|state| !state.busy && !state.selected)
+        }),
+    );
+    expect_bar_restored(&mut app, &before);
+}
+
+#[test]
+fn this_ipad_while_airplay_prepares_restores_the_play_bar() {
+    let Some(home) = isolated!() else { return };
+    this_device_during_the_handoff_restores_the_bar(home, true, false);
+}
+
+#[test]
+fn this_ipad_while_the_receiver_approves_restores_the_play_bar() {
+    let Some(home) = isolated!() else { return };
+    this_device_during_the_handoff_restores_the_bar(home, true, true);
+}
+
+#[test]
+fn this_mac_while_the_receiver_approves_restores_the_play_bar() {
+    let Some(home) = isolated!() else { return };
+    this_device_during_the_handoff_restores_the_bar(home, false, true);
+}
+
+fn stopping_airplay_from_the_bar_then_playing_restores_it(home: crate::isolated::Home, ipad: bool) {
+    let fake = FakeCast::default();
+    let mut app = start_with_apple_view(home, &fake, ipad);
+    show_controls(&mut app);
+    app.settle();
+    let before = bar_controls(app.screen());
+    choose_airplay_in_apples_menu(&mut app, &fake);
+    step(app.press_remote(nsh_tv::RemoteKey::Stop));
+    step(
+        app.wait_until("AirPlay stopped", Duration::from_secs(10), |_| {
+            count(&fake, "native retire") == 1
+        }),
+    );
+    assert!(!iptv_app::player_has_source(0));
+    // The viewer plays the channel again, from the channel list.
+    step(app.play_bar_option("Channel list"));
+    step(app.wait_for("id:channel-list >> text:/Local A/"));
+    step(app.press("id:channel-list >> text:/Local A/"));
+    step(
+        app.wait_until("local playback", Duration::from_secs(10), |_| {
+            iptv_app::player_has_source(0)
+        }),
+    );
+    expect_bar_restored(&mut app, &before);
+}
+
+#[test]
+fn stopping_airplay_on_an_ipad_then_playing_restores_the_play_bar() {
+    let Some(home) = isolated!() else { return };
+    stopping_airplay_from_the_bar_then_playing_restores_it(home, true);
+}
+
+#[test]
+fn stopping_airplay_on_a_mac_then_playing_restores_the_play_bar() {
+    let Some(home) = isolated!() else { return };
+    stopping_airplay_from_the_bar_then_playing_restores_it(home, false);
+}
+
+#[test]
+fn a_cast_that_ends_during_a_remote_command_offers_play_here_after_it() {
+    let Some(home) = isolated!() else { return };
+    let fake = FakeCast::default();
+    let mut fixture = select_generated_tv(home, &fake);
+    let app = &mut fixture.app;
+    ready_controls(app);
+    let reply = fake.hold_next_command();
+    step(app.press("id:play-bar-play-pause"));
+    step(
+        app.wait_until("remote pause is pending", Duration::from_secs(10), |_| {
+            fake.events.lock().unwrap().contains(&"pause")
+        }),
+    );
+    // The receiver ends the session while the pause is outstanding.
+    fake.states
+        .lock()
+        .unwrap()
+        .push_back(Ok(RemoteState::Ended));
+    step(app.wait_until(
+        "the monitor retires the cast",
+        Duration::from_secs(10),
+        |_| fake.events.lock().unwrap().contains(&"retire"),
+    ));
+    reply.send(()).unwrap();
+    step(app.wait_for("text:Casting ended."));
+    step(app.press("id:chooser-items >> text:Play here"));
+    step(
+        app.wait_until("local playback", Duration::from_secs(10), |_| {
+            iptv_app::player_has_source(0)
+        }),
+    );
 }
