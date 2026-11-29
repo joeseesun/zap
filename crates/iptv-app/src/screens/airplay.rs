@@ -49,7 +49,11 @@ pub(crate) fn detects_routes(ui: Ui) -> bool {
 
 /// Apple's button over Patina's AirPlay icon: invisible, but it takes the
 /// click or tap (its glyph is cleared; it is neither hidden nor transparent, which
-/// would stop AppKit's and UIKit's hit tests from reaching it).
+/// would stop AppKit's and UIKit's hit tests from reaching it). It is the one
+/// AirPlay element VoiceOver reaches: this host is no element of its own (its
+/// label and states stay for the headless scenarios), and Patina's control
+/// under it is none either (`play_bar::button`). A key or the remote on
+/// Patina's control opens Apple's menu through `open`.
 pub(crate) fn overlay(cast: crate::screens::casting::CastUi, size: f32) -> View {
     // Apple's menu cannot outlive the button that opened it, which then
     // never reports it closed: forget it, or the play bar stays held open.
@@ -71,8 +75,10 @@ pub(crate) fn overlay(cast: crate::screens::casting::CastUi, size: f32) -> View 
                 ..Default::default()
             })
             .label(move || crate::kit::i18n::tr("AirPlay"))
+            .accessible(false)
             .prop("owner", move || json!(runtime().native_cast_view()))
-            .prop("glyph", move || json!("hidden")),
+            .prop("glyph", move || json!("hidden"))
+            .prop("open", move || json!(cast.airplay_menu.get())),
     )
 }
 

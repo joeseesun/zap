@@ -2253,3 +2253,17 @@ fn an_ipads_narrowest_window_keeps_airplay_in_the_play_bar() {
         "{airplay:?}"
     );
 }
+
+/// Over Apple's button neither Patina's control nor the native host is an
+/// AirPlay button of its own: VoiceOver reaches Apple's alone.
+#[test]
+fn apples_airplay_button_is_the_only_one_for_a_screen_reader() {
+    let Some(home) = isolated!() else { return };
+    let fake = FakeCast::default();
+    let mut app = start_with_apple_view(home, &fake, false);
+    show_controls(&mut app);
+    step(app.wait_for("id:play-bar-airplay"));
+    assert_eq!(app.screen().count("role:button[AirPlay]").unwrap(), 0);
+    // Cast to TV stays Patina's own button.
+    assert_eq!(app.screen().count("role:button[Cast to TV]").unwrap(), 1);
+}

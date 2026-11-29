@@ -743,6 +743,30 @@ void patina_cast_button_hide_glyph(const void *view) {
 #endif
 }
 
+// A key or the remote on Patina's control: press Apple's own button, the
+// only way its menu opens (there is no public call to open it).
+static BOOL PatinaPressRouteButton(PlatformView *view) {
+    for (PlatformView *child in view.subviews) {
+#if TARGET_OS_OSX
+        if ([child isKindOfClass:NSButton.class]) {
+            [(NSButton *)child performClick:nil];
+            return YES;
+        }
+#else
+        if ([child isKindOfClass:UIButton.class]) {
+            [(UIButton *)child sendActionsForControlEvents:UIControlEventTouchUpInside];
+            return YES;
+        }
+#endif
+        if (PatinaPressRouteButton(child)) return YES;
+    }
+    return NO;
+}
+void patina_cast_button_open(const void *view) {
+    if (!PatinaPressRouteButton((__bridge PatinaCastButton *)view))
+        PatinaRouteLog(@"no button to open the menu with");
+}
+
 void *patina_airplay_create(const void *context, StateCallback emit, void (*poll)(const void *)) {
     return (__bridge_retained void *)[[PatinaAirPlayPlayer alloc] initWithContext:context emit:emit poll:poll];
 }
