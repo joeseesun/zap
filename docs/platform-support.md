@@ -176,7 +176,7 @@ way through the play bar, the control strip and the info card's action card:
 | Android phone | Two tiles, in the play bar when it has room (otherwise under More), with the phone on its side (its window wider than tall). Left out upright, at the account's connection limit and on a reported metered network. No "Sound follows the selected tile" setting. |
 | Android tablet | Two tiles in an expanded window; left out in a medium or compact one (split screen). |
 | Android TV | Two tiles. At the account's connection limit it is shown disabled, and choosing it says why. |
-| iPad | Left out until measured on a device (iPad draws every mpv frame on the main thread), so never in Slide Over or a compact window. |
+| iPad | As an Android tablet: two tiles in an expanded window; left out in Split View, Slide Over or a compact window. Each tile is its own `tv.player` drawing through its own OpenGL ES context on the main thread; two-tile decoding is still to be measured on a physical iPad (CPU, dropped frames, heat) before release. |
 | Desktop | Four tiles. |
 | Tizen and other one-decoder hosts | Left out, never drawn disabled. |
 

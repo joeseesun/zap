@@ -18,6 +18,8 @@ is below 1.0, a minor release may change behavior.
   focuses when nothing plays). Nothing plays there until you pick a
   channel.
 - Pause and resume AirPlay casts from Android, Linux and Windows.
+- **Multiview** on iPad: two channels side by side in a full-size window, as
+  on Android tablets.
 
 ### Changed
 

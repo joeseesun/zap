@@ -1,7 +1,7 @@
 //! Multiview by device and window size (#279), run headless with
 //! Android's device observer simulated (`device.rs`): a tablet offers two
-//! tiles in an expanded window, and a session collapses to the tile being
-//! heard when its window goes to split screen, which plays on in the same
+//! tiles in an expanded window (an iPad too), and a session collapses to
+//! the tile being heard when its window goes to split screen, which plays on in the same
 //! player with no stream opened; a phone offers Multiview in the play bar
 //! (under More when the row is short) on its side only and not at the
 //! account's limit; a TV at the account's
@@ -151,6 +151,52 @@ fn a_tablet_collapses_multiview_to_the_heard_tile_in_split_screen() {
     assert_eq!(app.screen().count(TILE).unwrap(), 0);
     assert!(iptv_app::player_has_source(0), "Desk 03 plays on");
     assert_eq!(iptv_app::player_opens(0), opens, "no stream opened");
+}
+
+#[test]
+fn an_ipad_offers_multiview_as_an_android_tablet_does() {
+    fn here() {}
+    let Some(home) = crate::isolated::run_with_env(
+        std::any::type_name_of_val(&here),
+        &[
+            ("IPTV_TEST_DEVICE_SIGNALS", "1"),
+            ("IPTV_TEST_PLATFORM", "ipad"),
+        ],
+    ) else {
+        return;
+    };
+    let mut fixture = start(home, |_| {});
+    let app = &mut fixture.app;
+    report(app, "tablet", false, false);
+    // An iPad on its side (an expanded window): two tiles, the account's
+    // limit asking first rather than leaving it out.
+    resize(app, (1180.0, 820.0));
+    full_screen(app);
+    bar(app);
+    step(app.wait_for(BAR_MULTIVIEW));
+    account_streams(app, Some(1));
+    assert!(
+        offers_multiview(app),
+        "at the account's limit it asks first"
+    );
+    account_streams(app, None);
+    step(app.press(BAR_MULTIVIEW));
+    let row = format!("{PICKER} >> text:/  {}$/", channel(5));
+    step(app.wait_for(&row));
+    step(app.press(&row));
+    step(app.wait_for_gone(PICKER, Duration::from_secs(2)));
+    step(
+        app.wait_until("two tiles play", Duration::from_secs(5), |_| {
+            (0..2).all(iptv_app::player_has_source)
+        }),
+    );
+    assert_eq!(app.screen().count(TILE).unwrap(), 2);
+    // Split View or Slide Over (a medium window): the grid goes, and
+    // Multiview with it.
+    resize(app, (600.0, 820.0));
+    step(app.wait_for_gone(TILE, Duration::from_secs(2)));
+    assert!(iptv_app::player_has_source(0), "the heard tile plays on");
+    assert!(!offers_multiview(app), "left out in a smaller window");
 }
 
 #[test]

@@ -36,7 +36,6 @@ pub fn reason(reason: Reason) -> &'static str {
         Reason::DecoderLimit => tr("No additional player surface is available"),
         Reason::PipAlreadyActive => tr("Picture in picture is already open"),
         Reason::MainPlayerRequired => tr("Use the main player for multiview"),
-        Reason::NotOnThisDevice => tr("Multiview is not available on this device yet"),
         Reason::PhoneUpright => tr("Turn the phone sideways for multiview"),
         Reason::WindowTooSmall => tr("Make the window larger for multiview"),
         Reason::MeteredNetwork => tr("Multiview is unavailable on a metered network"),
