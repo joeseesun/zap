@@ -1407,7 +1407,11 @@ fn finish_installed_locked(
 
 fn preserve_non_backup_entries(previous: &Path, root: &Path) -> Result<()> {
     let mut moved_any = false;
-    for name in ["recovered", "iptv.sqlite.encrypted"] {
+    for name in [
+        "recovered",
+        "iptv.sqlite.encrypted",
+        crate::cast::FIREWALL_NOTICE_FILE,
+    ] {
         let from = previous.join(name);
         let to = root.join(name);
         if from.exists() && !to.exists() {

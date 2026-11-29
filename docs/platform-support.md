@@ -25,8 +25,12 @@ native services report what the operating system actually accepted.
 The main player's **Cast to TV** control offers Chromecast on desktop hosts and
 handheld Android (phones and tablets), and **AirPlay** on macOS, iPad and
 handheld Android (Android TV does not register a cast sender). On Linux and
-Windows, enable **AirPlay casting** in **Settings → General** (off by default) to
-show AirPlay receivers alongside Chromecast; they carry an AirPlay label. On macOS and iPad, AirPlay opens
+Windows, **AirPlay casting** in **Settings → General** (on by default) shows
+AirPlay receivers alongside Chromecast; they carry an AirPlay label. On Linux,
+the first AirPlay cast shows the firewall commands before connecting: **Continue**
+starts the cast and is remembered on that computer (as is **Done** on the same
+commands when you turn the setting on), while **Cancel** or Back drops the cast. Windows
+asks with its [own firewall prompt](interaction.md#windows-firewall). On macOS and iPad, AirPlay opens
 Apple's native video picker inside Patina; on iPad the play bar's Cast button opens the named-device
 picker directly. On desktop and handheld Android the destination sheet lists
 discovered receivers (and includes the system device picker on Apple hosts).

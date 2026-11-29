@@ -111,11 +111,11 @@ pub static GENERAL: &[Setting] = &[
         key("Relay that turns multicast UDP streams into HTTP, as host:port; empty plays UDP directly."),
     )
     .advanced(),
-    // default: ours
+    // default: ours (on where the setting is offered, Linux and Windows)
     general(
         "network",
         "general.airplay_casting",
-        boolean(false),
+        boolean(cfg!(any(target_os = "linux", windows))),
         key("Show AirPlay receivers alongside Chromecast in the Cast picker."),
     ),
     // default: ours
