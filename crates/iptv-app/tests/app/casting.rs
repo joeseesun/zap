@@ -2194,3 +2194,34 @@ fn an_ipads_airplay_control_shows_without_a_detector() {
     step(app.wait_for("id:play-bar-airplay"));
     assert!(!app.screen().matches("id:play-bar-cast").unwrap());
 }
+
+/// Apple's menu open when its button goes (playback stopped under it) is
+/// not left open: the play bar is not held, and the control comes back closed.
+#[test]
+fn apples_menu_is_forgotten_when_its_button_goes() {
+    let Some(home) = isolated!() else { return };
+    let fake = FakeCast::default();
+    let mut app = start_with_apple_view(home, &fake, true);
+    show_controls(&mut app);
+    step(app.wait_for("id:play-bar-airplay"));
+    airplay_event(&mut app, "routes-open", serde_json::json!({}));
+    assert_eq!(
+        app.screen()
+            .accessibility_state("id:play-bar-airplay-picker")
+            .unwrap()
+            .expanded,
+        Some(true)
+    );
+    step(app.press_remote(nsh_tv::RemoteKey::Stop));
+    step(app.wait_for_gone("id:play-bar-airplay", Duration::from_secs(3)));
+    browse_fixture::tap_fullscreen(&mut app, "id:guide-ui >> text:/Local A$/");
+    show_controls(&mut app);
+    step(app.wait_for("id:play-bar-airplay-picker"));
+    assert_eq!(
+        app.screen()
+            .accessibility_state("id:play-bar-airplay-picker")
+            .unwrap()
+            .expanded,
+        Some(false)
+    );
+}

@@ -43,6 +43,13 @@ pub(crate) fn offered(ui: Ui) -> bool {
 /// click or tap (its glyph is cleared; it is neither hidden nor transparent, which
 /// would stop AppKit's and UIKit's hit tests from reaching it).
 pub(crate) fn overlay(cast: crate::screens::casting::CastUi, size: f32) -> View {
+    // Apple's menu cannot outlive the button that opened it, which then
+    // never reports it closed: forget it, or the play bar stays held open.
+    cleanup(move || {
+        if untracked(|| cast.picker_open.try_get()).unwrap_or(false) {
+            cast.state.update(|state| state.picker_open = false);
+        }
+    });
     view().absolute().inset_0().child(
         native("tv.cast-picker")
             .test_id("play-bar-airplay-picker")

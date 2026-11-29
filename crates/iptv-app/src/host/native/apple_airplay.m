@@ -646,7 +646,10 @@ static void PatinaRouteLog(NSString *format, ...) {
 @property (nonatomic) uint64_t ownerID;
 - (void)bindPlayer;
 @end
-@implementation PatinaCastButton
+@implementation PatinaCastButton {
+    // Apple's menu is open from this button.
+    BOOL _presenting;
+}
 - (instancetype)initWithFrame:(CGRect)frame {
     self = [super initWithFrame:frame];
     if (!self) return nil;
@@ -666,10 +669,17 @@ static void PatinaRouteLog(NSString *format, ...) {
 #endif
 }
 - (void)routePickerViewWillBeginPresentingRoutes:(AVRoutePickerView *)picker {
+    _presenting = YES;
     [[PatinaPlayers objectForKey:@(_ownerID)] routesWillPresent];
 }
 - (void)routePickerViewDidEndPresentingRoutes:(AVRoutePickerView *)picker {
+    _presenting = NO;
     [[PatinaPlayers objectForKey:@(_ownerID)] routesDidEnd];
+}
+// A play bar that unmounts this button while its menu is open would leave
+// the player believing the menu open: close it there.
+- (void)dealloc {
+    if (_presenting) [[PatinaPlayers objectForKey:@(_ownerID)] routesDidEnd];
 }
 @end
 static void PatinaBindRoutePickers(uint64_t owner) {
