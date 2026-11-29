@@ -10,7 +10,8 @@
 //! guidelines keep media playback out of its picture in picture, and Home
 //! there returns to the launcher with playback stopped. While the window is
 //! open the app shows only the video ([`Pip::ui_shown`]). On Android it is
-//! the system's window; on the desktops ([`Pip::separate`], `pip_window`)
+//! the system's window; on the iPad the system's window beside the app
+//! ([`Pip::beside`]), which stays usable without the video; on the desktops ([`Pip::separate`], `pip_window`)
 //! it is the window the viewer was in, made small and floating, with
 //! controls of the app's own: every window's picture in picture is the same.
 
@@ -66,6 +67,9 @@ pub struct Pip {
     /// picture-in-picture window, with the app's controls over the video
     /// (not Android's system window).
     pub separate: bool,
+    /// The iPad's: the system's window floats beside the app, which stays
+    /// on screen and usable (its UI shows; its own video does not fill it).
+    pub beside: bool,
 }
 
 impl Pip {
@@ -107,9 +111,16 @@ impl Pip {
     }
 
     /// Whether the app's UI shows over the video: not while its window is
-    /// the picture-in-picture window (Android's, or a desktop's compact one).
+    /// the picture-in-picture window (Android's, or a desktop's compact one);
+    /// always beside the iPad's.
     pub fn ui_shown(&self) -> bool {
-        !self.active
+        !self.active || self.beside
+    }
+
+    /// Whether the app's window is the picture-in-picture window, its video
+    /// filling it (Android's, a desktop's compact one; not the iPad's).
+    pub fn fills_app(&self) -> bool {
+        self.active && !self.beside
     }
 
     /// Whether a desktop window is the compact picture-in-picture window now.
@@ -182,8 +193,22 @@ mod tests {
         let mut pip = host(false);
         assert!(pip.ui_shown());
         assert_eq!(pip.report(true, false, true), Change::Entered);
-        assert!(!pip.ui_shown());
+        assert!(!pip.ui_shown() && pip.fills_app());
         assert_eq!(pip.report(true, false, true), Change::None);
+        assert_eq!(pip.report(true, false, false), Change::Left);
+        assert!(pip.ui_shown() && !pip.fills_app());
+    }
+
+    #[test]
+    fn the_ipads_window_leaves_the_app_usable() {
+        let mut pip = Pip {
+            beside: true,
+            ..host(false)
+        };
+        assert_eq!(pip.report(true, false, true), Change::Entered);
+        assert!(pip.ui_shown(), "the app's UI stays");
+        assert!(!pip.fills_app(), "its video does not fill the app");
+        assert!(!pip.in_window());
         assert_eq!(pip.report(true, false, false), Change::Left);
         assert!(pip.ui_shown());
     }

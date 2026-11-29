@@ -53,12 +53,15 @@ impl AudioChange {
 }
 
 wire_enum! {
-    /// A button of Android's picture-in-picture window.
+    /// A button of the picture-in-picture window (Android's, the iPad's):
+    /// `restore` is the iPad's button back to the app, sent as its window
+    /// closes for it.
     pub enum PipAction {
         Play = "play",
         Pause = "pause",
         Next = "next",
         Previous = "previous",
+        Restore = "restore",
     }
 }
 
@@ -399,6 +402,7 @@ mod tests {
             PlayerEvent::PipAction(PipAction::Pause),
             PlayerEvent::PipAction(PipAction::Next),
             PlayerEvent::PipAction(PipAction::Previous),
+            PlayerEvent::PipAction(PipAction::Restore),
             PlayerEvent::Audio(AudioChange::FocusLoss),
             PlayerEvent::Audio(AudioChange::FocusLossTransient),
             PlayerEvent::Audio(AudioChange::FocusGain),

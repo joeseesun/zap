@@ -22,11 +22,13 @@
 //! the app opens nothing: the window would need the video playing inline in
 //! its own layer). Surface 0's player reports it as Android's does, when
 //! AVKit says the device supports it (`mpv/ios_pip.rs`): the same prop and
-//! events, its window's button playing and pausing. The app stays on
-//! screen behind the window: its own layers hide as in Android's window,
-//! and a note that the window plays the video covers it there
-//! ([`beside_app`]), so the video shows only in the window, until the
-//! window closes or its button brings the video back full screen.
+//! events, its window's buttons playing, pausing and changing channel. The
+//! window floats beside the app ([`Pip::beside`]): as it opens the app
+//! leaves the full-screen player for where the viewer came from (the
+//! guide, a title's details), usable, its video shown only in the window
+//! ([`beside_app`]); choosing a channel there plays it in the window. The
+//! window's button back to the app returns to the full-screen player on
+//! the channel playing; its ✕ stops playback where the viewer is.
 //!
 //! **Android TV** has none, on every build: no control, no setting, no
 //! entry on Home (its host reports it unsupported and refuses to enter,
@@ -72,15 +74,14 @@ pub fn in_window(playback: crate::PlaybackUi) -> bool {
 /// Whether the window is the picture-in-picture window now (Android's,
 /// or a desktop's compact one): it then shows only the video, filling it.
 pub fn fills_app(playback: crate::PlaybackUi) -> bool {
-    playback.pip.with(|p| p.active)
+    playback.pip.with(|p| p.fills_app())
 }
 
 /// Whether the iPad's window is open beside the app (reading subscribes):
-/// the app stays on screen, so it covers its own video with a note that
-/// the window plays it, as Apple's apps do, until the window closes or its
-/// button brings the video back here.
+/// the app browses meanwhile, and its own player shows nothing (the video
+/// plays in the window) unless the viewer goes back to it full screen.
 pub fn beside_app(playback: crate::PlaybackUi) -> bool {
-    crate::host::IPAD && playback.pip.with(|p| p.active && !p.separate)
+    playback.pip.with(|p| p.active && p.beside)
 }
 
 /// Whether the app's layers over the video show: not in Android's window,
@@ -116,6 +117,9 @@ pub fn bind(ui: Ui) {
             ui.playback.pip.update(|p| {
                 p.report(false, false, false);
             });
+        }
+        if crate::host::IPAD {
+            ui.playback.pip.update(|p| p.beside = true);
         }
         return;
     }
@@ -257,8 +261,20 @@ pub fn on_state(ui: Ui, supported: bool, tv: bool, active: bool) {
     ui.playback.pip.set(next);
     match change {
         Change::Entered => entered(ui),
-        Change::Left => log::info!("iptv pip: left"),
+        Change::Left => left(ui),
         Change::None => log::info!("iptv pip: supported {supported}, tv {tv}"),
+    }
+}
+
+/// The window closed. Beside the app (the iPad), unless its button brought
+/// the viewer back to the full-screen player (or they went there), its ✕
+/// stops playback where the viewer is, as everywhere else.
+fn left(ui: Ui) {
+    log::info!("iptv pip: left");
+    let beside = ui.playback.pip.with_untracked(|p| p.beside);
+    if beside && ui.chrome.mode.get_untracked() != ViewMode::Fullscreen {
+        log::info!("iptv pip: closed beside the app; playback stops");
+        crate::playback::player_keys::stop_playback(ui);
     }
 }
 
@@ -281,6 +297,13 @@ fn entered(ui: Ui) {
     } else {
         crate::playback::multiview::close(ui);
     }
+    // Beside the app (the iPad): back to where the viewer came from, the
+    // video playing on in the window.
+    if ui.playback.pip.with_untracked(|p| p.beside)
+        && ui.chrome.mode.get_untracked() == ViewMode::Fullscreen
+    {
+        crate::shell::back::go_back(ui);
+    }
 }
 
 /// The host's `pipAction` event: one of the window's buttons.
@@ -293,5 +316,11 @@ pub fn on_action(ui: Ui, action: PipAction) {
         PipAction::Pause => crate::playback::player::set_paused(ui, true),
         PipAction::Next => crate::playback::player_keys::zap(ui, 1),
         PipAction::Previous => crate::playback::player_keys::zap(ui, -1),
+        // The iPad's button back to the app: the full-screen player, on
+        // the channel playing (the window then closes).
+        PipAction::Restore => {
+            ui.chrome.mode.apply(crate::kit::mode::Action::PipBackToApp);
+            crate::wiring::navigation::focus_main();
+        }
     }
 }

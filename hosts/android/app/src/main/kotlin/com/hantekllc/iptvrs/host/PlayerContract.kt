@@ -205,6 +205,9 @@ internal enum class PipButton(
     PAUSE("pause"),
     NEXT("next"),
     PREVIOUS("previous"),
+
+    /** The iPad's button back to the app; Android's window has none. */
+    RESTORE("restore"),
     ;
 
     companion object {

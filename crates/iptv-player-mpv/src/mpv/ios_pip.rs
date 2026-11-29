@@ -1391,8 +1391,12 @@ define_class!(
         #[unsafe(method(pictureInPictureController:restoreUserInterfaceForPictureInPictureStopWithCompletionHandler:))]
         fn restore(&self, _controller: &AnyObject, done: Block) {
             // The app's own screen is there as it was: nothing to restore.
+            say!("iptv mpv {}: picture in picture brings the app back", self.ivars().player);
             if let Some(p) = find(self.ivars().player) {
                 p.video.pip.restoring.set(true);
+                // The app goes back to the full-screen player before the
+                // window closes.
+                p.emit(vec![PlayerEvent::PipAction(PipAction::Restore).wire()]);
             }
             done.call_bool(true);
         }
