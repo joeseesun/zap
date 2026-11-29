@@ -107,7 +107,7 @@ pub fn layout_rect(ui: Ui, surface: usize) -> (f32, f32, f32, f32) {
     // Picture in picture (Android's window, a desktop's compact one):
     // surface 0 fills the window (`pip.rs`).
     if crate::playback::pip::fills_app(ui.playback) {
-        let w = window();
+        let w = crate::kit::viewport::size();
         return match surface {
             0 => (0.0, 0.0, w.width.0, w.height.0),
             _ => (0.0, 0.0, 0.0, 0.0),
@@ -120,7 +120,7 @@ pub fn layout_rect(ui: Ui, surface: usize) -> (f32, f32, f32, f32) {
     if surface != 0 {
         return (0.0, 0.0, 0.0, 0.0);
     }
-    let w = window();
+    let w = crate::kit::viewport::size();
     if ui.chrome.mode.get() != ViewMode::Guide {
         crate::screens::channels_view::preview_rect(ui.playback, w.width.0, w.height.0)
             .unwrap_or((0.0, 0.0, w.width.0, w.height.0))

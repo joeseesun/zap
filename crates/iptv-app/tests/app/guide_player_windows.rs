@@ -40,6 +40,31 @@ fn pip_host(props: &Props, surface: usize) -> NodeId {
         .0
 }
 
+/// A player window's video fills that window while full screen or compact,
+/// whatever size the main window is.
+fn assert_video_fills_window(app: &mut crate::Headless, session: u64) {
+    app.settle();
+    let nodes = app.screen().layout_nodes();
+    let find = |id: String| {
+        nodes
+            .iter()
+            .find(|node| node.test_id.as_deref() == Some(id.as_str()))
+            .unwrap_or_else(|| panic!("no {id}"))
+            .bounds
+            .size
+    };
+    let window = find(format!("auxiliary-player-{session}"));
+    let video = nodes
+        .iter()
+        .filter(|node| node.test_id.as_deref() == Some("auxiliary-video"))
+        .map(|node| node.bounds.size)
+        .collect::<Vec<_>>();
+    assert!(
+        video.contains(&window),
+        "video {video:?}, window {window:?}"
+    );
+}
+
 fn compact_prop(props: &Props, surface: usize) -> Value {
     let id = pip_host(props, surface);
     props.lock().unwrap()[&id]["compact"].clone()
@@ -472,6 +497,8 @@ fn guide_context_menu_opens_auxiliary_players_and_browsing_keeps_main_playback()
     let third_node = player_node(&props, 2);
     assert_eq!(iptv_app::player_opens(0), main_opens);
 
+    assert_video_fills_window(&mut app, 1);
+
     // PiP changes the existing player window, rather than mounting another
     // video host/window or opening another stream. Both can be compact at once.
     let original = app.window_state("player-window-1").unwrap().unwrap();
@@ -485,6 +512,8 @@ fn guide_context_menu_opens_auxiliary_players_and_browsing_keeps_main_playback()
     assert_eq!(compact_prop(&props, 2), json!(false));
     let compact = app.window_state("player-window-1").unwrap().unwrap();
     assert_eq!(compact.bounds.size, Size::new(px(600.0), px(338.0)));
+    // And follows that window as it is resized.
+    assert_video_fills_window(&mut app, 1);
     step(app.press_key("space"));
     app.settle();
     assert_eq!(prop(&props, 1, "paused"), json!(true));

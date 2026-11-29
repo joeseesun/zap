@@ -64,7 +64,8 @@ const WHITE: u32 = 0xFFFFFF;
 /// The channel column's width now (reactive: the window's size).
 pub fn channel_width() -> f32 {
     let scale = crate::kit::scale::now();
-    (window().width.0 * CHANNEL_SHARE).clamp(CHANNEL_MIN * scale, CHANNEL_MAX * scale)
+    (crate::kit::viewport::size().width.0 * CHANNEL_SHARE)
+        .clamp(CHANNEL_MIN * scale, CHANNEL_MAX * scale)
 }
 
 /// An opaque guide color; over full-screen video (overlay) at the

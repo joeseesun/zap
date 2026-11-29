@@ -90,7 +90,7 @@ fn desktop_controls() -> bool {
 fn bar_margin() -> f32 {
     let safe = safe_area();
     safe.left.0.max(safe.right.0)
-        + if crate::kit::scale::phone() || window().width.0 < 360.0 {
+        + if crate::kit::scale::phone() || crate::kit::viewport::size().width.0 < 360.0 {
             PHONE_BAR_MARGIN
         } else {
             BAR_MARGIN
@@ -106,7 +106,7 @@ pub fn shows(ui: Ui) -> bool {
         && available()
         // A chooser needs usable list rows on a short landscape screen.
         // The held bar returns with its original focus when the popup closes.
-        && (window().height.0 - safe_area().top.0 - safe_area().bottom.0 >= 400.0
+        && (crate::kit::viewport::size().height.0 - safe_area().top.0 - safe_area().bottom.0 >= 400.0
             || !(ui.screens.chooser.with(Option::is_some) || ui.screens.description.with(Option::is_some)))
 }
 
@@ -344,7 +344,7 @@ const BUTTON_GAP: f32 = 2.0;
 const VOLUME_WIDTH: f32 = 96.0;
 
 fn group_gap() -> f32 {
-    if window().width.0 < 360.0 {
+    if crate::kit::viewport::size().width.0 < 360.0 {
         4.0
     } else {
         GROUP_GAP
@@ -374,7 +374,7 @@ fn layout(ui: Ui) -> Layout {
         .playback
         .play_bar_size
         .get()
-        .map_or_else(|| window().width.0, |s| s.width.0);
+        .map_or_else(|| crate::kit::viewport::size().width.0, |s| s.width.0);
     layout_for_width(ui, width)
 }
 

@@ -91,7 +91,7 @@ fn panel(playback: crate::PlaybackUi, width: f32) -> ListPanel {
 
 /// The columns in the window now (reactive).
 fn panel_now(playback: crate::PlaybackUi) -> ListPanel {
-    panel(playback, window().width.0)
+    panel(playback, crate::kit::viewport::size().width.0)
 }
 
 /// The video's rectangle while the list shows beside it: right of the
@@ -119,7 +119,7 @@ pub fn preview_rect(
 
 /// Whether the list shows over the video rather than beside it (reactive).
 fn over_video(playback: crate::PlaybackUi) -> bool {
-    let w = window();
+    let w = crate::kit::viewport::size();
     is_open(playback) && preview_rect(playback, w.width.0, w.height.0).is_none()
 }
 
@@ -687,7 +687,7 @@ fn preview_info(ui: Ui, size: Scale) -> impl IntoElement {
         ))
     };
     let top = move || {
-        let w = window();
+        let w = crate::kit::viewport::size();
         preview_rect(ui.playback, w.width.0, w.height.0).map_or(0.0, |r| r.1 + r.3 + 20.0)
     };
     view()

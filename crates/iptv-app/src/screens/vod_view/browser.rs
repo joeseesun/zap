@@ -705,7 +705,7 @@ pub(super) fn screen(ui: Ui, size: Scale) -> View {
     let compact = computed(move || {
         use crate::kit::layout::Class;
         let text = size.of(1.0) * crate::wiring::settings::text_factor();
-        Class::of(window().width.0, text) == Class::Compact
+        Class::of(crate::kit::viewport::size().width.0, text) == Class::Compact
     });
     effect(move || {
         let compact = compact.get();

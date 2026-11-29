@@ -842,6 +842,10 @@ opens a player window beside the main one; they all follow the one-heard rule.
   guide focuses), and nothing plays until the viewer picks a channel: it
   opens no stream and takes no sound. It shows while a player surface is
   free and multiview is closed; up to three player windows are open at once.
+- **Now: a new player window's size.** It opens at the size of the window it
+  is opened from (from a maximized or full-screen one, the size that window
+  returns to), no larger than the display. Each window then resizes on its
+  own.
 - **Now: each player window has its own guide** (#459). It opens full screen
   on its channel; Back, Escape, G and its "TV guide" show its own guide,
   with its video in the preview, as in the main window. A channel picked

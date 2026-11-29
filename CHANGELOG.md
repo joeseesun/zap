@@ -21,6 +21,8 @@ is below 1.0, a minor release may change behavior.
 
 ### Changed
 
+- A new player window (**Open in new window** or **New window**) opens at the
+  size of the window you opened it from, instead of a smaller fixed size.
 - On Android TV, **Press Back twice to leave** is now on by default so a single
   Back press on the main menu does not leave Patina by accident. You can turn it
   off in **Settings → General**.

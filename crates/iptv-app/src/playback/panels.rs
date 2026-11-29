@@ -30,7 +30,7 @@ pub const PREVIEW_RADIUS: f32 = 10.0;
 /// The header in the window now (reactive): the guide's scale and the
 /// viewer's text size decide the layout and how tall the header is.
 pub fn guide_header_now() -> GuideHeader {
-    let w = window();
+    let w = crate::kit::viewport::size();
     GuideHeader::of(
         w.width.0,
         w.height.0,
@@ -79,7 +79,7 @@ pub fn backdrop(ui: Ui) -> impl IntoElement {
     if video_under_page {
         let strips = computed(move || {
             if clear() {
-                let w = window();
+                let w = crate::kit::viewport::size();
                 strips_around(crate::playback::video::rect(ui), (w.width.0, w.height.0))
             } else {
                 [EMPTY; 4]
@@ -99,7 +99,7 @@ pub fn backdrop(ui: Ui) -> impl IntoElement {
     let rail_width = move || {
         let width = crate::guide::rail::width(ui.guide);
         if video_under_page && clear() {
-            let w = window();
+            let w = crate::kit::viewport::size();
             let top = safe_area().top.0 + header_now().0;
             let strip = (0.0, top, width, w.height.0 - top);
             if overlaps(strip, crate::playback::video::rect(ui)) {
