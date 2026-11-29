@@ -35,13 +35,40 @@ fn report(ctx: &ComponentContext) {
     let keyboard: *mut AnyObject = unsafe { msg_send![class, coalescedKeyboard] };
     ctx.emit(
         "device",
-        serde_json::json!({"keyboard": !keyboard.is_null(), "dpad": false}),
+        serde_json::json!({
+            "keyboard": !keyboard.is_null(),
+            "dpad": false,
+            "decoders": decoders(),
+        }),
     );
     let switch_access = UIAccessibilityIsSwitchControlRunning();
     ctx.emit(
         "accessibility",
         serde_json::json!({"switch_access": switch_access}),
     );
+}
+
+/// The streams this iPad is trusted to decode at once, by its memory (iOS
+/// has no decoder-instance query like Android's): one on a 2 GB iPad
+/// (Multiview left out there), two above (a tablet's two tiles). The
+/// report can only lower the platform's budget (`Host::decoder_slots`).
+fn decoders() -> usize {
+    /// Below this much memory (bytes) an iPad decodes one stream: 2 GB
+    /// models report a little under 2 GiB, 3 GB ones a little under 3.
+    const TWO_STREAMS_FROM: u64 = 5 << 29; // 2.5 GiB
+    let Some(class) = AnyClass::get(c"NSProcessInfo") else {
+        return 2;
+    };
+    // SAFETY: Foundation's documented class method and property getter
+    // (`unsigned long long`), read on the main thread.
+    let memory: u64 = unsafe {
+        let info: *mut AnyObject = msg_send![class, processInfo];
+        if info.is_null() {
+            return 2;
+        }
+        msg_send![info, physicalMemory]
+    };
+    if memory < TWO_STREAMS_FROM { 1 } else { 2 }
 }
 
 struct Device {

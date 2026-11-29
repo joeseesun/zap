@@ -155,7 +155,10 @@ const TRANSPORT: [&str; 5] = [
 /// The play bar's three clusters (#478): the controls before the
 /// transport packed from the leading edge, those after it packed against
 /// the trailing edge, both edges the same distance in from the window's;
-/// the room to spare lies only on either side of the transport.
+/// the room to spare lies only on either side of the transport, which is
+/// centered when both clusters fit in half of it. Within a cluster the
+/// controls neither overlap nor spread: a button gap (2 points) apart, or
+/// a group gap (6, or 4 under 360 points) between groups.
 #[track_caller]
 pub(crate) fn assert_clusters(app: &Headless, width: f32, what: &str) {
     let mut row: Vec<(&str, [f32; 4])> = app
@@ -192,7 +195,7 @@ pub(crate) fn assert_clusters(app: &Headless, width: f32, what: &str) {
             assert!(gap(i) >= 3.5, "{} apart from the transport: {what}", ids[i]);
         } else {
             assert!(
-                gap(i) <= 6.5,
+                (1.5..=6.5).contains(&gap(i)),
                 "packed: {} to {} is {}: {what}",
                 ids[i],
                 ids[i + 1],
@@ -208,6 +211,22 @@ pub(crate) fn assert_clusters(app: &Headless, width: f32, what: &str) {
             (lead - trail).abs() <= 0.5,
             "the clusters reach both edges ({lead}, {trail}): {ids:?}, {what}"
         );
+        // `Measures::place`: the transport centered between equal sides
+        // when each cluster fits in half the room the transport and its
+        // two group gaps leave.
+        let group_gap = if width < 360.0 { 4.0 } else { 6.0 };
+        let transport_start = row[first].1[0];
+        let transport_end = row[last].1[0] + row[last].1[2];
+        let leading = row[first - 1].1[0] + row[first - 1].1[2] - lead;
+        let trailing = width - trail - row[last + 1].1[0];
+        let spare = (width - 2.0 * lead) - (transport_end - transport_start) - 2.0 * group_gap;
+        if leading <= spare / 2.0 && trailing <= spare / 2.0 {
+            let middle = (transport_start + transport_end) / 2.0;
+            assert!(
+                (middle - width / 2.0).abs() <= 0.5,
+                "the transport centered at {middle} of {width}: {ids:?}, {what}"
+            );
+        }
     }
 }
 

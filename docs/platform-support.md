@@ -114,6 +114,9 @@ H.264 decoder the player picks supports at once
 decoder, when Media3 decodes in software. The
 report can only lower the platform's surface budget, so a device that cannot
 run two hardware decoders at once loses multiview rather than gaining tiles.
+iOS has no such query, so the iPad reports a conservative count by its
+memory (`host/native/ios_device.rs`): one stream on a 2 GB iPad, which then
+has no multiview, two on larger ones.
 A lower decoder or form-factor budget collapses an open session to its heard
 tile, even when the smaller budget still offers a new multiview session.
 
@@ -182,7 +185,7 @@ way through the play bar, the control strip and the info card's action card:
 | Android phone | Two tiles, in the play bar when it has room (otherwise under More), with the phone on its side (its window wider than tall). Left out upright, at the account's connection limit and on a reported metered network. No "Sound follows the selected tile" setting. |
 | Android tablet | Two tiles full screen in either orientation: on its side (an expanded window) side by side, upright (a medium one) one above the other. Left out in split screen: a medium window on its side, a compact one upright. |
 | Android TV | Two tiles. At the account's connection limit it is shown disabled, and choosing it says why. |
-| iPad | As an Android tablet: two tiles full screen on its side or upright (one above the other); left out in Split View, Slide Over or a compact window. Each tile is its own `tv.player` drawing through its own OpenGL ES context on the main thread; two-tile decoding is still to be measured on a physical iPad (CPU, dropped frames, heat) before release. |
+| iPad | As an Android tablet: two tiles full screen on its side or upright (one above the other); left out in Split View, Slide Over or a compact window. Left out on a 2 GB iPad, by its decoder report (above). Each tile is its own `tv.player` drawing through its own OpenGL ES context on the main thread. Preview: two-tile decoding is still being measured on physical iPads (CPU, dropped frames, heat), so the decoder report's thresholds may change. |
 | Desktop | Four tiles. |
 | Tizen and other one-decoder hosts | Left out, never drawn disabled. |
 

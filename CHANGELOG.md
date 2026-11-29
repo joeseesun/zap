@@ -18,8 +18,9 @@ is below 1.0, a minor release may change behavior.
   focuses when nothing plays). Nothing plays there until you pick a
   channel.
 - Pause and resume AirPlay casts from Android, Linux and Windows.
-- **Multiview** on iPad: two channels side by side in a full-size window, as
-  on Android tablets.
+- **Multiview** on iPad (preview): two channels side by side in a full-size
+  window, as on Android tablets, on iPads with more than 2 GB of memory.
+  Performance on older iPads is still being measured.
 - **Multiview** on iPad and Android tablets held upright: the two channels
   play one above the other, and the play bar keeps Multiview in its row.
 - **Picture in picture** on iPad: the play bar's button plays the channel in

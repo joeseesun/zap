@@ -194,10 +194,24 @@ fn an_ipad_offers_multiview_as_an_android_tablet_does() {
         offers_multiview(app),
         "at the account's limit it asks first"
     );
-    account_streams(app, None);
+    // Still at the limit: adding the second tile asks first, before any
+    // stream opens; confirming goes on to the channel, which then plays.
+    bar(app);
     step(app.press(BAR_MULTIVIEW));
+    step(app.wait_for("text:Your account allows 1 stream at once"));
+    assert_eq!(
+        app.screen().count(PICKER).unwrap(),
+        0,
+        "asks before picking"
+    );
+    assert!(
+        !iptv_app::player_has_source(1),
+        "no second stream before confirming"
+    );
+    step(app.press("text:Add it anyway"));
     let row = format!("{PICKER} >> text:/  {}$/", channel(5));
     step(app.wait_for(&row));
+    assert!(!iptv_app::player_has_source(1), "nor while picking");
     step(app.press(&row));
     step(app.wait_for_gone(PICKER, Duration::from_secs(2)));
     step(
