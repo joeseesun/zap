@@ -2267,3 +2267,46 @@ fn apples_airplay_button_is_the_only_one_for_a_screen_reader() {
     // Cast to TV stays Patina's own button.
     assert_eq!(app.screen().count("role:button[Cast to TV]").unwrap(), 1);
 }
+
+/// A Mac's menu stays open after a choice: the viewer picks the receiver,
+/// AirPlay plays, then this Mac in the same open menu, and only then closes
+/// it. Playback comes back as from Chromecast's This device.
+fn this_device_in_the_still_open_menu_restores_the_bar(home: crate::isolated::Home, ipad: bool) {
+    let fake = FakeCast::default();
+    let mut app = start_with_apple_view(home, &fake, ipad);
+    show_controls(&mut app);
+    app.settle();
+    let before = bar_controls(app.screen());
+    show_controls(&mut app);
+    step(app.wait_for("id:play-bar-airplay"));
+    airplay_event(&mut app, "routes-open", serde_json::json!({}));
+    airplay_event(&mut app, "route-selected", serde_json::json!(1));
+    step(
+        app.wait_until("AirPlay plays", Duration::from_secs(10), |s| {
+            count(&fake, "native admission") == 1
+                && s.accessibility_state("id:play-bar-airplay-picker")
+                    .is_ok_and(|state| state.selected && !state.busy)
+        }),
+    );
+    airplay_event(&mut app, "local-selected", serde_json::json!({}));
+    step(
+        app.wait_until("local playback", Duration::from_secs(10), |_| {
+            iptv_app::player_has_source(0)
+        }),
+    );
+    airplay_event(&mut app, "routes-closed", serde_json::json!({}));
+    expect_bar_restored(&mut app, &before);
+    assert_eq!(count(&fake, "native retire"), 1);
+}
+
+#[test]
+fn this_mac_in_the_still_open_menu_restores_the_play_bar() {
+    let Some(home) = isolated!() else { return };
+    this_device_in_the_still_open_menu_restores_the_bar(home, false);
+}
+
+#[test]
+fn this_ipad_in_the_still_open_menu_restores_the_play_bar() {
+    let Some(home) = isolated!() else { return };
+    this_device_in_the_still_open_menu_restores_the_bar(home, true);
+}

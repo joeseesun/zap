@@ -82,6 +82,9 @@ static void PatinaRouteLog(NSString *format, ...) {
     NSTimeInterval _routeSwitchDeadline;
     NSUInteger _routeChoiceSerial;
     NSTimeInterval _routeRecentlyClosed;
+    // When the route left AirPlay for this device while the menu was open
+    // (zero when it has not).
+    NSTimeInterval _localWhileOpenSince;
     NSURL *_pickerFrameURL;
     AVPlayerItem *_pickerFrame;
     // The app wants route detection now (`setDetectRoutes:`).
@@ -369,11 +372,41 @@ static void PatinaRouteLog(NSString *format, ...) {
         return;
     }
 #endif
+    // A session that reached the receiver while the menu stays open (a
+    // Mac's menu stays open after a choice, with its checkmarks) is the
+    // menu's to change: this device chosen next in that same menu is a
+    // choice, not a lost route.
+    if (_ownerID && _routeUIOpen && _source && _intent != ProbeStop && _wasRouted)
+        _routeWasActive = YES;
     if (_ownerID && _routeWasActive) {
         NSTimeInterval now = [NSDate timeIntervalSinceReferenceDate];
-        if (_routeUIOpen && (!routed || !external)) {
-            // Route changes are multi-step. Do not retire the item on an
-            // intermediate KVO event while the user is choosing an output.
+        if (_routeUIOpen && !routed) {
+            // Route changes are multi-step: an intermediate KVO event while
+            // the viewer chooses is no choice. Off AirPlay for a moment with
+            // the menu still open, this device was chosen.
+            if (!_localWhileOpenSince) {
+                _localWhileOpenSince = now;
+                __weak PatinaAirPlayPlayer *weakSelf = self;
+                dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(1.1 * NSEC_PER_SEC)),
+                               dispatch_get_main_queue(), ^{ [weakSelf refresh]; });
+            }
+            if (now - _localWhileOpenSince >= 1.0) {
+                _localWhileOpenSince = 0;
+                _routeWasActive = NO;
+                _routeChoiceArmed = NO;
+                _handoffRequested = NO;
+                PatinaRouteLog(@"this device: chosen in the open menu");
+                _emit(_context, false, 9);
+                [self stopWithState:ProbeIdle];
+                _wasRouted = NO;
+                [self publish:ProbeIdle external:NO];
+                return;
+            }
+            [self publish:ProbeWaiting external:external];
+            return;
+        }
+        _localWhileOpenSince = 0;
+        if (_routeUIOpen && !external) {
             [self publish:ProbeWaiting external:external];
             return;
         }
