@@ -39,14 +39,6 @@ pub(crate) fn offered(ui: Ui) -> bool {
             || in_use(ui.cast))
 }
 
-/// Whether Apple's route detector should run (macOS): while casting is
-/// possible here and the play bar or Apple's menu shows. Its last report
-/// stands meanwhile (`offered`).
-pub(crate) fn detects_routes(ui: Ui) -> bool {
-    crate::screens::casting::available(ui)
-        && (crate::playback::play_bar::shows(ui) || ui.cast.picker_open.get())
-}
-
 /// Apple's button over Patina's AirPlay icon: invisible, but it takes the
 /// click or tap (its glyph is cleared; it is neither hidden nor transparent, which
 /// would stop AppKit's and UIKit's hit tests from reaching it). It is the one
@@ -105,9 +97,15 @@ pub(crate) fn picker(ui: Ui, _shown: impl Fn() -> bool + Copy + 'static) -> View
                 .w(px(0.0))
                 .h(px(0.0))
                 .prop("owner", move || json!(runtime().native_cast_view()))
-                // Apple's detector costs power: it runs only while the
-                // control could show (`detects_routes`).
-                .prop("detectRoutes", move || json!(detects_routes(ui)))
+                // Apple's detector costs power: it runs only while casting
+                // is possible here and the play bar or Apple's menu shows.
+                // Its last report stands meanwhile (`offered`).
+                .prop("detectRoutes", move || {
+                    json!(
+                        crate::screens::casting::available(ui)
+                            && (crate::playback::play_bar::shows(ui) || ui.cast.picker_open.get())
+                    )
+                })
                 .prop("finishedChoice", move || {
                     json!(choice_reply.get().and_then(|(serial, started)| {
                         (!started || !ui.cast.busy.get()).then_some(serial)
