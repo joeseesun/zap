@@ -7,6 +7,15 @@ is below 1.0, a minor release may change behavior.
 
 ## [Unreleased]
 
+### Changed
+
+- Closing the main window no longer closes the player windows on Linux,
+  macOS and Windows. While a player window is open, the main window hides
+  and stops its own playback, and the player windows play on. **New
+  window** (Ctrl+N, Cmd+N on macOS) or the macOS Dock brings the main
+  window back. Patina quits when its last window closes; Quit still closes
+  everything.
+
 ### Fixed
 
 - The play bar keeps its **Subtitles and tracks** (CC) button while a
