@@ -22,7 +22,10 @@ is below 1.0, a minor release may change behavior.
   again from the same menu, on TV, phone, tablet and desktop. Before, its
   row stayed greyed out and only **Settings → Playlists** could show it
   again.
-
+- Multiview adds a channel as soon as a playlist reports that its account
+  allows more streams at once. Before, for up to a second after a refresh
+  raised the allowance, adding a tile could still say "Your account allows
+  1 stream at once".
 - The play bar keeps its **Subtitles and tracks** (CC) button while a
   stream plays, even when the stream has no subtitles or other tracks to
   choose. It opens Subtitles, which then says "No subtitles available", and
