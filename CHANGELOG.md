@@ -13,6 +13,9 @@ is below 1.0, a minor release may change behavior.
   hour on a channel without guide data, now records instead of ending at
   once as a missed recording with nothing captured. When the program has
   less than a minute left, Record captures the next hour.
+- Moving up and down the groups in the player's channel list keeps up with
+  the keys, as moving through the channels does: the channels of the group
+  you stop on appear just after.
 - With **Play the focused channel by itself** on, a slow start no longer
   tunes a placeholder channel before your playlist appears, and **Play the
   last channel on start** still plays your last channel.
