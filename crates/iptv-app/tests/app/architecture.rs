@@ -54,14 +54,16 @@ const SHELL_STATICS: &[(&str, &str)] = &[
     ("host/backup_documents.rs", "PROBE"),          // Android document picker probe request.
     ("host/backup_documents.rs", "CREATE_TEXT"), // Android non-stub text document creator probe signal.
     ("host/backup_documents.rs", "SHARE"),       // Android non-stub text share probe signal.
-    ("library_ui/backup.rs", "PICKERS"),         // The document pickers the host reported.
+    ("host/backup_documents.rs", "OPEN"), // Android non-stub open-document picker probe signal.
+    ("host/playlist_files/android.rs", "HOST"), // Picked playlist documents JNI class handle.
+    ("library_ui/backup.rs", "PICKERS"),  // The document pickers the host reported.
     ("library_ui/backup.rs", "PICKERS_FOR_TEST"), // Synthetic picker injection (headless tests).
-    ("kit/content_image.rs", "CACHE"),           // Artwork cache.
-    ("kit/content_image.rs", "PERMITS"),         // Artwork concurrency limit.
-    ("kit/content_image.rs", "CLIENT"),          // Artwork transport cache.
+    ("kit/content_image.rs", "CACHE"),    // Artwork cache.
+    ("kit/content_image.rs", "PERMITS"),  // Artwork concurrency limit.
+    ("kit/content_image.rs", "CLIENT"),   // Artwork transport cache.
     ("host/native/credential_key.rs", "TEST_KEY"), // Synthetic test key injection.
-    ("host/updates/android.rs", "HOST"),         // Direct APK installer JNI class handle.
-    ("host/native/external_player.rs", "HOST"),  // Android chooser JNI class handle.
+    ("host/updates/android.rs", "HOST"),  // Direct APK installer JNI class handle.
+    ("host/native/external_player.rs", "HOST"), // Android chooser JNI class handle.
     ("host/native/external_player.rs", "PLAYBACK"), // External playback outlives the foreground activity.
     ("host/native/external_player.rs", "TEST_HANDLER"), // test-support-only handler probe override.
     ("host/native/credential_key/android.rs", "KEY"), // Android keystore handle.

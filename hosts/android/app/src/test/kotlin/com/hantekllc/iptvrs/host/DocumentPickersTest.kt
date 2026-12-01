@@ -32,4 +32,19 @@ class DocumentPickersTest {
         )
         assertNull(DocumentPickers.choose(listOf("com.android.tv.frameworkpackagestubs")))
     }
+
+    @Test fun aDisplayNameKeepsOnlyItsFileName() {
+        assertEquals("list.m3u", DocumentPickers.basename("list.m3u"))
+        assertEquals("家庭.m3u8", DocumentPickers.basename("/generated/path/家庭.m3u8"))
+        assertEquals("list.m3u", DocumentPickers.basename("C:\\generated\\list.m3u"))
+        assertNull(DocumentPickers.basename(null))
+        assertNull(DocumentPickers.basename("/generated/"))
+        assertNull(DocumentPickers.basename("  "))
+    }
+
+    @Test fun aLongDisplayNameNeverEndsInHalfASurrogatePair() {
+        assertEquals(255, DocumentPickers.basename("a".repeat(300))!!.length)
+        val name = DocumentPickers.basename("a".repeat(254) + "\uD83D\uDCFA.m3u")!!
+        assertEquals("a".repeat(254), name)
+    }
 }

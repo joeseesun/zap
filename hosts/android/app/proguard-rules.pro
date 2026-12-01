@@ -54,6 +54,10 @@
     static boolean available();
     static void released();
 }
+-keepclassmembers,allowoptimization class com.hantekllc.iptvrs.host.PlaylistDocuments {
+    static int open(java.lang.String);
+    static void release(java.lang.String);
+}
 
 -keepclassmembers,allowoptimization class com.hantekllc.iptvrs.host.UpdateHost {
     static int prepare(long, long, boolean);

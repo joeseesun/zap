@@ -237,6 +237,8 @@ iptv-runtime/src/imports.rs	import superseded
 iptv-runtime/src/imports.rs	private document cannot be saved
 iptv-runtime/src/file_host/documents.rs	the playlist file could not be copied: {error}
 iptv-runtime/src/file_host/documents.rs	the playlist file is unavailable
+iptv-app/src/host/playlist_files/android.rs	the document could not be opened
+iptv-app/src/host/playlist_files/android.rs	the document host is unavailable
 iptv-runtime/src/private_files.rs	cannot create private document directory
 iptv-runtime/src/private_files.rs	cannot read picked document
 iptv-runtime/src/picked_files.rs	invalid private document path
