@@ -215,6 +215,17 @@ fn show_controls(app: &mut Headless) {
     }
     step(app.wait_for("id:play-bar-back"));
 }
+/// [`show_controls`] with the bar's whole idle delay ahead: a bar already
+/// up hides on its own 3 s after the last input, its controls (Apple's
+/// AirPlay one among them) with it, and a handoff can take that long on a
+/// slow runner. A tap on the video hides a bar that shows (or, had it just
+/// hidden, shows it afresh); the next one shows it afresh.
+fn show_controls_afresh(app: &mut Headless) {
+    if app.screen().matches("id:play-bar-back").unwrap() {
+        step(app.press("id:video"));
+    }
+    show_controls(app);
+}
 fn ready_controls(app: &mut Headless) {
     show_controls(app);
     step(
@@ -989,6 +1000,13 @@ impl iptv_runtime::cast::NativePort for FakeNative {
             .push("cancel native picker");
         self.cancel.notify_one();
     }
+    /// A failed handoff's last step: the app lets go of it (its control
+    /// no longer busy) once this returns (`casting::start`).
+    fn flush(&self) -> Retirement<'_> {
+        Box::pin(async {
+            self.cast.events.lock().unwrap().push("native flush");
+        })
+    }
 }
 impl Prepared for FakeNative {
     fn load(&mut self) -> Task<'_, ()> {
@@ -1274,7 +1292,7 @@ fn choosing_local_before_native_preparation_finishes_never_loads_the_receiver() 
     assert!(iptv_app::player_has_source(0));
     assert_eq!(
         *fake.events.lock().unwrap(),
-        ["preparing", "cancel native picker"]
+        ["preparing", "cancel native picker", "native flush"]
     );
 }
 
@@ -1746,20 +1764,34 @@ fn pick_in_apples_menu(app: &mut Headless) {
 /// The viewer chooses the receiver in Apple's menu, and AirPlay plays.
 fn choose_airplay_in_apples_menu(app: &mut Headless, fake: &FakeCast) {
     pick_in_apples_menu(app);
+    step(app.wait_until(
+        "the receiver admits AirPlay",
+        Duration::from_secs(10),
+        |_| count(fake, "native admission") == 1,
+    ));
+    expect_airplay_control(app, true);
+    assert!(!iptv_app::player_has_source(0));
+}
+
+/// Apple's AirPlay control, its handoff settled: AirPlay plays
+/// (`selected`) or not, and nothing is pending. The control is in the play
+/// bar, which can hide while the handoff runs (`show_controls_afresh`): the
+/// caller waits for the handoff on the fakes, never on the bar.
+#[track_caller]
+fn expect_airplay_control(app: &mut Headless, selected: bool) {
+    show_controls_afresh(app);
     step(
-        app.wait_until("AirPlay plays", Duration::from_secs(10), |s| {
-            count(fake, "native admission") == 1
-                && s.accessibility_state("id:play-bar-airplay-picker")
-                    .is_ok_and(|state| state.selected && !state.busy)
+        app.wait_until("AirPlay's control settles", Duration::from_secs(10), |s| {
+            s.accessibility_state("id:play-bar-airplay-picker")
+                .is_ok_and(|state| state.selected == selected && !state.busy)
         }),
     );
-    assert!(!iptv_app::player_has_source(0));
 }
 
 /// The bar offers again what it offered before casting.
 #[track_caller]
 fn expect_bar_restored(app: &mut Headless, before: &[String]) {
-    show_controls(app);
+    show_controls_afresh(app);
     let restored = app.wait_until("the bar's controls return", Duration::from_secs(10), |s| {
         bar_controls(s) == before
     });
@@ -1865,12 +1897,16 @@ fn this_device_during_the_handoff_restores_the_bar(
         gate.notify_one();
     }
     step(
-        app.wait_until("local playback", Duration::from_secs(10), |s| {
-            iptv_app::player_has_source(0)
-                && s.accessibility_state("id:play-bar-airplay-picker")
-                    .is_ok_and(|state| !state.busy && !state.selected)
+        app.wait_until("the handoff gives up", Duration::from_secs(10), |_| {
+            fake.events.lock().unwrap().contains(&"native flush")
         }),
     );
+    step(
+        app.wait_until("local playback", Duration::from_secs(10), |_| {
+            iptv_app::player_has_source(0)
+        }),
+    );
+    expect_airplay_control(app, false);
     expect_bar_restored(app, &before);
 }
 
