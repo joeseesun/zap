@@ -121,6 +121,7 @@ pub(crate) fn ports(directory: PathBuf, _pairing_label: String) -> iptv_runtime:
         ports.recording_standby = Some(recording_host::standby_blocks_recording);
     }
     ports.exclude_from_backup = platform_data::exclude_from_backup;
+    ports.documents = crate::host::playlist_files::documents();
     ports
 }
 

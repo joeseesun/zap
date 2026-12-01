@@ -762,6 +762,7 @@ pub(crate) mod assign;
 pub(crate) mod credential_store;
 pub mod model;
 
+pub mod documents;
 pub mod file_host;
 pub mod settings;
 
