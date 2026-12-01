@@ -5,7 +5,7 @@ and release-candidate checks. Reusable workflows have no independent PR/push
 subscriptions, so each selected lane runs once. Selection and the aggregate use
 [the same tested plan](../tools/ci/validation-plan.py).
 
-| Validation | PR | Nightly | Master/release candidate |
+| Validation | PR | Nightly | Release candidate (master while a release is pending) |
 |---|---|---|---|
 | Formatting, lint, dependency policy and CI helper tests | Relevant code/build changes; documentation-only changes run tier-contract tests | Full | Full |
 | Linux unit/integration correctness and doctests | Full suite for application/Rust changes | Full | Full |
@@ -22,10 +22,19 @@ subscriptions, so each selected lane runs once. Selection and the aggregate use
 | Fuzz | Affected targets, 30 seconds each; common dependency changes select all | All targets, 300 seconds each | All targets, 30 seconds each from the restored corpus (only nightly saves it) |
 | Allocation and large EPG/catalog budgets | Storage/import/EPG and their parser, schedule and model dependencies; small functional regressions stay in Linux tests | Full release-mode fixture, including ignored million-program EPG case | Full release-mode fixture |
 
+Other master pushes run the PR column for what changed since the last master
+commit whose Validation passed, and nothing when a passing ready PR run already
+tested the exact tree on top of it ([Master pushes](#master-pushes)). The nightly
+run keeps the full suites on master between releases.
 With the [reuse switch](#reusing-a-ready-prs-test-results-on-master) on, a
 master candidate whose tree a passing ready PR run already tested takes that
 run's Linux host, coverage, emulator smoke, stress and credential results
 instead of repeating them; every other master column above still runs.
+
+Some PR changes have narrower plans ([Narrow PR plans](#narrow-pr-plans)): a
+version bump runs Linux host checks and helpers, test-only Rust skips the
+targets that never compile tests, and edits to the planner or the cargo check
+runner run only the lanes that execute them.
 
 Ordinary PR correctness tests still cover the whole Linux workspace. Only the
 three allocation-measurement modules are deferred to the explicit stress lane;
@@ -209,7 +218,8 @@ skipped blocks PRs.
 
 ## Release artifacts
 
-Master pushes run the complete `release` validation tier alongside
+While a release is pending ([Master pushes](#master-pushes)), master pushes run
+the complete `release` validation tier alongside
 [Unsigned candidate packages](../.github/workflows/unsigned-candidate.yml). This
 replaces master's selective preview installer jobs; it does not add another copy
 of packaging. Every candidate has coverage, all native host suites, both emulator
@@ -264,6 +274,66 @@ On a master candidate with a failed validation or package job, the seal job
 reports the failed gate before downloading artifacts. Re-running failed jobs
 retries the seal after the gate passes and reuses successful package jobs in the
 same run.
+
+### Master pushes
+
+Every merge used to build and fully validate a release candidate: about 270
+runner minutes and 37 minutes of wall time per push, 38% of all Validation
+minutes between November 27 and December 1, 2026, for about one release a day.
+A master push now builds the candidate only while a release is pending. A
+release is pending when the workspace version has no `v<version>` tag yet, or
+the version changed since the last validated master commit. That covers the
+version bump merge and any fixes merged before the tag. Tag a commit whose
+master run sealed a candidate, and the Release workflow reuses it. Otherwise
+the Release workflow runs complete validation and the unsigned build itself,
+taking roughly 35 minutes longer.
+
+Any other master push runs the PR tier for every path changed since the newest
+successful master push Validation run at an ancestor commit, whether that run
+was scoped or a candidate. A push whose run failed, or was replaced while
+pending, stays in the next push's plan until a run passes. When that validated
+commit is this push's parent and a passing ready PR run tested this exact tree
+(the same qualification as [reuse](#reusing-a-ready-prs-test-results-on-master)),
+nothing is left to run: the plan selects no lanes and only helpers run. No
+candidate is built or sealed (`candidate_build=false`; `seal-candidate` skips).
+Lanes a scoped push skips do not refresh their master caches; the nightly run,
+which selects every lane, still does at least daily.
+
+Full-tier-only failures (the complete macOS and Windows suites, every fuzz
+target) now surface in the nightly run and on the next pending
+release rather than on the merge that caused them. The
+[master observer](#master-failure-signal-and-bounded-infrastructure-retry)
+reports nightly failures.
+
+The plan step writes its base, its changed paths or the qualifying PR run, or
+why it builds the candidate, to its summary. Any doubt builds the candidate: no
+qualifying master run, an API or Git error, or a validated commit that is not
+an ancestor. The repository variable `VALIDATION_SCOPED_MASTER` set to `false`
+restores a candidate on every master push.
+
+### Narrow PR plans
+
+- **Version bumps.** A PR whose diff from its fork point changes only the
+  workspace's own version lines, as `tools/bump-version.py` writes them, plus
+  prose (`CHANGELOG.md`) runs Linux host checks and helpers
+  (`version_only` in the plan). The changes allowed are `[workspace.package]`
+  and `[package]` versions in the manifests, path-package entries in the
+  lockfiles and the top-level `version` in `crates/iptv-app/nsh.json`. Any other
+  line, a third-party lock entry, or a new file plans the PR normally. Its
+  merge builds the full candidate, because the release is then pending.
+- **Test-only Rust.** Integration test directories (`crates/*/tests/**`) and
+  `tests.rs` or `*_tests.rs` module files never compile into Android, iOS, the
+  smoke APK or fuzz targets, so they skip those lanes. Host, Windows,
+  macOS application, coverage, stress and credential lanes still run them.
+  `test-validation-plan.py` checks that every such module is declared under
+  `#[cfg(test)]` and that production code never includes an integration test
+  file. A `tests/` directory inside `src` is not test-only: iptv-cast's
+  `test-support` feature compiles one.
+- **Planner and cargo check runner.** `tools/ci/validation-plan.py` runs in the
+  PR's own plan and gate jobs and in its helper tests, so it selects no lane.
+  `tools/ci/check-plan.py` selects only the host, Windows and coverage lanes
+  that execute it, with the macOS application harness. Together with any other
+  CI input, every lane runs as before (`SCOPED_CI`).
 
 ### Reusing a ready PR's test results on master
 
