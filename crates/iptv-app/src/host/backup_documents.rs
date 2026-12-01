@@ -102,9 +102,10 @@ mod android {
                         let value = if event.data["success"].as_bool() == Some(true) {
                             let display = event.data["displayName"].as_str();
                             match event.data["origin"].as_str() {
-                                Some(origin) => picked_playlist(origin, display)
-                                    .map(|(origin, name)| Document::Picked(origin, name))
-                                    .ok_or_else(|| "The chosen playlist file is unusable".into()),
+                                Some(origin) => match picked_playlist(origin, display) {
+                                    Some((origin, name)) => Ok(Document::Picked(origin, name)),
+                                    None => Err("The chosen playlist file is unusable".into()),
+                                },
                                 None => Ok(Document::Complete(display.and_then(backup_name))),
                             }
                         } else if event.data["canceled"].as_bool() == Some(true) {
@@ -180,7 +181,7 @@ mod android {
         let request_id = next_document_request();
         match document(request_id, Path::new(""), "playlist").await? {
             Document::Picked(origin, name) => Ok(Some((origin, name))),
-            Document::Complete(_) => Err("The document service answered another request".into()),
+            Document::Complete(_) => Err("The chosen playlist file is unusable".into()),
             Document::Canceled => Ok(None),
         }
     }
@@ -197,7 +198,9 @@ mod android {
                 file.name = name;
                 Ok(Some(file))
             }
-            Document::Picked(..) => Err("The document service answered another request".into()),
+            Document::Picked(..) => {
+                Err("Could not read or write the chosen backup document".into())
+            }
             Document::Canceled => Ok(None),
         }
     }

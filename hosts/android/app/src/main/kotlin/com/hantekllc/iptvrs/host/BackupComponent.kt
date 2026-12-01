@@ -405,7 +405,7 @@ class BackupHost(
                 PICK_PLAYLIST,
             )
         } catch (_: Exception) {
-            finishPick(pick, origin = null, displayName = null, canceled = false)
+            finishPick(pick, origin = null, displayName = null, canceled = false, held = true)
         }
     }
 
@@ -416,14 +416,18 @@ class BackupHost(
         val pick = picking ?: return
         val uri = data?.data
         if (result != Activity.RESULT_OK || uri == null) {
-            finishPick(pick, origin = null, displayName = null, canceled = result == Activity.RESULT_CANCELED)
+            finishPick(pick, origin = null, displayName = null, canceled = result == Activity.RESULT_CANCELED, held = true)
             return
         }
         val resolver = activity.applicationContext.contentResolver
         Thread({
             var origin: String? = null
             var displayName: String? = null
+            // A playlist already linked to this document holds its grant;
+            // taking it again only renews that one.
+            var held = true
             try {
+                held = PlaylistDocuments.holdsReadGrant(resolver, uri)
                 try {
                     resolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
                 } catch (_: SecurityException) {
@@ -436,7 +440,7 @@ class BackupHost(
             } catch (_: Exception) {
                 // Provider errors may quote URIs: never log them.
             } finally {
-                handler.post { finishPick(pick, origin, displayName, canceled = false) }
+                handler.post { finishPick(pick, origin, displayName, canceled = false, held) }
             }
         }, "patina-playlist-pick").start()
     }
@@ -446,14 +450,16 @@ class BackupHost(
         origin: String?,
         displayName: String?,
         canceled: Boolean,
+        held: Boolean,
     ) {
         if (picking !== pick) return
         picking = null
         val delivered =
             !destroyed &&
                 pick.component.complete(pick.id, success = origin != null, canceled, displayName, origin)
-        // No one will keep this origin: give its grant back.
-        if (!delivered && origin != null) {
+        // No one will keep this origin: give back the grant this pick took,
+        // never one an existing playlist still reads through.
+        if (!delivered && origin != null && !held) {
             PlaylistDocuments.releaseGrant(activity.applicationContext, Uri.parse(origin))
         }
     }

@@ -1,5 +1,6 @@
 package com.hantekllc.iptvrs.host
 
+import android.content.ContentResolver
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
@@ -73,6 +74,12 @@ internal object PlaylistDocuments {
         val context = application ?: return
         releaseGrant(context, Uri.parse(origin))
     }
+
+    /** Whether the app already holds a persisted read grant for [uri]. */
+    fun holdsReadGrant(
+        resolver: ContentResolver,
+        uri: Uri,
+    ): Boolean = resolver.persistedUriPermissions.any { it.uri == uri && it.isReadPermission }
 
     fun releaseGrant(
         context: Context,
