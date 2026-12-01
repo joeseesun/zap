@@ -8,12 +8,11 @@ use std::path::{Path, PathBuf};
 /// the native services it owns, and what those need. No UI toolkit, shell,
 /// player, JNI or platform credential store.
 const DEPENDENCIES: &[&str] = &[
-    // Native update metadata transport and verification, plus atomic trust-state replacement.
-    "futures-util",
-    "rustix", // Linux AppImage backup links, permission checks and atomic exchange.
-    "semver", // Native GitHub release discovery compares stable version precedence.
-    "tempfile",
-    "tough",
+    // Verify-only minisign for the signed release manifest; no signing code ships.
+    "minisign-verify",
+    "rustix",   // Linux AppImage backup links, permission checks and atomic exchange.
+    "semver",   // Native GitHub release discovery compares stable version precedence.
+    "tempfile", // Atomic update-state replacement and private download staging.
     "url",
     "chrono", // Native recurring schedules preserve local wall-clock time.
     "futures-channel",
