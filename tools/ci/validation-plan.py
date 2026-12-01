@@ -96,10 +96,28 @@ MACOS_APP = (*BUILD, "crates/iptv-app/**", "crates/iptv-player-mpv/**", "crates/
 DOCS = ("docs/**", ".gitignore", ".editorconfig")
 SHIPPED_MARKDOWN = ("tools/mpv-runtime*/**", "crates/iptv-app/fonts/**", "vendor/**", PYATV_NOTICE, *HOST_INPUTS)
 METADATA = (".github/ISSUE_TEMPLATE/**", ".github/pull_request_template.md", ".github/CODEOWNERS", ".github/dependabot.yml")
+# CI inputs whose consumers are known, and the lanes that execute them. Any
+# other CI input changes how every lane runs and selects all of them.
+# The planner runs in this PR's own plan job and its tests in helpers;
+# check-plan.py runs the cargo checks of the host, Windows and coverage lanes.
+SCOPED_CI = {
+    "tools/ci/validation-plan.py": (),
+    "tools/ci/check-plan.py": ("host", "windows", "coverage"),
+}
+# Every file a workspace version bump rewrites (docs/release.md).
+VERSION_FILES = ("Cargo.toml", "Cargo.lock", "crates/iptv-app/nsh.json", "fuzz/Cargo.lock",
+                 "hosts/tizen-nsh/Cargo.toml", "hosts/tizen-nsh/Cargo.lock", "tools/ci/package.Cargo.lock")
+# Rust compiled only into tests: integration test directories and #[cfg(test)]
+# module files (test-validation-plan.py checks each one's declaration).
+TEST_ONLY = re.compile(r"crates/[^/]+/tests/.*|crates/.*/(?:tests|[^/]*_tests)\.rs")
 
 
 def matches(paths, patterns):
     return any(fnmatch.fnmatchcase(path, pattern) for path in paths for pattern in patterns)
+
+
+def test_only(path):
+    return TEST_ONLY.fullmatch(path) is not None
 
 
 def documentation(path):
@@ -177,7 +195,8 @@ def validation_workflows(root=ROOT):
 
 def fuzz_targets(paths, full=False, root=ROOT):
     names = sorted(target["name"] for target in tomllib.loads((root / "fuzz/Cargo.toml").read_text())["bin"])
-    if full or matches(paths, (*BUILD, *CI, "fuzz/Cargo.toml", "fuzz/Cargo.lock", "tools/ci/fuzz*",
+    # The caller passes full=True for any CI input that is not scoped (SCOPED_CI).
+    if full or matches(paths, (*BUILD, "fuzz/Cargo.toml", "fuzz/Cargo.lock", "tools/ci/fuzz*",
                               "tools/ci/run-fuzz.py", "tools/ci/locked-cargo.py",
                               "crates/iptv-core/**", "crates/iptv-settings/**")):
         return names
@@ -240,9 +259,19 @@ DRAFT_DEFERRED = ("packages", "windows-package", "coverage", "smoke", "macos_app
 
 
 def select(paths, tier="pr", root=ROOT, candidate_build=False, draft=False, reuse=None, incremental=None,
-           draft_reuse=None):
+           draft_reuse=None, version_only=False, master=None):
     if tier not in ("pr", "full", "release"):
         raise ValueError(f"unknown validation tier: {tier}")
+    if type(version_only) is not bool or (version_only and (tier != "pr" or incremental is not None or not all(
+            path in VERSION_FILES or documentation(path) for path in paths))):
+        raise ValueError("a version-only plan selects from version files of a whole pull request")
+    if master is not None:
+        master_record(master)
+        if tier != "pr" or draft is not False or version_only or any(
+                option is not None for option in (reuse, incremental, draft_reuse)):
+            raise ValueError("a scoped master plan is a plain pull request tier plan")
+        if sorted(set(paths)) != ([] if master["pr_run"] else master["paths"]):
+            raise ValueError("a scoped master plan must select from its recorded paths")
     if incremental is not None:
         if tier != "pr":
             raise ValueError("only pull request validation can plan from an earlier ready run")
@@ -267,8 +296,11 @@ def select(paths, tier="pr", root=ROOT, candidate_build=False, draft=False, reus
     # Remove prose before lane patterns: hosts/** and crates/** also match README.md.
     inputs = [path for path in paths if path not in lane_workflows and path not in unrelated
               and not documentation(path)]
-    ci = matches(inputs, CI)
-    production = [path for path in inputs if not matches([path], ("crates/iptv-app/tests/**",))]
+    # A CI input with known consumers exercises only their lanes.
+    ci = matches([path for path in inputs if path not in SCOPED_CI], CI)
+    requested |= {lane for path in inputs for lane in SCOPED_CI.get(path, ())}
+    # Test-only Rust never reaches Android, iOS, the smoke APK or fuzz targets.
+    production = [path for path in inputs if not test_only(path)]
     rust = matches(inputs, (*BUILD, "crates/**/*.rs"))
     native_rust = matches(production, (*BUILD, "crates/**/*.rs"))
     # Unknown code/build inputs still receive host validation. A documentation
@@ -302,7 +334,7 @@ def select(paths, tier="pr", root=ROOT, candidate_build=False, draft=False, reus
         # Any Rust source change can move a crate below its coverage floor;
         # catch it before merge instead of on master's gate (#290).
         "coverage": full or ci or "coverage" in requested or matches(inputs, (*COVERAGE, "crates/**/*.rs")),
-        "fuzz": fuzz_targets(inputs, full or ci or "fuzz" in requested, root),
+        "fuzz": fuzz_targets(production, full or ci or "fuzz" in requested, root),
         "smoke": full or ci or "smoke" in requested or matches(production, SMOKE),
         "stress": full or ci or "stress" in requested or matches(inputs, STRESS),
     }
@@ -310,6 +342,16 @@ def select(paths, tier="pr", root=ROOT, candidate_build=False, draft=False, reus
         not documentation(path) and not matches([path], OTHER_HOSTS) for path in inputs))
     # Full tiers already run every macOS harness in their full host suite.
     result["macos_app"] = tier == "pr" and macos_host and (ci or "host" in requested or matches(inputs, MACOS_APP))
+    if version_only:
+        # Only workspace version strings changed (version_bump_only). Linux builds
+        # and tests the bumped tree and helpers check every version consumer;
+        # the merge to master builds and fully validates the release candidate.
+        macos_host = result["macos_app"] = False
+        result.update({lane: False for lane in LANES if lane != "host"}, fuzz=[], package_matrix={"include": []},
+                      host=True, helpers_full=True)
+        result["version_only"] = True
+    if master is not None:
+        result["master"] = master
     if tier == "release":
         # The release pipeline builds and validates the shipping packages once,
         # in clean jobs. Avoid constructing throwaway installers first.
@@ -404,8 +446,8 @@ def run_jobs(repository, run_id, attempt, client):
     return jobs
 
 
-def reuse_record(run_id, attempt, repository, sha, client):
-    """The lanes one PR run attempt proves for master commit `sha`, or None.
+def tested_tree_run(run_id, attempt, repository, sha, client):
+    """(run, jobs) of one passing ready PR run attempt that tested commit `sha`'s tree, or None.
 
     The PR run tested its merge with the base of that time. When the pushed
     commit's parent is an ancestor of the PR head, every earlier master tip is
@@ -433,19 +475,34 @@ def reuse_record(run_id, attempt, repository, sha, client):
         conclusions.setdefault(job.get("name"), []).append(job.get("conclusion"))
     if any(conclusions.get(name) != ["success"] for name in ("plan", "helpers", "validation")):
         return None
+    return run, jobs
+
+
+def reuse_record(run_id, attempt, repository, sha, client):
+    """The lanes one PR run attempt proves for master commit `sha`, or None (see tested_tree_run)."""
+    tested = tested_tree_run(run_id, attempt, repository, sha, client)
+    if tested is None:
+        return None
+    run, jobs = tested
     lanes = [lane for lane in REUSABLE if covered(lane, jobs)]
     if not lanes:
         return None
-    return {"run_id": run_id, "attempt": attempt, "head_sha": run["head_sha"], "tree": tree, "lanes": lanes}
+    return {"run_id": run_id, "attempt": attempt, "head_sha": run["head_sha"], "tree": run["head_commit"]["tree_id"],
+            "lanes": lanes}
 
 
-def find_reuse(sha, repository, client=api):
-    """The newest ready PR run attempt that passed on this commit's tree, or None."""
+def tree_runs(sha, repository, client):
+    """Successful PR runs listed for this commit's tree, newest first."""
     tree = client(f"repos/{repository}/git/commits/{sha}")["tree"]["sha"]
     runs = client(f"repos/{repository}/actions/workflows/validation.yml/runs"
                   f"?event=pull_request&status=success&per_page={RECENT_PR_RUNS}")["workflow_runs"]
     runs = [run for run in runs if (run.get("head_commit") or {}).get("tree_id") == tree]
-    for run in sorted(runs, key=lambda run: (run["created_at"], run["id"]), reverse=True):
+    return sorted(runs, key=lambda run: (run["created_at"], run["id"]), reverse=True)
+
+
+def find_reuse(sha, repository, client=api):
+    """The newest ready PR run attempt that passed on this commit's tree, or None."""
+    for run in tree_runs(sha, repository, client):
         if record := reuse_record(run["id"], run["run_attempt"], repository, sha, client):
             return record
     return None
@@ -505,6 +562,28 @@ def gate(plan, needs):
             errors.append(str(error))
         if tier != "pr":
             errors.append("only pull request validation can plan from an earlier ready run")
+    if "version_only" in plan and (plan["version_only"] is not True or tier != "pr" or "incremental" in plan
+                                   or plan["host"] is not True or macos_host != "skip"
+                                   or any(plan.get(lane) for lane in LANES if lane != "host")):
+        errors.append("version-only selection is missing or invalid")
+    if "master" in plan:
+        try:
+            record = master_record(plan["master"])
+        except ValueError as error:
+            errors.append(str(error))
+            record = None
+        if tier != "pr" or candidate is not False or draft is not False or any(
+                key in plan for key in ("incremental", "reused", "draft_reused", "version_only")):
+            errors.append("a scoped master plan is a plain pull request tier plan")
+        if record and record["pr_run"] and (macos_host != "skip" or any(plan.get(lane) for lane in LANES)):
+            errors.append("a master commit its pull request run already tested still selects lanes")
+        elif record and not record["pr_run"]:
+            try:
+                expected = select(record["paths"], master=record)
+            except ValueError as error:
+                expected = {"error": str(error)}
+            if plan != expected:
+                errors.append("a scoped master plan does not match the selection for its recorded paths")
     reused = []
     if "reused" in plan:
         try:
@@ -883,6 +962,237 @@ def lookup_draft_reuse(environment, client=api, cwd=None):
     return record
 
 
+# ------------------------------------------------- version-only changes
+#
+# A release pull request only rewrites the workspace version
+# (tools/bump-version.py) and prose. See docs/ci.md, "Narrow PR plans".
+TOML_VERSION = re.compile(r'version = "([^"\n]+)"')
+JSON_VERSION = re.compile(r'  "version": "([^"\n]+)",?')
+
+
+def workspace_version(commit, cwd=None):
+    return tomllib.loads(git("show", f"{commit}:Cargo.toml", cwd=cwd))["workspace"]["package"]["version"]
+
+
+def version_lines_only(path, before, after, old, new):
+    """Whether `after` is `before` with only this file's own version lines moved from old to new."""
+    before, after = before.split("\n"), after.split("\n")
+    if len(before) != len(after):
+        return False
+    # nsh.json's top-level field (two-space indent); a TOML key at column 0.
+    pattern = JSON_VERSION if path.endswith(".json") else TOML_VERSION
+    for index, (line, changed_line) in enumerate(zip(before, after)):
+        if line == changed_line:
+            continue
+        first, second = pattern.fullmatch(line), pattern.fullmatch(changed_line)
+        if not first or not second or (first[1], second[1]) != (old, new):
+            return False
+        if path.endswith(".lock"):
+            # A workspace package entry: [[package]], its name, then its version,
+            # and no registry or git `source` (only third-party entries have one).
+            start = index
+            while start > 0 and after[start - 1] != "":
+                start -= 1
+            stop = after.index("", index) if "" in after[index:] else len(after)
+            entry = after[start:stop]
+            if (entry[:1] != ["[[package]]"] or len(entry) < 3 or not entry[1].startswith("name = ")
+                    or entry[2] != changed_line or any(field.startswith("source = ") for field in entry)):
+                return False
+        elif path.endswith(".toml"):
+            sections = [header for header in before[:index] if header.startswith("[")]
+            if sections[-1:] not in (["[package]"], ["[workspace.package]"]):
+                return False
+    return True
+
+
+def bumped_everywhere(head, old, new, cwd=None):
+    """Whether every version file at `head` carries the new version: none left stale."""
+    for path in VERSION_FILES:
+        try:
+            text = git("show", f"{head}:{path}", cwd=cwd)
+        except subprocess.CalledProcessError:
+            continue  # This checkout has no such file.
+        if path.endswith(".json"):
+            if json.loads(text).get("version") != new:
+                return False
+        elif path.endswith(".lock"):
+            # A path (workspace) package still at the old version is stale.
+            for entry in text.split("\n\n"):
+                fields = entry.strip().split("\n")
+                if (fields[:1] == ["[[package]]"] and f'version = "{old}"' in fields
+                        and not any(field.startswith("source = ") for field in fields)):
+                    return False
+        else:
+            manifest = tomllib.loads(text)
+            package = manifest.get("workspace", {}).get("package") if path == "Cargo.toml" else manifest.get("package")
+            if (package or {}).get("version") != new:
+                return False
+    return True
+
+
+def version_bump_only(base, head, cwd=None):
+    """Whether `head` changes `base` only by the workspace version and prose."""
+    paths = git("diff", "--name-only", "--no-renames", "-z", base, head, cwd=cwd).split("\0")[:-1]
+    code = [path for path in paths if not documentation(path)]
+    if "Cargo.toml" not in code or not set(code) <= set(VERSION_FILES):
+        return False
+    try:
+        old, new = workspace_version(base, cwd), workspace_version(head, cwd)
+        if old == new:
+            return False
+        for path in code:
+            try:
+                before, after = git("show", f"{base}:{path}", cwd=cwd), git("show", f"{head}:{path}", cwd=cwd)
+            except subprocess.CalledProcessError:
+                return False  # Added or deleted: not a version bump.
+            if not version_lines_only(path, before, after, old, new):
+                return False
+            if path.endswith(".json") and {**json.loads(before), "version": new} != json.loads(after):
+                return False
+        return bumped_everywhere(head, old, new, cwd)
+    except (ValueError, KeyError, AttributeError):
+        return False  # Unparsable JSON or TOML, or no workspace version: plan it normally.
+
+
+def lookup_version_only(environment, cwd=None):
+    """Whether this pull request is a version bump; any doubt plans it normally."""
+    if environment.get("EVENT") != "pull_request":
+        return False
+    try:
+        fork = single_merge_base(environment["BASE_SHA"], environment["HEAD_SHA"], cwd)
+        version_only = version_bump_only(fork, environment["HEAD_SHA"], cwd)
+    except Exception as error:  # noqa: BLE001 - fail toward the ordinary plan (invalid JSON or TOML too)
+        print(f"::warning::Not treating this pull request as a version bump: {error}", file=sys.stderr)
+        return False
+    if version_only:
+        report = ("Version bump: only workspace version strings and prose changed. Linux host checks and helpers "
+                  "run here; the merge to master builds and fully validates the release candidate.")
+        print(report, file=sys.stderr)
+        if summary := environment.get("GITHUB_STEP_SUMMARY"):
+            with open(summary, "a", encoding="utf-8") as stream:
+                stream.write(report + "\n")
+    return version_only
+
+
+# ------------------------------------------------- scoped master pushes
+#
+# A master push validates what changed since the last master commit whose
+# Validation passed, at the pull request tier. While a release is pending (the
+# workspace version changed, or its v<version> tag does not exist yet) every
+# push builds the full release candidate instead. See docs/ci.md, "Master pushes".
+MASTER_FIELDS = {"base", "run_id", "paths", "pr_run"}
+
+
+def master_record(record):
+    """Validate the shape of a scoped master record and return it."""
+    pr_run = record.get("pr_run") if isinstance(record, dict) else None
+    if (not isinstance(record, dict) or set(record) != MASTER_FIELDS
+            or not isinstance(record["base"], str) or not re.fullmatch(r"[0-9a-f]{40}", record["base"])
+            or type(record["run_id"]) is not int or record["run_id"] < 1
+            or not isinstance(record["paths"], list) or not all(isinstance(path, str) and path for path in record["paths"])
+            or record["paths"] != sorted(set(record["paths"]))
+            or not (pr_run is None or (isinstance(pr_run, dict) and set(pr_run) == {"run_id", "attempt"}
+                                       and all(type(pr_run[key]) is int and pr_run[key] >= 1 for key in pr_run)))):
+        raise ValueError("invalid scoped master evidence")
+    return record
+
+
+def last_validated_master(repository, head, client, cwd=None):
+    """The newest successful master push Validation run at an ancestor of `head`."""
+    runs = client(f"repos/{repository}/actions/workflows/validation.yml/runs?branch=master&event=push"
+                  f"&status=success&per_page={RECENT_PR_RUNS}")["workflow_runs"]
+    for run in sorted(runs, key=lambda run: (run["created_at"], run["id"]), reverse=True):
+        if (run.get("event") == "push" and run.get("head_branch") == "master"
+                and run.get("path", "").partition("@")[0] == WORKFLOW and run.get("conclusion") == "success"
+                and (run.get("repository") or {}).get("full_name") == repository
+                and (run.get("head_repository") or {}).get("full_name") == repository
+                and re.fullmatch(r"[0-9a-f]{40}", run.get("head_sha") or "") and run["head_sha"] != head):
+            if not is_ancestor(run["head_sha"], head, cwd):
+                raise ValueError(f"validated master commit {run['head_sha']} is not an ancestor of {head}")
+            return run
+    raise ValueError("no successful master Validation run to plan from")
+
+
+def tagged(version, cwd=None):
+    """The commit tag v<version> points at, or None."""
+    result = subprocess.run(["git", "rev-parse", "-q", "--verify", f"refs/tags/v{version}^{{commit}}"],
+                            cwd=cwd, capture_output=True, text=True, timeout=120)
+    return result.stdout.strip() if result.returncode == 0 else None
+
+
+def targets_master(run, base, repository, cwd=None):
+    """Whether this PR run tested a pull request into master whose base `base` already contains.
+
+    Its plan then covered every path that base..head changes: a PR into
+    another branch planned only its diff from that branch.
+    """
+    for pull in run.get("pull_requests") or []:
+        target = pull.get("base") or {}
+        if (target.get("ref") == "master" and (target.get("repo") or {}).get("url", "").endswith(f"/repos/{repository}")
+                and re.fullmatch(r"[0-9a-f]{40}", target.get("sha") or "")):
+            try:
+                if is_ancestor(target["sha"], base, cwd):
+                    return True
+            except ValueError:
+                continue
+    return False
+
+
+def find_scoped_master(environment, client=api, cwd=None):
+    """(the scoped plan's record, None), or (None, why) when this push builds the release candidate."""
+    repository, head = environment["GITHUB_REPOSITORY"], environment["HEAD_SHA"]
+    if not re.fullmatch(r"[0-9a-f]{40}", head):
+        raise ValueError("invalid head commit")
+    version = workspace_version(head, cwd)
+    tag = tagged(version, cwd)
+    if tag is None:
+        return None, f"v{version} is not tagged yet, so a release is pending"
+    if tag == head:
+        return None, f"v{version} already tags this commit"
+    run = last_validated_master(repository, head, client, cwd)
+    base = run["head_sha"]
+    if workspace_version(base, cwd) != version:
+        return None, f"the workspace version changed since validated master {base}"
+    paths = sorted(set(git("diff", "--name-only", "--no-renames", "-z", base, head, cwd=cwd).split("\0")[:-1]))
+    record = {"base": base, "run_id": run["id"], "paths": paths, "pr_run": None}
+    # Every earlier commit is validated and this one is exactly the tree a
+    # passing ready run of its pull request tested: nothing is left to run.
+    if git("rev-parse", f"{head}^1", cwd=cwd).strip() == base:
+        for listed in tree_runs(head, repository, client):
+            tested = tested_tree_run(listed["id"], listed["run_attempt"], repository, head, client)
+            if tested and targets_master(tested[0], base, repository, cwd):
+                record["pr_run"] = {"run_id": listed["id"], "attempt": listed["run_attempt"]}
+                break
+    return record, None
+
+
+def lookup_scoped_master(environment, client=api, cwd=None):
+    """A master push's scoped plan; a version change or any doubt builds the full candidate."""
+    if environment.get("SCOPED_MASTER", "") != "true" or environment.get("EVENT") != "push":
+        return None
+    try:
+        record, reason = find_scoped_master(environment, client, cwd)
+        if record is not None:
+            master_record(record)
+    except Exception as error:  # noqa: BLE001 - fail toward the full candidate, never toward skipping
+        print(f"::warning::Building the full release candidate: {error}", file=sys.stderr)
+        record, reason = None, str(error)
+    if record is None:
+        report = f"Building the full release candidate: {reason}."
+    elif record["pr_run"]:
+        report = (f"Validated master {record['base']} (run {record['run_id']}) is this commit's parent, and ready "
+                  f"pull request run {record['pr_run']['run_id']} attempt {record['pr_run']['attempt']} passed "
+                  "this exact tree: no lanes to run again.")
+    else:
+        report = (f"Planning from validated master {record['base']} (run {record['run_id']}): "
+                  f"{len(record['paths'])} path(s) changed since: {', '.join(record['paths']) or 'none'}")
+    print(report, file=sys.stderr)
+    if summary := environment.get("GITHUB_STEP_SUMMARY"):
+        with open(summary, "a", encoding="utf-8") as stream:
+            stream.write(report + "\n")
+    return record
+
+
 def changed_paths(environment=os.environ):
     event = environment["EVENT"]
     if event == "workflow_dispatch":
@@ -914,23 +1224,29 @@ def main():
     paths = changed_paths() if tier == "pr" else []
     draft = event == "pull_request" and os.environ.get("DRAFT", "false") == "true"
     candidate_build = os.environ.get("CANDIDATE_BUILD", "false") == "true"
-    reuse = incremental = None
+    reuse = incremental = master = None
     if event == "push" and tier == "release" and candidate_build:
-        reuse = lookup_reuse(os.environ)
-    if tier == "pr":
+        master = lookup_scoped_master(os.environ)
+        if master is not None:
+            tier, candidate_build = "pr", False
+            paths = [] if master["pr_run"] else master["paths"]
+        else:
+            reuse = lookup_reuse(os.environ)
+    version_only = tier == "pr" and master is None and lookup_version_only(os.environ)
+    if tier == "pr" and master is None and not version_only:
         incremental = lookup_incremental(os.environ)
         if incremental is not None:
             paths = incremental["paths"]
-    draft_reuse = lookup_draft_reuse(os.environ) if tier == "pr" and not draft else None
+    draft_reuse = lookup_draft_reuse(os.environ) if tier == "pr" and master is None and not draft else None
     plan = select(paths, tier, candidate_build=candidate_build, draft=draft, reuse=reuse, incremental=incremental,
-                  draft_reuse=draft_reuse)
+                  draft_reuse=draft_reuse, version_only=version_only, master=master)
     print("plan=" + json.dumps(plan, separators=(",", ":")))
     # Lanes whose results come from another run; ci.yml skips its Linux part for host-linux.
     print("reused_lanes=" + json.dumps(reuse["lanes"] if reuse else plan.get("draft_reused", {}).get("lanes", [])))
     # The earlier ready run this plan relied on, or null for a whole-PR plan.
     print("incremental=" + json.dumps(incremental, separators=(",", ":")))
     for key, value in plan.items():
-        if key == "incremental":
+        if key in ("incremental", "master"):
             continue
         print(f"{key}=" + (str(value).lower() if isinstance(value, bool) else json.dumps(value) if isinstance(value, (list, dict)) else value))
     return 0

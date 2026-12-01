@@ -273,6 +273,32 @@ class Workflows(unittest.TestCase):
         self.assertNotIn('reuse', candidate)
         self.assertIn("needs.plan.outputs.candidate_build == 'true'", candidate)
 
+    def test_scoped_master_pushes_are_on_for_master_pushes_unless_switched_off(self):
+        expressions = module('test-release-workflow')
+        workflow = (ROOT / '.github/workflows/validation.yml').read_text()
+        step = workflow.split('      - name: Select validation for this commit\n', 1)[1].split('      - name:', 1)[0]
+        switch = re.search(r'SCOPED_MASTER: \$\{\{(.*?)\}\}', step)[1]
+        token = re.search(r'GH_TOKEN: \$\{\{(.*?)\}\}', step)[1]
+        for event, ref, tier, variable, expected in (
+                ('push', 'refs/heads/master', '', None, 'true'),
+                ('push', 'refs/heads/master', '', 'true', 'true'),
+                ('push', 'refs/heads/master', '', 'false', ''),
+                # Release callers and tags keep the full candidate path.
+                ('push', 'refs/heads/master', 'release', None, ''),
+                ('push', 'refs/tags/v9.8.7', '', None, ''),
+                ('pull_request', 'refs/pull/17/merge', '', None, ''),
+                ('schedule', 'refs/heads/master', '', None, ''),
+                ('workflow_dispatch', 'refs/heads/master', 'candidate', None, '')):
+            context = {'github': {'event_name': event, 'ref': ref, 'token': 'synthetic-token'},
+                       'inputs': {'tier': tier}, 'vars': {'VALIDATION_SCOPED_MASTER': variable}}
+            with self.subTest(event=event, ref=ref, tier=tier, variable=variable):
+                self.assertEqual(expressions.evaluate(switch, context) or '', expected)
+                if expected:
+                    # It reads master's earlier runs and the pull request runs of its tree.
+                    self.assertTrue(expressions.evaluate(token, context))
+        # The plan job fetches tags with full history: a missing tag builds the candidate.
+        self.assertIn('fetch-depth: 0', workflow.split('  plan:\n', 1)[1].split('      - name:', 1)[0])
+
     def test_incremental_pr_planning_is_on_for_pull_requests_unless_switched_off(self):
         expressions = module('test-release-workflow')
         workflow = (ROOT / '.github/workflows/validation.yml').read_text()
@@ -392,6 +418,14 @@ class Workflows(unittest.TestCase):
                     "github": {"event_name": event, "ref": ref}, "inputs": {"tier": tier},
                     "workflow_cancelled": cancelled,
                 }), expected)
+                # A failed plan (no output) still records a failed seal; a scoped
+                # master push that built no candidate has nothing to seal.
+                for candidate_build, sealed in (("true", expected), ("", expected), ("false", False)):
+                    self.assertEqual(expressions.evaluate(condition, {
+                        "github": {"event_name": event, "ref": ref}, "inputs": {"tier": tier},
+                        "workflow_cancelled": cancelled,
+                        "needs": {"plan": {"outputs": {"candidate_build": candidate_build}}},
+                    }), sealed)
 
         before_downloads = seal.split("      - uses:", 1)[0]
         self.assertIn("VALIDATION_RESULT: ${{ needs.validation.result }}", before_downloads)

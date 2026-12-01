@@ -229,6 +229,10 @@ and the NSH packaging version in `crates/iptv-app/nsh.json` without
 updating dependencies. It accepts increasing MAJOR.MINOR.PATCH versions.
 Review and commit those changes, then tag that commit `v<version>` when ready.
 The command does not commit, tag, or publish. Tag/version mismatch fails.
+Until `v<version>` exists, every master push builds and seals a full release
+candidate. Tag a master commit whose Validation run passed, so the Release
+workflow reuses its candidate instead of rebuilding it
+([Master pushes](ci.md#master-pushes)).
 An ordinary workflow dispatch builds artifacts
 without publishing; use platforms=desktop to validate desktop packages alone.
 A manual run on master is also the dry run for the release-only steps: it
