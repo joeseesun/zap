@@ -233,6 +233,7 @@ fn exercise(data: &Path, combined_key: bool) {
                 location: SecretUrl::new(format!("{}/playlist.m3u", portal.url)),
                 user_agent: None,
                 referrer: None,
+                origin: None,
             }),
         })
         .unwrap();

@@ -137,6 +137,7 @@ fn seed(directory: &std::path::Path, url: SecretUrl, shift: i32) -> SourceId {
                 location: SecretUrl::new("https://synthetic.invalid/generated.m3u"),
                 user_agent: Some("Synthetic-Private-Agent".into()),
                 referrer: None,
+                origin: None,
             }),
         })
         .unwrap();

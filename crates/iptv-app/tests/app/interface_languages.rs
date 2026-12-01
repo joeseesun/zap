@@ -216,11 +216,12 @@ fn playlists_organization_and_failures_speak_the_interface_language() {
         de.t("Playlists")
     )));
     shown(app, "Synthetic personalization");
-    // A count in the row: "3 Sender", not "3 channels".
+    // A count in the row: "3 Sender", not "3 channels". The fixture is a
+    // picked file kept as a saved copy.
     let three = de.f(CHANNELS, &[("count", 3u32.into())]);
     step(app.wait_for(&format!(
         "text:/^{} · {}( · |$)/",
-        pattern(&de.t("M3U playlist")),
+        pattern(&de.t("Saved copy of a file")),
         pattern(&three)
     )));
     assert!(!app.shows("3 channels"));

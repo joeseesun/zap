@@ -358,6 +358,7 @@ fn import_fixture(host: &Host, server: &Server, now: i64) -> (Source, ChannelRef
             location: server.url("/playlist.m3u"),
             user_agent: None,
             referrer: None,
+            origin: None,
         }),
     };
     data::start_import(
@@ -514,6 +515,7 @@ fn an_unbound_runtime_updates_its_catalog_organization_and_favorites() {
                     location: server.url("/second.m3u"),
                     user_agent: None,
                     referrer: None,
+                    origin: None,
                 }),
             },
             epg_url: None,

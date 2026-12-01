@@ -2393,6 +2393,7 @@ mod vod_availability_tests {
                 location: SecretUrl::new("https://example.test/generated-guide.m3u"),
                 user_agent: None,
                 referrer: None,
+                origin: None,
             }),
         };
         let old = store
@@ -2526,6 +2527,7 @@ mod start_tests {
                             ),
                             user_agent: None,
                             referrer: None,
+                            origin: None,
                         },
                     ),
                 })
@@ -2755,6 +2757,7 @@ mod store_tests {
                             ),
                             user_agent: None,
                             referrer: None,
+                            origin: None,
                         },
                     ),
                 })?;
@@ -3282,6 +3285,7 @@ mod store_tests {
                                 ),
                                 user_agent: None,
                                 referrer: None,
+                                origin: None,
                             },
                         ),
                     })

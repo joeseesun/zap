@@ -136,6 +136,17 @@ pub(super) fn prepare_import(
                 .with(|r| r.borrow().get(&id).is_some_and(|(at, _)| *at == ticket))
         }
     };
+    // A file changed by these details: once they import or not, the one
+    // no playlist uses any more is let go (#551).
+    let origins = if edit {
+        vec![
+            crate::library::load(owner, id)
+                .and_then(|old| crate::picked_files::origin_of(&old.source.config)),
+            crate::picked_files::origin_of(&stored.source.config),
+        ]
+    } else {
+        Vec::new()
+    };
     let job = Job {
         source: stored.source,
         epg_url: None,
@@ -162,6 +173,7 @@ pub(super) fn prepare_import(
         let owner = &reporting;
         if matches!(update, Update::Done(_)) {
             owner.spawn(crate::favorites::refresh_vod_availability(owner));
+            crate::picked_files::release_unused(owner, origins.clone());
         }
         if !current() {
             // Canceled or replaced by a newer import of it, which reports.

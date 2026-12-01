@@ -1094,6 +1094,7 @@ mod tests {
                 location: SecretUrl::new("https://example.test/generated.m3u"),
                 user_agent: None,
                 referrer: None,
+                origin: None,
             });
             let stored = config.clone();
             let source = owner
@@ -1232,6 +1233,7 @@ mod tests {
                     location: SecretUrl::new("https://example.test/generated.m3u"),
                     user_agent: None,
                     referrer: None,
+                    origin: None,
                 }),
             })
             .unwrap();
@@ -1346,6 +1348,7 @@ mod tests {
                     location: SecretUrl::new("https://example.test/generated-discovery.m3u"),
                     user_agent: None,
                     referrer: None,
+                    origin: None,
                 }),
             })
             .unwrap();

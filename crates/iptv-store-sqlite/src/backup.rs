@@ -251,6 +251,25 @@ impl Store {
     /// directory to another device/home. All local playlists must be under the
     /// archived root; unrelated filesystem paths cannot silently become valid.
     /// The caller copies those files separately before activating the snapshot.
+    /// Drops every playlist file's origin (#551): where it was picked on
+    /// the device that made a backup. A backup never carries one, and a
+    /// restore drops any it finds, so an archive cannot grant access to
+    /// local files. The playlists stay, as saved copies.
+    pub fn strip_device_origins(&mut self) -> Result<()> {
+        // Overwrite the deleted values: freed pages would still hold them.
+        let secure: i64 = self
+            .conn
+            .query_row("PRAGMA secure_delete", [], |r| r.get(0))?;
+        self.conn.pragma_update(None, "secure_delete", true)?;
+        let deleted = self
+            .conn
+            .execute("DELETE FROM source_credentials WHERE name = 'origin'", []);
+        self.conn
+            .pragma_update(None, "secure_delete", secure != 0)?;
+        deleted?;
+        Ok(())
+    }
+
     pub fn rebase_local_playlists(&mut self, old_root: &Path, new_root: &Path) -> Result<()> {
         let mut explicit_guides = std::collections::HashMap::new();
         for summary in self.sources()? {

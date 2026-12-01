@@ -43,6 +43,7 @@ fn main() {
                     location: SecretUrl::new("http://127.0.0.1:18091/generated.m3u"),
                     user_agent: None,
                     referrer: None,
+                    origin: None,
                 }),
             })
             .unwrap();

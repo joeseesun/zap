@@ -59,6 +59,7 @@ fn seed_with_channels(store: &mut Store, home: &Path, name: &str, channels: &str
                 location: SecretUrl::new(file.to_string_lossy()),
                 user_agent: None,
                 referrer: None,
+                origin: None,
             }),
         })
         .unwrap();
@@ -587,6 +588,7 @@ fn second_playlist_first(
                 location: SecretUrl::new(url),
                 user_agent: None,
                 referrer: None,
+                origin: None,
             }),
         })
         .unwrap();
@@ -2381,6 +2383,7 @@ fn exercise_previous_guide_handoff(home: &super::isolated::Home, action: Previou
                 location: SecretUrl::new(format!("{base}/playlist.m3u")),
                 user_agent: None,
                 referrer: None,
+                origin: None,
             }),
         })
         .unwrap();
@@ -2572,6 +2575,7 @@ fn forty_cached_sources_open_while_both_network_workers_are_stalled() {
                     location: SecretUrl::new(&url),
                     user_agent: None,
                     referrer: None,
+                    origin: None,
                 }),
             })
             .unwrap();
@@ -2653,6 +2657,7 @@ fn seed_named_groups(
                 location: SecretUrl::new(file.to_string_lossy()),
                 user_agent: None,
                 referrer: None,
+                origin: None,
             }),
         })
         .unwrap();

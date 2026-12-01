@@ -1638,6 +1638,7 @@ fn source_config(v: &Value) -> Result<SourceConfig, String> {
                 location: SecretUrl::new(text("url")),
                 user_agent: None,
                 referrer: None,
+                origin: None,
             }))
         }
         _ => Err("Choose Xtream or an M3U playlist.".into()),

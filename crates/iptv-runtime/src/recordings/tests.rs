@@ -303,6 +303,7 @@ pub(super) async fn seed(owner: &Runtime, url: &str) -> Request {
                     location: SecretUrl::new("https://example.test/generated.m3u"),
                     user_agent: None,
                     referrer: None,
+                    origin: None,
                 }),
             })?;
             let parsed = iptv_providers::m3u::parse_m3u(&format!(

@@ -78,6 +78,7 @@ mod identity_tests {
                 location: SecretUrl::new(format!("https://playlist.example.test/{source}")),
                 user_agent: None,
                 referrer: None,
+                origin: None,
             }),
         );
         SourceSchedule {

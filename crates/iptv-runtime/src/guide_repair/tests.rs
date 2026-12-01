@@ -77,6 +77,7 @@ impl Fixture {
                     location: SecretUrl::new("https://synthetic.invalid/list.m3u"),
                     user_agent: None,
                     referrer: None,
+                    origin: None,
                 }),
             })
             .unwrap();
@@ -1131,6 +1132,7 @@ fn all_active_operation_capacity_refuses_new_commit_before_writer_mutation() {
                     location: SecretUrl::new(format!("https://synthetic.invalid/{index}.m3u")),
                     user_agent: None,
                     referrer: None,
+                    origin: None,
                 }),
             })
             .unwrap();

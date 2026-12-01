@@ -78,6 +78,7 @@ fn add_playlist(store: &mut Store, home: &Home, name: &str) -> SourceId {
                 location: SecretUrl::new(playlist.to_string_lossy()),
                 user_agent: None,
                 referrer: None,
+                origin: None,
             }),
         })
         .unwrap();

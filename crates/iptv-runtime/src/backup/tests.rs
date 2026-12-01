@@ -103,6 +103,7 @@ fn seed(root: &Path, name: &str) {
                 location: SecretUrl::new(playlist.to_string_lossy()),
                 user_agent: None,
                 referrer: None,
+                origin: None,
             }),
         })
         .unwrap();
@@ -1129,4 +1130,92 @@ fn a_restore_keeps_this_computers_diagnostics() {
         "thread=generated\n"
     );
     assert!(!sibling(&target, "restore-previous").exists());
+}
+
+/// Gives the seeded playlist an origin, as a linked file has (#551).
+fn link(root: &Path, origin: &str) -> iptv_store_sqlite::SourceId {
+    let mut store = Store::open(root.join("iptv.sqlite")).unwrap();
+    let id = store.sources().unwrap()[0].id;
+    let mut source = store.source(id).unwrap().unwrap().source;
+    let SourceConfig::M3u(config) = &mut source.config else {
+        unreachable!()
+    };
+    config.origin = Some(SecretUrl::new(origin));
+    store.update_source(id, &source).unwrap();
+    id
+}
+
+fn origin(root: &Path) -> Option<String> {
+    let store = Store::open(root.join("iptv.sqlite")).unwrap();
+    let id = store.sources().unwrap()[0].id;
+    let SourceConfig::M3u(config) = store.source(id).unwrap().unwrap().source.config else {
+        unreachable!()
+    };
+    config.origin.map(|o| o.expose().to_owned())
+}
+
+#[test]
+fn a_backup_never_carries_where_a_playlist_file_was_picked() {
+    let dir = tempfile::tempdir().unwrap();
+    let original = dir.path().join("original");
+    let target = dir.path().join("target");
+    seed(&original, "Generated original");
+    seed(&target, "Generated target");
+    link(&original, "/home/viewer/generated.m3u");
+    let archive = dir.path().join("snapshot.patinabackup");
+    export(&original, &archive, &Settings::new().to_json_string()).unwrap();
+    assert!(
+        !fs::read(&archive)
+            .unwrap()
+            .windows(b"/home/viewer".len())
+            .any(|w| w == b"/home/viewer"),
+        "the archive names no origin"
+    );
+    assert_eq!(
+        origin(&original).as_deref(),
+        Some("/home/viewer/generated.m3u"),
+        "this device keeps its own"
+    );
+    stage(&target, &mut File::open(&archive).unwrap()).unwrap();
+    activate(&target).unwrap();
+    assert_eq!(origin(&target), None, "restored as a saved copy");
+}
+
+#[test]
+fn a_restore_drops_an_origin_an_archive_carries() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path().join("live");
+    seed(&root, "Generated");
+    let crafted = dir.path().join("crafted");
+    seed(&crafted, "Generated crafted");
+    let id = link(&crafted, "/etc/hosts");
+    {
+        // Point the location at the archive's own root, as an export does.
+        let mut store = Store::open(crafted.join("iptv.sqlite")).unwrap();
+        let mut source = store.source(id).unwrap().unwrap().source;
+        let SourceConfig::M3u(config) = &mut source.config else {
+            unreachable!()
+        };
+        config.location = SecretUrl::new("/synthetic/playlists/generated/list.m3u");
+        store.update_source(id, &source).unwrap();
+    }
+    let db = dir.path().join("crafted.sqlite");
+    Store::open(crafted.join("iptv.sqlite"))
+        .unwrap()
+        .snapshot_to(&db)
+        .unwrap();
+    let archive = packed(vec![
+        ("iptv.sqlite", fs::read(db).unwrap()),
+        (
+            "playlists/generated/list.m3u",
+            fs::read(crafted.join("playlists/generated/list.m3u")).unwrap(),
+        ),
+        (
+            "settings.json",
+            Settings::new().to_json_string().into_bytes(),
+        ),
+    ]);
+    stage(&root, &mut archive.as_slice()).unwrap();
+    activate(&root).unwrap();
+    assert_eq!(origin(&root), None);
 }

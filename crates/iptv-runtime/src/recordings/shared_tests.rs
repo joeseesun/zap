@@ -476,6 +476,7 @@ async fn reused_incarnation_cannot_attach_the_old_incoming_at_the_same_url() {
                 ),
                 user_agent: None,
                 referrer: None,
+                origin: None,
             });
             store.update_source(source_id, &source)
         })

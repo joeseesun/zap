@@ -57,6 +57,7 @@ fn seed_multipage_encrypted_store(root: &Path, key: [u8; 32], source_name: &str)
                 location: SecretUrl::new("http://playlist.example.test/generated.m3u"),
                 user_agent: None,
                 referrer: None,
+                origin: None,
             }),
         })
         .unwrap();
@@ -452,6 +453,7 @@ fn restore_backup_into_empty_library_validates_before_modifying_anything() {
                     location: SecretUrl::new(&local_doc),
                     user_agent: None,
                     referrer: None,
+                    origin: None,
                 }),
             })
             .unwrap();
@@ -841,6 +843,7 @@ fn crash_between_rename_and_reopen_preserves_library_and_recovers_sidecars() {
                         location: SecretUrl::new("http://playlist.example.test/crash.m3u"),
                         user_agent: None,
                         referrer: None,
+                        origin: None,
                     }),
                 })
                 .unwrap();
@@ -1172,6 +1175,7 @@ fn failed_restore_rollback_keeps_three_recovered_copies_and_second_owner_closes_
                     location: SecretUrl::new("http://playlist.example.test/ok.m3u"),
                     user_agent: None,
                     referrer: None,
+                    origin: None,
                 }),
             })
             .unwrap();

@@ -110,6 +110,7 @@ fn manage_playlists_is_offered_for_hidden_sources_and_disappears_when_empty() {
                 location: SecretUrl::new(playlist.to_string_lossy()),
                 user_agent: None,
                 referrer: None,
+                origin: None,
             }),
         })
         .unwrap();
@@ -186,7 +187,7 @@ fn first_playlist(t: &mut T) {
     open_playlists(t);
     t.wait("text:synthetic", 5);
     assert!(t.shows(&format!(
-        "text:/^M3U playlist · 2 channels · Updated {TIME} · On screen$/"
+        "text:/^Saved copy of a file · 2 channels · Updated {TIME} · On screen$/"
     )));
     assert!(t.shows("text:Add a playlist"));
     assert!(t.shows("text:Refresh all playlists now"));
@@ -313,7 +314,8 @@ fn provider_details(t: &mut T, srv: &Server) {
     t.enter(&srv.url("/link2.m3u"));
     t.press("text:Check and save");
     t.gone("text:Check and save", 15);
-    t.count("text:/^M3U playlist · 2 channels · /", 2, 10);
+    t.count("text:/^M3U playlist · 2 channels · /", 1, 10);
+    t.count("text:/^Saved copy of a file · 2 channels · /", 1, 10);
     t.wait("text:Test Link Channel 2", 10);
     // Back from the form leaves it unchanged.
     actions(t, "Linked");

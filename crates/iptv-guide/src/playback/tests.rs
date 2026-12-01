@@ -84,6 +84,7 @@ fn m3u_playback_only_trusts_the_picked_loopback_origin() {
         location: SecretUrl::new("http://127.0.0.1:18097/lineup.m3u"),
         user_agent: None,
         referrer: None,
+        origin: None,
     });
     for (url, public_only) in [
         ("http://127.0.0.1:18097/live.ts", false),
@@ -108,6 +109,7 @@ fn m3u_catchup_cannot_grant_loopback_access_to_a_public_live_channel() {
         location: SecretUrl::new("http://127.0.0.1:18097/lineup.m3u"),
         user_agent: None,
         referrer: None,
+        origin: None,
     });
     let archive = Archive {
         start: NOW - 3600,
@@ -167,6 +169,7 @@ fn xtream_without_its_account_cannot_play() {
         location: SecretUrl::new("http://127.0.0.1:8089/p.m3u"),
         user_agent: None,
         referrer: None,
+        origin: None,
     });
     for ctx in [None, Some(&m3u)] {
         assert!(matches!(
@@ -257,6 +260,7 @@ fn m3u_headers_combine_playlist_and_channel_values() {
         location: SecretUrl::new("http://127.0.0.1:8089/p.m3u"),
         user_agent: Some("PlaylistAgent/1".into()),
         referrer: Some(" http://ref.example.com/ ".into()),
+        origin: None,
     });
     let a = play(resolve(Some(&ctx), &chans[0], None, CLOCK));
     assert_eq!(a.url, "http://127.0.0.1:8089/live/a.m3u8");

@@ -48,6 +48,7 @@ pub fn part(id: i64, name: &str, now: i64) -> SourceSchedule {
         location: SecretUrl::new("http://playlist.example.test/list.m3u"),
         user_agent: Some(name.into()),
         referrer: None,
+        origin: None,
     });
     SourceSchedule {
         id,

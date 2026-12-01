@@ -316,6 +316,12 @@ pub enum WizardEvent {
     },
     /// The picker's choice; `None` when dismissed.
     FilePicked(Option<String>),
+    /// A picked file this device can read again: its private copy (`path`)
+    /// and where it was picked from (`origin`), kept for refreshes (#551).
+    FileLinked {
+        path: String,
+        origin: SecretText,
+    },
     /// Stop the running import.
     Cancel,
     Progress {
@@ -354,6 +360,7 @@ impl std::fmt::Debug for WizardEvent {
                 .field("text", &"[redacted]")
                 .finish(),
             Self::FilePicked(_) => f.debug_tuple("FilePicked").field(&"[redacted]").finish(),
+            Self::FileLinked { .. } => f.write_str("FileLinked([redacted])"),
             Self::Cancel => f.write_str("Cancel"),
             Self::Progress { id, progress } => f
                 .debug_struct("Progress")
@@ -429,6 +436,9 @@ pub struct Wizard {
     /// The last import's failure, shown on the form until the next submit.
     failure: Option<ImportFailure>,
     notice: Option<Notice>,
+    /// Where the picked playlist file came from, when it can be read
+    /// again ([`WizardEvent::FileLinked`]).
+    file_origin: Option<SecretText>,
 }
 
 impl Wizard {
@@ -470,6 +480,7 @@ impl Wizard {
             errors: BTreeMap::new(),
             failure: None,
             notice: None,
+            file_origin: None,
         }
     }
 
@@ -679,7 +690,16 @@ impl Wizard {
                     None => self.notice = Some(Notice::ClipboardEmpty),
                 }
             }
-            WizardEvent::FilePicked(Some(path)) => self.set_field(Field::PlaylistFile, path),
+            WizardEvent::FilePicked(Some(path)) => {
+                self.file_origin = None;
+                self.set_field(Field::PlaylistFile, path);
+            }
+            WizardEvent::FileLinked { path, origin } => {
+                if self.kind.has_field(Field::PlaylistFile) {
+                    self.file_origin = Some(origin);
+                    self.set_field(Field::PlaylistFile, path);
+                }
+            }
             WizardEvent::Back => return self.back_from_form(),
             _ => {}
         }
@@ -821,6 +841,7 @@ impl Wizard {
             },
             PlaylistKind::M3uFile => DraftSource::M3uFile {
                 path: text(Field::PlaylistFile),
+                origin: self.file_origin.clone(),
             },
             PlaylistKind::Xtream => DraftSource::Xtream {
                 server: UrlText::new(text(Field::Server)),
@@ -1442,9 +1463,54 @@ mod tests {
         assert_eq!(
             draft.source,
             DraftSource::M3uFile {
-                path: "/sdcard/Download/synthetic.m3u".into()
+                path: "/sdcard/Download/synthetic.m3u".into(),
+                origin: None,
             }
         );
+    }
+
+    #[test]
+    fn a_linked_file_keeps_its_origin_until_another_file_is_picked() {
+        let mut w = Wizard::add_playlist();
+        w.handle(E::Tap(Target::SourceType));
+        w.handle(E::Tap(Target::Kind(PlaylistKind::M3uFile)));
+        w.handle(E::FileLinked {
+            path: "/private/playlists/0a/synthetic.m3u".into(),
+            origin: SecretText::new("/home/viewer/synthetic.m3u"),
+        });
+        assert_eq!(w.value(PlaylistFile), "/private/playlists/0a/synthetic.m3u");
+        let (_, draft) = submit(&mut w).unwrap();
+        assert_eq!(
+            draft.source,
+            DraftSource::M3uFile {
+                path: "/private/playlists/0a/synthetic.m3u".into(),
+                origin: Some(SecretText::new("/home/viewer/synthetic.m3u")),
+            }
+        );
+        // A one-time copy picked afterwards has no origin.
+        let mut w = Wizard::add_playlist();
+        w.handle(E::Tap(Target::SourceType));
+        w.handle(E::Tap(Target::Kind(PlaylistKind::M3uFile)));
+        w.handle(E::FileLinked {
+            path: "/private/playlists/0a/synthetic.m3u".into(),
+            origin: SecretText::new("/home/viewer/synthetic.m3u"),
+        });
+        w.handle(E::FilePicked(Some(
+            "/private/playlists/0b/other.m3u".into(),
+        )));
+        let (_, draft) = submit(&mut w).unwrap();
+        assert_eq!(
+            draft.source,
+            DraftSource::M3uFile {
+                path: "/private/playlists/0b/other.m3u".into(),
+                origin: None,
+            }
+        );
+        let linked = E::FileLinked {
+            path: "/private/x.m3u".into(),
+            origin: SecretText::new("/home/viewer/x.m3u"),
+        };
+        assert!(!format!("{linked:?}").contains("viewer"));
     }
 
     #[test]

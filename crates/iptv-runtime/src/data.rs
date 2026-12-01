@@ -227,6 +227,7 @@ mod playlist_lifecycle_tests {
                 location: SecretUrl::new("https://example.test/synthetic.m3u"),
                 user_agent: None,
                 referrer: None,
+                origin: None,
             }),
         }
     }

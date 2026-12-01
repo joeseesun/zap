@@ -515,7 +515,10 @@ fn export(services: &Services, destination: &Path, settings: &str) -> Result<()>
     let snapshot = work.0.join("iptv.sqlite");
     snapshot_library(services, &snapshot)?;
     let mut names = vec!["iptv.sqlite".to_owned(), "settings.json".to_owned()];
-    let snapshot_store = Store::open(&snapshot).context("Could not check backup sources")?;
+    let mut snapshot_store = Store::open(&snapshot).context("Could not check backup sources")?;
+    snapshot_store
+        .strip_device_origins()
+        .context("Could not check backup sources")?;
     names.extend(referenced_documents(
         root,
         root,
@@ -865,6 +868,9 @@ fn stage_into_scratch(
     {
         let mut store =
             Store::open(work.0.join("iptv.sqlite")).context("Could not open backup library")?;
+        store
+            .strip_device_origins()
+            .context("Could not check backup library")?;
         store
             .rebase_local_playlists(old_root, root)
             .map_err(|error| {

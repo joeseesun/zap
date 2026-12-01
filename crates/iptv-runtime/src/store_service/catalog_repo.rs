@@ -149,13 +149,14 @@ fn playlists_in(store: &Store) -> Result<Vec<Playlist>, StoreError> {
             };
             let guides = store.guide_sources(summary.id)?;
             let config = store.source(summary.id)?.map(|stored| stored.source.config);
-            let (user_agent, from_file) = match &config {
+            let (user_agent, from_file, linked) = match &config {
                 Some(SourceConfig::M3u(config)) => (
                     config.user_agent.clone(),
                     !config.location.expose().contains("://"),
+                    config.origin.is_some(),
                 ),
-                Some(SourceConfig::Xtream(config)) => (config.user_agent.clone(), false),
-                _ => (None, false),
+                Some(SourceConfig::Xtream(config)) => (config.user_agent.clone(), false, false),
+                _ => (None, false, false),
             };
             Ok(Playlist {
                 policy,
@@ -178,6 +179,7 @@ fn playlists_in(store: &Store) -> Result<Vec<Playlist>, StoreError> {
                 guides,
                 user_agent,
                 from_file,
+                linked,
             })
         })
         .collect()
@@ -1006,6 +1008,7 @@ mod policy_tests {
                 location: SecretUrl::new("http://example.test/list.m3u"),
                 user_agent: None,
                 referrer: None,
+                origin: None,
             }),
         };
         let a = s.add_source(&source("A")).unwrap();

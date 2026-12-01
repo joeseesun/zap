@@ -128,6 +128,7 @@ fn source(url: &str, name: &str) -> Source {
             location: SecretUrl::new(url),
             user_agent: None,
             referrer: None,
+            origin: None,
         }),
     }
 }

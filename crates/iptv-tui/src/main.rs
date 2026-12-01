@@ -111,6 +111,7 @@ fn seed_demo(directory: &Path) -> io::Result<()> {
                     location: iptv_providers::SecretUrl::new(m3u_path.to_string_lossy()),
                     user_agent: None,
                     referrer: None,
+                    origin: None,
                 },
             ),
         })

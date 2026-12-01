@@ -42,6 +42,7 @@ pub fn stored_failure(kind: ImportErrorKind) -> &'static str {
         ImportErrorKind::AuthFailed => tr("the portal ended the session"),
         ImportErrorKind::Blocked => tr("the portal does not accept this device"),
         ImportErrorKind::Canceled => tr("it was stopped"),
+        ImportErrorKind::FileUnavailable => tr("the playlist file could not be opened"),
         _ => tr("something went wrong"),
     }
 }
@@ -57,13 +58,19 @@ pub fn failure(failure: ImportFailure) -> &'static str {
         FailureKind::Unsupported => tr("the server is not a service of this type"),
         FailureKind::Busy => tr("too many playlists are updating; try again shortly"),
         FailureKind::Canceled => tr("it was stopped"),
+        FailureKind::FileUnavailable => tr("the playlist file could not be opened"),
         FailureKind::Unavailable => tr("this device cannot import playlists yet"),
     }
 }
 
 /// The row's second line: type and channels.
 pub fn summary(p: &Playlist) -> String {
-    let mut parts = vec![kind(p.kind).to_owned(), channels(p.channels)];
+    let kind = match (p.from_file, p.linked) {
+        (true, true) => tr("Playlist file"),
+        (true, false) => tr("Saved copy of a file"),
+        (false, _) => kind(p.kind),
+    };
+    let mut parts = vec![kind.to_owned(), channels(p.channels)];
     if !p.policy.enabled {
         parts.push(tr("Disabled").to_owned());
     }
@@ -216,6 +223,7 @@ pub fn act(act: Act, kind: Option<SourceKind>, shown: bool, running: bool) -> &'
         Act::Refresh => tr("Refresh now"),
         Act::Rename => tr("Rename"),
         Act::Details => kind.map_or(tr("Provider details"), details_title),
+        Act::ChooseFile => choose_file(false, true),
         Act::UserAgent => tr("User-Agent"),
         Act::Guides => tr("Guide data"),
         Act::Delete => tr("Delete"),
@@ -237,6 +245,17 @@ pub fn refreshing(running: usize) -> String {
             "{count, plural, one {Refreshing # playlist…} other {Refreshing # playlists…}}",
             &[("count", n.into())],
         ),
+    }
+}
+
+/// Picking a file playlist's file again (#551): `linked`, it is read
+/// from where it was picked; else a saved copy, which this device can
+/// link again (`can_link`) or only replace.
+pub fn choose_file(linked: bool, can_link: bool) -> &'static str {
+    match (linked, can_link) {
+        (true, _) => tr("Change file…"),
+        (false, true) => tr("Locate file…"),
+        (false, false) => tr("Replace file…"),
     }
 }
 
@@ -318,6 +337,7 @@ mod tests {
             guide_failed: false,
             user_agent: None,
             from_file: false,
+            linked: false,
             policy: Default::default(),
         }
     }
@@ -474,6 +494,16 @@ mod tests {
         assert_eq!(act(Act::Refresh, None, false, true), "Refreshing…");
         assert_eq!(act(Act::Refresh, None, false, false), "Refresh now");
         assert_eq!(act(Act::Details, None, false, false), "Provider details");
+        assert_eq!(choose_file(true, false), "Change file…");
+        assert_eq!(choose_file(false, true), "Locate file…");
+        assert_eq!(choose_file(false, false), "Replace file…");
+        let mut file = playlist();
+        file.kind = SourceKind::M3u;
+        file.from_file = true;
+        file.channels = 3;
+        assert!(summary(&file).starts_with("Saved copy of a file · 3 channels"));
+        file.linked = true;
+        assert!(summary(&file).starts_with("Playlist file · 3 channels"));
         assert_eq!(
             act(Act::Details, Some(SourceKind::Stalker), false, false),
             "Portal and MAC address"
