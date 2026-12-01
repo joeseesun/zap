@@ -755,12 +755,6 @@ fn apply(ui: Ui, key: RemoteKey, press: Press, action: Action, repeat: bool) {
     if repeat && one_shot_action(action, ui.chrome.mode.get_untracked(), context(&ui)) {
         return;
     }
-    // Up and Down may still be moving over the guide's groups
-    // (`lists::navigate`); any other key (a zap, a digit, Record, OK) acts
-    // on the group the focus is on.
-    if !matches!(action, Action::MoveUp | Action::MoveDown | Action::Ignore) {
-        crate::guide::lists::settle(ui);
-    }
     if player_actions::transport(ui, key, press, action) {
         return;
     }
@@ -780,6 +774,13 @@ fn apply(ui: Ui, key: RemoteKey, press: Press, action: Action, repeat: bool) {
             ui.guide.focus.update(|f| f.adopt_rows(first, last));
         }
         ui.chrome.input.set(Input::Keys);
+    }
+    // Up and Down may still be moving over the guide's groups
+    // (`lists::navigate`); any other key (a zap, a digit, Record, OK) acts
+    // on the group the focus is on. After the rows adopted above, which
+    // are the list on screen's.
+    if !matches!(action, Action::MoveUp | Action::MoveDown | Action::Ignore) {
+        crate::guide::lists::settle(ui);
     }
     // Any key while panels show keeps them up.
     ui.update_panels(|p, now| p.touch(now));

@@ -249,7 +249,8 @@ pub(crate) fn keep_in(ui: Ui, catalog: Rc<dyn Schedule>) -> Kept {
 
 fn keep_list(focus: Focus, list: Rc<ChannelList>, catalog: Rc<dyn Schedule>) -> Kept {
     let view = ListView::new(catalog, list);
-    // An owed preview's focus is the top of a list not shown yet.
+    // An owed step's place belongs to the list on screen, not to the group
+    // it owes: that group is restored from its top.
     let owed = focus.pending_preview(view.list().entry()).is_some();
     Kept {
         list: ListId::of(focus.group, &**view.catalog()),

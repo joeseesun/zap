@@ -1992,12 +1992,12 @@ fn guide_group_steps_keep_up_with_the_keys() {
     // Every step moved the focus: resting, the guide shows the 20th group.
     step(app.wait_for("id:guide-ui >> text:/Generated 20-000/"));
     assert!(selected(app, "guide-groups >> role:tab[Generated 20]"));
-    // Each step restarts the wait: 350 ms after the first of two steps 250
+    // Each step restarts the wait: 350 ms after the first of two steps 200
     // ms apart, the guide still shows the group it rested on.
     step(app.remote_tap(RemoteKey::Down));
-    step(app.wait(Duration::from_millis(250)));
+    step(app.wait(Duration::from_millis(200)));
     step(app.remote_tap(RemoteKey::Down));
-    step(app.wait(Duration::from_millis(100)));
+    step(app.wait(Duration::from_millis(150)));
     assert!(shows(app, "id:guide-ui >> text:/Generated 20-000/"));
     step(app.wait_for("id:guide-ui >> text:/Generated 22-000/"));
     // Quick steps, then Right and OK at once: the group the focus is on.
@@ -2007,6 +2007,19 @@ fn guide_group_steps_keep_up_with_the_keys() {
     step(app.remote_tap(RemoteKey::Right));
     step(app.remote_tap(RemoteKey::Ok));
     plays(app, &lifetime, "http://example.test/g25/0", 1);
+    // While a step waits, the list on screen keeps its place (the header
+    // still shows its fourth channel); the group it rests on shows from its
+    // top.
+    let header = "id:guide-header-details";
+    for _ in 0..3 {
+        step(app.remote_tap(RemoteKey::Down));
+    }
+    step(app.wait_for(&format!("{header} >> text:/Generated 25-003/")));
+    hold(app, RemoteKey::Left, 700, true);
+    step(app.wait(Duration::from_millis(500)));
+    step(app.remote_tap(RemoteKey::Down));
+    assert!(shows(app, &format!("{header} >> text:/Generated 25-003/")));
+    step(app.wait_for(&format!("{header} >> text:/Generated 26-000/")));
     if std::env::var_os("IPTV_CHANNEL_LIST_TIMING").is_some() {
         eprintln!(
             "guide groups step (median of 20, {GROUPS} groups x 300 channels): {} us",
