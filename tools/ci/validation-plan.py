@@ -577,6 +577,13 @@ def gate(plan, needs):
             errors.append("a scoped master plan is a plain pull request tier plan")
         if record and record["pr_run"] and (macos_host != "skip" or any(plan.get(lane) for lane in LANES)):
             errors.append("a master commit its pull request run already tested still selects lanes")
+        elif record and not record["pr_run"]:
+            try:
+                expected = select(record["paths"], master=record)
+            except ValueError as error:
+                expected = {"error": str(error)}
+            if plan != expected:
+                errors.append("a scoped master plan does not match the selection for its recorded paths")
     reused = []
     if "reused" in plan:
         try:
@@ -998,23 +1005,53 @@ def version_lines_only(path, before, after, old, new):
     return True
 
 
+def bumped_everywhere(head, old, new, cwd=None):
+    """Whether every version file at `head` carries the new version: none left stale."""
+    for path in VERSION_FILES:
+        try:
+            text = git("show", f"{head}:{path}", cwd=cwd)
+        except subprocess.CalledProcessError:
+            continue  # This checkout has no such file.
+        if path.endswith(".json"):
+            if json.loads(text).get("version") != new:
+                return False
+        elif path.endswith(".lock"):
+            # A path (workspace) package still at the old version is stale.
+            for entry in text.split("\n\n"):
+                fields = entry.strip().split("\n")
+                if (fields[:1] == ["[[package]]"] and f'version = "{old}"' in fields
+                        and not any(field.startswith("source = ") for field in fields)):
+                    return False
+        else:
+            manifest = tomllib.loads(text)
+            package = manifest.get("workspace", {}).get("package") if path == "Cargo.toml" else manifest.get("package")
+            if (package or {}).get("version") != new:
+                return False
+    return True
+
+
 def version_bump_only(base, head, cwd=None):
     """Whether `head` changes `base` only by the workspace version and prose."""
     paths = git("diff", "--name-only", "--no-renames", "-z", base, head, cwd=cwd).split("\0")[:-1]
     code = [path for path in paths if not documentation(path)]
     if "Cargo.toml" not in code or not set(code) <= set(VERSION_FILES):
         return False
-    old, new = workspace_version(base, cwd), workspace_version(head, cwd)
-    if old == new:
-        return False
-    for path in code:
-        try:
-            before, after = git("show", f"{base}:{path}", cwd=cwd), git("show", f"{head}:{path}", cwd=cwd)
-        except subprocess.CalledProcessError:
-            return False  # Added or deleted: not a version bump.
-        if not version_lines_only(path, before, after, old, new):
+    try:
+        old, new = workspace_version(base, cwd), workspace_version(head, cwd)
+        if old == new:
             return False
-    return True
+        for path in code:
+            try:
+                before, after = git("show", f"{base}:{path}", cwd=cwd), git("show", f"{head}:{path}", cwd=cwd)
+            except subprocess.CalledProcessError:
+                return False  # Added or deleted: not a version bump.
+            if not version_lines_only(path, before, after, old, new):
+                return False
+            if path.endswith(".json") and {**json.loads(before), "version": new} != json.loads(after):
+                return False
+        return bumped_everywhere(head, old, new, cwd)
+    except (ValueError, KeyError, AttributeError):
+        return False  # Unparsable JSON or TOML, or no workspace version: plan it normally.
 
 
 def lookup_version_only(environment, cwd=None):
@@ -1024,7 +1061,7 @@ def lookup_version_only(environment, cwd=None):
     try:
         fork = single_merge_base(environment["BASE_SHA"], environment["HEAD_SHA"], cwd)
         version_only = version_bump_only(fork, environment["HEAD_SHA"], cwd)
-    except Exception as error:  # noqa: BLE001 - fail toward the ordinary plan
+    except Exception as error:  # noqa: BLE001 - fail toward the ordinary plan (invalid JSON or TOML too)
         print(f"::warning::Not treating this pull request as a version bump: {error}", file=sys.stderr)
         return False
     if version_only:
@@ -1077,9 +1114,28 @@ def last_validated_master(repository, head, client, cwd=None):
 
 
 def tagged(version, cwd=None):
+    """The commit tag v<version> points at, or None."""
     result = subprocess.run(["git", "rev-parse", "-q", "--verify", f"refs/tags/v{version}^{{commit}}"],
                             cwd=cwd, capture_output=True, text=True, timeout=120)
-    return result.returncode == 0
+    return result.stdout.strip() if result.returncode == 0 else None
+
+
+def targets_master(run, base, repository, cwd=None):
+    """Whether this PR run tested a pull request into master whose base `base` already contains.
+
+    Its plan then covered every path that base..head changes: a PR into
+    another branch planned only its diff from that branch.
+    """
+    for pull in run.get("pull_requests") or []:
+        target = pull.get("base") or {}
+        if (target.get("ref") == "master" and (target.get("repo") or {}).get("url", "").endswith(f"/repos/{repository}")
+                and re.fullmatch(r"[0-9a-f]{40}", target.get("sha") or "")):
+            try:
+                if is_ancestor(target["sha"], base, cwd):
+                    return True
+            except ValueError:
+                continue
+    return False
 
 
 def find_scoped_master(environment, client=api, cwd=None):
@@ -1088,8 +1144,11 @@ def find_scoped_master(environment, client=api, cwd=None):
     if not re.fullmatch(r"[0-9a-f]{40}", head):
         raise ValueError("invalid head commit")
     version = workspace_version(head, cwd)
-    if not tagged(version, cwd):
+    tag = tagged(version, cwd)
+    if tag is None:
         return None, f"v{version} is not tagged yet, so a release is pending"
+    if tag == head:
+        return None, f"v{version} already tags this commit"
     run = last_validated_master(repository, head, client, cwd)
     base = run["head_sha"]
     if workspace_version(base, cwd) != version:
@@ -1100,7 +1159,8 @@ def find_scoped_master(environment, client=api, cwd=None):
     # passing ready run of its pull request tested: nothing is left to run.
     if git("rev-parse", f"{head}^1", cwd=cwd).strip() == base:
         for listed in tree_runs(head, repository, client):
-            if tested_tree_run(listed["id"], listed["run_attempt"], repository, head, client):
+            tested = tested_tree_run(listed["id"], listed["run_attempt"], repository, head, client)
+            if tested and targets_master(tested[0], base, repository, cwd):
                 record["pr_run"] = {"run_id": listed["id"], "attempt": listed["run_attempt"]}
                 break
     return record, None

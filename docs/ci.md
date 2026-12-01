@@ -281,8 +281,9 @@ Every merge used to build and fully validate a release candidate: about 270
 runner minutes and 37 minutes of wall time per push, 38% of all Validation
 minutes between November 27 and December 1, 2026, for about one release a day.
 A master push now builds the candidate only while a release is pending. A
-release is pending when the workspace version has no `v<version>` tag yet, or
-the version changed since the last validated master commit. That covers the
+release is pending when the workspace version has no `v<version>` tag yet, the
+tag already points at the pushed commit, or the version changed since the last
+validated master commit. That covers the
 version bump merge and any fixes merged before the tag. Tag a commit whose
 master run sealed a candidate, and the Release workflow reuses it. Otherwise
 the Release workflow runs complete validation and the unsigned build itself,
@@ -294,7 +295,8 @@ was scoped or a candidate. A push whose run failed, or was replaced while
 pending, stays in the next push's plan until a run passes. When that validated
 commit is this push's parent and a passing ready PR run tested this exact tree
 (the same qualification as [reuse](#reusing-a-ready-prs-test-results-on-master)),
-nothing is left to run: the plan selects no lanes and only helpers run. No
+from a pull request into master whose base that commit contains, nothing is
+left to run: the plan selects no lanes and only helpers run. No
 candidate is built or sealed (`candidate_build=false`; `seal-candidate` skips).
 Lanes a scoped push skips do not refresh their master caches; the nightly run,
 which selects every lane, still does at least daily.
@@ -306,7 +308,8 @@ release rather than on the merge that caused them. The
 reports nightly failures.
 
 The plan step writes its base, its changed paths or the qualifying PR run, or
-why it builds the candidate, to its summary. Any doubt builds the candidate: no
+why it builds the candidate, to its summary. The aggregate recomputes a scoped
+plan from its recorded paths and rejects any other selection. Any doubt builds the candidate: no
 qualifying master run, an API or Git error, or a validated commit that is not
 an ancestor. The repository variable `VALIDATION_SCOPED_MASTER` set to `false`
 restores a candidate on every master push.
@@ -318,8 +321,10 @@ restores a candidate on every master push.
   prose (`CHANGELOG.md`) runs Linux host checks and helpers
   (`version_only` in the plan). The changes allowed are `[workspace.package]`
   and `[package]` versions in the manifests, path-package entries in the
-  lockfiles and the top-level `version` in `crates/iptv-app/nsh.json`. Any other
-  line, a third-party lock entry, or a new file plans the PR normally. Its
+  lockfiles and the top-level `version` in `crates/iptv-app/nsh.json`, which must
+  still parse. Every version file must carry the new version, so a lockfile the
+  bump left stale plans normally. Any other line, a third-party lock entry, or a
+  new file plans the PR normally too. Its
   merge builds the full candidate, because the release is then pending.
 - **Test-only Rust.** Integration test directories (`crates/*/tests/**`) and
   `tests.rs` or `*_tests.rs` module files never compile into Android, iOS, the

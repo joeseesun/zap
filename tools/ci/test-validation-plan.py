@@ -1397,8 +1397,9 @@ class Aggregate(unittest.TestCase):
 
 
 RUST_ATTRIBUTES = r"((?:#\[[^\]]*\]\s*)*)"
-# cfg(test) or cfg(all(..., test, ...)): compiled only into test builds.
-TEST_CFG = re.compile(r"#\[cfg\(\s*(?:test\s*\)|all\((?:[^\]]*[(,]\s*)?test\s*[,)])")
+# cfg(test) or cfg(all(..., test, ...)) with `test` a direct argument, never
+# inside not(...): compiled only into test builds.
+TEST_CFG = re.compile(r"#\[cfg\(\s*(?:test\s*\)|all\(\s*(?:[^()\]]*,\s*)*test\s*[,)])")
 
 
 def module_declarations(source):
@@ -1440,6 +1441,15 @@ class TestOnlyChanges(unittest.TestCase):
                      "crates/iptv-app/build.rs", "tools/ci/test-sbom.py", "crates/iptv-app/src/lib.rs"):
             self.assertFalse(v.test_only(path), path)
 
+    def test_test_configuration_pattern(self):
+        for attribute in ("#[cfg(test)]", "#[cfg(all(test, feature = \"native\"))]",
+                          "#[cfg(all(target_os = \"linux\", test))]", "#[cfg(all(test, not(target_family = \"wasm\")))]"):
+            self.assertRegex(attribute, TEST_CFG)
+        for attribute in ("#[cfg(not(test))]", "#[cfg(any(test, feature = \"test-support\"))]",
+                          "#[cfg(all(feature = \"foo\", not(test)))]", "#[cfg(feature = \"test\")]",
+                          "#[cfg(all(not(target_arch = \"wasm32\"), any(test, target_os = \"android\")))]"):
+            self.assertNotRegex(attribute, TEST_CFG)
+
     def test_every_test_module_file_is_compiled_only_into_tests(self):
         tracked = subprocess.check_output(["git", "ls-files", "-z", "crates"], cwd=v.ROOT, text=True).split("\0")
         modules = [path for path in tracked if v.test_only(path) and not re.match(r"crates/[^/]+/tests/", path)]
@@ -1463,7 +1473,7 @@ class TestOnlyChanges(unittest.TestCase):
             if declarations and all(TEST_CFG.search(attributes) for attributes in declarations):
                 continue  # This whole module is compiled only into tests.
             # Modules under #[cfg(test)] may share integration-test support files.
-            targets = re.findall(r'include_(?:str|bytes)!\s*\(\s*"([^"]+)"', text)
+            targets = re.findall(r'include(?:_str|_bytes)?!\s*\(\s*"([^"]+)"', text)
             for declaration in re.finditer(RUST_ATTRIBUTES + r"(?:pub(?:\([^)]*\))?\s+)?mod\s+\w+\s*;", text):
                 target = re.search(r'#\[path\s*=\s*"([^"]+)"\]', declaration[1])
                 if target and not TEST_CFG.search(declaration[1]):
@@ -1583,6 +1593,10 @@ class VersionBump(unittest.TestCase):
             "code": {"crates/a/src/lib.rs": "pub fn a() { /* changed */ }\n"},
             "new lockfile": {"fuzz/Cargo.lock": "version = 4\n"},
             "lock version without the manifest": {"Cargo.toml": VERSION_REPOSITORY["Cargo.toml"]},
+            "a version file left behind": {"Cargo.lock": VERSION_REPOSITORY["Cargo.lock"]},
+            "manifest version left behind": {"hosts/tizen-nsh/Cargo.toml": VERSION_REPOSITORY["hosts/tizen-nsh/Cargo.toml"]},
+            "invalid JSON": {"crates/iptv-app/nsh.json": bumped(VERSION_REPOSITORY["crates/iptv-app/nsh.json"]).replace(
+                '"version": "0.1.5",', '"version": "0.1.5"')},
         }
         for name, change in cases.items():
             with self.subTest(name):
@@ -1675,10 +1689,14 @@ class ScopedMaster(unittest.TestCase):
         self.head = self.repo.commit({"crates/a/src/lib.rs": "pub fn a() { /* merged */ }\n"}, "merge")
         self.stderr = io.StringIO()
 
-    def github(self, runs=None):
+    def github(self, runs=None, pull_base=None):
         tree = self.repo.git("rev-parse", f"{self.head}^{{tree}}")
-        return MasterGitHub(self.head, self.repo.sha("HEAD^1"), tree,
-                            [master_run(80, self.validated)] if runs is None else runs)
+        github = MasterGitHub(self.head, self.repo.sha("HEAD^1"), tree,
+                              [master_run(80, self.validated)] if runs is None else runs)
+        github.runs[0]["pull_requests"] = [{"number": 7, "base": {
+            "ref": "master", "sha": pull_base or self.released,
+            "repo": {"url": f"https://api.github.com/repos/{REPOSITORY}"}}}]
+        return github
 
     def lookup(self, github=None, **changes):
         environment = {"SCOPED_MASTER": "true", "EVENT": "push", "GITHUB_REPOSITORY": REPOSITORY,
@@ -1728,19 +1746,38 @@ class ScopedMaster(unittest.TestCase):
         github = self.github()
         github.comparison = {"status": "diverged", "behind_by": 1}
         self.assertIsNone(self.lookup(github)["pr_run"])
+        # Nor one into another branch, another repository's master, or from a base
+        # the validated commit does not contain: its plan saw another diff.
+        for base in ({"ref": "staging"}, {"repo": {"url": "https://api.github.com/repos/example/other"}},
+                     {"sha": self.head}, {"sha": "9" * 40}):
+            with self.subTest(base=base):
+                github = self.github()
+                pull = github.runs[0]["pull_requests"][0]
+                pull["base"] = {**pull["base"], **base}
+                self.assertIsNone(self.lookup(github)["pr_run"])
+        github = self.github()
+        github.runs[0]["pull_requests"] = []
+        self.assertIsNone(self.lookup(github)["pr_run"])
 
     def test_a_pending_release_builds_the_full_candidate(self):
         # The version changed in this push: tools/bump-version.py output, no tag yet.
-        self.head = self.repo.commit({path: bumped(text) for path, text in VERSION_REPOSITORY.items()}, "bump")
+        bump = self.head = self.repo.commit({path: bumped(text) for path, text in VERSION_REPOSITORY.items()}, "bump")
         self.assertIsNone(self.lookup())
         self.assertIn("v0.1.5 is not tagged yet", self.stderr.getvalue())
         # Fixes merged after the bump but before the tag still build candidates.
         self.head = self.repo.commit({"crates/a/src/lib.rs": "pub fn a() { /* fix */ }\n"}, "fix")
         self.assertIsNone(self.lookup())
-        # Tagged before this push was planned: the version still changed since validated master.
-        self.repo.git("tag", "v0.1.5")
+        # The bump was tagged, but no run validated it: the version changed since validated master.
+        self.repo.git("tag", "v0.1.5", bump)
         self.assertIsNone(self.lookup())
         self.assertIn("the workspace version changed since validated master", self.stderr.getvalue())
+        # A fix tagged before its own master run was planned builds the candidate.
+        self.repo.git("tag", "-d", "v0.1.5")
+        self.validated = self.head
+        self.head = self.repo.commit({"crates/a/src/lib.rs": "pub fn a() { /* tagged fix */ }\n"}, "tagged fix")
+        self.repo.git("tag", "v0.1.5")
+        self.assertIsNone(self.lookup(self.github([master_run(81, self.validated)])))
+        self.assertIn("v0.1.5 already tags this commit", self.stderr.getvalue())
         # Once the candidate's master run passed, later pushes are scoped again.
         self.validated = self.head
         self.head = self.repo.commit({"docs/ci.md": "# CI notes\n"}, "after release")
@@ -1787,6 +1824,15 @@ class ScopedMaster(unittest.TestCase):
                 v.select([], master=record, **options)
         self.assertIn("a scoped master plan is a plain pull request tier plan",
                       v.gate({**plan, "candidate_build": True}, {**needs, "candidate": {"result": "success"}}))
+        # Without PR evidence the gate recomputes the selection from the recorded paths.
+        scoped = {**record, "pr_run": None}
+        plan = v.select(scoped["paths"], master=scoped)
+        needs = Aggregate.successful_needs(plan)
+        self.assertEqual(v.gate(plan, needs), [])
+        dropped = {**plan, **{lane: False for lane in v.LANES}, "fuzz": [], "macos_host": "skip", "macos_app": False,
+                   "ios_on_host": False, "credentials_on_host": False}
+        self.assertIn("a scoped master plan does not match the selection for its recorded paths",
+                      v.gate(dropped, Aggregate.successful_needs(dropped)))
 
 
 if __name__ == "__main__":
