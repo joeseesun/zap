@@ -353,7 +353,8 @@ where
             return screen.ask(dialog, None).await == Answer::Action("retry");
         }
     }
-    screen.notify(key("Confirm the installation on the Android screen."));
+    // Android's confirmation now has focus and the panel says the update is
+    // installing; a toast over that dialog would only cover it.
     loop {
         let dialog = match device.outcome() {
             Outcome::Waiting | Outcome::Confirming => {
@@ -405,8 +406,8 @@ impl<P: super::UpdatePrompts> Screen for PromptScreen<'_, P> {
                 .title(prompts.translate(dialog.title))
                 .description(description)
                 .close_on_escape(true);
-            // NSH makes the last button Android's positive one, which Android
-            // focuses for a remote: the cancel first, the main action last.
+            // NSH makes the last button Android's positive one and focuses it
+            // for a remote: the cancel first, the main action last.
             let (cancel, label) = dialog.cancel;
             options = options.cancel(cancel, prompts.translate(label));
             for (id, label) in dialog.actions.iter().rev() {
