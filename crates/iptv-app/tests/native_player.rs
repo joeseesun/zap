@@ -388,6 +388,7 @@ fn native_selection_reaches_a_correlated_render_submission() {
                 location: SecretUrl::new(file.to_string_lossy()),
                 user_agent: None,
                 referrer: None,
+                origin: None,
             }),
         })
         .unwrap();

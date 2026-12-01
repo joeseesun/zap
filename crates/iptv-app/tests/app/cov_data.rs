@@ -407,7 +407,7 @@ fn stored_playlists_switch_refresh_and_go() {
     step(app.wait_for_gone("id:playlists-task", Duration::from_secs(1)));
     rail(&mut app, "Playlists");
     act(&mut app, "second", "Refresh now");
-    step(app.wait_for_within("text:/^M3U playlist · 4 channels( · |$)/", IMPORT));
+    step(app.wait_for_within("text:/^Saved copy of a file · 4 channels( · |$)/", IMPORT));
     to_guide(&mut app);
     assert!(app.screen().matches("text:Alpha Now").unwrap());
 
@@ -439,7 +439,7 @@ fn stored_playlists_switch_refresh_and_go() {
     act(&mut app, "first", "Refreshing…");
     held.execute_batch("ROLLBACK").unwrap();
     drop(held);
-    step(app.wait_for_within("text:/^M3U playlist · 3 channels( · |$)/", IMPORT));
+    step(app.wait_for_within("text:/^Saved copy of a file · 3 channels( · |$)/", IMPORT));
     to_guide(&mut app);
     step(app.wait_for("text:Alpha Zero"));
     assert!(iptv_app::player_has_source(0), "still playing");
@@ -453,7 +453,7 @@ fn stored_playlists_switch_refresh_and_go() {
     .unwrap();
     rail(&mut app, "Playlists");
     act(&mut app, "first", "Refresh now");
-    step(app.wait_for_within("text:/^M3U playlist · 2 channels( · |$)/", IMPORT));
+    step(app.wait_for_within("text:/^Saved copy of a file · 2 channels( · |$)/", IMPORT));
     to_guide(&mut app);
     step(app.wait_for_gone("text:Alpha Zero", IMPORT));
     step(app.run_for(Duration::from_secs(1)));
@@ -468,7 +468,7 @@ fn stored_playlists_switch_refresh_and_go() {
     .unwrap();
     rail(&mut app, "Playlists");
     step(app.press("text:Refresh all playlists now"));
-    step(app.wait_for_within("text:/^M3U playlist · 2 channels( · |$)/", IMPORT));
+    step(app.wait_for_within("text:/^Saved copy of a file · 2 channels( · |$)/", IMPORT));
     until(&mut app, "playback stopped", IMPORT, |_| {
         !iptv_app::player_has_source(0)
     });
@@ -736,4 +736,46 @@ fn stored_playlists_switch_refresh_and_go() {
         store(&data).search_history().unwrap(),
         ["synthetic recent search"]
     );
+}
+
+/// A desktop's picked playlist file is read again on refresh: channels
+/// added to the file appear (#551). One that is gone keeps its channels
+/// and says why.
+#[test]
+fn a_picked_file_refresh_reads_the_file_again() {
+    let Some(home) = isolated!() else { return };
+    let streams = "http://stream.example.test";
+    let file = home.path().join("list.m3u");
+    std::fs::write(&file, playlist(streams, None, &[("p1", "Picked One")])).unwrap();
+    let mut app = start();
+    step(app.on_pick_paths(vec![file.clone()]));
+    step(app.wait_for("id:wizard-welcome"));
+    step(app.press("id:wizard-welcome-add"));
+    add(&mut app, "list.m3u");
+    step(app.wait_for("text:Picked One"));
+
+    std::fs::write(
+        &file,
+        playlist(streams, None, &[("p1", "Picked One"), ("p2", "Picked Two")]),
+    )
+    .unwrap();
+    rail(&mut app, "Playlists");
+    step(app.wait_for("text:/^Playlist file · 1 channel( · |$)/"));
+    act(&mut app, "list", "Refresh now");
+    step(app.wait_for_within("text:/^Playlist file · 2 channels( · |$)/", IMPORT));
+    to_guide(&mut app);
+    step(app.wait_for("text:Picked Two"));
+
+    std::fs::remove_file(&file).unwrap();
+    rail(&mut app, "Playlists");
+    act(&mut app, "list", "Refresh now");
+    step(app.wait_for_within("text:/the playlist file could not be opened/", IMPORT));
+    assert!(
+        app.screen()
+            .matches("text:/^Playlist file · 2 channels( · |$)/")
+            .unwrap(),
+        "the channels stay"
+    );
+    open_actions(&mut app, "list");
+    step(app.wait_for("text:Change file…"));
 }

@@ -67,6 +67,10 @@ fn split(config: &SourceConfig) -> (Value, Vec<(&'static str, String)>) {
     let json = match config {
         SourceConfig::M3u(c) => {
             put("location", Some(&Secret::new(c.location.expose())));
+            put(
+                "origin",
+                c.origin.as_ref().map(|o| Secret::new(o.expose())).as_ref(),
+            );
             json!({"user_agent": c.user_agent, "referrer": c.referrer})
         }
         SourceConfig::Xtream(c) => {
@@ -104,6 +108,7 @@ fn join(
             location: SecretUrl::new(required(take("location"), "location")?.expose()),
             user_agent: text("user_agent"),
             referrer: text("referrer"),
+            origin: take("origin").map(|o| SecretUrl::new(o.expose())),
         }),
         SourceKind::Xtream => SourceConfig::Xtream(XtreamCredentials {
             server_url: text("server_url").unwrap_or_default(),

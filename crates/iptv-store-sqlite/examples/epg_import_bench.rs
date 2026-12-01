@@ -65,6 +65,7 @@ mod native {
             location: SecretUrl::new(url.as_str()),
             user_agent: None,
             referrer: None,
+            origin: None,
         });
         let t = Instant::now();
         let catalog = import_source(

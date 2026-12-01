@@ -100,6 +100,7 @@ pub extern "C" fn bench_guide_publish(budget: u32, secure_delete: u32) {
                 location: SecretUrl::new("https://playlist.example.test/list.m3u"),
                 user_agent: None,
                 referrer: None,
+                origin: None,
             }),
         })
         .unwrap();

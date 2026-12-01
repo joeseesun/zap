@@ -55,6 +55,7 @@ async fn generic_playlist_request_logs_only_origin() {
         )),
         user_agent: None,
         referrer: None,
+        origin: None,
     });
     import_source(
         &iptv_net::NetClient::with_defaults().unwrap(),

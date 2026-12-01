@@ -8,6 +8,8 @@
 //! must be at hand when the app starts, and a read sees every write handed
 //! over before it. Writes are stored in the order they are handed over.
 
+pub mod documents;
+
 use std::future::Future;
 use std::path::Path;
 use std::pin::Pin;

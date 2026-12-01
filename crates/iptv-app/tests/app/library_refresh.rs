@@ -37,6 +37,7 @@ fn add(store: &mut Store, dir: &Path, label: &str, policy: SourcePolicy) -> (Sou
                 location: SecretUrl::new(file.to_string_lossy()),
                 user_agent: None,
                 referrer: None,
+                origin: None,
             }),
         })
         .unwrap();

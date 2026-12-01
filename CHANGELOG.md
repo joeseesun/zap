@@ -7,6 +7,18 @@ is below 1.0, a minor release may change behavior.
 
 ## [Unreleased]
 
+### Fixed
+
+- Refreshing a playlist added from a file on Linux, macOS or Windows now reads
+  that file again, so channels you added to it appear. Before, Patina re-read
+  the copy it made when you added the file and reported an update with the old
+  channels. If the file was moved or deleted, the refresh says the playlist
+  file could not be opened and keeps your channels; **Change file…** picks it
+  again. A file playlist restored from a backup, added before this version, or
+  added on a device that cannot open the file again is shown as a saved copy:
+  its refresh reads that copy, and **Locate file…** (or **Replace file…**)
+  picks the file again, keeping its favorites and settings.
+
 ## [0.1.15] - 2026-12-01
 
 ### Changed

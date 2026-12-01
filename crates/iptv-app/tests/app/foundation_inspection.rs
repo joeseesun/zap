@@ -64,6 +64,7 @@ fn inspect_offscreen_source_and_unmatched_samples_without_changing_saved_choices
                     location: SecretUrl::new(path.to_string_lossy()),
                     user_agent: None,
                     referrer: None,
+                    origin: None,
                 }),
             })
             .unwrap();

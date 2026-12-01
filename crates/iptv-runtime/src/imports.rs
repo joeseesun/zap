@@ -682,9 +682,15 @@ impl CatalogPipeline<'_> {
             tx,
             cancel,
             publication,
-            now,
             ..
         } = *self;
+        if let Err((kind, failure)) = self.refresh_picked_file().await {
+            if !job.edit {
+                record_failure(services, job.stored, kind, publication);
+            }
+            self.schedule_stored_guide(has_stored_guide);
+            return Err(failure);
+        }
         let mut progress = Forward(tx);
         let mut catalog = match import_source_into(
             net,
@@ -707,14 +713,7 @@ impl CatalogPipeline<'_> {
                         publication,
                     );
                 }
-                if let Some(id) = job.stored.filter(|_| has_stored_guide) {
-                    match stored::guide_inputs(services, id) {
-                        Ok(inputs) => {
-                            send_next_check(services, tx, id, &inputs.guides, inputs.matching())
-                        }
-                        Err(error) => stored::unreadable(services, tx, id, now, &error),
-                    }
-                }
+                self.schedule_stored_guide(has_stored_guide);
                 return Err(wizard_map::failure_of(&error));
             }
         };
@@ -738,6 +737,55 @@ impl CatalogPipeline<'_> {
             }
         }
         Ok((catalog, stage))
+    }
+
+    /// A failed catalog import leaves the stored guide in charge: ask
+    /// when it next needs checking.
+    fn schedule_stored_guide(&self, has_stored_guide: bool) {
+        let Self {
+            services,
+            job,
+            tx,
+            now,
+            ..
+        } = *self;
+        if let Some(id) = job.stored.filter(|_| has_stored_guide) {
+            match stored::guide_inputs(services, id) {
+                Ok(inputs) => send_next_check(services, tx, id, &inputs.guides, inputs.matching()),
+                Err(error) => stored::unreadable(services, tx, id, now, &error),
+            }
+        }
+    }
+
+    /// A refresh of a picked playlist file reads the user's file again
+    /// (#551): its origin is copied over the private copy the import
+    /// reads. Adding or relinking a file just made that copy.
+    async fn refresh_picked_file(&self) -> Result<(), (ImportErrorKind, ImportFailure)> {
+        let Self { services, job, .. } = *self;
+        let iptv_providers::model::SourceConfig::M3u(config) = &job.source.config else {
+            return Ok(());
+        };
+        let Some(origin) = &config.origin else {
+            return Ok(());
+        };
+        if job.edit || job.purpose == Purpose::Add {
+            return Ok(());
+        }
+        crate::picked_files::refresh_copy(services, config.location.expose(), origin.expose())
+            .await
+            .map_err(|error| {
+                log::warn!("iptv data: the playlist file could not be copied again: {error}");
+                match error {
+                    crate::file_host::documents::DocumentError::Unavailable => (
+                        ImportErrorKind::FileUnavailable,
+                        ImportFailure::new(FailureKind::FileUnavailable),
+                    ),
+                    crate::file_host::documents::DocumentError::Other(_) => (
+                        ImportErrorKind::Other,
+                        ImportFailure::new(FailureKind::Storage),
+                    ),
+                }
+            })
     }
 
     async fn prepare_guide_plan(
@@ -1534,30 +1582,12 @@ pub(crate) async fn keep_picked_file(
     name: &str,
     bytes: &[u8],
 ) -> std::io::Result<String> {
-    let name = kept_file_name(name);
-    let mut random = [0u8; 8];
-    (services.ports().entropy)(&mut random)
+    let path = crate::picked_files::new_document_path(services, name)
         .map_err(|_| std::io::Error::other("cannot create document identity"))?;
-    let dir = services
-        .directory()
-        .join("playlists")
-        .join(format!("{:016x}", u64::from_le_bytes(random)));
-    let path = dir.join(&name);
     let bytes = bytes.to_vec();
     services
         .call(move |store| {
-            let mut builder = std::fs::DirBuilder::new();
-            builder.recursive(true);
-            #[cfg(unix)]
-            {
-                use std::os::unix::fs::DirBuilderExt;
-                builder.mode(0o700);
-            }
-            builder.create(&dir).map_err(|_| {
-                iptv_store_sqlite::StoreError::Unavailable(
-                    "cannot create private document directory",
-                )
-            })?;
+            super::private_files::create_document_dir(path.parent().unwrap_or(&path))?;
             super::private_files::write_atomic(store, &path, &mut bytes.as_slice())?;
             Ok(path.to_string_lossy().into_owned())
         })

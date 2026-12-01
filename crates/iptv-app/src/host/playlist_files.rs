@@ -3,7 +3,7 @@
 //! Where a platform can keep access to a picked file (a desktop path, an
 //! Android document with a persisted read grant), [`pick`] answers its
 //! [`PickedOrigin`] and [`documents`] gives the runtime the
-//! [`Documents`](iptv_runtime::documents::Documents) that copies it again
+//! [`Documents`](iptv_runtime::file_host::documents::Documents) that copies it again
 //! on refresh. Elsewhere [`available`] is false and the wizard keeps a
 //! one-time copy of the picked file, as before.
 
@@ -12,11 +12,12 @@ use std::sync::Arc;
 
 #[cfg(target_os = "android")]
 mod android;
+#[cfg(any(target_os = "linux", target_os = "macos", target_os = "windows"))]
+mod desktop;
 
 /// A picked playlist file: what to read it from again, and its display
 /// name (never a path).
 #[derive(Clone, Debug, PartialEq, Eq)]
-#[allow(dead_code, reason = "wired into the wizard by the #551 fix")]
 pub(crate) struct PickedOrigin {
     /// Desktop: an absolute path. Android: a `content://` document URI the
     /// app holds a persisted read grant for. Kept as a secret: it can name
@@ -29,30 +30,94 @@ pub(crate) struct PickedOrigin {
 /// Whether this device can pick a playlist file and read it again later.
 /// False on a TV without a real document picker, in browsers and on hosts
 /// not wired yet.
-#[allow(dead_code, reason = "wired into the wizard by the #551 fix")]
 pub(crate) fn available() -> bool {
     #[cfg(target_os = "android")]
     return android::available();
-    #[cfg(not(target_os = "android"))]
+    #[cfg(any(target_os = "linux", target_os = "macos", target_os = "windows"))]
+    return true;
+    #[cfg(not(any(
+        target_os = "android",
+        target_os = "linux",
+        target_os = "macos",
+        target_os = "windows"
+    )))]
     false
 }
 
-/// Shows the platform's picker for one playlist file. `None`: cancelled,
-/// or no picker here.
-#[allow(dead_code, reason = "wired into the wizard by the #551 fix")]
-pub(crate) async fn pick() -> Option<PickedOrigin> {
+/// The platform's linking picker cannot show here after all.
+pub(crate) struct NoDialog;
+
+/// Shows the platform's picker for one playlist file. `Ok(None)`:
+/// cancelled.
+async fn pick() -> Result<Option<PickedOrigin>, NoDialog> {
     #[cfg(target_os = "android")]
-    return android::pick().await;
-    #[cfg(not(target_os = "android"))]
-    None
+    return Ok(android::pick().await);
+    #[cfg(any(target_os = "linux", target_os = "macos", target_os = "windows"))]
+    return desktop::pick().await;
+    #[cfg(not(any(
+        target_os = "android",
+        target_os = "linux",
+        target_os = "macos",
+        target_os = "windows"
+    )))]
+    Err(NoDialog)
+}
+
+/// A playlist file the user chose, kept in the app's private storage.
+pub(crate) struct Chosen {
+    /// Its private copy: the playlist's location.
+    pub path: String,
+    /// Where it is read again on refresh; `None` for a one-time copy, on a
+    /// device that cannot read picked files again.
+    pub origin: Option<String>,
+}
+
+/// Lets the user choose a playlist file and keeps it: linked to where it
+/// was picked when this device can read it again, else a one-time copy.
+/// `None`: cancelled, or it could not be kept (logged).
+pub(crate) async fn choose(runtime: &iptv_runtime::Runtime) -> Option<Chosen> {
+    if available()
+        && let Ok(picked) = pick().await
+    {
+        let picked = picked?;
+        return match runtime
+            .keep_playlist_origin(&picked.origin, &picked.name)
+            .await
+        {
+            Ok(path) => Some(Chosen {
+                path,
+                origin: Some(picked.origin),
+            }),
+            Err(e) => {
+                log::warn!("iptv playlist file: keeping the file failed: {e}");
+                None
+            }
+        };
+    }
+    let files =
+        nsh_core::element::pick_files(nsh_core::picker::FilePickRequest::new(false, 1)).await;
+    let file = files.first()?;
+    runtime
+        .keep_picked_file(&file.name, file.data.bytes())
+        .await
+        .inspect_err(|e| log::warn!("iptv playlist file: keeping the file failed: {e}"))
+        .ok()
+        .map(|path| Chosen { path, origin: None })
 }
 
 /// The runtime's access to picked files on this host, for
 /// [`iptv_runtime::Ports::documents`].
 #[cfg(not(target_family = "wasm"))]
-pub(crate) fn documents() -> Option<Arc<dyn iptv_runtime::documents::Documents>> {
+pub(crate) fn documents() -> Option<Arc<dyn iptv_runtime::file_host::documents::Documents>> {
     #[cfg(target_os = "android")]
     return android::documents();
-    #[cfg(not(target_os = "android"))]
+    #[cfg(any(target_os = "linux", target_os = "macos", target_os = "windows"))]
+    return desktop::documents();
+    #[cfg(not(any(
+        target_os = "android",
+        target_os = "linux",
+        target_os = "macos",
+        target_os = "windows"
+    )))]
     None
 }

@@ -747,6 +747,7 @@ mod workers;
 
 pub mod wizard_map;
 
+pub(crate) mod picked_files;
 pub(crate) mod private_files;
 
 mod library;
@@ -762,7 +763,6 @@ pub(crate) mod assign;
 pub(crate) mod credential_store;
 pub mod model;
 
-pub mod documents;
 pub mod file_host;
 pub mod settings;
 

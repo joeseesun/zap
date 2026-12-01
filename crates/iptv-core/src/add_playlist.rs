@@ -77,6 +77,9 @@ pub enum DraftSource {
     },
     M3uFile {
         path: String,
+        /// Where the file was picked from, when this device can read it
+        /// again on refresh (#551); `None` for a one-time copy.
+        origin: Option<SecretText>,
     },
     /// `server` as typed; a missing scheme means `https`.
     Xtream {
@@ -270,6 +273,9 @@ pub enum FailureKind {
     Unsupported,
     /// The import was stopped before it finished.
     Canceled,
+    /// A picked playlist file could not be read again: moved, deleted, or
+    /// the app's access to it was revoked. The stored channels stay.
+    FileUnavailable,
     /// This device cannot import playlists (a browser TV, whose host has no
     /// workers for imports yet).
     Unavailable,

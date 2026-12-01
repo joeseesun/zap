@@ -52,8 +52,13 @@ impl Runtime {
             return (id, store_epoch);
         }
         let owner = Rc::downgrade(self);
+        // A picked file that did not import is let go (#551).
+        let origin = crate::picked_files::origin_of(&job.source.config);
         crate::data::start_import_with(self, job, cancel, services.clone(), move |update| {
             let terminal = matches!(&update, Update::Done(_));
+            if terminal && let Some(owner) = owner.upgrade() {
+                crate::picked_files::release_unused(&owner, [origin.clone()]);
+            }
             if let Some(owner) = owner.upgrade() {
                 let current = if terminal {
                     owner.finish_wizard_import(id).is_some()
@@ -443,6 +448,20 @@ impl Runtime {
         let services = self.services();
         let (name, bytes) = (name.to_owned(), bytes.to_vec());
         async move { crate::imports::keep_picked_file(&services, &name, &bytes).await }
+    }
+
+    /// Makes the private copy of a playlist file picked at `origin` (see
+    /// [`crate::file_host::documents`]) and answers its path, the playlist's
+    /// location. Fails when this host cannot read picked files again.
+    pub fn keep_playlist_origin(
+        &self,
+        origin: &str,
+        name: &str,
+    ) -> impl Future<Output = Result<String, crate::file_host::documents::DocumentError>> + use<>
+    {
+        let services = self.services();
+        let (origin, name) = (origin.to_owned(), name.to_owned());
+        async move { crate::picked_files::keep_origin(&services, &origin, &name).await }
     }
 
     pub fn reset_favorites(&self) {

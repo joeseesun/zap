@@ -84,6 +84,11 @@ pub struct M3uSourceConfig {
     /// Playlist-wide User-Agent; a channel's `#EXTVLCOPT` value wins.
     pub user_agent: Option<String>,
     pub referrer: Option<String>,
+    /// For a picked playlist file: where its private copy (`location`) was
+    /// picked from on this device, read again on refresh (a desktop path,
+    /// or an Android document URI with a persisted read grant). Device
+    /// local: backups never carry it. `None` for links and saved copies.
+    pub origin: Option<SecretUrl>,
 }
 
 #[derive(Clone, PartialEq, Eq)]

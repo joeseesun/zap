@@ -14,6 +14,7 @@ fn import(bytes: Vec<u8>, limits: ImportLimits) -> ImportError {
         location: SecretUrl::new("https://feed.example.test/list"),
         user_agent: None,
         referrer: None,
+        origin: None,
     });
     let mut options = ImportOptions::new(0);
     options.limits = limits;

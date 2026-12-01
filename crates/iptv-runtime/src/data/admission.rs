@@ -202,10 +202,13 @@ pub fn next_playlist_after_deletion(owner: &Runtime, id: SourceId) -> Option<Str
 /// first-run state when none is left.
 pub async fn delete(owner: &Rc<crate::Runtime>, id: SourceId) -> Result<(), StoreError> {
     let generation = generation(owner);
+    let origin = crate::library::load(owner, id)
+        .and_then(|stored| crate::picked_files::origin_of(&stored.source.config));
     if let Err(error) = library::delete(owner, id).await {
         keep_guide_check(owner, id, generation, None);
         return Err(error);
     }
+    crate::picked_files::release_unused(owner, [origin]);
     if combined::active(owner) {
         let remaining = playlists(owner)?;
         if let [only] = remaining.as_slice()

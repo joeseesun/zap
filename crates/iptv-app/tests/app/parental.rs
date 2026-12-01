@@ -80,6 +80,7 @@ fn aggregate_playlist_reorder_requires_the_settings_pin() {
                         location: iptv_providers::SecretUrl::new(playlist.to_string_lossy()),
                         user_agent: None,
                         referrer: None,
+                        origin: None,
                     },
                 ),
             })
@@ -736,6 +737,7 @@ mod hidden_window {
                     location: SecretUrl::new("https://example.test/generated.m3u"),
                     user_agent: None,
                     referrer: None,
+                    origin: None,
                 }),
             })
             .unwrap();

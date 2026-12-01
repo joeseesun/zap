@@ -110,6 +110,7 @@ fn launch(home: &crate::isolated::Home) -> (crate::Headless, Props, crate::suppo
                 location: SecretUrl::new("http://playlist.example.test/generated.m3u"),
                 user_agent: None,
                 referrer: None,
+                origin: None,
             }),
         })
         .unwrap();

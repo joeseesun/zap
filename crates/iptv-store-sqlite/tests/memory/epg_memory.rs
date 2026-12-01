@@ -100,6 +100,7 @@ fn stored_load(shape: Shape) -> (Report, Report) {
                     location: SecretUrl::new("http://lists.example.com/synthetic.m3u"),
                     user_agent: None,
                     referrer: None,
+                    origin: None,
                 },
             ),
         })

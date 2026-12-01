@@ -34,6 +34,7 @@ pub fn m3u_source(name: &str) -> Source {
             )),
             user_agent: None,
             referrer: Some("http://lists.example.com/".into()),
+            origin: None,
         }),
     }
 }

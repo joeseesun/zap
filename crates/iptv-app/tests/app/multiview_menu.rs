@@ -450,6 +450,7 @@ fn closing_the_main_window_stops_grid_streams_and_keeps_pending_recordings() {
                     location: iptv_providers::SecretUrl::new("https://example.test/generated.m3u"),
                     user_agent: None,
                     referrer: None,
+                    origin: None,
                 },
             ),
         })
@@ -729,6 +730,7 @@ fn account_streams(home: &crate::isolated::Home, scenario: AccountScenario) {
                     location: iptv_providers::SecretUrl::new("https://example.test/idle.m3u"),
                     user_agent: None,
                     referrer: None,
+                    origin: None,
                 }),
             })
             .unwrap();

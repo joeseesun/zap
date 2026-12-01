@@ -13,6 +13,6 @@ pub(super) async fn pick() -> Option<PickedOrigin> {
     None
 }
 
-pub(super) fn documents() -> Option<Arc<dyn iptv_runtime::documents::Documents>> {
+pub(super) fn documents() -> Option<Arc<dyn iptv_runtime::file_host::documents::Documents>> {
     None
 }

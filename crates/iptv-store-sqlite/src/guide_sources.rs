@@ -207,6 +207,7 @@ mod allocation_tests {
                     location: SecretUrl::new("https://playlist.example.test/list.m3u"),
                     user_agent: None,
                     referrer: None,
+                    origin: None,
                 }),
             })
             .unwrap();

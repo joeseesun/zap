@@ -760,6 +760,7 @@ mod tests {
                     location: iptv_providers::SecretUrl::new("https://synthetic.invalid/list.m3u"),
                     user_agent: None,
                     referrer: None,
+                    origin: None,
                 }),
             })
             .unwrap();

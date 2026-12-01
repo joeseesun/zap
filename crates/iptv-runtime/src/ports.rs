@@ -60,8 +60,8 @@ pub struct Ports {
     /// files in `directory` (a browser's IndexedDB). `None` natively.
     pub file_host: Option<Arc<dyn crate::file_host::FileHost>>,
     /// Copies picked playlist files again from where they were picked
-    /// ([`crate::documents`]). `None`: file playlists are saved copies only.
-    pub documents: Option<Arc<dyn crate::documents::Documents>>,
+    /// ([`crate::file_host::documents`]). `None`: file playlists are saved copies only.
+    pub documents: Option<Arc<dyn crate::file_host::documents::Documents>>,
 }
 
 impl Ports {

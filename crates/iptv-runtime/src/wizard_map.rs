@@ -5,7 +5,7 @@
 
 use iptv_core::add_playlist::{
     DraftSource, FailureKind, ImportFailure, ImportInput, ImportProgress, ImportStage,
-    PlaylistDraft,
+    PlaylistDraft, SecretText,
 };
 use iptv_import::{FailureKind as Kind, ImportError, ParseProblem, Phase, Progress, Step};
 use iptv_providers::model::{
@@ -19,16 +19,17 @@ pub fn source_from_draft(
     draft: &PlaylistDraft,
     fallback_name: &str,
 ) -> (Source, Option<SecretUrl>) {
-    let m3u = |location: &str| {
+    let m3u = |location: &str, origin: Option<&SecretText>| {
         SourceConfig::M3u(M3uSourceConfig {
             location: SecretUrl::new(location),
             user_agent: None,
             referrer: None,
+            origin: origin.map(|origin| SecretUrl::new(origin.expose())),
         })
     };
     let config = match &draft.source {
-        DraftSource::M3uUrl { url } => m3u(url.expose()),
-        DraftSource::M3uFile { path } => m3u(path),
+        DraftSource::M3uUrl { url } => m3u(url.expose(), None),
+        DraftSource::M3uFile { path, origin } => m3u(path, origin.as_ref()),
         DraftSource::Xtream {
             server,
             username,
@@ -87,7 +88,7 @@ fn default_name(source: &DraftSource, fallback_name: &str) -> String {
         DraftSource::M3uUrl { url } => host(url.expose()),
         DraftSource::Xtream { server, .. } => host(server.expose()),
         DraftSource::Stalker { portal, .. } => host(portal.expose()),
-        DraftSource::M3uFile { path } => path
+        DraftSource::M3uFile { path, .. } => path
             .rsplit(['/', '\\'])
             .next()
             .unwrap_or("")
@@ -179,7 +180,10 @@ mod tests {
     #[test]
     fn the_supplied_fallback_name_applies_only_without_a_name_or_location() {
         let fallback = "プレイリスト";
-        let empty = draft(DraftSource::M3uFile { path: "/".into() });
+        let empty = draft(DraftSource::M3uFile {
+            path: "/".into(),
+            origin: None,
+        });
         assert_eq!(
             source_with_fallback(&empty, fallback).0.name,
             "プレイリスト"
@@ -220,6 +224,7 @@ mod tests {
 
         let (s, epg) = source_from_draft(&draft(DraftSource::M3uFile {
             path: "/data/files/playlists/synthetic-list.m3u8".into(),
+            origin: None,
         }));
         assert_eq!(s.name, "synthetic-list");
         assert_eq!(epg, None);
@@ -243,7 +248,10 @@ mod tests {
             mac: SecretText::new("00:1A:79:00:00:01"),
         }));
         assert_eq!(s.name, "2001:db8::1");
-        let (s, _) = source_from_draft(&draft(DraftSource::M3uFile { path: "/".into() }));
+        let (s, _) = source_from_draft(&draft(DraftSource::M3uFile {
+            path: "/".into(),
+            origin: None,
+        }));
         assert_eq!(s.name, "Playlist");
     }
 

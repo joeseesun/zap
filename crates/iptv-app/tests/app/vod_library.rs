@@ -2266,6 +2266,7 @@ fn the_empty_state_covers_every_playlist_the_catalog_reads() {
                 location: iptv_providers::SecretUrl::new(m3u.to_string_lossy()),
                 user_agent: None,
                 referrer: None,
+                origin: None,
             }),
         })
         .unwrap();
