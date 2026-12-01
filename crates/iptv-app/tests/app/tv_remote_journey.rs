@@ -1625,9 +1625,13 @@ fn fullscreen_channel_browse_shows_logos_and_skips_hidden_builtin_categories() {
     step(app.wait_for(&format!("{groups} >> text:News")));
     hidden(app, groups);
     assert!(selected(app, "guide-groups >> role:tab[News]"));
+    // The tab marked selected is the list shown: the group the focus
+    // rests on (`GROUP_REST`).
     step(app.remote_tap(RemoteKey::Up));
+    step(app.wait(Duration::from_millis(500)));
     assert!(selected(app, "guide-groups >> role:tab[Sport]"));
     step(app.remote_tap(RemoteKey::Down));
+    step(app.wait(Duration::from_millis(500)));
     assert!(selected(app, "guide-groups >> role:tab[News]"));
     step(app.remote_tap(RemoteKey::Right));
     step(app.remote_tap(RemoteKey::Ok));
@@ -1914,13 +1918,21 @@ fn group_steps_keep_up_with_the_keys() {
             break;
         }
         step(app.remote_tap(RemoteKey::Down));
-        step(app.wait(Duration::from_millis(300)));
+        step(app.wait(Duration::from_millis(500)));
     }
     assert!(selected(
         app,
         "channel-list-groups >> role:tab[Generated 00]"
     ));
     let groups = time_taps(app, RemoteKey::Down, 20);
+    // The list waits for the focus to rest (`GROUP_REST`), longer than
+    // quick separate presses are apart.
+    step(app.wait(Duration::from_millis(200)));
+    assert!(shows(app, "id:channel-list >> text:/Generated 00-000/"));
+    assert!(!selected(
+        app,
+        "channel-list-groups >> role:tab[Generated 20]"
+    ));
     // Every step moved the focus: resting, the list of the 20th group on
     // shows.
     step(app.wait_for("id:channel-list >> text:/Generated 20-000/"));
@@ -1936,4 +1948,100 @@ fn group_steps_keep_up_with_the_keys() {
             median(groups)
         );
     }
+}
+
+/// #556: in the guide, a step through the groups column moves its focus
+/// at once and the guide shows the group it rests on; any other key acts
+/// on the group the focus is on. With `IPTV_CHANNEL_LIST_TIMING` set,
+/// prints the median time of a step (the timing is evidence, not a gate).
+#[test]
+fn guide_group_steps_keep_up_with_the_keys() {
+    let Some(home) = tv_isolated!() else { return };
+    const GROUPS: usize = 40;
+    let playlist = large_playlist(GROUPS, 300);
+    let (mut fixture, lifetime, _) = tv_with(
+        home,
+        |_| {},
+        |path, source| {
+            let m3u = iptv_providers::m3u::parse_m3u(&playlist);
+            crate::isolated::open_database(path)
+                .unwrap()
+                .replace_catalog(source, &m3u.groups, &m3u.channels.items, &[], &[])
+                .unwrap();
+        },
+    );
+    let app = &mut fixture.app;
+    hold(app, RemoteKey::Left, 600, true);
+    step(app.wait_for("id:guide-groups >> text:Favorites"));
+    // Down to the generated groups, resting on each.
+    for _ in 0..10 {
+        if selected(app, "guide-groups >> role:tab[Generated 00]") {
+            break;
+        }
+        step(app.remote_tap(RemoteKey::Down));
+        step(app.wait(Duration::from_millis(500)));
+    }
+    step(app.wait_for("id:guide-ui >> text:/Generated 00-000/"));
+    let groups = time_taps(app, RemoteKey::Down, 20);
+    // The guide waits for the focus to rest (`GROUP_REST`), longer than
+    // quick separate presses are apart: it still shows the first group, and
+    // the focused tab is not marked selected (the list shown) yet.
+    step(app.wait(Duration::from_millis(200)));
+    assert!(shows(app, "id:guide-ui >> text:/Generated 00-000/"));
+    assert!(!selected(app, "guide-groups >> role:tab[Generated 20]"));
+    // Every step moved the focus: resting, the guide shows the 20th group.
+    step(app.wait_for("id:guide-ui >> text:/Generated 20-000/"));
+    assert!(selected(app, "guide-groups >> role:tab[Generated 20]"));
+    // Quick steps, then Right and OK at once: the group the focus is on.
+    for _ in 0..3 {
+        step(app.remote_tap(RemoteKey::Down));
+    }
+    step(app.remote_tap(RemoteKey::Right));
+    step(app.remote_tap(RemoteKey::Ok));
+    plays(app, &lifetime, "http://example.test/g23/0", 1);
+    if std::env::var_os("IPTV_CHANNEL_LIST_TIMING").is_some() {
+        eprintln!(
+            "guide groups step (median of 20, {GROUPS} groups x 300 channels): {} us",
+            median(groups)
+        );
+    }
+}
+
+/// #556: a key the player takes first (a zap here) right after a step
+/// through the guide's groups acts on the group the focus is on, not on
+/// the list the guide still shows.
+#[test]
+fn a_zap_during_a_group_step_stays_in_the_focused_group() {
+    let Some(home) = tv_isolated!() else { return };
+    let playlist = large_playlist(3, 10);
+    let (mut fixture, lifetime, _) = tv_with(
+        home,
+        |_| {},
+        |path, source| {
+            let m3u = iptv_providers::m3u::parse_m3u(&playlist);
+            crate::isolated::open_database(path)
+                .unwrap()
+                .replace_catalog(source, &m3u.groups, &m3u.channels.items, &[], &[])
+                .unwrap();
+        },
+    );
+    let app = &mut fixture.app;
+    hold(app, RemoteKey::Left, 600, true);
+    step(app.wait_for("id:guide-groups >> text:Favorites"));
+    for _ in 0..10 {
+        if selected(app, "guide-groups >> role:tab[Generated 00]") {
+            break;
+        }
+        step(app.remote_tap(RemoteKey::Down));
+        step(app.wait(Duration::from_millis(500)));
+    }
+    assert!(selected(app, "guide-groups >> role:tab[Generated 00]"));
+    // Down, then at once a zap: Generated 01's list, not Generated 00's.
+    step(app.remote_tap(RemoteKey::Down));
+    step(app.remote_tap(RemoteKey::ChannelDown));
+    step(app.wait_until("a zap", Duration::from_secs(10), |_| {
+        source(&lifetime).is_some()
+    }));
+    let zapped = source(&lifetime).unwrap();
+    assert!(zapped.starts_with("http://example.test/g1/"), "{zapped}");
 }

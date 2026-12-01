@@ -402,6 +402,7 @@ pub(crate) fn bind(ui: Ui) -> InputScope {
     // New window: Ctrl+N (macOS: Cmd+N, the File menu's, `desktop.rs`).
     if crate::host::PLAYER_POPUPS && !crate::host::MACOS {
         on_key("ctrl+n", move |_| {
+            crate::guide::lists::settle(ui);
             crate::playback::player_windows::open_window(ui.playback, ui.guide)
         });
     }
@@ -410,6 +411,7 @@ pub(crate) fn bind(ui: Ui) -> InputScope {
     let view_keys = move || !crate::playback::pip::in_window(ui.playback);
     on_key("o", move |_| {
         if untracked(view_keys) {
+            crate::guide::lists::settle(ui);
             ui.chrome
                 .mode
                 .apply(crate::kit::mode::Action::ToggleOverlay)
@@ -417,6 +419,7 @@ pub(crate) fn bind(ui: Ui) -> InputScope {
     });
     on_key("f", move |_| {
         if untracked(view_keys) {
+            crate::guide::lists::settle(ui);
             ui.chrome
                 .mode
                 .apply(crate::kit::mode::Action::ToggleFullscreen)
@@ -750,6 +753,12 @@ fn apply(ui: Ui, key: RemoteKey, press: Press, action: Action, repeat: bool) {
     // turn a guide preview into fullscreen. Remapped keys can repeat too.
     if repeat && one_shot_action(action, ui.chrome.mode.get_untracked(), context(&ui)) {
         return;
+    }
+    // Up and Down may still be moving over the guide's groups
+    // (`lists::navigate`); any other key (a zap, a digit, Record, OK) acts
+    // on the group the focus is on.
+    if !matches!(action, Action::MoveUp | Action::MoveDown | Action::Ignore) {
+        crate::guide::lists::settle(ui);
     }
     if player_actions::transport(ui, key, press, action) {
         return;

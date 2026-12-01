@@ -165,9 +165,13 @@ pub fn group_column(ui: Ui, groups: ElementRef) -> impl IntoElement {
         move || lists::visible_entries(ui.app).len(),
         move |at| {
             let entry = move || lists::visible_entries(ui.app).entry(at.index());
-            let current = move || entry() == Some(ui.guide.focus.with(|f| f.group));
+            // The list shown; while a groups column step waits for the
+            // focus to rest (`lists::navigate`), the focus is on another.
+            let current = move || entry() == Some(ui.guide.list.with(|l| l.entry()));
             let focused = move || {
-                current() && ui.guide.focus.with(|f| f.pane) == Pane::Groups && ui.keys_shown()
+                entry() == Some(ui.guide.focus.with(|f| f.group))
+                    && ui.guide.focus.with(|f| f.pane) == Pane::Groups
+                    && ui.keys_shown()
             };
             let mark = move || Mark::of(focused(), current());
             let name = move || {

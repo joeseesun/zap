@@ -18,6 +18,12 @@ is below 1.0, a minor release may change behavior.
   added on a device that cannot open the file again is shown as a saved copy:
   its refresh reads that copy, and **Locate file…** (or **Replace file…**)
   picks the file again, keeping its favorites and settings.
+- Moving up and down the groups column in the TV Guide keeps up with the
+  keys: the guide shows a group's channels once you stop on it, as the
+  player's channel list does. In both, the list now waits for quick
+  separate presses to stop, not only for a held key, so tapping through
+  several groups no longer shows each one on the way. OK, Right and the
+  other keys act on the group the focus is on.
 
 ## [0.1.15] - 2026-12-01
 

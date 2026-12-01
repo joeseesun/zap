@@ -459,6 +459,7 @@ pub(crate) fn closed_columns(guide: crate::GuideUi) -> bool {
     if !crate::IOS || guide.focus.with_untracked(|f| f.pane) == Pane::Guide {
         return false;
     }
+    crate::guide::lists::forgo_preview(guide);
     guide.focus.update(|f| f.close_columns());
     true
 }

@@ -137,6 +137,7 @@ pub(super) fn cell(
             {
                 return;
             }
+            crate::guide::lists::forgo_preview(ui.guide);
             let view = crate::guide::lists::view(ui.guide);
             ui.guide.focus.update(|f| {
                 let now = f.now;

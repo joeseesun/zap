@@ -149,6 +149,9 @@ pub(crate) struct GuideUi {
     /// channel the viewer or the app chose: a catalog swap goes to the top
     /// of the list rather than follow it (`lists::restore`).
     pub default_row: Stored<bool>,
+    /// Counts the groups column's deferred previews: only the latest
+    /// step's wait shows its list (`lists::navigate`).
+    pub preview_wait: Stored<u64>,
     /// The list the guide shows: catalog channels (`lists.rs`).
     pub list: Signal<Rc<ChannelList>>,
     /// The guide rows on screen, as the list reports them.
@@ -357,6 +360,7 @@ impl Ui {
                 autoplay_held: signal(None),
                 pan_anchor: signal(None),
                 default_row: stored(false),
+                preview_wait: stored(0),
                 list: signal(Rc::new(ChannelList::build(
                     iptv_presentation::lists::ALL,
                     &*schedule(),
