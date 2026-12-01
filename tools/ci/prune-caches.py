@@ -13,7 +13,7 @@ REPOSITORY = 'teng-lin/patina-iptv'
 MASTER = 'refs/heads/master'
 VALIDATION_PATH = '.github/workflows/validation.yml'
 RETIRED = ('v0-rust-ios-compile-v1-', 'v0-rust-stress-v2-', 'v0-rust-fuzz-v2-', 'v0-rust-android-check-v2-',
-           'v0-rust-desktop-package-v2-linux-')
+           'v0-rust-desktop-package-v2-linux-', 'setup-java-Linux-x64-gradle-')
 RUST_HOST = r'(Linux-x64|Darwin-arm64|Windows_NT-x64)(?:-|$)'
 RUST_FAMILY = re.compile(r'^v0-rust-(host-v2|coverage-v2)-.*-' + RUST_HOST)
 RUST_COMPILER_FAMILY = re.compile(
@@ -21,6 +21,7 @@ RUST_COMPILER_FAMILY = re.compile(
     r'desktop-package-macos-v3)-([a-f0-9]{16}|[a-f0-9]{64})-.*-' + RUST_HOST
 )
 APT_FAMILY = re.compile(r'^apt-v4-(ubuntu[0-9.]+-[a-z0-9]+)-[a-f0-9]{16}-(.+)$')
+GRADLE_FAMILY = re.compile(r'^gradle-(v1|wrapper-v1)-(Linux-X64)-[a-f0-9]{64}$')
 
 
 def timestamp(value):
@@ -32,6 +33,8 @@ def family(key):
         return ('rust', *match.groups())
     if match := APT_FAMILY.match(key):
         return ('apt', *match.groups())
+    if match := GRADLE_FAMILY.match(key):
+        return ('gradle', *match.groups())
     return None
 
 

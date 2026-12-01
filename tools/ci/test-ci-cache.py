@@ -708,6 +708,30 @@ class CachePruning(unittest.TestCase):
         end = prune.timestamp("2026-01-01T03:00:00Z")
         self.assertEqual([row["id"] for row in prune.superseded(entries, start, end)], [1])
 
+    def test_gradle_caches_keep_only_masters_newest_and_retire_setup_java_copies(self):
+        prune = self.prune
+
+        def entry(number, key, created, accessed, ref=prune.MASTER):
+            return {"id": number, "key": key, "ref": ref,
+                    "created_at": f"2026-01-01T{created}:00Z", "last_accessed_at": f"2026-01-01T{accessed}:00Z"}
+
+        entries = [
+            entry(1, "gradle-v1-Linux-X64-" + "a" * 64, "01:00", "01:10"),
+            entry(2, "gradle-v1-Linux-X64-" + "b" * 64, "02:10", "02:10"),
+            entry(3, "gradle-v1-Linux-X64-" + "c" * 64, "01:00", "01:00", "refs/pull/7/merge"),
+            entry(4, "setup-java-Linux-x64-gradle-" + "d" * 64, "01:00", "01:00"),
+            entry(5, "setup-java-Linux-x64-gradle-" + "e" * 64, "01:00", "02:20"),
+            entry(6, "setup-java-jdk-v1-Linux-x64-" + "f" * 40, "01:00", "01:00"),
+            # The wrapper is its own family: a newer dependency cache keeps it.
+            entry(7, "gradle-wrapper-v1-Linux-X64-" + "a" * 64, "01:00", "01:00"),
+        ]
+        start = prune.timestamp("2026-01-01T02:00:00Z")
+        end = prune.timestamp("2026-01-01T03:00:00Z")
+        self.assertEqual({row["id"] for row in prune.superseded(entries, start, end)}, {1, 4})
+        entries.append(entry(8, "gradle-wrapper-v1-Linux-X64-" + "b" * 64, "02:10", "02:10"))
+        self.assertEqual({row["id"] for row in prune.superseded(entries, start, end)}, {1, 4, 7})
+        self.assertIsNone(prune.family("gradle-v1-Linux-X64-not-a-hash"))
+
     def test_keep_the_replacement_recently_used_caches_tools_and_other_refs(self):
         prune = self.prune
 

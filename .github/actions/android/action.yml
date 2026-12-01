@@ -22,11 +22,11 @@ runs:
         # NSH runtime keys include the exact JDK that builds the Java classes.
         # Use the same Temurin build across hosted runner images.
         java-version: '21.0.13+9'
-        cache: ${{ github.workflow != 'Release' && inputs.cache || '' }}
-        cache-dependency-path: |
-          hosts/android/**/*.gradle.kts
-          hosts/android/gradle.properties
-          hosts/android/gradle/wrapper/gradle-wrapper.properties
+        # Only the JDK: Gradle's caches follow. Like them, only master saves it.
+        cache-jdk: ${{ inputs.cache != '' && github.workflow != 'Release' }}
+        cache-read-only: ${{ github.ref != 'refs/heads/master' }}
+    - uses: ./.github/actions/gradle-cache
+      if: inputs.cache != '' && github.workflow != 'Release'
     - uses: android-actions/setup-android@be39fa834029ff78f1a44aa3bb0819b8fc2bd8fd # v4
     - name: Install Android build tools
       shell: bash
