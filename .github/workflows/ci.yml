@@ -120,9 +120,10 @@ jobs:
         id: host-tier
         shell: bash
         run: |
+          # Each application scenario's wall time, on every host that runs them.
+          mkdir -p "$RUNNER_TEMP/patina-app-timings"
+          export IPTV_RS_TEST_TIMINGS="$RUNNER_TEMP/patina-app-timings"
           if [ "$RUNNER_OS" = Linux ]; then
-            mkdir -p "$RUNNER_TEMP/patina-app-timings"
-            export IPTV_RS_TEST_TIMINGS="$RUNNER_TEMP/patina-app-timings"
             bash tools/check.sh "${{ inputs.tier == 'pr' && 'pr' || 'full' }}" "$CHECK_PART"
           else
             app_tests=()
@@ -189,10 +190,10 @@ jobs:
           if-no-files-found: warn
           retention-days: 7
       - name: App scenario timings
-        if: always() && matrix.part == 'app'
+        if: always() && matrix.part != 'core' && matrix.macos-part != 'core'
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
-          name: app-scenario-timings-linux
+          name: app-scenario-timings-${{ runner.os == 'macOS' && 'macos' || 'linux' }}
           path: ${{ runner.temp }}/patina-app-timings/*.txt
           if-no-files-found: ignore
           retention-days: 7

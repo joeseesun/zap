@@ -139,6 +139,8 @@ jobs:
           export PKG_CONFIG_PATH="$IPTV_RS_MPV_LIB_DIR/pkgconfig${PKG_CONFIG_PATH:+:$PKG_CONFIG_PATH}"
           app_tests=()
           if [[ "$MACOS_APP_TESTS" == true ]]; then app_tests=(--app-tests); fi
+          mkdir -p "$RUNNER_TEMP/patina-app-timings"
+          export IPTV_RS_TEST_TIMINGS="$RUNNER_TEMP/patina-app-timings"
           python3 tools/ci/check-plan.py run --host macos --tier "$HOST_TIER" --skip-app-build "${app_tests[@]}"
           echo 'verified=true' >> "$GITHUB_OUTPUT"
           if [[ "$MACOS_APP_TESTS" == true ]]; then echo 'app-verified=true' >> "$GITHUB_OUTPUT"; fi
@@ -151,6 +153,15 @@ jobs:
         run: |
           bash tools/ci/check-ios.sh
           echo 'verified=true' >> "$GITHUB_OUTPUT"
+      # The host workflow's macOS job is skipped when this runner validates the host tier.
+      - name: App scenario timings
+        if: always() && matrix.platform == 'macos' && inputs.macos-host-tier != ''
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: app-scenario-timings-macos
+          path: ${{ runner.temp }}/patina-app-timings/*.txt
+          if-no-files-found: ignore
+          retention-days: 7
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         if: always()
         with:
