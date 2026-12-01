@@ -892,14 +892,35 @@ pub(crate) fn notice_key(ui: Ui, action: Action) {
     }
 }
 
+/// The notice floats, without a scrim, over whatever screen is up: an edge
+/// in the light accent around an accent-tinted card ([`Theme::notice`]),
+/// so it reads as its own layer on the guide's ink cells and on video
+/// alike. It sits at the top right, over the guide's program details
+/// rather than its rows: the grid the remote moves through stays in view,
+/// and the bottom stays free for toasts.
+///
+/// [`Theme::notice`]: crate::theme::Theme::notice
 fn notice(ui: Ui) -> View {
+    use crate::theme::{NOTICE_EDGE, RADIUS_LARGE};
     let size = Scale::new();
-    ui_kit::card(ui, size, 600.0)
+    let colors = move || ui.app.theme.with(|t| t.notice());
+    view()
         .test_id("app-update-notice")
         .role(AccessibilityRole::Alert)
         .absolute()
         .right(move || size.px(24.0))
-        .bottom(move || size.px(24.0))
+        .top(move || size.px(24.0))
+        .max_w(percentage(0.95))
+        .p(move || size.px(NOTICE_EDGE))
+        .rounded(move || size.px(RADIUS_LARGE + NOTICE_EDGE))
+        .bg(move || rgb(colors().edge))
+        .child(notice_card(ui, size).bg(move || rgb(colors().surface)))
+}
+
+fn notice_card(ui: Ui, size: Scale) -> View {
+    ui_kit::card(ui, size, 600.0)
+        .test_id("app-update-notice-surface")
+        .max_w(percentage(1.0))
         .child(ui_kit::question(size, move || {
             if pending_ready(ui.screens) {
                 tr("Update ready to install. Install now?")

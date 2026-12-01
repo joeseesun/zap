@@ -495,6 +495,79 @@ fn newer_release_without_matching_package_is_not_reported_as_up_to_date() {
     assert!(!app.screen().matches("text:Patina is up to date.").unwrap());
 }
 
+/// The launch notice floats over the guide without a scrim, so it must
+/// stand apart from it: drawn in the saved palette, its edge 3:1 or more
+/// from every guide surface under it (`theme.rs` checks every palette the
+/// same way), its surface not the guide's panel, and none of it on the
+/// guide's grid. The palette is the one whose edge is closest to the guide.
+#[test]
+fn the_launch_notice_stands_apart_from_the_guide_beneath_it() {
+    use iptv_app::theme::{ACCENTS, BACKGROUNDS, Theme, contrast};
+    use nsh_core::platform::Idiom;
+    use nsh_core::prelude::{Size, px};
+    let Some(home) = isolated!() else { return };
+    let api = Api::start();
+    api.serve(200, release("9.8.7", true));
+    let mut settings = Settings::new();
+    settings
+        .set("appearance.accent", Value::color("red"))
+        .unwrap();
+    settings
+        .set("appearance.background", Value::color("gray"))
+        .unwrap();
+    let theme = Theme {
+        accent: *ACCENTS.iter().find(|a| a.name == "Red").unwrap(),
+        background: *BACKGROUNDS.iter().find(|b| b.name == "Gray").unwrap(),
+    };
+    let mut fixture = personalization::launch(home, settings, false, |_| {}, |_| {});
+    let app = &mut fixture.app;
+    step(app.wait_for("id:app-update-notice"));
+    step(app.wait_for("id:guide-timeline"));
+    let guide = theme.guide();
+    let expected = theme.notice();
+    // A desktop at full screen, then a TV's 960 x 540 dp at its scale.
+    let sizes = [(1920.0, 1080.0, Idiom::Desktop), (960.0, 540.0, Idiom::Tv)];
+    for (width, height, idiom) in sizes {
+        step(app.set_environment("the screen", move |env| env.idiom = idiom));
+        step(app.set_viewport(Size::new(px(width), px(height))));
+        app.idle(Duration::from_millis(100)).unwrap();
+        let screen = app.screen();
+        let background = |selector: &str| {
+            screen
+                .view_style(selector)
+                .unwrap()
+                .and_then(|style| style.background_color)
+                .map(|rgba| rgba >> 8)
+        };
+        let (edge, surface) = (
+            background("id:app-update-notice").expect("an opaque edge"),
+            background("id:app-update-notice-surface").expect("an opaque surface"),
+        );
+        assert_eq!((edge, surface), (expected.edge, expected.surface));
+        for under in [guide.window, guide.cell, guide.row_cell, guide.separator] {
+            assert!(
+                contrast(edge, under) >= 3.0,
+                "edge {edge:06X} on guide surface {under:06X}"
+            );
+        }
+        assert_ne!(surface, theme.background.panel, "not the guide cells' tone");
+        let nodes = screen.layout_nodes();
+        let bounds = |id: &str| {
+            nodes
+                .iter()
+                .find(|n| n.test_id.as_deref() == Some(id))
+                .unwrap()
+                .bounds
+        };
+        // The grid's viewport: its rows scroll sideways inside it.
+        let (notice, grid) = (bounds("app-update-notice"), bounds("guide-timeline"));
+        assert!(
+            !notice.intersects(&grid),
+            "{idiom:?}: the notice {notice:?} covers the guide's rows {grid:?}"
+        );
+    }
+}
+
 #[test]
 fn default_launch_notice_yes_triggers_update_and_about_hides_frequency_picker() {
     let Some(home) = isolated!() else { return };

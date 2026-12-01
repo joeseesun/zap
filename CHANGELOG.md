@@ -9,6 +9,12 @@ is below 1.0, a minor release may change behavior.
 
 ### Fixed
 
+- The "A new version of Patina is available" question is easy to see. It
+  used to sit at the bottom right in the TV Guide's own colors, over the
+  guide's rows, and could pass for part of the guide. It now appears at the
+  top right, on a card tinted with your accent color and outlined in it,
+  clear of the guide's rows and in every color theme. Its buttons and keys
+  work as before.
 - Refreshing a playlist added from a file on Linux, macOS or Windows now reads
   that file again, so channels you added to it appear. Before, Patina re-read
   the copy it made when you added the file and reported an update with the old
