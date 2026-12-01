@@ -123,12 +123,6 @@ fn over_video(playback: crate::PlaybackUi) -> bool {
     is_open(playback) && preview_rect(playback, w.width.0, w.height.0).is_none()
 }
 
-/// How long the groups column's focus rests before the list of the group
-/// it is on is shown (#495). Rebuilding the list, and the channels column
-/// with it, on every step made a held or quickly pressed Up/Down lag
-/// behind the keys; the focus itself still moves on every step.
-const PREVIEW_REST: std::time::Duration = std::time::Duration::from_millis(120);
-
 /// An input that only shows what the groups column's focus is owed.
 fn rest(_: &mut ChannelList, _: &Rows, _: VisibleEntries) -> Outcome {
     Outcome::Stay
@@ -137,9 +131,10 @@ fn rest(_: &mut ChannelList, _: &Rows, _: VisibleEntries) -> Outcome {
 /// Runs an input on the list's state with the guide's list and the groups
 /// column's length, then does what it asks. A step (`defer`) that moves
 /// the groups column's focus shows the new entry's list only once the
-/// focus rests on it ([`PREVIEW_REST`]); any other input first shows the
-/// list still owed to the focus ([`ChannelList::pending_preview`]), so OK
-/// and Right enter the group the focus is on.
+/// focus rests on it ([`GROUP_REST`](crate::guide::lists::GROUP_REST));
+/// any other input first shows the list still owed to the focus
+/// ([`ChannelList::pending_preview`]), so OK and Right enter the group the
+/// focus is on.
 fn update(ui: Ui, defer: bool, f: impl FnOnce(&mut ChannelList, &Rows, VisibleEntries) -> Outcome) {
     let show = |entry: usize| {
         crate::guide::lists::preview(ui, entry);
@@ -182,7 +177,7 @@ fn update(ui: Ui, defer: bool, f: impl FnOnce(&mut ChannelList, &Rows, VisibleEn
                 *g = g.wrapping_add(1);
                 *g
             });
-            drop(set_timeout(PREVIEW_REST, move || {
+            drop(set_timeout(crate::guide::lists::GROUP_REST, move || {
                 // A later step restarted the wait; a closed window owes nothing.
                 if ui.playback.channels_preview.try_with(|g| *g == generation) == Some(true) {
                     update(ui, false, rest);
@@ -190,6 +185,24 @@ fn update(ui: Ui, defer: bool, f: impl FnOnce(&mut ChannelList, &Rows, VisibleEn
             }));
         }
         Outcome::Preview(entry) => show(entry),
+    }
+}
+
+/// A tap on a row acts on the rows on screen: a groups column step's owed
+/// list is dropped, and the groups column's entry is the list shown again.
+fn forgo_preview(playback: crate::PlaybackUi, guide: crate::GuideUi) {
+    let shown = guide.list.get_untracked();
+    let owed = playback.channels.with_untracked(|c| {
+        c.as_ref()
+            .is_some_and(|c| c.pending_preview(&shown).is_some())
+    });
+    if owed {
+        playback.channels_preview.with(|g| *g = g.wrapping_add(1));
+        playback.channels.update(|c| {
+            if let Some(c) = c.as_mut() {
+                c.entry = shown.entry();
+            }
+        });
     }
 }
 
@@ -228,6 +241,8 @@ pub fn key(ui: Ui, action: Action) {
         Action::ChannelUp | Action::ChannelDown | Action::PlayPause
             if crate::playback::multiview::picking(ui.playback) => {}
         Action::ChannelUp | Action::ChannelDown => {
+            // From the list of the group the focus is on.
+            update(ui, false, rest);
             crate::playback::player_keys::zap(ui, if action == Action::ChannelUp { -1 } else { 1 });
             if let Some(ch) = ui.playback.playing.get_untracked() {
                 update(ui, false, |c, l, _| {
@@ -454,6 +469,8 @@ fn entry_row(
         .on_press(move || {
             ui.touched();
             if let Some(entry) = visible() {
+                // A tap acts on what is on screen, not on a step still owed.
+                forgo_preview(ui.playback, ui.guide);
                 update(ui, false, |c, l, _| c.tap_entry(entry, l));
             }
         })
@@ -606,15 +623,18 @@ fn channel_row(
         })
         .on_press(move || {
             ui.touched();
+            forgo_preview(ui.playback, ui.guide);
             let playing = playing(ui.playback);
             update(ui, false, |c, l, _| c.tap_row(at.index(), playing, l));
         })
         .on_long_press(move || {
             ui.touched();
+            forgo_preview(ui.playback, ui.guide);
             open_channel_menu(ui, at.index());
         })
         .on_context_menu(move |_: &nsh_core::ContextMenuEvent| {
             ui.touched();
+            forgo_preview(ui.playback, ui.guide);
             open_channel_menu(ui, at.index());
         })
         .flex_row()

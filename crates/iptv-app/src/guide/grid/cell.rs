@@ -163,6 +163,7 @@ pub(super) fn cell(
         if p.end <= floor_of(&view, row, now.get_untracked()) {
             return false;
         }
+        crate::guide::lists::forgo_preview(ui.guide);
         ui.guide.focus.update(|f| f.tap(row, p.start, &view));
         true
     };
@@ -203,6 +204,9 @@ pub(super) fn cell(
         .on_press(move || {
             let Some(p) = program() else { return };
             ui.touched();
+            if crate::IOS {
+                crate::guide::lists::settle(ui);
+            }
             if super::closed_columns(ui.guide) {
                 return;
             }

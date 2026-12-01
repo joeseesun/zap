@@ -189,6 +189,33 @@ fn moving_over_the_groups_filters_the_guide_live() {
 }
 
 #[test]
+fn steps_whose_previews_wait_owe_only_the_group_the_focus_rests_on() {
+    let mut s = Screen::new();
+    s.focus.open_groups();
+    let shown = s.view.list().entry();
+    assert_eq!(s.focus.pending_preview(shown), None);
+    let cols = Columns {
+        entries: crate::lists::VisibleEntries::all(entry_count(&*s.catalog)),
+        rail: &s.rail.clone(),
+        back_to_now: true,
+    };
+    // Three steps whose previews the shell defers: only the last is owed.
+    for _ in 0..3 {
+        assert_eq!(
+            s.focus.navigate(Move::Down, &cols, &s.view),
+            Outcome::Preview
+        );
+    }
+    assert_eq!(s.focus.pending_preview(shown), Some(s.focus.group));
+    assert_ne!(s.focus.group, shown);
+    s.rebuild(false);
+    assert_eq!(s.focus.pending_preview(s.view.list().entry()), None);
+    // Out of the groups column nothing is owed: the shell showed it first.
+    s.focus.pane = Pane::Guide;
+    assert_eq!(s.focus.pending_preview(shown), None);
+}
+
+#[test]
 fn ok_chooses_the_group_and_focuses_its_first_channel() {
     let mut s = Screen::new();
     s.focus.open_groups();

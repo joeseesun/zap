@@ -26,6 +26,14 @@ use nsh_core::prelude::*;
 
 use crate::Ui;
 
+/// How long a groups column's focus rests on a group before its list is
+/// shown, in the guide and in the player's channel list (#495, #556).
+/// Rebuilding the list on every Up/Down made held or quick presses lag
+/// behind the keys; the focus itself still moves on every step. Long
+/// enough to span the gap between quick separate presses, not only a held
+/// key's repeats.
+pub(crate) const GROUP_REST: Duration = Duration::from_millis(300);
+
 /// How long the hint card stays after a group was chosen.
 const HINT: Duration = Duration::from_secs(6);
 
@@ -77,17 +85,21 @@ pub fn rail(ui: Ui) -> Vec<RailItem> {
 /// window's.
 const PLAYER_WINDOW_RAIL: [RailItem; 2] = [RailItem::Search, RailItem::Tv];
 
-fn rail_untracked(ui: Ui) -> Vec<RailItem> {
-    if ui.playback.player_surface != 0 {
+fn rail_untracked(
+    app: crate::SharedUi,
+    playback: crate::PlaybackUi,
+    screens: crate::ScreensUi,
+) -> Vec<RailItem> {
+    if playback.player_surface != 0 {
         return PLAYER_WINDOW_RAIL.to_vec();
     }
     rail_of(
         VodAvailability {
-            shown: ui.app.has_vod.get_untracked(),
-            any: ui.app.any_vod.get_untracked(),
+            shown: app.has_vod.get_untracked(),
+            any: app.any_vod.get_untracked(),
             live_only: live_only(),
         },
-        crate::wiring::capabilities::recordings_library_untracked(ui.screens),
+        crate::wiring::capabilities::recordings_library_untracked(screens),
     )
 }
 
@@ -152,7 +164,15 @@ pub fn rebuild(ui: Ui, keep: bool) {
 }
 
 fn rebuild_in(ui: Ui, keep: bool, explicit_entry: Option<usize>) {
-    let key = if keep {
+    // A groups column step still owed (`navigate`): its list shows from the
+    // top at now, as a step shown at once does, not at the place the list
+    // on screen kept meanwhile.
+    let owed = ui.guide.list.with_untracked(|l| {
+        ui.guide
+            .focus
+            .with_untracked(|f| f.pending_preview(l.entry()).is_some())
+    });
+    let key = if keep && !owed {
         let v = view(ui.guide);
         ui.guide.focus.with(|f| v.channel_key(f.channel))
     } else {
@@ -179,6 +199,9 @@ fn rebuild_in(ui: Ui, keep: bool, explicit_entry: Option<usize>) {
         ui.guide.list.set(list);
         ui.guide.focus.update(|f| {
             f.group = entry;
+            if owed {
+                f.go_to_top();
+            }
             f.restore(row, &view);
         });
         restore_player_list(ui.playback, player, &view, entries);
@@ -187,10 +210,18 @@ fn rebuild_in(ui: Ui, keep: bool, explicit_entry: Option<usize>) {
 
 /// The favorites changed: the Favorites list follows if it is shown.
 pub fn favorites_changed(ui: Ui) {
-    let entry = Entry::at(ui.guide.focus.with_untracked(|f| f.group));
-    if matches!(entry, Entry::Favorites | Entry::Recent)
-        || matches!(entry, Entry::Group(group) if crate::wiring::runtime_owner::schedule().group_preferences(group).favorites_only)
-    {
+    let follows = |entry: usize| match Entry::at(entry) {
+        Entry::Favorites | Entry::Recent => true,
+        Entry::Group(group) => {
+            crate::wiring::runtime_owner::schedule()
+                .group_preferences(group)
+                .favorites_only
+        }
+        _ => false,
+    };
+    // The list shown, and the one a groups column step still owes.
+    let shown = ui.guide.list.with_untracked(|l| l.entry());
+    if follows(shown) || follows(ui.guide.focus.with_untracked(|f| f.group)) {
         rebuild(ui, true);
     }
 }
@@ -218,9 +249,12 @@ pub(crate) fn keep_in(ui: Ui, catalog: Rc<dyn Schedule>) -> Kept {
 
 fn keep_list(focus: Focus, list: Rc<ChannelList>, catalog: Rc<dyn Schedule>) -> Kept {
     let view = ListView::new(catalog, list);
+    // An owed step's place belongs to the list on screen, not to the group
+    // it owes: that group is restored from its top.
+    let owed = focus.pending_preview(view.list().entry()).is_some();
     Kept {
         list: ListId::of(focus.group, &**view.catalog()),
-        key: view.channel_key(focus.channel),
+        key: (!owed).then(|| view.channel_key(focus.channel)).flatten(),
         focus,
         player: None,
     }
@@ -266,7 +300,7 @@ pub(crate) fn restore(ui: Ui, mut kept: Kept, catalog: Rc<dyn Schedule>) {
         now,
         entries,
     );
-    focus.retain_rail(&rail_untracked(ui));
+    focus.retain_rail(&rail_untracked(ui.app, ui.playback, ui.screens));
     let view = ListView::new(catalog, list.clone());
     // Before the signals: an effect they run may choose a channel.
     ui.guide
@@ -352,6 +386,7 @@ fn restore_player_list(
 /// The row of catalog `channel`, selecting the channel's own group first
 /// when the list on screen does not have it.
 fn listed(ui: Ui, channel: usize) -> usize {
+    settle(ui);
     if let Some(row) = ui.guide.list.with_untracked(|l| l.row_of(channel)) {
         return row;
     }
@@ -406,6 +441,8 @@ fn into_resume_list(ui: Ui, channel: usize) -> bool {
     ) else {
         return false;
     };
+    // The app chooses the list: a groups column step still owed is dropped.
+    forgo_preview(ui.guide);
     if ui.guide.focus.with_untracked(|f| f.group) != entry {
         ui.guide.focus.update(|f| f.group = entry);
         rebuild(ui, false);
@@ -430,20 +467,34 @@ pub fn tap(ui: Ui, channel: usize, minute: i32) {
     ui.guide.focus.update(|f| f.tap(row, minute, &view));
 }
 
-/// Runs a focus step with the columns and the list on screen.
+/// Runs a focus step with the columns and the list on screen, after
+/// showing the list the groups column's focus is owed ([`settle`]).
 fn step(ui: Ui, f: impl FnOnce(&mut Focus, &Columns, &ListView) -> Outcome) -> Outcome {
-    let rail = rail_untracked(ui);
-    let view = view(ui.guide);
+    settle(ui);
+    step_on(
+        ui.app,
+        ui.guide,
+        &rail_untracked(ui.app, ui.playback, ui.screens),
+        f,
+    )
+}
+
+/// [`step`] on the list on screen as it is, owed or not.
+fn step_on(
+    app: crate::SharedUi,
+    guide: crate::GuideUi,
+    rail: &[RailItem],
+    f: impl FnOnce(&mut Focus, &Columns, &ListView) -> Outcome,
+) -> Outcome {
+    let view = view(guide);
     let cols = Columns {
-        entries: entries_in(ui.app, &**view.catalog()),
-        rail: &rail,
+        entries: entries_in(app, &**view.catalog()),
+        rail,
         // Always: `guide.back_returns_to_now` is retired (#281).
         back_to_now: true,
     };
     let mut outcome = Outcome::None;
-    ui.guide
-        .focus
-        .update(|focus| outcome = f(focus, &cols, &view));
+    guide.focus.update(|focus| outcome = f(focus, &cols, &view));
     outcome
 }
 
@@ -513,8 +564,72 @@ pub fn navigate(ui: Ui, m: Move) {
             return;
         }
     }
+    // Up and Down over the groups move the focus at once; the list of the
+    // group it rests on shows after GROUP_REST (#556).
+    let over_groups = matches!(m, Move::Up | Move::Down)
+        && ui.guide.focus.with_untracked(|f| f.pane) == Pane::Groups;
+    if over_groups {
+        let rail = rail_untracked(ui.app, ui.playback, ui.screens);
+        let place = ui
+            .guide
+            .focus
+            .with_untracked(|f| (f.channel, f.cursor, f.window));
+        let o = step_on(ui.app, ui.guide, &rail, |f, cols, view| {
+            f.navigate(m, cols, view)
+        });
+        if o != Outcome::Preview {
+            follow(ui, o);
+            return;
+        }
+        // The list on screen keeps its place until the owed one shows
+        // (`rebuild_in` puts that one at its top).
+        ui.guide
+            .focus
+            .update(|f| (f.channel, f.cursor, f.window) = place);
+        // A later step restarts the wait; a closed window owes nothing.
+        let generation = ui.guide.preview_wait.with(|g| {
+            *g = g.wrapping_add(1);
+            *g
+        });
+        drop(set_timeout(GROUP_REST, move || {
+            if ui.guide.preview_wait.try_with(|g| *g == generation) == Some(true) {
+                settle(ui);
+            }
+        }));
+        return;
+    }
     let o = step(ui, |f, cols, view| f.navigate(m, cols, view));
     follow(ui, o);
+}
+
+/// A tap or click in the guide acts on the list on screen: a groups
+/// column step's owed preview is dropped, and the focus's group is the
+/// list shown again.
+pub(crate) fn forgo_preview(guide: crate::GuideUi) {
+    let shown = guide.list.with_untracked(|l| l.entry());
+    if guide
+        .focus
+        .with_untracked(|f| f.pending_preview(shown))
+        .is_some()
+    {
+        guide.preview_wait.with(|g| *g = g.wrapping_add(1));
+        guide.focus.update(|f| f.group = shown);
+    }
+}
+
+/// Shows the list the groups column's focus is owed (a step's deferred
+/// preview, [`Focus::pending_preview`]), so that any other input acts on
+/// the group the focus is on.
+pub(crate) fn settle(ui: Ui) {
+    let shown = ui.guide.list.with_untracked(|l| l.entry());
+    if ui
+        .guide
+        .focus
+        .with_untracked(|f| f.pending_preview(shown))
+        .is_some()
+    {
+        rebuild(ui, false);
+    }
 }
 
 /// OK on the guide screen.
@@ -551,6 +666,7 @@ pub fn open_rail(ui: Ui) {
 
 /// A tap on a groups column entry.
 pub fn tap_entry(ui: Ui, entry: usize) {
+    forgo_preview(ui.guide);
     let o = step(ui, |f, cols, _| f.tap_entry(entry, cols));
     follow(ui, o);
     // A parent previews its source before changing section visibility.
@@ -562,6 +678,7 @@ pub fn tap_entry(ui: Ui, entry: usize) {
 /// Activates a group from the desktop's pointer. Playlist section
 /// headings fold or unfold, as they do on Enter.
 pub fn activate_entry(ui: Ui, entry: usize) {
+    forgo_preview(ui.guide);
     let outcome = step(ui, |f, cols, _| f.tap_entry(entry, cols));
     follow(ui, outcome);
     ok(ui);
@@ -584,6 +701,7 @@ pub fn preview(ui: Ui, entry: usize) {
 
 /// A tap on a rail item.
 pub fn tap_rail(ui: Ui, index: usize) {
+    forgo_preview(ui.guide);
     let o = step(ui, |f, cols, view| f.tap_rail(index, cols, view));
     follow(ui, o);
 }
@@ -746,6 +864,31 @@ mod identity_tests {
         assert_eq!(keys(after.clone(), list.clone()), ["b"]);
         let view = ListView::new(after, list);
         assert_eq!(view.channel_key(focus.channel).as_deref(), Some("b"));
+    }
+
+    #[test]
+    fn a_catalog_swap_during_a_group_step_shows_the_owed_group_from_its_top() {
+        let before: Rc<dyn Schedule> =
+            Rc::new(catalog(&[("News", &["a", "b"]), ("Sport", &["c"])]));
+        // News shows with "b" focused; a step to All channels is owed.
+        let list = Rc::new(ChannelList::build(FIRST_GROUP, &*before, &[], &[]));
+        let mut focus = Focus::at(0);
+        focus.pane = iptv_presentation::guide::Pane::Groups;
+        focus.group = ALL;
+        focus.channel = 1;
+        let kept = keep_list(focus, list, before.clone());
+        let (focus, list) = restored_list(
+            kept,
+            before.clone(),
+            &[],
+            &[],
+            0,
+            VisibleEntries::all(entry_count(&*before)),
+        );
+        assert_eq!(focus.group, ALL);
+        // All channels from its top, not at News's "b" (which it also lists).
+        let view = ListView::new(before, list);
+        assert_eq!(view.channel_key(focus.channel).as_deref(), Some("a"));
     }
 
     #[test]
