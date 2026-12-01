@@ -366,6 +366,7 @@ pub(crate) fn bind(ui: Ui) -> InputScope {
             }
             if context(&ui) == Context::Groups && ui.guide.focus.with(|f| f.pane == Pane::Groups) {
                 ui.chrome.input.set(Input::Keys);
+                crate::guide::lists::settle(ui);
                 let entry = ui.guide.focus.with_untracked(|f| f.group);
                 crate::shell::menu_view::open_group_options(ui, entry);
             } else {

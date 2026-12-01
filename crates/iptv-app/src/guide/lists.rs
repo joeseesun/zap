@@ -164,15 +164,17 @@ pub fn rebuild(ui: Ui, keep: bool) {
 }
 
 fn rebuild_in(ui: Ui, keep: bool, explicit_entry: Option<usize>) {
-    let key = if keep {
+    // A groups column step still owed (`navigate`): its list shows from the
+    // top at now, as a step shown at once does, not at the place the list
+    // on screen kept meanwhile.
+    let owed = ui.guide.list.with_untracked(|l| {
+        ui.guide
+            .focus
+            .with_untracked(|f| f.pending_preview(l.entry()).is_some())
+    });
+    let key = if keep && !owed {
         let v = view(ui.guide);
-        // An owed preview's focus is the top of a list not shown yet.
-        ui.guide.focus.with(|f| {
-            f.pending_preview(v.list().entry())
-                .is_none()
-                .then(|| v.channel_key(f.channel))
-                .flatten()
-        })
+        ui.guide.focus.with(|f| v.channel_key(f.channel))
     } else {
         None
     };
@@ -197,6 +199,9 @@ fn rebuild_in(ui: Ui, keep: bool, explicit_entry: Option<usize>) {
         ui.guide.list.set(list);
         ui.guide.focus.update(|f| {
             f.group = entry;
+            if owed {
+                f.go_to_top();
+            }
             f.restore(row, &view);
         });
         restore_player_list(ui.playback, player, &view, entries);
@@ -435,6 +440,8 @@ fn into_resume_list(ui: Ui, channel: usize) -> bool {
     ) else {
         return false;
     };
+    // The app chooses the list: a groups column step still owed is dropped.
+    forgo_preview(ui.guide);
     if ui.guide.focus.with_untracked(|f| f.group) != entry {
         ui.guide.focus.update(|f| f.group = entry);
         rebuild(ui, false);
@@ -562,6 +569,10 @@ pub fn navigate(ui: Ui, m: Move) {
         && ui.guide.focus.with_untracked(|f| f.pane) == Pane::Groups;
     if over_groups {
         let rail = rail_untracked(ui.app, ui.playback, ui.screens);
+        let place = ui
+            .guide
+            .focus
+            .with_untracked(|f| (f.channel, f.cursor, f.window));
         let o = step_on(ui.app, ui.guide, &rail, |f, cols, view| {
             f.navigate(m, cols, view)
         });
@@ -569,6 +580,11 @@ pub fn navigate(ui: Ui, m: Move) {
             follow(ui, o);
             return;
         }
+        // The list on screen keeps its place until the owed one shows
+        // (`rebuild_in` puts that one at its top).
+        ui.guide
+            .focus
+            .update(|f| (f.channel, f.cursor, f.window) = place);
         // A later step restarts the wait; a closed window owes nothing.
         let generation = ui.guide.preview_wait.with(|g| {
             *g = g.wrapping_add(1);
@@ -649,6 +665,7 @@ pub fn open_rail(ui: Ui) {
 
 /// A tap on a groups column entry.
 pub fn tap_entry(ui: Ui, entry: usize) {
+    forgo_preview(ui.guide);
     let o = step(ui, |f, cols, _| f.tap_entry(entry, cols));
     follow(ui, o);
     // A parent previews its source before changing section visibility.
@@ -660,6 +677,7 @@ pub fn tap_entry(ui: Ui, entry: usize) {
 /// Activates a group from the desktop's pointer. Playlist section
 /// headings fold or unfold, as they do on Enter.
 pub fn activate_entry(ui: Ui, entry: usize) {
+    forgo_preview(ui.guide);
     let outcome = step(ui, |f, cols, _| f.tap_entry(entry, cols));
     follow(ui, outcome);
     ok(ui);
@@ -682,6 +700,7 @@ pub fn preview(ui: Ui, entry: usize) {
 
 /// A tap on a rail item.
 pub fn tap_rail(ui: Ui, index: usize) {
+    forgo_preview(ui.guide);
     let o = step(ui, |f, cols, view| f.tap_rail(index, cols, view));
     follow(ui, o);
 }
@@ -844,6 +863,31 @@ mod identity_tests {
         assert_eq!(keys(after.clone(), list.clone()), ["b"]);
         let view = ListView::new(after, list);
         assert_eq!(view.channel_key(focus.channel).as_deref(), Some("b"));
+    }
+
+    #[test]
+    fn a_catalog_swap_during_a_group_step_shows_the_owed_group_from_its_top() {
+        let before: Rc<dyn Schedule> =
+            Rc::new(catalog(&[("News", &["a", "b"]), ("Sport", &["c"])]));
+        // News shows with "b" focused; a step to All channels is owed.
+        let list = Rc::new(ChannelList::build(FIRST_GROUP, &*before, &[], &[]));
+        let mut focus = Focus::at(0);
+        focus.pane = iptv_presentation::guide::Pane::Groups;
+        focus.group = ALL;
+        focus.channel = 1;
+        let kept = keep_list(focus, list, before.clone());
+        let (focus, list) = restored_list(
+            kept,
+            before.clone(),
+            &[],
+            &[],
+            0,
+            VisibleEntries::all(entry_count(&*before)),
+        );
+        assert_eq!(focus.group, ALL);
+        // All channels from its top, not at News's "b" (which it also lists).
+        let view = ListView::new(before, list);
+        assert_eq!(view.channel_key(focus.channel).as_deref(), Some("a"));
     }
 
     #[test]

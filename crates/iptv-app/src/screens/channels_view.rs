@@ -241,6 +241,8 @@ pub fn key(ui: Ui, action: Action) {
         Action::ChannelUp | Action::ChannelDown | Action::PlayPause
             if crate::playback::multiview::picking(ui.playback) => {}
         Action::ChannelUp | Action::ChannelDown => {
+            // From the list of the group the focus is on.
+            update(ui, false, rest);
             crate::playback::player_keys::zap(ui, if action == Action::ChannelUp { -1 } else { 1 });
             if let Some(ch) = ui.playback.playing.get_untracked() {
                 update(ui, false, |c, l, _| {
@@ -467,6 +469,8 @@ fn entry_row(
         .on_press(move || {
             ui.touched();
             if let Some(entry) = visible() {
+                // A tap acts on what is on screen, not on a step still owed.
+                forgo_preview(ui.playback, ui.guide);
                 update(ui, false, |c, l, _| c.tap_entry(entry, l));
             }
         })

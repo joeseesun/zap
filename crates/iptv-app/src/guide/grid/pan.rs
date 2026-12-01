@@ -301,6 +301,8 @@ impl Pan {
         self.ui.touched();
         self.fling.with(|g| *g += 1);
         self.model.with(Timeline::cancel);
+        // A click acts on the list on screen, not on a step still owed.
+        crate::guide::lists::forgo_preview(self.ui.guide);
         self.ui.guide.focus.update(|f| f.jump_to_now());
     }
 }

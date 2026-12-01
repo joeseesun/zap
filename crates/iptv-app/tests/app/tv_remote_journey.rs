@@ -1927,7 +1927,7 @@ fn group_steps_keep_up_with_the_keys() {
     let groups = time_taps(app, RemoteKey::Down, 20);
     // The list waits for the focus to rest (`GROUP_REST`), longer than
     // quick separate presses are apart.
-    step(app.wait(Duration::from_millis(200)));
+    step(app.wait(Duration::from_millis(150)));
     assert!(shows(app, "id:channel-list >> text:/Generated 00-000/"));
     assert!(!selected(
         app,
@@ -1986,19 +1986,27 @@ fn guide_group_steps_keep_up_with_the_keys() {
     // The guide waits for the focus to rest (`GROUP_REST`), longer than
     // quick separate presses are apart: it still shows the first group, and
     // the focused tab is not marked selected (the list shown) yet.
-    step(app.wait(Duration::from_millis(200)));
+    step(app.wait(Duration::from_millis(150)));
     assert!(shows(app, "id:guide-ui >> text:/Generated 00-000/"));
     assert!(!selected(app, "guide-groups >> role:tab[Generated 20]"));
     // Every step moved the focus: resting, the guide shows the 20th group.
     step(app.wait_for("id:guide-ui >> text:/Generated 20-000/"));
     assert!(selected(app, "guide-groups >> role:tab[Generated 20]"));
+    // Each step restarts the wait: 350 ms after the first of two steps 250
+    // ms apart, the guide still shows the group it rested on.
+    step(app.remote_tap(RemoteKey::Down));
+    step(app.wait(Duration::from_millis(250)));
+    step(app.remote_tap(RemoteKey::Down));
+    step(app.wait(Duration::from_millis(100)));
+    assert!(shows(app, "id:guide-ui >> text:/Generated 20-000/"));
+    step(app.wait_for("id:guide-ui >> text:/Generated 22-000/"));
     // Quick steps, then Right and OK at once: the group the focus is on.
     for _ in 0..3 {
         step(app.remote_tap(RemoteKey::Down));
     }
     step(app.remote_tap(RemoteKey::Right));
     step(app.remote_tap(RemoteKey::Ok));
-    plays(app, &lifetime, "http://example.test/g23/0", 1);
+    plays(app, &lifetime, "http://example.test/g25/0", 1);
     if std::env::var_os("IPTV_CHANNEL_LIST_TIMING").is_some() {
         eprintln!(
             "guide groups step (median of 20, {GROUPS} groups x 300 channels): {} us",
