@@ -1,4 +1,6 @@
 //! Native backup document transport, with caller-owned picker state and labels.
+//! On Android its `tv.backup` bridge also picks playlist files (#551,
+//! [`crate::host::playlist_files`]).
 use std::{fs, path::PathBuf};
 
 use iptv_runtime::backup::{Busy, error::Result};
@@ -15,6 +17,8 @@ mod android {
 
     enum Document {
         Complete(Option<String>),
+        /// A playlist file and the persisted grant to read it again.
+        Picked(String, String),
         Canceled,
     }
 
@@ -27,6 +31,8 @@ mod android {
         static CREATE_TEXT: Cell<Option<Signal<bool>>> = const { Cell::new(None) };
         /// Whether Android resolved a non-stub `ACTION_SEND` (`text/plain`) handler.
         static SHARE: Cell<Option<Signal<bool>>> = const { Cell::new(None) };
+        /// Whether Android resolved a non-stub `ACTION_OPEN_DOCUMENT` picker.
+        static OPEN: Cell<Option<Signal<bool>>> = const { Cell::new(None) };
     }
     pub fn probe() {
         if let Some(probe) = PROBE.with(Cell::get) {
@@ -41,6 +47,11 @@ mod android {
     pub fn share_supported() -> bool {
         SHARE.with(Cell::get).is_some_and(|share| share.get())
     }
+    /// Whether a real document picker opens files here (reactive; false
+    /// until the host first reports, and off the UI thread).
+    pub fn open_supported() -> bool {
+        OPEN.with(Cell::get).is_some_and(|open| open.get())
+    }
     pub fn layer(on_pickers: impl Fn(bool, bool) + 'static) -> impl IntoElement {
         let request = signal(Value::Null);
         REQUEST.with(|slot| slot.set(Some(request)));
@@ -52,6 +63,8 @@ mod android {
         CREATE_TEXT.with(|slot| slot.set(Some(create_text)));
         let share = signal(false);
         SHARE.with(|slot| slot.set(Some(share)));
+        let open = signal(false);
+        OPEN.with(|slot| slot.set(Some(open)));
         native("tv.backup")
             .absolute()
             .w(px(0.))
@@ -70,10 +83,11 @@ mod android {
                     if share.get_untracked() != can_share {
                         share.set(can_share);
                     }
-                    on_pickers(
-                        event.data["create"].as_bool() == Some(true),
-                        event.data["open"].as_bool() == Some(true),
-                    );
+                    let can_open = event.data["open"].as_bool() == Some(true);
+                    if open.get_untracked() != can_open {
+                        open.set(can_open);
+                    }
+                    on_pickers(event.data["create"].as_bool() == Some(true), can_open);
                     return;
                 }
                 if event.name.as_ref() != "complete" {
@@ -86,8 +100,13 @@ mod android {
                     }) {
                         let (_, tx) = answer.take().unwrap();
                         let value = if event.data["success"].as_bool() == Some(true) {
-                            let name = event.data["displayName"].as_str().and_then(backup_name);
-                            Ok(Document::Complete(name))
+                            let display = event.data["displayName"].as_str();
+                            match event.data["origin"].as_str() {
+                                Some(origin) => picked_playlist(origin, display)
+                                    .map(|(origin, name)| Document::Picked(origin, name))
+                                    .ok_or_else(|| "The chosen playlist file is unusable".into()),
+                                None => Ok(Document::Complete(display.and_then(backup_name))),
+                            }
                         } else if event.data["canceled"].as_bool() == Some(true) {
                             Ok(Document::Canceled)
                         } else {
@@ -154,6 +173,17 @@ mod android {
         let _ = fs::remove_file(path);
         result
     }
+    /// Picks a playlist file through the system picker and keeps a lasting
+    /// read grant for it: its document URI and display name. `Ok(None)`:
+    /// canceled.
+    pub async fn pick_playlist() -> Result<Option<(String, String)>> {
+        let request_id = next_document_request();
+        match document(request_id, Path::new(""), "playlist").await? {
+            Document::Picked(origin, name) => Ok(Some((origin, name))),
+            Document::Complete(_) => Err("The document service answered another request".into()),
+            Document::Canceled => Ok(None),
+        }
+    }
     pub async fn select(root: PathBuf) -> Result<Option<ImportFile>> {
         let request_id = next_document_request();
         let path = root.join(format!("backup-import-{request_id}.patinabackup"));
@@ -167,6 +197,7 @@ mod android {
                 file.name = name;
                 Ok(Some(file))
             }
+            Document::Picked(..) => Err("The document service answered another request".into()),
             Document::Canceled => Ok(None),
         }
     }
@@ -174,7 +205,8 @@ mod android {
 
 #[cfg(target_os = "android")]
 pub(crate) use android::{
-    close, create_text_supported, layer, probe, save_diagnostic_log, share_supported,
+    close, create_text_supported, layer, open_supported, pick_playlist, probe, save_diagnostic_log,
+    share_supported,
 };
 
 #[cfg(not(target_os = "android"))]
@@ -246,6 +278,27 @@ fn backup_name(name: &str) -> Option<String> {
         name => Some(name.to_owned()),
     }
 }
+/// A picked playlist's origin and file name from the host's answer: only a
+/// `content://` document, named by its safe basename or a generic one.
+#[cfg_attr(
+    all(not(test), not(target_os = "android")),
+    expect(dead_code, reason = "Android's picker answers through tv.backup")
+)]
+fn picked_playlist(origin: &str, display: Option<&str>) -> Option<(String, String)> {
+    let authority = origin.strip_prefix("content://")?;
+    if authority.is_empty()
+        || authority.starts_with('/')
+        || origin
+            .chars()
+            .any(|ch| ch.is_whitespace() || ch.is_control())
+    {
+        return None;
+    }
+    let name = display
+        .and_then(backup_name)
+        .unwrap_or_else(|| "playlist.m3u".to_owned());
+    Some((origin.to_owned(), name))
+}
 impl Drop for ImportFile {
     fn drop(&mut self) {
         if self.temporary {
@@ -285,7 +338,7 @@ pub(crate) async fn select_import(
 
 #[cfg(test)]
 mod tests {
-    use super::backup_name;
+    use super::{backup_name, picked_playlist};
 
     #[test]
     fn backup_names_show_only_the_safe_basename() {
@@ -299,5 +352,36 @@ mod tests {
         );
         assert_eq!(backup_name(" /.. "), None);
         assert_eq!(backup_name("\u{2067}\u{2069}"), None);
+    }
+
+    #[test]
+    fn a_picked_playlist_is_a_content_document_with_a_safe_name() {
+        let origin = "content://com.android.externalstorage.documents/document/primary%3ADownload%2Flist.m3u";
+        assert_eq!(
+            picked_playlist(origin, Some("/generated/list\u{202e}.m3u")),
+            Some((origin.to_owned(), "list.m3u".to_owned()))
+        );
+        assert_eq!(
+            picked_playlist(origin, None),
+            Some((origin.to_owned(), "playlist.m3u".to_owned()))
+        );
+        assert_eq!(
+            picked_playlist(origin, Some(" .. ")).map(|(_, name)| name),
+            Some("playlist.m3u".to_owned())
+        );
+        for origin in [
+            "",
+            "content://",
+            "content:///document/1",
+            "file:///sdcard/Download/list.m3u",
+            "/sdcard/Download/list.m3u",
+            "content://generated/document/1\n",
+        ] {
+            assert_eq!(
+                picked_playlist(origin, Some("list.m3u")),
+                None,
+                "{origin:?}"
+            );
+        }
     }
 }

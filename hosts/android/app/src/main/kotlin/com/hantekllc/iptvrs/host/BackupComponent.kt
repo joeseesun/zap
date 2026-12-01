@@ -36,6 +36,10 @@ import java.util.concurrent.atomic.AtomicBoolean
  * ends the activity and its process so staged restore activates on next launch.
  * No filesystem permission is needed.
  *
+ * Operation `playlist` picks a playlist file instead (#551): no archive path,
+ * the picker grants a lasting read of the document, and `complete` carries its
+ * URI as `origin` for Rust to keep ([PlaylistDocuments]).
+ *
  * The component also says which document pickers resolve ([DocumentPickers]):
  * a `pickers` event with booleans `create` (export) and `open` (import), when
  * Rust sets or changes `probe` (on mount and when Settings opens) and when the
@@ -66,9 +70,14 @@ class BackupComponent(
             if (!destroyed) {
                 val id = requestId
                 val path = archivePath
-                if (!id.isNullOrEmpty() && !path.isNullOrEmpty() && handled != id) {
-                    handled = id
-                    host.transfer(this, id, path, operation)
+                if (!id.isNullOrEmpty() && handled != id) {
+                    if (operation == "playlist") {
+                        handled = id
+                        host.pickPlaylist(this, id)
+                    } else if (!path.isNullOrEmpty()) {
+                        handled = id
+                        host.transfer(this, id, path, operation)
+                    }
                 }
             }
         }
@@ -118,23 +127,26 @@ class BackupComponent(
         handler.post(launch)
     }
 
+    /** Reports a finished request; false when no one is left to receive it. */
     internal fun complete(
         id: String,
         success: Boolean,
         canceled: Boolean,
         displayName: String? = null,
-    ) {
-        if (!destroyed) {
-            nsh.emit(
-                "complete",
-                mapOf(
-                    "requestId" to id,
-                    "success" to success,
-                    "canceled" to canceled,
-                    "displayName" to displayName,
-                ),
-            )
-        }
+        origin: String? = null,
+    ): Boolean {
+        if (destroyed) return false
+        nsh.emit(
+            "complete",
+            mapOf(
+                "requestId" to id,
+                "success" to success,
+                "canceled" to canceled,
+                "displayName" to displayName,
+                "origin" to origin,
+            ),
+        )
+        return true
     }
 
     override fun destroy() {
@@ -184,6 +196,26 @@ internal object DocumentPickers {
             // Some file providers assign a generic MIME to backup files.
             type = "*/*"
         }
+
+    /**
+     * [open] for a playlist file the app reads again later: providers label
+     * M3U files with many MIME types, or a generic one, so it filters none.
+     * Resolves exactly where [open] does.
+     */
+    fun openPlaylist(): Intent = open().addFlags(PlaylistDocuments.PICK_FLAGS)
+
+    /**
+     * A provider's display name as a bare file name: no directories, at most
+     * 255 UTF-16 units, never ending in half a surrogate pair. Rust removes
+     * control and direction characters.
+     */
+    fun basename(name: String?): String? =
+        name
+            ?.substringAfterLast('/')
+            ?.substringAfterLast('\\')
+            ?.take(255)
+            ?.trimEnd { it.isHighSurrogate() }
+            ?.takeIf { it.isNotBlank() }
 
     /**
      * The first real picker among the packages whose activities resolve, in
@@ -236,6 +268,7 @@ class BackupHost(
     private companion object {
         // Distinct from NSH's picker Fragment's own request codes.
         const val TRANSFER_BACKUP = 0x5042
+        const val PICK_PLAYLIST = 0x5043
         const val SUFFIX = ".patinabackup"
         const val MAX_BYTES = 8L * 1024 * 1024 * 1024
 
@@ -255,9 +288,16 @@ class BackupHost(
         val ownsArchive = AtomicBoolean(!importing)
     }
 
+    /** A playlist file pick: the picker is open, or its grant is being taken. */
+    private class PlaylistPick(
+        val component: BackupComponent,
+        val id: String,
+    )
+
     private val handler = Handler(Looper.getMainLooper())
     private val components = mutableSetOf<BackupComponent>()
     private var active: Request? = null
+    private var picking: PlaylistPick? = null
     private var destroyed = false
 
     /** Only delete an app-owned, directly contained regular temporary archive. */
@@ -324,7 +364,7 @@ class BackupHost(
             component.complete(id, success = false, canceled = false)
             return
         }
-        if (active != null) {
+        if (active != null || picking != null) {
             // Never delete the archive of an already active request.
             if (!importing && archive != active?.archive) archive.delete()
             component.complete(id, success = false, canceled = false)
@@ -348,12 +388,86 @@ class BackupHost(
         }
     }
 
-    /** True when this result belonged to the backup chooser. */
+    /** Opens the document picker for a playlist file Rust reads again later. */
+    internal fun pickPlaylist(
+        component: BackupComponent,
+        id: String,
+    ) {
+        if (destroyed || active != null || picking != null) {
+            component.complete(id, success = false, canceled = false)
+            return
+        }
+        val pick = PlaylistPick(component, id)
+        picking = pick
+        try {
+            activity.startActivityForResult(
+                DocumentPickers.aimed(activity.packageManager, DocumentPickers.openPlaylist()),
+                PICK_PLAYLIST,
+            )
+        } catch (_: Exception) {
+            finishPick(pick, origin = null, displayName = null, canceled = false)
+        }
+    }
+
+    private fun playlistResult(
+        result: Int,
+        data: Intent?,
+    ) {
+        val pick = picking ?: return
+        val uri = data?.data
+        if (result != Activity.RESULT_OK || uri == null) {
+            finishPick(pick, origin = null, displayName = null, canceled = result == Activity.RESULT_CANCELED)
+            return
+        }
+        val resolver = activity.applicationContext.contentResolver
+        Thread({
+            var origin: String? = null
+            var displayName: String? = null
+            try {
+                try {
+                    resolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                } catch (_: SecurityException) {
+                    // A picker that grants no lasting access: the document
+                    // stays readable while this activity lives, and a later
+                    // refresh finds it unavailable.
+                }
+                displayName = tryDisplayName(resolver, uri, 2000L)
+                origin = uri.toString()
+            } catch (_: Exception) {
+                // Provider errors may quote URIs: never log them.
+            } finally {
+                handler.post { finishPick(pick, origin, displayName, canceled = false) }
+            }
+        }, "patina-playlist-pick").start()
+    }
+
+    private fun finishPick(
+        pick: PlaylistPick,
+        origin: String?,
+        displayName: String?,
+        canceled: Boolean,
+    ) {
+        if (picking !== pick) return
+        picking = null
+        val delivered =
+            !destroyed &&
+                pick.component.complete(pick.id, success = origin != null, canceled, displayName, origin)
+        // No one will keep this origin: give its grant back.
+        if (!delivered && origin != null) {
+            PlaylistDocuments.releaseGrant(activity.applicationContext, Uri.parse(origin))
+        }
+    }
+
+    /** True when this result belonged to the backup or playlist chooser. */
     fun activityResult(
         code: Int,
         result: Int,
         data: Intent?,
     ): Boolean {
+        if (code == PICK_PLAYLIST) {
+            playlistResult(result, data)
+            return true
+        }
         if (code != TRANSFER_BACKUP) return false
         val request = active ?: return true
         val uri = data?.data
@@ -416,6 +530,7 @@ class BackupHost(
     private fun tryDisplayName(
         resolver: ContentResolver,
         uri: Uri,
+        timeoutMs: Long = 500L,
     ): String? {
         val reply =
             try {
@@ -424,12 +539,7 @@ class BackupHost(
                         .query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)
                         ?.use { cursor ->
                             if (cursor.moveToFirst()) {
-                                cursor
-                                    .getString(0)
-                                    ?.substringAfterLast('/')
-                                    ?.substringAfterLast('\\')
-                                    ?.take(255)
-                                    ?.trimEnd { it.isHighSurrogate() }
+                                DocumentPickers.basename(cursor.getString(0))
                             } else {
                                 null
                             }
@@ -439,7 +549,7 @@ class BackupHost(
                 return null
             }
         return try {
-            reply.get(500, TimeUnit.MILLISECONDS)
+            reply.get(timeoutMs, TimeUnit.MILLISECONDS)
         } catch (_: Exception) {
             reply.cancel(true)
             null
