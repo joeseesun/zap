@@ -72,7 +72,11 @@ impl Mpv {
         let mpv = Mpv::create()?;
         let h = mpv.0;
         let env = |k: &str| std::env::var(k).ok().filter(|v| !v.trim().is_empty());
-        let default_hwdec = if cfg!(windows) {
+        // Zero-copy where the runtime has an interop for the render API:
+        // Windows (ANGLE D3D11) and macOS (VideoToolbox into the CGL context).
+        // mpv tries those first and falls back to copying on its own. Linux's
+        // plain-gl runtime has none, so it copies.
+        let default_hwdec = if cfg!(any(windows, target_os = "macos")) {
             "auto-safe"
         } else {
             "auto-copy-safe"
@@ -299,7 +303,7 @@ mod tests {
         );
         assert_eq!(mpv.get_f64(c"network-timeout"), Some(15.0));
         if std::env::var_os("IPTV_RS_HWDEC").is_none() {
-            let expected = if cfg!(windows) {
+            let expected = if cfg!(any(windows, target_os = "macos")) {
                 "auto-safe"
             } else {
                 "auto-copy-safe"

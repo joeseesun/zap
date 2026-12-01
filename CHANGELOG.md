@@ -7,6 +7,13 @@ is below 1.0, a minor release may change behavior.
 
 ## [Unreleased]
 
+### Changed
+
+- On Mac, video decoded by the hardware decoder now stays on the graphics
+  processor instead of being copied to memory and back for every frame, so
+  playback uses less CPU and battery. If a stream cannot be shown that way,
+  Patina copies it as before.
+
 ### Fixed
 
 - Refreshing a playlist added from a file on Linux, macOS or Windows now reads

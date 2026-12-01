@@ -87,7 +87,7 @@ EXPECTED = {
     },
     "macos": {
         "ffmpeg": _FFMPEG_COMMON + "CONFIG_SECURETRANSPORT CONFIG_VIDEOTOOLBOX".split(),
-        "mpv": _MPV_COMMON + "HAVE_COREAUDIO".split(),
+        "mpv": _MPV_COMMON + "HAVE_COREAUDIO HAVE_VIDEOTOOLBOX_GL".split(),
     },
 }
 
