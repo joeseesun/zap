@@ -58,6 +58,7 @@ NIGHTLY_SWEEP_TARGETS: dict[str, tuple[str, ...]] = {
         "pip_control",
         "recordings",
         "recordings_transport",
+        "vod_library",
     ),
     "cast": (
         "casting",
@@ -207,6 +208,7 @@ CHANGED_FILE_RULES: tuple[MappingRule, ...] = (
         prefixes=(
             "crates/iptv-runtime/src/vod.rs",
             "crates/iptv-runtime/src/vod/",
+            "crates/iptv-import/src/on_demand.rs",
         ),
         modules=("vod_library",),
         operations=("store_results", "source_preparation"),
@@ -261,8 +263,16 @@ CHANGED_FILE_RULES: tuple[MappingRule, ...] = (
         operations=("import_publication", "source_preparation"),
     ),
     MappingRule(
-        prefixes=("crates/iptv-net/src/dns_delay.rs",),
-        modules=("boundary_delay",),
+        prefixes=(
+            "crates/iptv-net/src/dns_delay.rs",
+            "crates/iptv-net/src/public_resolver.rs",
+        ),
+        modules=(
+            "boundary_delay",
+            "foundation_repair",
+            "phone_windows",
+            "stalker_cancel",
+        ),
         operations=("dns",),
     ),
     MappingRule(
@@ -275,10 +285,47 @@ CHANGED_FILE_RULES: tuple[MappingRule, ...] = (
             "foundation_repair",
             "phone_windows",
             "stalker_cancel",
-            "cold_start_slow_provider",
-            "guide_check_recovery",
         ),
-        operations=("dns", "source_preparation"),
+        operations=("dns",),
+    ),
+    MappingRule(
+        prefixes=(
+            "crates/iptv-net/src/client.rs",
+            "crates/iptv-net/src/cross_origin.rs",
+            "crates/iptv-net/src/redirect.rs",
+            "crates/iptv-net/src/tls.rs",
+            "crates/iptv-net/src/body.rs",
+            "crates/iptv-net/src/file.rs",
+            "crates/iptv-runtime/src/network.rs",
+            "crates/iptv-runtime/src/native/network.rs",
+        ),
+        modules=(
+            "cold_start_slow_provider",
+            "foundation_repair",
+            "phone_windows",
+            "stalker_cancel",
+        ),
+        operations=("source_preparation",),
+    ),
+    MappingRule(
+        prefixes=(
+            "crates/iptv-net/src/live.rs",
+            "crates/iptv-net/src/live/",
+            "crates/iptv-net/src/playback.rs",
+            "crates/iptv-net/src/playback/",
+            "crates/iptv-net/src/recording.rs",
+            "crates/iptv-net/src/recording/",
+            "crates/iptv-net/src/recording_file.rs",
+        ),
+        modules=(
+            "casting",
+            "ipad_windows",
+            "multiview_menu",
+            "tv_player",
+            "recordings",
+            "recordings_transport",
+        ),
+        operations=("source_preparation",),
     ),
     MappingRule(
         prefixes=("crates/iptv-app/src/shell/",),
@@ -334,7 +381,7 @@ def normalize_repo_path(path: str) -> str:
 
 def default_operations_for_module(module: str) -> tuple[str, ...]:
     if module == "boundary_delay":
-        return ("source_preparation", "cast")
+        return KNOWN_OPERATIONS
     ops = [op for op in KNOWN_OPERATIONS if module in NIGHTLY_SWEEP_TARGETS.get(op, ())]
     return tuple(ops) if ops else ("source_preparation",)
 
