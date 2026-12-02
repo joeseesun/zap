@@ -52,6 +52,7 @@ open class TvActivity : Activity() {
     private lateinit var pip: PipHost
     private lateinit var audio: AudioFocusHost
     private lateinit var backups: BackupHost
+    private lateinit var displayModes: DisplayModeHost
 
     override fun onCreate(state: Bundle?) {
         super.onCreate(state)
@@ -82,12 +83,13 @@ open class TvActivity : Activity() {
         pip = PipHost(this)
         audio = AudioFocusHost(this)
         backups = BackupHost(this)
+        displayModes = DisplayModeHost.attach(this)
         nsh.registerComponent(BackupComponent.NAME) { context ->
             BackupComponent(this, context, backups)
         }
         nsh.registerComponent(ImeVisibilityComponent.NAME, ::ImeVisibilityComponent)
         nsh.registerComponent(DeviceComponent.NAME) { context ->
-            DeviceComponent(context, ::updatePhoneOrientation)
+            DeviceComponent(context, ::updatePhoneOrientation, displayModes)
         }
         val gone = { p: PlayerComponent ->
             players.remove(p)
@@ -139,6 +141,7 @@ open class TvActivity : Activity() {
         super.onStart()
         if (!hostMounted) return
         started = true
+        displayModes.started(true)
         if (!CaptureLimits.tv(this)) CastHost.visible = true
         val allowed = RecordingHost.resumeViewing(filesDir.absolutePath)
         for (p in players.toList()) p.foreground(allowed)
@@ -163,6 +166,8 @@ open class TvActivity : Activity() {
             return
         }
         started = false
+        // The display-mode request stays on the window: it applies again on return.
+        displayModes.started(false)
         if (!CaptureLimits.tv(this)) CastHost.visible = false
         for (p in players.toList()) p.background()
         RecordingHost.suspendViewing(filesDir.absolutePath)
@@ -303,6 +308,7 @@ open class TvActivity : Activity() {
             backups.destroy()
             pip.destroy()
             audio.destroy()
+            displayModes.destroy()
             nsh.destroy()
         }
         super.onDestroy()
