@@ -735,6 +735,87 @@ impl Headless {
         result.map_err(|err| self.enrich_wait_error(err, app_start))
     }
 
+    /// Applies batches and pumps work from other threads while leaving a manual
+    /// clock fixed, bounded by scaled `timeout`.
+    ///
+    /// Reports app errors, app exit, and failed pick answers immediately
+    /// instead of spinning. Use this for screen waits on worker results or
+    /// transient controls where advancing app time could fire unrelated timers.
+    pub fn try_wait_until_fixed_clock(
+        &mut self,
+        what: &str,
+        timeout: Duration,
+        done: impl Fn(&Screen) -> bool,
+    ) -> Result<(), String> {
+        assert!(
+            self.clock().is_manual(),
+            "fixed-clock wait requires a manual clock"
+        );
+        let app_start = self.clock().now();
+        let scaled = crate::isolated::scaled_duration(timeout);
+        let deadline = Instant::now() + scaled;
+        let result = (|| -> Result<(), String> {
+            loop {
+                let exited = self.0.catch_up_until(deadline)? == PumpStatus::Exited
+                    || self.answer_pending_picks(deadline)?;
+                if done(self.screen()) {
+                    return Ok(());
+                }
+                if exited {
+                    return Err(format!("{what} never happened: the app left"));
+                }
+                if Instant::now() >= deadline {
+                    return Err(format!(
+                        "{what} never happened in {} ms",
+                        scaled.as_millis()
+                    ));
+                }
+                let slice_deadline = deadline.min(Instant::now() + Duration::from_millis(50));
+                if self.0.pump_until(slice_deadline, PumpClock::Fixed)? == PumpStatus::Exited {
+                    if done(self.screen()) {
+                        return Ok(());
+                    }
+                    return Err(format!("{what} never happened: the app left"));
+                }
+            }
+        })();
+        result.map_err(|err| self.enrich_wait_error(err, app_start))
+    }
+
+    /// Like [`Headless::wait_for`], but holds a manual clock fixed while
+    /// waiting for `selector` to appear.
+    pub fn wait_for_fixed_clock(&mut self, selector: &str) -> Result<(), String> {
+        self.wait_for_within_fixed_clock(selector, nsh_testing::WAIT)
+    }
+
+    /// Like [`Headless::wait_for_within`], but holds a manual clock fixed while
+    /// waiting for `selector` to appear.
+    pub fn wait_for_within_fixed_clock(
+        &mut self,
+        selector: &str,
+        timeout: Duration,
+    ) -> Result<(), String> {
+        self.screen().matches(selector)?;
+        self.0.step(format!("waitForFixed({selector})"));
+        self.try_wait_until_fixed_clock(&format!("`{selector}` showing"), timeout, |s| {
+            s.matches(selector) == Ok(true)
+        })
+    }
+
+    /// Like [`Headless::wait_for_gone`], but holds a manual clock fixed while
+    /// waiting for `selector` to disappear.
+    pub fn wait_for_gone_fixed_clock(
+        &mut self,
+        selector: &str,
+        timeout: Duration,
+    ) -> Result<(), String> {
+        self.screen().matches(selector)?;
+        self.0.step(format!("waitForFixed({selector}, gone)"));
+        self.try_wait_until_fixed_clock(&format!("`{selector}` gone"), timeout, |s| {
+            s.matches(selector) == Ok(false)
+        })
+    }
+
     /// Pumps work from other threads while leaving the manual clock fixed.
     #[track_caller]
     pub fn wait_until_fixed_clock(
@@ -743,22 +824,8 @@ impl Headless {
         timeout: Duration,
         done: impl Fn(&Screen) -> bool,
     ) {
-        assert!(self.clock().is_manual());
-        let app_start = self.clock().now();
-        let deadline = std::time::Instant::now() + crate::isolated::scaled_duration(timeout);
-        loop {
-            self.catch_up();
-            if done(self.screen()) {
-                return;
-            }
-            let remaining = deadline.saturating_duration_since(std::time::Instant::now());
-            assert!(
-                !remaining.is_zero(),
-                "{what} did not happen before the timeout ({})",
-                self.wait_diagnostics(app_start)
-            );
-            self.engine().control().frame();
-            self.next_batch(remaining.min(Duration::from_millis(50)));
+        if let Err(err) = self.try_wait_until_fixed_clock(what, timeout, done) {
+            panic!("{err}");
         }
     }
 }
