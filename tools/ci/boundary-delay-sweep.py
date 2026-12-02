@@ -43,15 +43,8 @@ KNOWN_OPERATIONS = (
     "dns",
 )
 
-# Operations wired on master for the default nightly sweep.
-DEFAULT_NIGHTLY_OPERATIONS = (
-    "source_preparation",
-    "cast",
-    "store_results",
-    "file_picks",
-    "import_publication",
-    "dns",
-)
+# All wired seams run in the default nightly sweep.
+DEFAULT_NIGHTLY_OPERATIONS = KNOWN_OPERATIONS
 
 # Scenario modules in crates/iptv-app/tests/app/ exercised per operation.
 NIGHTLY_SWEEP_TARGETS: dict[str, tuple[str, ...]] = {
@@ -93,8 +86,8 @@ NIGHTLY_SWEEP_TARGETS: dict[str, tuple[str, ...]] = {
         "foundation_repair",
     ),
     "dns": (
-        "cold_start_slow_provider",
-        "guide_check_recovery",
+        "foundation_repair",
+        "phone_windows",
         "stalker_cancel",
     ),
 }

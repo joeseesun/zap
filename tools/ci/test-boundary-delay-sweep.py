@@ -428,22 +428,72 @@ class WorkflowContract(unittest.TestCase):
             self.assertNotIn("${{", run_block)
 
     def test_known_operations_match_rust_seam_definitions_and_workflow_options(self):
-        rust_seams = set()
+        def strip_rust_comments(text: str) -> str:
+            out = []
+            i = 0
+            n = len(text)
+            block_depth = 0
+            in_str = False
+            while i < n:
+                ch = text[i]
+                nxt = text[i + 1] if i + 1 < n else ""
+                if block_depth > 0:
+                    if ch == "/" and nxt == "*":
+                        block_depth += 1
+                        i += 2
+                    elif ch == "*" and nxt == "/":
+                        block_depth -= 1
+                        i += 2
+                    else:
+                        if ch == "\n":
+                            out.append("\n")
+                        i += 1
+                    continue
+                if in_str:
+                    out.append(ch)
+                    if ch == "\\" and i + 1 < n:
+                        out.append(nxt)
+                        i += 2
+                        continue
+                    if ch == '"':
+                        in_str = False
+                    i += 1
+                    continue
+                if ch == "/" and nxt == "/":
+                    while i < n and text[i] != "\n":
+                        i += 1
+                    continue
+                if ch == "/" and nxt == "*":
+                    block_depth = 1
+                    i += 2
+                    continue
+                if ch == '"':
+                    in_str = True
+                out.append(ch)
+                i += 1
+            return "".join(out)
+
         pattern = re.compile(
             r'(?:boundary_delay::wait(?:_cancellable)?|wait_boundary_delay)\(\s*"([a-z0-9_]+)"'
         )
-        for path in (
-            ROOT / "crates/iptv-runtime/src",
-            ROOT / "crates/iptv-app/src",
-            ROOT / "crates/iptv-app/tests/app/casting.rs",
-        ):
-            files = [path] if path.is_file() else sorted(path.rglob("*.rs"))
-            for file in files:
-                if file.name == "boundary_delay.rs":
-                    continue
-                rust_seams.update(pattern.findall(file.read_text(encoding="utf-8")))
-        dns_text = (ROOT / "crates/iptv-net/src/dns_delay.rs").read_text(encoding="utf-8")
-        if '"dns"' in dns_text:
+        # Negative check: commented-out hooks must not be counted.
+        commented = (
+            '// boundary_delay::wait("ghost_line", "p").await;\n'
+            '/* boundary_delay::wait("ghost_block", "p").await; */\n'
+            'boundary_delay::wait("real_seam", "p").await;\n'
+        )
+        self.assertEqual(pattern.findall(strip_rust_comments(commented)), ["real_seam"])
+
+        rust_seams = set()
+        for file in sorted((ROOT / "crates").rglob("*.rs")):
+            if file.name in ("boundary_delay.rs", "dns_delay.rs"):
+                continue
+            code = strip_rust_comments(file.read_text(encoding="utf-8"))
+            rust_seams.update(pattern.findall(code))
+        dns_code = strip_rust_comments(
+            (ROOT / "crates/iptv-net/src/dns_delay.rs").read_text(encoding="utf-8")
+        )
+        if re.search(r'"dns"', dns_code):
             rust_seams.add("dns")
         self.assertEqual(
             set(sweep.KNOWN_OPERATIONS),

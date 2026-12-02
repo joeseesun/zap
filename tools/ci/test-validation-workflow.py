@@ -134,12 +134,30 @@ class Workflows(unittest.TestCase):
         self.assertIn("name: failure-summary-macos-package-${{ github.run_attempt }}", packages)
 
     def test_diagnostic_and_timing_artifacts_are_attempt_scoped(self):
+        def parse_yaml_scalar(raw: str) -> str:
+            text = raw.strip()
+            if text.startswith("'"):
+                end = text.find("'", 1)
+                return text[1:end] if end != -1 else text[1:]
+            if text.startswith('"'):
+                end = text.find('"', 1)
+                return text[1:end] if end != -1 else text[1:]
+            return re.sub(r"\s+#.*$", "", text).strip()
+
         prefixes = ("app-scenario-timings-", "failure-summary-", "boundary-delay-sweep-")
         found = 0
         for workflow in sorted((ROOT / ".github/workflows").glob("*.yml")):
             text = workflow.read_text(encoding="utf-8")
-            for match in re.finditer(r"uses:\s*actions/upload-artifact@\S+[\s\S]*?^\s+name:\s*(.+)$", text, re.M):
-                artifact_name = match.group(1).strip().strip("'\"")
+            for step in re.split(r"(?m)^      - ", text)[1:]:
+                if not re.search(r"(?m)^(?:        )?uses:\s*actions/upload-artifact@\S+", step):
+                    continue
+                with_match = re.search(r"(?m)^        with:\n((?:          .*\n?)+)", step)
+                if not with_match:
+                    continue
+                name_match = re.search(r"(?m)^          name:\s*(.+)$", with_match.group(1))
+                if not name_match:
+                    continue
+                artifact_name = parse_yaml_scalar(name_match.group(1))
                 if artifact_name.startswith(prefixes):
                     found += 1
                     self.assertTrue(

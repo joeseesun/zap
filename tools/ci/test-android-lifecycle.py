@@ -465,6 +465,42 @@ fail() {{ echo "$*" >&2; exit 1; }}
 
     def test_no_polling_loop_invokes_dumpsys_activity(self):
         script = (Path(__file__).with_name("android-smoke.sh")).read_text(encoding="utf-8")
+
+        def strip_shell_quotes_and_comments(line: str) -> str:
+            out = []
+            in_single = False
+            in_double = False
+            escape = False
+            for idx, ch in enumerate(line):
+                if escape:
+                    escape = False
+                    continue
+                if in_single:
+                    if ch == "'":
+                        in_single = False
+                    continue
+                if in_double:
+                    if ch == "\\":
+                        escape = True
+                    elif ch == '"':
+                        in_double = False
+                    continue
+                if ch == "\\":
+                    escape = True
+                    continue
+                if ch == "'":
+                    in_single = True
+                    out.append(" ")
+                    continue
+                if ch == '"':
+                    in_double = True
+                    out.append(" ")
+                    continue
+                if ch == "#" and (idx == 0 or line[idx - 1].isspace()):
+                    break
+                out.append(ch)
+            return "".join(out).strip()
+
         # wait_stopped must never poll `dumpsys activity` inside a loop (#445:
         # acquires WindowManagerGlobalLock during multiview HOME transitions).
         # Other polling loops are capped at the single existing `wait_destroyed` call.
@@ -472,12 +508,14 @@ fail() {{ echo "$*" >&2; exit 1; }}
         current_fn = ""
         hits = []
         for line_no, raw in enumerate(script.splitlines(), 1):
-            stripped = raw.split("#", 1)[0].strip()
+            stripped = strip_shell_quotes_and_comments(raw)
             fn_match = re.match(r"^([a-zA-Z_][a-zA-Z0-9_]*)\s*\(\)\s*\{", stripped)
             if fn_match:
                 current_fn = fn_match.group(1)
-            if re.match(r"^(?:while|for|until)\b", stripped):
-                loop_depth += 1
+            elif raw.startswith("}"):
+                current_fn = ""
+            loop_opens = len(re.findall(r"(?:^|[;|&])\s*(?:while|for|until)\b", stripped))
+            loop_depth += loop_opens
             if loop_depth > 0 and "dumpsys activity" in stripped:
                 self.assertNotEqual(
                     current_fn,
@@ -485,8 +523,8 @@ fail() {{ echo "$*" >&2; exit 1; }}
                     f"android-smoke.sh:{line_no} polls `dumpsys activity` inside wait_stopped (#445)",
                 )
                 hits.append((current_fn, line_no))
-            if stripped == "done" or stripped.startswith("done "):
-                loop_depth = max(0, loop_depth - 1)
+            loop_closes = len(re.findall(r"(?:^|[;|&])\s*done(?=$|[\s;|&<>])", stripped))
+            loop_depth = max(0, loop_depth - loop_closes)
         self.assertLessEqual(
             len(hits),
             1,

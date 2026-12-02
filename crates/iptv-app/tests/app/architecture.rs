@@ -1271,9 +1271,10 @@ fn wait_outside_advancing_count_only_shrinks() {
         let source = std::fs::read_to_string(&file).unwrap();
         total += count_method_calls(&source, "wait_outside_advancing");
     }
-    assert!(
-        total <= WAIT_OUTSIDE_ADVANCING_LIMIT,
-        "tests/app has {total} `wait_outside_advancing` call(s), exceeding shrink-only limit {WAIT_OUTSIDE_ADVANCING_LIMIT}; advance known timers explicitly and use `wait_outside`"
+    assert_eq!(
+        total, WAIT_OUTSIDE_ADVANCING_LIMIT,
+        "tests/app has {total} `wait_outside_advancing` call(s); expected \
+         {WAIT_OUTSIDE_ADVANCING_LIMIT} (use `wait_outside` or lower the limit)"
     );
 }
 
@@ -1286,12 +1287,8 @@ fn count_thread_sleeps(source: &str) -> usize {
     let tokens = rust_tokens(source);
     let mut count = 0usize;
     let mut i = 0usize;
-    while i + 3 < tokens.len() {
-        if tokens[i] == "thread"
-            && tokens[i + 1] == "::"
-            && tokens[i + 2] == "sleep"
-            && tokens[i + 3] == "("
-        {
+    while i + 1 < tokens.len() {
+        if tokens[i] == "sleep" && tokens[i + 1] == "(" && (i == 0 || tokens[i - 1] != ".") {
             count += 1;
         }
         i += 1;
@@ -1317,18 +1314,68 @@ fn test_thread_sleep_count_only_shrinks() {
         let source = std::fs::read_to_string(&file).unwrap();
         total += count_thread_sleeps(&source);
     }
-    assert!(
-        total <= TEST_THREAD_SLEEP_LIMIT,
-        "tests/app has {total} `thread::sleep` call(s), exceeding shrink-only limit {TEST_THREAD_SLEEP_LIMIT}; use `wait_outside`, `wait_for*`, or manual-clock `run_for`"
+    assert_eq!(
+        total, TEST_THREAD_SLEEP_LIMIT,
+        "tests/app has {total} `thread::sleep` call(s); expected \
+         {TEST_THREAD_SLEEP_LIMIT} (use `wait_outside`/`run_for` or lower the limit)"
     );
+}
+
+fn imported_nsh_headless_names(tokens: &[&str]) -> (BTreeSet<String>, BTreeSet<String>) {
+    let mut type_names = BTreeSet::new();
+    let mut crate_aliases = BTreeSet::from(["nsh_testing".to_owned()]);
+    let mut i = 0usize;
+    while i < tokens.len() {
+        if tokens[i] != "use" {
+            i += 1;
+            continue;
+        }
+        let start = i + 1;
+        let mut end = start;
+        while end < tokens.len() && tokens[end] != ";" {
+            end += 1;
+        }
+        let mut stmt = &tokens[start..end];
+        if stmt.first() == Some(&"::") {
+            stmt = &stmt[1..];
+        }
+        if stmt.first() == Some(&"nsh_testing") {
+            if stmt.get(1) == Some(&"as")
+                && let Some(&alias) = stmt.get(2)
+            {
+                crate_aliases.insert(alias.to_owned());
+            } else if stmt.get(1) == Some(&"::") {
+                let mut j = 2usize;
+                while j < stmt.len() {
+                    if stmt[j] == "*" {
+                        type_names.insert("Headless".to_owned());
+                    } else if stmt[j] == "Headless" {
+                        if stmt.get(j + 1) == Some(&"as")
+                            && let Some(&alias) = stmt.get(j + 2)
+                        {
+                            type_names.insert(alias.to_owned());
+                            j += 3;
+                            continue;
+                        }
+                        type_names.insert("Headless".to_owned());
+                    }
+                    j += 1;
+                }
+            }
+        }
+        i = end + 1;
+    }
+    (type_names, crate_aliases)
 }
 
 fn direct_nsh_headless_starts(source: &str) -> usize {
     let tokens = rust_tokens(source);
+    let (imported, crate_aliases) = imported_nsh_headless_names(&tokens);
     let mut count = 0usize;
     let mut i = 0usize;
-    while i + 5 < tokens.len() {
-        if tokens[i] == "nsh_testing"
+    while i < tokens.len() {
+        if i + 5 < tokens.len()
+            && crate_aliases.contains(tokens[i])
             && tokens[i + 1] == "::"
             && tokens[i + 2] == "Headless"
             && tokens[i + 3] == "::"
@@ -1336,6 +1383,19 @@ fn direct_nsh_headless_starts(source: &str) -> usize {
             && tokens[i + 5] == "("
         {
             count += 1;
+            i += 6;
+            continue;
+        }
+        if i + 3 < tokens.len()
+            && (i == 0 || tokens[i - 1] != "::")
+            && imported.contains(tokens[i])
+            && tokens[i + 1] == "::"
+            && tokens[i + 2].starts_with("start")
+            && tokens[i + 3] == "("
+        {
+            count += 1;
+            i += 4;
+            continue;
         }
         i += 1;
     }
@@ -1365,6 +1425,16 @@ fn app_tests_start_headless_through_wrapper() {
     }
 }
 
+fn standard_clock_reads(source: &str) -> Vec<String> {
+    let stripped = shipped(source);
+    let tokens = rust_tokens(&stripped);
+    tokens
+        .into_iter()
+        .filter(|tok| matches!(*tok, "Instant" | "SystemTime"))
+        .map(str::to_owned)
+        .collect()
+}
+
 #[test]
 fn stability_ratchet_detectors_handle_comments_and_paths() {
     let source = r#"
@@ -1373,12 +1443,23 @@ fn stability_ratchet_detectors_handle_comments_and_paths() {
         thread::sleep(Duration::from_millis(5));
         app.wait_outside_advancing("timer", WAIT, || true);
         // nsh_testing::Headless::start(cfg);
+        use nsh_testing::Headless;
+        use nsh_testing::{Headless as RawHeadless};
         nsh_testing::Headless::start(cfg);
         nsh_testing::Headless::start_with_link(cfg, "url");
+        Headless::start(cfg);
+        RawHeadless::start_with_text_engine(cfg, f);
+        crate::headless::Headless::start(cfg);
     "#;
     assert_eq!(count_thread_sleeps(source), 2);
     assert_eq!(count_method_calls(source, "wait_outside_advancing"), 1);
-    assert_eq!(direct_nsh_headless_starts(source), 2);
+    assert_eq!(direct_nsh_headless_starts(source), 4);
+
+    let nav_source = r#"
+        let url = "https://example.test/Instant::now()";
+        let _ = Instant::now();
+    "#;
+    assert_eq!(standard_clock_reads(nav_source), vec!["Instant"]);
 }
 
 /// `iptv-nav` classifies taps vs holds from explicit `SourceTime` and caller-
@@ -1395,15 +1476,12 @@ fn nav_crate_never_reads_standard_clocks() {
     files.sort();
     for file in files {
         let name = file_name(&root, &file);
-        let source = shipped(&code(&file));
-        let tokens = rust_tokens(&source);
-        for window in tokens.windows(3) {
-            if matches!(window, ["Instant" | "SystemTime", "::", "now"]) {
-                panic!(
-                    "iptv-nav/src/{name} reads {}::now; pass explicit SourceTime/monotonic timestamps instead (#457)",
-                    window[0]
-                );
-            }
-        }
+        let source = std::fs::read_to_string(&file).unwrap();
+        let reads = standard_clock_reads(&source);
+        assert!(
+            reads.is_empty(),
+            "iptv-nav/src/{name} references OS clock type `{}`; pass explicit SourceTime/monotonic timestamps instead (#457)",
+            reads[0]
+        );
     }
 }
