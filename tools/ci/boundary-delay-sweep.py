@@ -37,8 +37,8 @@ LOG_ENV = "IPTV_TEST_BOUNDARY_DELAY_LOG"
 KNOWN_OPERATIONS = (
     "source_preparation",
     "cast",
-    "store_result",
-    "file_pick",
+    "store_results",
+    "file_picks",
     "import_publication",
     "dns",
 )
@@ -47,6 +47,10 @@ KNOWN_OPERATIONS = (
 DEFAULT_NIGHTLY_OPERATIONS = (
     "source_preparation",
     "cast",
+    "store_results",
+    "file_picks",
+    "import_publication",
+    "dns",
 )
 
 # Scenario modules in crates/iptv-app/tests/app/ exercised per operation.
@@ -65,7 +69,7 @@ NIGHTLY_SWEEP_TARGETS: dict[str, tuple[str, ...]] = {
     "cast": (
         "casting",
     ),
-    "store_result": (
+    "store_results": (
         "store_latency",
         "cold_start",
         "library_management",
@@ -73,7 +77,7 @@ NIGHTLY_SWEEP_TARGETS: dict[str, tuple[str, ...]] = {
         "foundation_repair",
         "backup_restore",
     ),
-    "file_pick": (
+    "file_picks": (
         "backup_restore",
         "cov_sources",
         "cov_sources_assign",
@@ -202,7 +206,7 @@ CHANGED_FILE_RULES: tuple[MappingRule, ...] = (
             "foundation_repair",
             "backup_restore",
         ),
-        operations=("store_result", "source_preparation"),
+        operations=("store_results", "source_preparation"),
     ),
     MappingRule(
         prefixes=(
@@ -220,7 +224,7 @@ CHANGED_FILE_RULES: tuple[MappingRule, ...] = (
             "library_management",
             "foundation_repair",
         ),
-        operations=("file_pick",),
+        operations=("file_picks",),
     ),
     MappingRule(
         prefixes=(

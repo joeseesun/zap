@@ -133,6 +133,21 @@ class Workflows(unittest.TestCase):
         self.assertIn("IPTV_CI_FAILURE_SUMMARY: ${{ runner.temp }}/patina-failure-summary.json", packages)
         self.assertIn("name: failure-summary-macos-package-${{ github.run_attempt }}", packages)
 
+    def test_diagnostic_and_timing_artifacts_are_attempt_scoped(self):
+        prefixes = ("app-scenario-timings-", "failure-summary-", "boundary-delay-sweep-")
+        found = 0
+        for workflow in sorted((ROOT / ".github/workflows").glob("*.yml")):
+            text = workflow.read_text(encoding="utf-8")
+            for match in re.finditer(r"uses:\s*actions/upload-artifact@\S+[\s\S]*?^\s+name:\s*(.+)$", text, re.M):
+                artifact_name = match.group(1).strip().strip("'\"")
+                if artifact_name.startswith(prefixes):
+                    found += 1
+                    self.assertTrue(
+                        artifact_name.endswith("-${{ github.run_attempt }}"),
+                        f"{workflow.name}: diagnostic artifact {artifact_name!r} must be attempt-scoped",
+                    )
+        self.assertGreaterEqual(found, 7)
+
     def test_aggregate_waits_for_every_lane_and_current_protection_mirrors_it(self):
         plan = module("validation-plan")
         text = (ROOT / ".github/workflows/validation.yml").read_text()

@@ -57,7 +57,7 @@ class ChangedFileMapping(unittest.TestCase):
         ])
         self.assertIn(("casting", "cast"), pairs)
         self.assertIn(("casting", "source_preparation"), pairs)
-        self.assertIn(("store_latency", "store_result"), pairs)
+        self.assertIn(("store_latency", "store_results"), pairs)
         modules = {mod for mod, _ in pairs}
         self.assertNotIn("architecture", modules)
         self.assertNotIn("isolated", modules)
@@ -426,6 +426,34 @@ class WorkflowContract(unittest.TestCase):
         # Inputs are passed through env, never interpolated directly in shell run blocks.
         for run_block in re.findall(r"run: \|\n((?:          .*\n)+)", self.workflow):
             self.assertNotIn("${{", run_block)
+
+    def test_known_operations_match_rust_seam_definitions_and_workflow_options(self):
+        rust_seams = set()
+        pattern = re.compile(
+            r'(?:boundary_delay::wait(?:_cancellable)?|wait_boundary_delay)\(\s*"([a-z0-9_]+)"'
+        )
+        for path in (
+            ROOT / "crates/iptv-runtime/src",
+            ROOT / "crates/iptv-app/src",
+            ROOT / "crates/iptv-app/tests/app/casting.rs",
+        ):
+            files = [path] if path.is_file() else sorted(path.rglob("*.rs"))
+            for file in files:
+                if file.name == "boundary_delay.rs":
+                    continue
+                rust_seams.update(pattern.findall(file.read_text(encoding="utf-8")))
+        dns_text = (ROOT / "crates/iptv-net/src/dns_delay.rs").read_text(encoding="utf-8")
+        if '"dns"' in dns_text:
+            rust_seams.add("dns")
+        self.assertEqual(
+            set(sweep.KNOWN_OPERATIONS),
+            rust_seams,
+            "boundary-delay-sweep.py KNOWN_OPERATIONS drifted from Rust seam names",
+        )
+        self.assertEqual(set(sweep.DEFAULT_NIGHTLY_OPERATIONS), rust_seams)
+        options_block = self.workflow.split("options:\n", 1)[1].split("      delay_ms:", 1)[0]
+        workflow_ops = set(re.findall(r"^\s+-\s+([a-z0-9_]+)\s*$", options_block, re.M)) - {"all"}
+        self.assertEqual(workflow_ops, rust_seams)
 
 
 if __name__ == "__main__":

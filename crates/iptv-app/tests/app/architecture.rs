@@ -1234,3 +1234,176 @@ fn unused_screen_wait_until_detector_handles_comments_and_url_strings() {
     "#;
     assert_eq!(unused_screen_wait_until_calls(source).len(), 1);
 }
+
+/// Shrink-only cap on `wait_outside_advancing` call sites across `tests/app/`.
+/// Prefer advancing a known timer explicitly and waiting with `wait_outside`
+/// (which holds manual app clocks fixed).
+const WAIT_OUTSIDE_ADVANCING_LIMIT: usize = 13;
+
+fn count_method_calls(source: &str, method: &str) -> usize {
+    let tokens = rust_tokens(source);
+    let mut count = 0usize;
+    let mut i = 0usize;
+    while i + 2 < tokens.len() {
+        if tokens[i] == "." && tokens[i + 1] == method && tokens[i + 2] == "(" {
+            count += 1;
+        }
+        i += 1;
+    }
+    count
+}
+
+#[test]
+fn wait_outside_advancing_count_only_shrinks() {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/app");
+    let mut files = Vec::new();
+    sources(&root, &mut files);
+    files.sort();
+    let mut total = 0usize;
+    for file in files {
+        let name = file_name(&root, &file);
+        if matches!(
+            name.as_str(),
+            "headless.rs" | "isolated.rs" | "architecture.rs"
+        ) {
+            continue;
+        }
+        let source = std::fs::read_to_string(&file).unwrap();
+        total += count_method_calls(&source, "wait_outside_advancing");
+    }
+    assert!(
+        total <= WAIT_OUTSIDE_ADVANCING_LIMIT,
+        "tests/app has {total} `wait_outside_advancing` call(s), exceeding shrink-only limit {WAIT_OUTSIDE_ADVANCING_LIMIT}; advance known timers explicitly and use `wait_outside`"
+    );
+}
+
+/// Shrink-only cap on `thread::sleep` calls across `tests/app/` (excluding
+/// harness internals `isolated.rs` and `support.rs`). Prefer deterministic
+/// waits (`wait_outside`, `wait_for*`, manual-clock `run_for`) or latches.
+const TEST_THREAD_SLEEP_LIMIT: usize = 27;
+
+fn count_thread_sleeps(source: &str) -> usize {
+    let tokens = rust_tokens(source);
+    let mut count = 0usize;
+    let mut i = 0usize;
+    while i + 3 < tokens.len() {
+        if tokens[i] == "thread"
+            && tokens[i + 1] == "::"
+            && tokens[i + 2] == "sleep"
+            && tokens[i + 3] == "("
+        {
+            count += 1;
+        }
+        i += 1;
+    }
+    count
+}
+
+#[test]
+fn test_thread_sleep_count_only_shrinks() {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/app");
+    let mut files = Vec::new();
+    sources(&root, &mut files);
+    files.sort();
+    let mut total = 0usize;
+    for file in files {
+        let name = file_name(&root, &file);
+        if matches!(
+            name.as_str(),
+            "isolated.rs" | "support.rs" | "architecture.rs"
+        ) {
+            continue;
+        }
+        let source = std::fs::read_to_string(&file).unwrap();
+        total += count_thread_sleeps(&source);
+    }
+    assert!(
+        total <= TEST_THREAD_SLEEP_LIMIT,
+        "tests/app has {total} `thread::sleep` call(s), exceeding shrink-only limit {TEST_THREAD_SLEEP_LIMIT}; use `wait_outside`, `wait_for*`, or manual-clock `run_for`"
+    );
+}
+
+fn direct_nsh_headless_starts(source: &str) -> usize {
+    let tokens = rust_tokens(source);
+    let mut count = 0usize;
+    let mut i = 0usize;
+    while i + 5 < tokens.len() {
+        if tokens[i] == "nsh_testing"
+            && tokens[i + 1] == "::"
+            && tokens[i + 2] == "Headless"
+            && tokens[i + 3] == "::"
+            && tokens[i + 4].starts_with("start")
+            && tokens[i + 5] == "("
+        {
+            count += 1;
+        }
+        i += 1;
+    }
+    count
+}
+
+/// Every app scenario must start `Headless` through `crate::headless::Headless`
+/// so `IPTV_TEST_WAIT_SCALE`, late-pick handling, and wait failure diagnostics
+/// are never bypassed.
+#[test]
+fn app_tests_start_headless_through_wrapper() {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/app");
+    let mut files = Vec::new();
+    sources(&root, &mut files);
+    files.sort();
+    for file in files {
+        let name = file_name(&root, &file);
+        if name == "headless.rs" || name == "architecture.rs" {
+            continue;
+        }
+        let source = std::fs::read_to_string(&file).unwrap();
+        let hits = direct_nsh_headless_starts(&source);
+        assert_eq!(
+            hits, 0,
+            "tests/app/{name} starts `nsh_testing::Headless` directly ({hits} call(s)); use `crate::headless::Headless`"
+        );
+    }
+}
+
+#[test]
+fn stability_ratchet_detectors_handle_comments_and_paths() {
+    let source = r#"
+        // std::thread::sleep(Duration::from_secs(1));
+        std::thread::sleep(Duration::from_millis(5));
+        thread::sleep(Duration::from_millis(5));
+        app.wait_outside_advancing("timer", WAIT, || true);
+        // nsh_testing::Headless::start(cfg);
+        nsh_testing::Headless::start(cfg);
+        nsh_testing::Headless::start_with_link(cfg, "url");
+    "#;
+    assert_eq!(count_thread_sleeps(source), 2);
+    assert_eq!(count_method_calls(source, "wait_outside_advancing"), 1);
+    assert_eq!(direct_nsh_headless_starts(source), 2);
+}
+
+/// `iptv-nav` classifies taps vs holds from explicit `SourceTime` and caller-
+/// supplied monotonic timestamps; reading OS clocks there would reintroduce
+/// handler-latency skew (#457).
+#[test]
+fn nav_crate_never_reads_standard_clocks() {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .parent()
+        .unwrap()
+        .join("iptv-nav/src");
+    let mut files = Vec::new();
+    sources(&root, &mut files);
+    files.sort();
+    for file in files {
+        let name = file_name(&root, &file);
+        let source = shipped(&code(&file));
+        let tokens = rust_tokens(&source);
+        for window in tokens.windows(3) {
+            if matches!(window, ["Instant" | "SystemTime", "::", "now"]) {
+                panic!(
+                    "iptv-nav/src/{name} reads {}::now; pass explicit SourceTime/monotonic timestamps instead (#457)",
+                    window[0]
+                );
+            }
+        }
+    }
+}

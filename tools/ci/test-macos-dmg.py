@@ -6,6 +6,7 @@ import hashlib
 import importlib.util
 import io
 from pathlib import Path
+import re
 import shutil
 import subprocess
 import plistlib
@@ -294,6 +295,21 @@ class SparkleConfiguration(unittest.TestCase):
             marker = Path(directory) / "normal-quit.txt"
             subprocess.run([str(executable), "--quit-child", str(marker)], check=True, timeout=15)
             self.assertIn("Cocoa cancelled", marker.read_text())
+
+    def test_multi_stage_macos_packaging_uses_distinct_dmg_paths(self):
+        workflow = (Path(__file__).resolve().parents[2] / ".github/workflows/package-check.yml").read_text(
+            encoding="utf-8"
+        )
+        invocations = list(re.finditer(r"bash tools/ci/package-macos\.sh", workflow))
+        self.assertGreaterEqual(len(invocations), 2)
+        for index, match in enumerate(invocations[:-1]):
+            window = workflow[max(0, match.start() - 400):match.start()]
+            self.assertRegex(
+                window,
+                r"IPTV_DMG_PATH[:=]",
+                f"package-macos.sh invocation #{index + 1} must write its DMG outside dist/ via IPTV_DMG_PATH",
+            )
+            self.assertNotRegex(window, r'IPTV_DMG_PATH[:=]\s*"?dist/')
 
 
 if __name__ == "__main__":

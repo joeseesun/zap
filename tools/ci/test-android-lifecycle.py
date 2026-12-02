@@ -463,6 +463,36 @@ fail() {{ echo "$*" >&2; exit 1; }}
         self.assertIn("did not stop", result.stderr)
         self.assertIn("STOPPED_LATER", diagnostic)
 
+    def test_no_polling_loop_invokes_dumpsys_activity(self):
+        script = (Path(__file__).with_name("android-smoke.sh")).read_text(encoding="utf-8")
+        # wait_stopped must never poll `dumpsys activity` inside a loop (#445:
+        # acquires WindowManagerGlobalLock during multiview HOME transitions).
+        # Other polling loops are capped at the single existing `wait_destroyed` call.
+        loop_depth = 0
+        current_fn = ""
+        hits = []
+        for line_no, raw in enumerate(script.splitlines(), 1):
+            stripped = raw.split("#", 1)[0].strip()
+            fn_match = re.match(r"^([a-zA-Z_][a-zA-Z0-9_]*)\s*\(\)\s*\{", stripped)
+            if fn_match:
+                current_fn = fn_match.group(1)
+            if re.match(r"^(?:while|for|until)\b", stripped):
+                loop_depth += 1
+            if loop_depth > 0 and "dumpsys activity" in stripped:
+                self.assertNotEqual(
+                    current_fn,
+                    "wait_stopped",
+                    f"android-smoke.sh:{line_no} polls `dumpsys activity` inside wait_stopped (#445)",
+                )
+                hits.append((current_fn, line_no))
+            if stripped == "done" or stripped.startswith("done "):
+                loop_depth = max(0, loop_depth - 1)
+        self.assertLessEqual(
+            len(hits),
+            1,
+            f"android-smoke.sh polling loops calling `dumpsys activity` grew past wait_destroyed: {hits}",
+        )
+
 
 if __name__ == "__main__":
     unittest.main()

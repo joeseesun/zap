@@ -12,8 +12,8 @@ on:
           - all
           - source_preparation
           - cast
-          - store_result
-          - file_pick
+          - store_results
+          - file_picks
           - import_publication
           - dns
       delay_ms:
