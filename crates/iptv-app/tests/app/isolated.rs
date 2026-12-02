@@ -483,24 +483,40 @@ mod tests {
             "wait_outside must run requested frames without advancing a manual clock"
         );
 
-        // wait_outside_advancing advances at most its app-time budget and then
-        // holds the clock fixed for the rest of its real-time budget.
+        // wait_outside_advancing advances at most its scaled app-time budget
+        // and then holds the clock fixed for the rest of its real-time budget.
         let budget = Duration::from_millis(120);
+        let scaled = scaled_duration(budget);
+        let before_adv = app.clock().now();
+        let err = app
+            .wait_outside_advancing("advancing then fixed", budget, || false)
+            .unwrap_err();
+        assert!(err.contains("never happened"), "{err}");
+        let moved = app.clock().now().saturating_duration_since(before_adv);
+        assert!(
+            moved <= scaled,
+            "wait_outside_advancing moved app clock by {moved:?}, exceeding {scaled:?}"
+        );
+
+        // Once the app-time budget is used up, wait_outside_advancing keeps
+        // pumping in fixed-clock mode and still sees a late real-thread reply.
         let ready = Arc::new(AtomicBool::new(false));
         let signal = ready.clone();
         let worker = std::thread::spawn(move || {
-            std::thread::sleep(Duration::from_millis(200));
+            std::thread::sleep(Duration::from_millis(80));
             signal.store(true, Ordering::SeqCst);
         });
-        let before_adv = app.clock().now();
-        app.wait_outside_advancing("advancing then fixed", budget, || {
+        let before_late = app.clock().now();
+        let late_budget = Duration::from_millis(400);
+        app.wait_outside_advancing("late reply after app-time budget", late_budget, || {
             ready.load(Ordering::SeqCst)
         })
-        .unwrap_err();
-        let moved = app.clock().now().saturating_duration_since(before_adv);
+        .unwrap();
+        let moved_late = app.clock().now().saturating_duration_since(before_late);
         assert!(
-            moved <= budget,
-            "wait_outside_advancing moved app clock by {moved:?}, exceeding {budget:?}"
+            moved_late <= scaled_duration(late_budget),
+            "wait_outside_advancing moved app clock by {moved_late:?}, exceeding {:?}",
+            scaled_duration(late_budget)
         );
         worker.join().unwrap();
     }
