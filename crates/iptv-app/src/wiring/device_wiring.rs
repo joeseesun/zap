@@ -64,6 +64,7 @@ fn offered_rows(device: iptv_presentation::capabilities::Device) -> String {
         "player.controls_panel_timeout",
         "catchup.forward_step",
         "catchup.rewind_step",
+        "playback.afr",
     ];
     use iptv_presentation::settings::screen::Offer;
     // A row on the Advanced page counts as offered.

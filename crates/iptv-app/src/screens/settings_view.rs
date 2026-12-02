@@ -481,11 +481,22 @@ fn note(settings: &Settings, row: &Row) -> String {
         Row::Heading { .. } | Row::Playlist(_) => false,
     };
     match (status(settings, row), row) {
+        (Status::Active, Row::Setting(s)) if s.key == "playback.afr" && system_never_matches() => {
+            tr("Turned off in the TV's display settings").to_owned()
+        }
         (Status::NotYet, _) => tr("Not available yet").to_owned(),
         (Status::Later, _) => tr("In a later version").to_owned(),
         (Status::Active, _) if restart => tr("Takes effect after a restart").to_owned(),
         _ => String::new(),
     }
+}
+
+/// The system's own "match content frame rate" setting says Never: Patina
+/// does not switch either (reactive: the display fact is re-read when the
+/// window regains the focus, back from the system's settings).
+fn system_never_matches() -> bool {
+    crate::wiring::device::display()
+        .is_some_and(|d| d.preference == iptv_player_mpv::MatchPreference::Never)
 }
 
 /// How many rows of `page` the app acts on, of how many.
