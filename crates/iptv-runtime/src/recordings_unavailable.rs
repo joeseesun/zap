@@ -68,9 +68,35 @@ pub mod host {
         stop_background_host(directory).then(run)
     }
 
+    /// Diagnostic outcome of stopping a background recording host.
+    #[derive(Clone, Debug, PartialEq, Eq)]
+    pub struct StopDiagnostics {
+        /// Whether the canceled generation completed shutdown before the timeout.
+        pub stopped: bool,
+        /// The execution generation canceled by stop (`0` if never started).
+        pub canceled_generation: u64,
+        /// The highest execution generation marked completed.
+        pub completed_generation: u64,
+        /// The last recorded shutdown phase of the recording host.
+        pub phase: &'static str,
+        /// Number of active recording captures still tracked when stop returned.
+        pub active_captures: usize,
+    }
+
     /// Nothing runs, so nothing has to stop.
     pub fn stop_background_host(_: &Path) -> bool {
         true
+    }
+
+    /// Nothing runs, so nothing has to stop.
+    pub fn stop_background_host_with_diagnostics(_: &Path) -> StopDiagnostics {
+        StopDiagnostics {
+            stopped: true,
+            canceled_generation: 0,
+            completed_generation: 0,
+            phase: "unavailable",
+            active_captures: 0,
+        }
     }
 
     pub fn suspend_viewing(_: &Path) {}

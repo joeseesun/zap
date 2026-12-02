@@ -22,8 +22,8 @@
 
 use std::path::{Path, PathBuf};
 use std::process::Command;
-use std::sync::{Condvar, Mutex, PoisonError};
-use std::time::Instant;
+use std::sync::{Arc, Condvar, Mutex, PoisonError};
+use std::time::{Duration, Instant};
 
 use tempfile::TempDir;
 
@@ -76,14 +76,24 @@ impl Home {
 // native library cleanup begins; dropping Headless drains only the UI service.
 impl Drop for Home {
     fn drop(&mut self) {
-        let stopped = iptv_runtime::recordings::host::stop_background_host(&self.data_dir());
-        if !stopped && std::thread::panicking() {
-            eprintln!("native recording host did not stop while the scenario was unwinding");
+        let diag =
+            iptv_runtime::recordings::host::stop_background_host_with_diagnostics(&self.data_dir());
+        if !diag.stopped && std::thread::panicking() {
+            eprintln!(
+                "native recording host did not stop while the scenario was unwinding \
+                 (canceled_generation={}, completed_generation={}, phase={}, active_captures={})",
+                diag.canceled_generation,
+                diag.completed_generation,
+                diag.phase,
+                diag.active_captures
+            );
             return;
         }
         assert!(
-            stopped,
-            "native recording host did not stop before isolated scenario exit"
+            diag.stopped,
+            "native recording host did not stop before isolated scenario exit \
+             (canceled_generation={}, completed_generation={}, phase={}, active_captures={})",
+            diag.canceled_generation, diag.completed_generation, diag.phase, diag.active_captures
         );
     }
 }
@@ -190,9 +200,11 @@ pub fn run_with_env(here: &str, overrides: &[(&str, &str)]) -> Option<Home> {
     }
     cmd.envs(overrides.iter().copied());
     let started = Instant::now();
+    let stall_monitor = StallMonitor::start();
     let out = cmd
         .output()
         .unwrap_or_else(|e| panic!("{name}: cannot run {}: {e}", exe.display()));
+    let max_gap = stall_monitor.stop();
     if let Some(timings) = std::env::var_os(TIMINGS) {
         let filename = format!("{}.txt", name.replace("::", "-"));
         let path = PathBuf::from(timings).join(filename);
@@ -203,13 +215,109 @@ pub fn run_with_env(here: &str, overrides: &[(&str, &str)]) -> Option<Home> {
     // --nocapture.
     print!("{}", String::from_utf8_lossy(&out.stdout));
     eprint!("{}", String::from_utf8_lossy(&out.stderr));
+    if !out.status.success() {
+        eprintln!(
+            "runner stall monitor: max scheduling gap {} ms during {name}",
+            max_gap.as_millis()
+        );
+    }
     assert!(
         out.status.success(),
-        "{name} failed in its own process ({}); its output is above",
-        out.status
+        "{name} failed in its own process ({}); max scheduling gap {} ms; its output is above",
+        out.status,
+        max_gap.as_millis()
     );
     assert!(ran.exists(), "{name}: the child process ran no such test");
     None
+}
+
+const STALL_SAMPLE_INTERVAL: Duration = Duration::from_millis(100);
+
+/// Tracks the largest monotonic gap between consecutive clock samples.
+#[derive(Debug, Clone, Copy)]
+struct StallTracker {
+    last: Instant,
+    max_gap: Duration,
+}
+
+impl StallTracker {
+    fn new(start: Instant) -> Self {
+        Self {
+            last: start,
+            max_gap: Duration::ZERO,
+        }
+    }
+
+    fn record(&mut self, now: Instant) -> Duration {
+        let gap = now.saturating_duration_since(self.last);
+        if gap > self.max_gap {
+            self.max_gap = gap;
+        }
+        self.last = now;
+        gap
+    }
+
+    fn max_gap(&self) -> Duration {
+        self.max_gap
+    }
+}
+
+/// Samples a monotonic clock on a helper thread while a child scenario runs,
+/// reporting the largest observed scheduling gap on completion.
+struct StallMonitor {
+    state: Arc<(Mutex<bool>, Condvar)>,
+    thread: Option<std::thread::JoinHandle<Duration>>,
+}
+
+impl StallMonitor {
+    fn start() -> Self {
+        Self::start_with_interval(STALL_SAMPLE_INTERVAL)
+    }
+
+    fn start_with_interval(interval: Duration) -> Self {
+        let state = Arc::new((Mutex::new(false), Condvar::new()));
+        let worker_state = state.clone();
+        let thread = std::thread::Builder::new()
+            .name("scenario-stall-monitor".into())
+            .spawn(move || {
+                let (lock, cvar) = &*worker_state;
+                let mut tracker = StallTracker::new(Instant::now());
+                let mut stopped = lock.lock().unwrap_or_else(PoisonError::into_inner);
+                while !*stopped {
+                    let (guard, _) = cvar
+                        .wait_timeout(stopped, interval)
+                        .unwrap_or_else(PoisonError::into_inner);
+                    tracker.record(Instant::now());
+                    stopped = guard;
+                }
+                tracker.max_gap()
+            })
+            .expect("spawn scenario stall monitor thread");
+        Self {
+            state,
+            thread: Some(thread),
+        }
+    }
+
+    fn stop(mut self) -> Duration {
+        self.finish()
+    }
+
+    fn finish(&mut self) -> Duration {
+        let (lock, cvar) = &*self.state;
+        *lock.lock().unwrap_or_else(PoisonError::into_inner) = true;
+        cvar.notify_all();
+        self.thread
+            .take()
+            .and_then(|handle| handle.join().ok())
+            .unwrap_or(Duration::ZERO)
+    }
+}
+
+impl Drop for StallMonitor {
+    fn drop(&mut self) {
+        let _ = self.finish();
+    }
 }
 
 /// cargo-nextest runs each test in a process of its own.
@@ -751,6 +859,168 @@ mod tests {
             started.elapsed() < Duration::from_secs(1),
             "wait_outside_advancing spun after app exit: {:?}",
             started.elapsed()
+        );
+    }
+
+    #[test]
+    fn stall_tracker_and_monitor_track_largest_monotonic_gap() {
+        let t0 = Instant::now();
+        let mut tracker = StallTracker::new(t0);
+        assert_eq!(tracker.max_gap(), Duration::ZERO);
+
+        assert_eq!(
+            tracker.record(t0 + Duration::from_millis(100)),
+            Duration::from_millis(100)
+        );
+        assert_eq!(
+            tracker.record(t0 + Duration::from_millis(205)),
+            Duration::from_millis(105)
+        );
+        // Simulate a 3.4s scheduling stall followed by normal 100ms ticks.
+        assert_eq!(
+            tracker.record(t0 + Duration::from_millis(3605)),
+            Duration::from_millis(3400)
+        );
+        assert_eq!(
+            tracker.record(t0 + Duration::from_millis(3705)),
+            Duration::from_millis(100)
+        );
+        assert_eq!(tracker.max_gap(), Duration::from_millis(3400));
+
+        // Equal or earlier instant saturates cleanly to zero without lowering max_gap.
+        assert_eq!(
+            tracker.record(t0 + Duration::from_millis(3705)),
+            Duration::ZERO
+        );
+        assert_eq!(tracker.max_gap(), Duration::from_millis(3400));
+
+        // Live monitor samples cleanly and stops promptly without waiting for a full tick.
+        let monitor = StallMonitor::start_with_interval(Duration::from_millis(10));
+        std::thread::sleep(Duration::from_millis(35));
+        let stop_started = Instant::now();
+        let observed = monitor.stop();
+        assert!(
+            stop_started.elapsed() < Duration::from_millis(250),
+            "stall monitor stop should wake immediately, took {:?}",
+            stop_started.elapsed()
+        );
+        assert!(
+            observed >= Duration::from_millis(5),
+            "expected monitor to record at least one sample gap, got {observed:?}"
+        );
+    }
+
+    #[test]
+    fn wait_failure_diagnostics_include_clock_kind_app_time_delta_and_mounted_controls() {
+        use nsh_core::prelude::*;
+
+        assert_eq!(
+            crate::headless::format_wait_diagnostics(
+                true,
+                Duration::from_millis(250),
+                &["play-bar-layer", "player-banner"],
+            ),
+            "clock=manual, app_time_moved=250 ms, mounted_controls=[play-bar-layer, player-banner]"
+        );
+        assert_eq!(
+            crate::headless::format_wait_diagnostics(false, Duration::ZERO, &[]),
+            "clock=system, app_time_moved=0 ms, mounted_controls=[none]"
+        );
+
+        #[component]
+        fn OverlayApp() -> impl IntoElement {
+            view()
+                .child(view().test_id("play-bar-layer").child(text("Play Bar")))
+                .child(view().test_id("player-banner").child(text("Banner")))
+        }
+
+        // Manual clock: fixed wait reports 0 ms app-time movement and mounted controls;
+        // advancing wait reports positive app-time movement.
+        let mut config = nsh_engine::EngineConfig::new(nsh_core::element::Root::of::<OverlayApp>());
+        config.clock = nsh_core::time::Clock::manual(std::time::SystemTime::UNIX_EPOCH);
+        let mut app = crate::headless::Headless::start(config).unwrap();
+        app.first_render().unwrap();
+
+        let err_for = app
+            .wait_for_within("text:MissingElement", Duration::from_millis(30))
+            .unwrap_err();
+        assert!(err_for.contains("clock=manual"), "{err_for}");
+        assert!(err_for.contains("app_time_moved="), "{err_for}");
+        assert!(
+            err_for.contains("mounted_controls=[play-bar-layer, player-banner]"),
+            "{err_for}"
+        );
+
+        let err_gone = app
+            .wait_for_gone("id:play-bar-layer", Duration::from_millis(30))
+            .unwrap_err();
+        assert!(err_gone.contains("clock=manual"), "{err_gone}");
+        assert!(
+            err_gone.contains("mounted_controls=[play-bar-layer, player-banner]"),
+            "{err_gone}"
+        );
+
+        let err_until = app
+            .wait_until("never matching", Duration::from_millis(30), |screen| {
+                screen.matches("id:never-mounted-control").unwrap_or(false)
+            })
+            .unwrap_err();
+        assert!(err_until.contains("clock=manual"), "{err_until}");
+        assert!(
+            err_until.contains("mounted_controls=[play-bar-layer, player-banner]"),
+            "{err_until}"
+        );
+
+        let err_outside = app
+            .wait_outside("fixed outside", Duration::from_millis(30), || false)
+            .unwrap_err();
+        assert!(err_outside.contains("clock=manual"), "{err_outside}");
+        assert!(err_outside.contains("app_time_moved=0 ms"), "{err_outside}");
+        assert!(
+            err_outside.contains("mounted_controls=[play-bar-layer, player-banner]"),
+            "{err_outside}"
+        );
+
+        let err_adv = app
+            .wait_outside_advancing("advancing outside", Duration::from_millis(80), || false)
+            .unwrap_err();
+        assert!(err_adv.contains("clock=manual"), "{err_adv}");
+        assert!(
+            !err_adv.contains("app_time_moved=0 ms"),
+            "expected advancing wait to move app clock: {err_adv}"
+        );
+        assert!(
+            err_adv.contains("mounted_controls=[play-bar-layer, player-banner]"),
+            "{err_adv}"
+        );
+
+        let panic_msg = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            app.wait_until_fixed_clock("never ready", Duration::from_millis(30), |_| false);
+        }))
+        .unwrap_err();
+        let panic_text = panic_msg
+            .downcast_ref::<String>()
+            .map(String::as_str)
+            .or_else(|| panic_msg.downcast_ref::<&str>().copied())
+            .unwrap_or("");
+        assert!(panic_text.contains("clock=manual"), "{panic_text}");
+        assert!(panic_text.contains("app_time_moved=0 ms"), "{panic_text}");
+        assert!(
+            panic_text.contains("mounted_controls=[play-bar-layer, player-banner]"),
+            "{panic_text}"
+        );
+
+        // System clock: reports clock=system.
+        let sys_config = nsh_engine::EngineConfig::new(nsh_core::element::Root::of::<OverlayApp>());
+        let mut sys_app = crate::headless::Headless::start(sys_config).unwrap();
+        sys_app.first_render().unwrap();
+        let err_sys = sys_app
+            .wait_outside("system outside", Duration::from_millis(30), || false)
+            .unwrap_err();
+        assert!(err_sys.contains("clock=system"), "{err_sys}");
+        assert!(
+            err_sys.contains("mounted_controls=[play-bar-layer, player-banner]"),
+            "{err_sys}"
         );
     }
 }

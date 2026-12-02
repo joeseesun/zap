@@ -177,10 +177,12 @@ impl State {
             data.ready = false;
             // A new native run tells the host afresh.
             data.published_schedule = None;
+            data.shutdown_phase = ShutdownPhase::Starting;
         }
         let state = self.clone();
         services.clone().spawn(async move {
             run(services.clone(), state.clone(), shutdown).await;
+            state.set_shutdown_phase(ShutdownPhase::RetiringService);
             let closed = if state.background() {
                 services.service_retire()
             } else {
@@ -190,6 +192,9 @@ impl State {
             data.stopped = closed;
             if closed {
                 data.completed_run = generation;
+                data.shutdown_phase = ShutdownPhase::Completed;
+            } else {
+                data.shutdown_phase = ShutdownPhase::ServiceRetireFailed;
             }
             drop(data);
             state.changed.notify_all();
@@ -249,13 +254,44 @@ pub(crate) fn with_stopped_background_host<R>(
     stop_background_host(directory).then(run)
 }
 
+/// Diagnostic outcome of stopping a native background recording host.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct StopDiagnostics {
+    /// Whether the canceled generation completed shutdown before the timeout.
+    pub stopped: bool,
+    /// The execution generation canceled by stop (`0` if never started).
+    pub canceled_generation: u64,
+    /// The highest execution generation marked completed.
+    pub completed_generation: u64,
+    /// The last recorded shutdown phase of the recording host.
+    pub phase: &'static str,
+    /// Number of active recording captures still tracked when stop returned.
+    pub active_captures: usize,
+}
+
 pub fn stop_background_host(directory: &Path) -> bool {
+    stop_background_host_with_diagnostics(directory).stopped
+}
+
+/// Stops the background recording host for `directory` and returns diagnostic
+/// state (canceled/completed generations and last shutdown phase) so a timeout
+/// identifies what hung.
+pub fn stop_background_host_with_diagnostics(directory: &Path) -> StopDiagnostics {
     let state = hosts()
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner)
         .get(directory)
         .cloned();
-    state.is_none_or(|state| state.stop())
+    match state {
+        Some(state) => state.stop_with_diagnostics(),
+        None => StopDiagnostics {
+            stopped: true,
+            canceled_generation: 0,
+            completed_generation: 0,
+            phase: "not-registered",
+            active_captures: 0,
+        },
+    }
 }
 
 /// Why a host stops running captures early ([`stop_captures`]).

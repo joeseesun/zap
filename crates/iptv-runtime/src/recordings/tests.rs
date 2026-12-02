@@ -1069,12 +1069,20 @@ async fn native_host_stop_joins_an_in_flight_account_refresh_and_closes_its_stor
     assert!(refresh.wait_entered(Duration::from_secs(30)));
     let host = state.host.lock().unwrap().as_ref().unwrap().clone();
     let stopping = state.clone();
+    let diag = tokio::task::spawn_blocking(move || {
+        stopping.stop_with_limit_diagnostics(Duration::from_millis(100))
+    })
+    .await
+    .unwrap();
     assert!(
-        !tokio::task::spawn_blocking(move || stopping.stop_with_limit(Duration::from_millis(100)))
-            .await
-            .unwrap(),
-        "stop cannot acknowledge while account refresh owns its connection"
+        !diag.stopped,
+        "stop cannot acknowledge while account refresh owns its connection ({diag:?})"
     );
+    assert!(
+        diag.canceled_generation > diag.completed_generation,
+        "{diag:?}"
+    );
+    assert_eq!(diag.phase, "startup-refresh-accounts", "{diag:?}");
     refresh.release();
     assert!(
         tokio::task::spawn_blocking(move || state.stop())
@@ -1643,4 +1651,71 @@ async fn a_raised_allowance_admits_the_next_stream_at_once() {
         owner.live_viewing_fits(None, source, "generated-other"),
         "a second stream fits once two are allowed"
     );
+}
+
+#[test]
+fn stop_diagnostics_report_generations_and_phase_on_timeout_and_completion() {
+    let missing = tempfile::tempdir().unwrap();
+    let unregistered = host::stop_background_host_with_diagnostics(missing.path());
+    assert!(unregistered.stopped);
+    assert_eq!(unregistered.canceled_generation, 0);
+    assert_eq!(unregistered.completed_generation, 0);
+    assert_eq!(unregistered.phase, "not-registered");
+    assert_eq!(unregistered.active_captures, 0);
+
+    let state = State::default();
+    let idle = state.stop_with_limit_diagnostics(Duration::from_millis(5));
+    assert!(idle.stopped);
+    assert_eq!(idle.canceled_generation, 0);
+    assert_eq!(idle.completed_generation, 0);
+    assert_eq!(idle.phase, "idle");
+
+    // Simulate a started run stuck in JoiningActiveTasks with an active capture.
+    {
+        let mut execution = state.execution();
+        execution.started = true;
+        execution.generation = 3;
+        execution.shutdown = CancelToken::new();
+    }
+    {
+        let mut data = state.lock();
+        data.completed_run = 2;
+        data.shutdown_phase = ShutdownPhase::JoiningActiveTasks;
+        let lease = data.lease(1);
+        data.active.insert(JobId(7), (lease, CancelToken::new()));
+    }
+
+    let timed_out = state.stop_with_limit_diagnostics(Duration::from_millis(10));
+    assert!(!timed_out.stopped);
+    assert_eq!(timed_out.canceled_generation, 3);
+    assert_eq!(timed_out.completed_generation, 2);
+    assert_eq!(timed_out.phase, "joining-active-tasks");
+    assert_eq!(timed_out.active_captures, 1);
+    assert!(
+        state.execution().shutdown.is_canceled(),
+        "stop must cancel the active execution token"
+    );
+    let formatted = format!("{timed_out:?}");
+    assert!(formatted.contains("stopped: false"), "{formatted}");
+    assert!(formatted.contains("canceled_generation: 3"), "{formatted}");
+    assert!(formatted.contains("completed_generation: 2"), "{formatted}");
+    assert!(
+        formatted.contains("phase: \"joining-active-tasks\""),
+        "{formatted}"
+    );
+    assert!(formatted.contains("active_captures: 1"), "{formatted}");
+
+    // Once completed_run catches up, stop reports completion.
+    {
+        let mut data = state.lock();
+        data.active.clear();
+        data.completed_run = 3;
+        data.shutdown_phase = ShutdownPhase::Completed;
+    }
+    let completed = state.stop_with_limit_diagnostics(Duration::from_millis(10));
+    assert!(completed.stopped);
+    assert_eq!(completed.canceled_generation, 3);
+    assert_eq!(completed.completed_generation, 3);
+    assert_eq!(completed.phase, "completed");
+    assert_eq!(completed.active_captures, 0);
 }
