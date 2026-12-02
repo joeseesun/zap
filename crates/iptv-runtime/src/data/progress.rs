@@ -182,6 +182,15 @@ pub(crate) fn start_import_with(
                     match next {
                         Ok(Msg::Progress(p)) => progress = Some(p),
                         Ok(Msg::Playlist(result)) => {
+                            #[cfg(feature = "test-support")]
+                            if matches!(&result, Ok((_, imported)) if imported.fresh_playlist) {
+                                crate::boundary_delay::wait(
+                                    "import_publication",
+                                    import_publication_phase(purpose),
+                                    None,
+                                )
+                                .await;
+                            }
                             completion.playlist_done();
                             if import_source.is_none()
                                 && owner.imports.generation.with(Cell::get) == generation
@@ -322,4 +331,16 @@ pub(crate) fn start_import_with(
             }
         }
     });
+}
+
+#[cfg(feature = "test-support")]
+fn import_publication_phase(purpose: Purpose) -> &'static str {
+    match purpose {
+        Purpose::Add => "add",
+        Purpose::Startup => "startup",
+        Purpose::Switch => "switch",
+        Purpose::Refresh => "refresh",
+        Purpose::Background => "background",
+        Purpose::Combined => "combined",
+    }
 }

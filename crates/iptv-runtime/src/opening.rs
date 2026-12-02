@@ -136,6 +136,8 @@ async fn send_stored_after(
             guide,
             now,
             source: id,
+            #[cfg(feature = "test-support")]
+            fresh_playlist: false,
         })
     };
     let started = Instant::now();

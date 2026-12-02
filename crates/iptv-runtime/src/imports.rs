@@ -200,6 +200,11 @@ pub struct Imported {
     pub source: SourceId,
     /// Whether the last channel may start (its stream can be resolved).
     pub resume: bool,
+    /// True only when this result came from publishing a fresh playlist import
+    /// (not a cached or stored-first shortcut), used by the `import_publication`
+    /// boundary-delay seam.
+    #[cfg(feature = "test-support")]
+    pub(crate) fresh_playlist: bool,
 }
 
 impl Imported {
@@ -212,6 +217,8 @@ impl Imported {
             now: rebuilt.now,
             source: rebuilt.source,
             resume: rebuilt.resume,
+            #[cfg(feature = "test-support")]
+            fresh_playlist: false,
         }
     }
 }
@@ -318,6 +325,8 @@ pub(crate) async fn guide_pipeline(
             now,
             source,
             resume: false,
+            #[cfg(feature = "test-support")]
+            fresh_playlist: false,
         })));
     }
     if matches!(read, GuideRead::CacheOnly) {
@@ -361,6 +370,8 @@ pub(crate) async fn guide_pipeline(
                                 now,
                                 source,
                                 resume: false,
+                                #[cfg(feature = "test-support")]
+                                fresh_playlist: false,
                             })));
                         }
                         Err(e) => {
@@ -386,6 +397,8 @@ pub(crate) async fn guide_pipeline(
                 now,
                 source,
                 resume: false,
+                #[cfg(feature = "test-support")]
+                fresh_playlist: false,
             })));
         }
         Decision::Keep { .. } | Decision::Backoff { .. } => {}
@@ -537,6 +550,8 @@ impl CatalogPipeline<'_> {
                 source: id,
                 resume: context.is_some(),
                 playback: Streams::New(context, None, authority),
+                #[cfg(feature = "test-support")]
+                fresh_playlist: false,
             }),
         ))));
     }
@@ -600,6 +615,8 @@ impl CatalogPipeline<'_> {
                                 source: id,
                                 resume: false,
                                 playback: Streams::Current,
+                                #[cfg(feature = "test-support")]
+                                fresh_playlist: false,
                             })));
                         }
                         Err(ImportError::Canceled) => {}
@@ -622,6 +639,8 @@ impl CatalogPipeline<'_> {
                     source: id,
                     resume: false,
                     playback: Streams::Current,
+                    #[cfg(feature = "test-support")]
+                    fresh_playlist: false,
                 })));
             }
             _ => {}
@@ -1046,7 +1065,12 @@ impl CatalogPipeline<'_> {
     fn report_playlist(&self, catalog: &Catalog, saved: &SavedImport, guide: GuideStore) {
         #[cfg(feature = "test-support")]
         self.services.before_report();
-        let imported = self.imported(catalog, saved, guide);
+        #[cfg_attr(not(feature = "test-support"), allow(unused_mut))]
+        let mut imported = self.imported(catalog, saved, guide);
+        #[cfg(feature = "test-support")]
+        {
+            imported.fresh_playlist = true;
+        }
         let _ = self.tx.send(Msg::Playlist(Ok((saved.counts, imported))));
     }
 
@@ -1063,6 +1087,8 @@ impl CatalogPipeline<'_> {
             now: self.now,
             source: saved.id,
             resume: true,
+            #[cfg(feature = "test-support")]
+            fresh_playlist: false,
         })
     }
 }

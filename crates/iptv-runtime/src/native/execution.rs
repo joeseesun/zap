@@ -107,8 +107,41 @@ thread_local! {
 }
 
 #[cfg(feature = "test-support")]
-pub(crate) async fn sleep_real_time(duration: Duration) {
-    tokio::time::sleep(duration).await;
+pub(crate) struct RealTimeTimer(OnceLock<Runtime>);
+
+#[cfg(feature = "test-support")]
+impl RealTimeTimer {
+    pub(crate) fn new() -> Self {
+        Self(OnceLock::new())
+    }
+
+    pub(crate) async fn sleep(&self, duration: Duration) {
+        if tokio::runtime::Handle::try_current().is_ok() {
+            tokio::time::sleep(duration).await;
+            return;
+        }
+        let rt = self.0.get_or_init(|| {
+            Builder::new_multi_thread()
+                .worker_threads(1)
+                .thread_name("iptv-delay-timer")
+                .enable_time()
+                .build()
+                .expect("boundary delay timer runtime")
+        });
+        let (tx, rx) = futures_channel::oneshot::channel();
+        let handle = rt.spawn(async move {
+            tokio::time::sleep(duration).await;
+            let _ = tx.send(());
+        });
+        struct AbortOnDrop(tokio::task::JoinHandle<()>);
+        impl Drop for AbortOnDrop {
+            fn drop(&mut self) {
+                self.0.abort();
+            }
+        }
+        let _abort = AbortOnDrop(handle);
+        let _ = rx.await;
+    }
 }
 
 pub(crate) fn recovering_worker_spawn(payload: &(dyn std::any::Any + Send)) -> bool {

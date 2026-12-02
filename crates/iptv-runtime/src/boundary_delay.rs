@@ -9,7 +9,8 @@
 //! - `IPTV_TEST_BOUNDARY_DELAY_SCENARIO`: optional scenario selector (exact
 //!   match, trailing `::` prefix, or `*` wildcard; comma-separated).
 //! - `IPTV_TEST_BOUNDARY_DELAY_OPERATION`: optional operation/seam selector
-//!   (e.g. `source_preparation`, `cast`; comma-separated, `*` wildcard).
+//!   (e.g. `source_preparation`, `cast`, `store_results`, `file_picks`,
+//!   `import_publication`, `dns`; comma-separated, `*` wildcard).
 //! - `IPTV_TEST_BOUNDARY_DELAY_PHASE`: optional phase selector (e.g.
 //!   `reauthorize`, `cast_return`, `native.load`; comma-separated, `*` wildcard).
 //! - `IPTV_TEST_BOUNDARY_DELAY_SURFACE`: optional numeric surface selector
@@ -215,6 +216,8 @@ pub struct Controller {
     per_key_counts: Mutex<HashMap<OccurrenceKey, usize>>,
     log_lock: Mutex<()>,
     source_prep_phases: Mutex<SourcePrepPhases>,
+    #[cfg(feature = "native")]
+    timer: crate::native::execution::RealTimeTimer,
 }
 
 impl Controller {
@@ -226,6 +229,8 @@ impl Controller {
             per_key_counts: Mutex::new(HashMap::new()),
             log_lock: Mutex::new(()),
             source_prep_phases: Mutex::new(SourcePrepPhases::default()),
+            #[cfg(feature = "native")]
+            timer: crate::native::execution::RealTimeTimer::new(),
         }
     }
 
@@ -305,7 +310,8 @@ impl Controller {
             return;
         };
         if armed.delay_ms > 0 {
-            sleep_real_time(Duration::from_millis(armed.delay_ms)).await;
+            self.sleep_real_time(Duration::from_millis(armed.delay_ms))
+                .await;
         }
         armed.complete();
     }
@@ -328,7 +334,7 @@ impl Controller {
             armed.complete();
             return;
         }
-        let sleep = sleep_real_time(Duration::from_millis(armed.delay_ms));
+        let sleep = self.sleep_real_time(Duration::from_millis(armed.delay_ms));
         tokio::pin!(sleep);
         tokio::pin!(cancel);
         let completed = std::future::poll_fn(|cx| {
@@ -386,15 +392,15 @@ impl Controller {
             let _ = file.write_all(line.as_bytes());
         }
     }
-}
 
-#[cfg(feature = "native")]
-async fn sleep_real_time(duration: Duration) {
-    crate::native::execution::sleep_real_time(duration).await;
-}
+    #[cfg(feature = "native")]
+    async fn sleep_real_time(&self, duration: Duration) {
+        self.timer.sleep(duration).await;
+    }
 
-#[cfg(not(feature = "native"))]
-async fn sleep_real_time(_duration: Duration) {}
+    #[cfg(not(feature = "native"))]
+    async fn sleep_real_time(&self, _duration: Duration) {}
+}
 
 fn resolve_log_path(base: &Path, scenario: Option<&str>) -> PathBuf {
     let raw = base.to_string_lossy();

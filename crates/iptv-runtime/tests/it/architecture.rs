@@ -588,6 +588,7 @@ const STORE_SERVICE_MAY_NAME: &[&str] = &[
     "Ports",
     "TestGate",
     // Infrastructure modules.
+    "boundary_delay",
     "credential_store",
     "error",
     "execution",
