@@ -10,7 +10,7 @@ use nsh_core::keymap::{KeyMatch, Keymap, Keystroke};
 use nsh_core::picker::{Pick, PickedFile};
 use nsh_core::{EventKind, EventPayload, KeyEvent, ROOT_ID, TextEngine};
 use nsh_engine::EngineConfig;
-use nsh_testing::Screen;
+use nsh_testing::{PumpClock, PumpStatus, Screen};
 use nsh_tv::RemoteKey;
 use std::ops::{Deref, DerefMut};
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -438,21 +438,24 @@ impl Headless {
         self.0.wait_for_gone(selector, left)
     }
 
-    /// Answers any file pick the app has asked for and nobody answered yet.
-    fn answer_pending_picks(&mut self) {
+    /// Answers any file pick the app has asked for and nobody answered yet,
+    /// without entering the settling loop (so a manual clock stays fixed) and
+    /// bounded by `deadline`. Returns whether the app exited while draining.
+    fn answer_pending_picks(&mut self, deadline: Instant) -> Result<bool, String> {
         let Some(picker) = self.2.clone() else {
-            return;
+            return Ok(false);
         };
-        while picker.pending(self.0.screen()) {
+        while Instant::now() < deadline && picker.pending(self.0.screen()) {
             let Some(pick) = self.0.pending_pick() else {
-                return;
+                return Err("a pending pick disappeared before it could be answered".into());
             };
             let files = picker.answer(&pick);
-            if self.0.answer_pick(files).is_err() {
-                return;
+            self.0.dispatch_pick(files)?;
+            if self.0.catch_up_until(deadline)? == PumpStatus::Exited {
+                return Ok(true);
             }
-            self.catch_up();
         }
+        Ok(false)
     }
 
     /// Applies batches until `done` holds for the screen, scaled `timeout` at most.
@@ -486,29 +489,35 @@ impl Headless {
         let scaled = crate::isolated::scaled_duration(timeout);
         let deadline = Instant::now() + scaled;
         loop {
-            self.catch_up();
-            self.answer_pending_picks();
+            let exited = self.0.catch_up_until(deadline)? == PumpStatus::Exited
+                || self.answer_pending_picks(deadline)?;
             if done() {
                 return Ok(());
             }
-            let remaining = deadline.saturating_duration_since(Instant::now());
-            if remaining.is_zero() {
+            if exited {
+                return Err(format!("{what} never happened: the app left"));
+            }
+            if Instant::now() >= deadline {
                 return Err(format!(
                     "{what} never happened in {} ms",
                     scaled.as_millis()
                 ));
             }
-            if self.clock().is_manual() {
-                self.engine().control().frame();
+            let slice_deadline = deadline.min(Instant::now() + Duration::from_millis(50));
+            if self.0.pump_until(slice_deadline, PumpClock::Fixed)? == PumpStatus::Exited {
+                if done() {
+                    return Ok(());
+                }
+                return Err(format!("{what} never happened: the app left"));
             }
-            self.0
-                .next_change(remaining.min(Duration::from_millis(50)))?;
         }
     }
 
     /// Like [`Headless::wait_outside`], but on a manual clock advances app
-    /// time one display frame per look (up to scaled `timeout`) so app timers
-    /// such as retry backoffs can fire while waiting.
+    /// time one display frame per look (up to scaled `timeout`), then pumps
+    /// with the clock fixed for the rest of its real-time budget so app timers
+    /// such as retry backoffs can fire while waiting without spinning past the
+    /// deadline or after the app exits.
     pub fn wait_outside_advancing(
         &mut self,
         what: &str,
@@ -522,26 +531,34 @@ impl Headless {
             .is_manual()
             .then(|| self.clock().now() + scaled);
         loop {
-            self.catch_up();
-            self.answer_pending_picks();
+            let exited = self.0.catch_up_until(deadline)? == PumpStatus::Exited
+                || self.answer_pending_picks(deadline)?;
             if done() {
                 return Ok(());
             }
-            let remaining = deadline.saturating_duration_since(Instant::now());
-            let clock_left = clock_end
-                .map(|end| end.saturating_duration_since(self.clock().now()))
-                .unwrap_or(Duration::ZERO);
-            if remaining.is_zero() && clock_left.is_zero() {
+            if exited {
+                return Err(format!("{what} never happened: the app left"));
+            }
+            if Instant::now() >= deadline {
                 return Err(format!(
                     "{what} never happened in {} ms",
                     scaled.as_millis()
                 ));
             }
-            if !clock_left.is_zero() {
-                self.0.next_frame(clock_left)?;
+            let clock_left = clock_end
+                .map(|end| end.saturating_duration_since(self.clock().now()))
+                .unwrap_or(Duration::ZERO);
+            let mode = if !clock_left.is_zero() {
+                PumpClock::Advance(clock_left)
             } else {
-                self.0
-                    .next_change(remaining.min(Duration::from_millis(50)))?;
+                PumpClock::Fixed
+            };
+            let slice_deadline = deadline.min(Instant::now() + Duration::from_millis(50));
+            if self.0.pump_until(slice_deadline, mode)? == PumpStatus::Exited {
+                if done() {
+                    return Ok(());
+                }
+                return Err(format!("{what} never happened: the app left"));
             }
         }
     }
