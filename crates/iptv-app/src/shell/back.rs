@@ -115,6 +115,8 @@ pub(crate) fn bind_back(ui: Ui) {
 /// first run's welcome screen, the store failure screen) opens the prompt
 /// instead, over every other layer.
 pub(crate) fn go_back(ui: Ui) -> bool {
+    // Back acts on the group the guide's focus is on (`lists::settle`).
+    crate::guide::lists::settle(ui);
     // A compact window comes back as it was, the video full screen.
     if crate::playback::pip::exit(ui, iptv_presentation::pip_window::Exit::BackToApp) {
         return true;

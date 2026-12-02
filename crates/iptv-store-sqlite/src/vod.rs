@@ -774,6 +774,7 @@ mod tests {
                     location: SecretUrl::new("https://example.test/generated.m3u"),
                     user_agent: None,
                     referrer: None,
+                    origin: None,
                 }),
             })
             .unwrap();
@@ -972,6 +973,7 @@ mod tests {
                         location: SecretUrl::new(format!("https://example.test/{name}.m3u")),
                         user_agent: None,
                         referrer: None,
+                        origin: None,
                     }),
                 })
                 .unwrap();

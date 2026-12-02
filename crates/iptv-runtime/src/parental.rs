@@ -535,6 +535,7 @@ mod tests {
                         ),
                         user_agent: None,
                         referrer: None,
+                        origin: None,
                     },
                 ),
             })
@@ -648,6 +649,7 @@ mod source_tests {
                 location: SecretUrl::new(format!("https://example.invalid/{path}.m3u")),
                 user_agent: None,
                 referrer: None,
+                origin: None,
             }),
         }
     }

@@ -167,6 +167,30 @@ fn seal_file_after_probe(
     write_unlocked(store, path, &mut input)
 }
 
+/// Creates the directory of a new private document, the owner's alone.
+pub(crate) fn create_document_dir(dir: &Path) -> Result<(), StoreError> {
+    let mut builder = std::fs::DirBuilder::new();
+    builder.recursive(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::DirBuilderExt;
+        builder.mode(0o700);
+    }
+    builder
+        .create(dir)
+        .map_err(|_| StoreError::Unavailable("cannot create private document directory"))
+}
+
+/// Seals the plain file `plain` (removed either way) over the private
+/// document at `path`, atomically: what was there stays on failure.
+pub(crate) fn seal_plain_file(store: &Store, plain: &Path, path: &Path) -> Result<(), StoreError> {
+    let sealed = std::fs::File::open(plain)
+        .map_err(|_| StoreError::Unavailable("cannot read picked document"))
+        .and_then(|mut input| write_atomic(store, path, &mut input));
+    let _ = std::fs::remove_file(plain);
+    sealed
+}
+
 pub(crate) fn write_atomic(
     store: &Store,
     path: &Path,

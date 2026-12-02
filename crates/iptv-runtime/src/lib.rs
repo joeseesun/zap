@@ -747,6 +747,7 @@ mod workers;
 
 pub mod wizard_map;
 
+pub(crate) mod picked_files;
 pub(crate) mod private_files;
 
 mod library;

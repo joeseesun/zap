@@ -43,6 +43,7 @@ fn cached_playlist_still_downloads_its_missing_guide_when_updates_are_on_request
                 location: SecretUrl::new(file.to_string_lossy()),
                 user_agent: None,
                 referrer: None,
+                origin: None,
             }),
         })
         .unwrap();

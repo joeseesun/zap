@@ -55,6 +55,7 @@ fn catalog_publication_is_atomic_across_process_death() {
                     location: SecretUrl::new("https://playlist.example.test/generated.m3u"),
                     user_agent: None,
                     referrer: None,
+                    origin: None,
                 }),
             })
             .unwrap();

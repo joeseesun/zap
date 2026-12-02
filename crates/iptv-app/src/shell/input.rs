@@ -366,6 +366,7 @@ pub(crate) fn bind(ui: Ui) -> InputScope {
             }
             if context(&ui) == Context::Groups && ui.guide.focus.with(|f| f.pane == Pane::Groups) {
                 ui.chrome.input.set(Input::Keys);
+                crate::guide::lists::settle(ui);
                 let entry = ui.guide.focus.with_untracked(|f| f.group);
                 crate::shell::menu_view::open_group_options(ui, entry);
             } else {
@@ -402,6 +403,7 @@ pub(crate) fn bind(ui: Ui) -> InputScope {
     // New window: Ctrl+N (macOS: Cmd+N, the File menu's, `desktop.rs`).
     if crate::host::PLAYER_POPUPS && !crate::host::MACOS {
         on_key("ctrl+n", move |_| {
+            crate::guide::lists::settle(ui);
             crate::playback::player_windows::open_window(ui.playback, ui.guide)
         });
     }
@@ -410,6 +412,7 @@ pub(crate) fn bind(ui: Ui) -> InputScope {
     let view_keys = move || !crate::playback::pip::in_window(ui.playback);
     on_key("o", move |_| {
         if untracked(view_keys) {
+            crate::guide::lists::settle(ui);
             ui.chrome
                 .mode
                 .apply(crate::kit::mode::Action::ToggleOverlay)
@@ -417,6 +420,7 @@ pub(crate) fn bind(ui: Ui) -> InputScope {
     });
     on_key("f", move |_| {
         if untracked(view_keys) {
+            crate::guide::lists::settle(ui);
             ui.chrome
                 .mode
                 .apply(crate::kit::mode::Action::ToggleFullscreen)
@@ -770,6 +774,13 @@ fn apply(ui: Ui, key: RemoteKey, press: Press, action: Action, repeat: bool) {
             ui.guide.focus.update(|f| f.adopt_rows(first, last));
         }
         ui.chrome.input.set(Input::Keys);
+    }
+    // Up and Down may still be moving over the guide's groups
+    // (`lists::navigate`); any other key (a zap, a digit, Record, OK) acts
+    // on the group the focus is on. After the rows adopted above, which
+    // are the list on screen's.
+    if !matches!(action, Action::MoveUp | Action::MoveDown | Action::Ignore) {
+        crate::guide::lists::settle(ui);
     }
     // Any key while panels show keeps them up.
     ui.update_panels(|p, now| p.touch(now));

@@ -1,0 +1,29 @@
+name: Gradle cache
+description: Restore Gradle's dependency and wrapper caches; only master saves them
+runs:
+  using: composite
+  steps:
+    # Per-PR copies of this 0.4 GB cache duplicate master's and evict other
+    # caches. PRs restore master's copy; only master refreshes it.
+    - if: github.ref == 'refs/heads/master'
+      uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: ~/.gradle/caches
+        key: gradle-v1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('hosts/android/**/*.gradle.kts', 'hosts/android/gradle.properties', 'hosts/android/gradle/wrapper/gradle-wrapper.properties') }}
+    - if: github.ref != 'refs/heads/master'
+      uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: ~/.gradle/caches
+        key: gradle-v1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('hosts/android/**/*.gradle.kts', 'hosts/android/gradle.properties', 'hosts/android/gradle/wrapper/gradle-wrapper.properties') }}
+    # The Gradle distribution depends only on the wrapper properties, so build
+    # script changes keep it.
+    - if: github.ref == 'refs/heads/master'
+      uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: ~/.gradle/wrapper
+        key: gradle-wrapper-v1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('hosts/android/gradle/wrapper/gradle-wrapper.properties') }}
+    - if: github.ref != 'refs/heads/master'
+      uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: ~/.gradle/wrapper
+        key: gradle-wrapper-v1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('hosts/android/gradle/wrapper/gradle-wrapper.properties') }}

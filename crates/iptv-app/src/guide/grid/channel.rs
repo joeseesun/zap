@@ -94,6 +94,7 @@ pub(super) fn cell(
                 return;
             }
             if let Some(ch) = channel.get() {
+                crate::guide::lists::forgo_preview(ui.guide);
                 crate::wiring::navigation::open_menu_at(ui, ch);
             }
         })
@@ -103,6 +104,7 @@ pub(super) fn cell(
             if !crate::library_ui::organization_view::guide_order_open(ui.screens)
                 && let Some(ch) = channel.get()
             {
+                crate::guide::lists::forgo_preview(ui.guide);
                 crate::wiring::navigation::open_menu_at(ui, ch);
             }
         })
@@ -132,11 +134,15 @@ pub(super) fn cell(
         .gap(move || size.px(GAP))
         .on_press(move || {
             ui.touched();
+            if crate::IOS {
+                crate::guide::lists::settle(ui);
+            }
             if crate::library_ui::organization_view::guide_order_open(ui.screens)
                 || crate::guide::grid::closed_columns(ui.guide)
             {
                 return;
             }
+            crate::guide::lists::forgo_preview(ui.guide);
             let view = crate::guide::lists::view(ui.guide);
             ui.guide.focus.update(|f| {
                 let now = f.now;

@@ -393,6 +393,7 @@ fn restart_cleans_interrupted_catalog_work_without_touching_committed_content() 
                     location: iptv_providers::SecretUrl::new("https://example.test/generated.m3u"),
                     user_agent: None,
                     referrer: None,
+                    origin: None,
                 },
             ),
         })

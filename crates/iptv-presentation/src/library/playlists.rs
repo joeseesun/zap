@@ -49,6 +49,9 @@ pub enum Act {
     Rename,
     /// Link, server and login, or portal and MAC address.
     Details,
+    /// A file playlist's file: pick it again (located, changed or
+    /// replaced), in place of the link a file has not got (#551).
+    ChooseFile,
     UserAgent,
     /// Its guide sources (the guide sources screen).
     Guides,
@@ -165,6 +168,9 @@ pub enum Effect {
     Organize(SourceId, bool),
     CustomGroups(SourceId),
     Refresh(SourceId),
+    /// Pick the file of file playlist `id` again; it replaces the stored
+    /// one if it imports.
+    ChooseFile(SourceId),
     Rename(SourceId, String),
     /// Open the guide sources screen of `id`.
     Guides(SourceId),
@@ -378,6 +384,12 @@ impl Screen {
                 acts.push(Act::AllPlaylists);
             }
         }
+        // A saved copy's refresh reads the copy again, not the user's file
+        // (#551): locating that file comes first.
+        let saved_copy = row.from_file && !row.linked;
+        if saved_copy {
+            acts.push(Act::ChooseFile);
+        }
         acts.extend([Act::Refresh, Act::Rename]);
         if row.policy.enabled {
             acts.push(Act::Hide);
@@ -387,9 +399,11 @@ impl Screen {
             acts.push(Act::OnDemand);
         }
         acts.extend([Act::Channels, Act::Groups]);
-        // A file has no link to change (adding it again picks a new one).
+        // A file has no link to change: its file is picked again instead.
         if !row.from_file {
             acts.push(Act::Details);
+        } else if !saved_copy {
+            acts.push(Act::ChooseFile);
         }
         if row.kind != SourceKind::Stalker {
             acts.push(Act::UserAgent);
@@ -535,6 +549,7 @@ impl Screen {
             Act::Show => to_list(self, Effect::Show(id)),
             Act::AllPlaylists => to_list(self, Effect::AllPlaylists),
             Act::Refresh => to_list(self, Effect::Refresh(id)),
+            Act::ChooseFile => to_list(self, Effect::ChooseFile(id)),
             // The guide sources screen opens over the actions.
             Act::Guides => Some(Effect::Guides(id)),
             Act::Rename => {
@@ -757,6 +772,7 @@ mod tests {
             guide_failed: false,
             user_agent: None,
             from_file: false,
+            linked: false,
             policy: Default::default(),
         }
     }
@@ -1063,6 +1079,40 @@ mod tests {
                 focus: Act::Details
             }
         );
+    }
+
+    #[test]
+    fn a_linked_file_refreshes_and_a_saved_copy_offers_its_file_first() {
+        let mut rows = rows();
+        rows[0].from_file = true;
+        rows[0].linked = true;
+        rows[1].from_file = true;
+        let mut s = Screen::new(rows, Some(A));
+        let linked = s.acts(A);
+        for act in [
+            Act::Refresh,
+            Act::RefreshInterval,
+            Act::RefreshOnStart,
+            Act::ChooseFile,
+        ] {
+            assert!(linked.contains(&act), "{act:?}");
+        }
+        assert!(!linked.contains(&Act::Details));
+        let copy = s.acts(B);
+        for act in [Act::Refresh, Act::RefreshInterval, Act::RefreshOnStart] {
+            assert!(copy.contains(&act), "a saved copy still can {act:?}");
+        }
+        assert!(
+            copy.iter().position(|act| *act == Act::ChooseFile)
+                < copy.iter().position(|act| *act == Act::Refresh),
+            "locating the file comes before refreshing the copy"
+        );
+        assert_eq!(
+            copy.iter().filter(|act| **act == Act::ChooseFile).count(),
+            1
+        );
+        assert_eq!(s.act(B, Act::ChooseFile), Some(Effect::ChooseFile(B)));
+        assert_eq!(s.act(C, Act::ChooseFile), None, "a link has no file");
     }
 
     #[test]

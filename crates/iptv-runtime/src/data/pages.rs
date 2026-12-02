@@ -696,6 +696,7 @@ mod tests {
                 ),
                 user_agent: None,
                 referrer: None,
+                origin: None,
             });
             let definition = Source {
                 name: "Generated page owner".into(),

@@ -86,6 +86,7 @@ fn m3u(url: String) -> SourceConfig {
         location: SecretUrl::new(url),
         user_agent: Some("SyntheticPlayer/1.0".into()),
         referrer: None,
+        origin: None,
     })
 }
 

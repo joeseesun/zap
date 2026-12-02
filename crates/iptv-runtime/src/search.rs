@@ -292,6 +292,7 @@ mod identity_tests {
             location: SecretUrl::new(format!("https://playlist.example.test/{source}.m3u")),
             user_agent: None,
             referrer: None,
+            origin: None,
         })
     }
     fn schedule(source: i64, incarnation: &str, order: &[&str]) -> Rc<iptv_guide::EpgSchedule> {

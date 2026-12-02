@@ -124,6 +124,9 @@ pub enum ImportErrorKind {
     /// Stalker device blocked or bound to another device id.
     Blocked,
     Canceled,
+    /// A picked playlist file could not be read again: moved, deleted, or
+    /// the app's access to it was revoked (#551).
+    FileUnavailable,
     Other,
 }
 
@@ -139,6 +142,7 @@ impl ImportErrorKind {
             Self::AuthFailed => "auth_failed",
             Self::Blocked => "blocked",
             Self::Canceled => "canceled",
+            Self::FileUnavailable => "file_unavailable",
             Self::Other => "other",
         }
     }
@@ -159,6 +163,7 @@ impl ImportErrorKind {
             Self::AuthFailed,
             Self::Blocked,
             Self::Canceled,
+            Self::FileUnavailable,
         ]
         .into_iter()
         .find(|k| k.slug() == slug)
@@ -224,6 +229,10 @@ pub struct Playlist {
     pub user_agent: Option<String>,
     /// An M3U playlist read from a file (no link to change).
     pub from_file: bool,
+    /// A file playlist this device reads again from where it was picked
+    /// (#551). A file playlist without it is a saved copy: its refresh
+    /// reads that copy again, until its file is located.
+    pub linked: bool,
 }
 
 /// One guide source with how its last download went.

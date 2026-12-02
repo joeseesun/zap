@@ -1046,7 +1046,6 @@ class Selection(unittest.TestCase):
 
     def test_graph_changes_validate_every_lane(self):
         for path in (".github/workflows/validation.yml", ".github/actions/setup/action.yml", "tools/ci/apt-install.sh",
-                     "tools/ci/check-plan.py",
                      "tools/ci/native-candidates.json", "tools/ci/native_candidates.py", "tools/ci/run-xvfb.py"):
             plan = v.select([path])
             self.assertTrue(all(plan[lane] for lane in v.LANES), path)
@@ -1269,8 +1268,7 @@ class Aggregate(unittest.TestCase):
         for path in ("crates/iptv-app/src/shell/desktop.rs", "crates/iptv-app/tests/app/desktop_workflows.rs",
                      "crates/iptv-player-mpv/src/lib.rs", "crates/iptv-cast/src/lib.rs",
                      "crates/iptv-runtime/src/lib.rs", "nsh.rev", "Cargo.lock", "vendor/nsh-tv/src/lib.rs",
-                     ".github/workflows/ci.yml", ".github/workflows/validation.yml", "tools/ci/check-plan.py",
-                     "tools/ci/validation-plan.py"):
+                     ".github/workflows/ci.yml", ".github/workflows/validation.yml", "tools/ci/check-plan.py"):
             with self.subTest(path=path):
                 ready = v.select([path])
                 self.assertTrue(ready["macos_app"])
@@ -1396,6 +1394,445 @@ class Aggregate(unittest.TestCase):
     def test_unexpected_failure_on_an_unselected_job_is_not_hidden(self):
         self.needs["coverage"]["result"] = "failure"
         self.assertTrue(v.gate(self.plan, self.needs))
+
+
+RUST_ATTRIBUTES = r"((?:#\[[^\]]*\]\s*)*)"
+# cfg(test) or cfg(all(..., test, ...)) with `test` a direct argument, never
+# inside not(...): compiled only into test builds.
+TEST_CFG = re.compile(r"#\[cfg\(\s*(?:test\s*\)|all\(\s*(?:[^()\]]*,\s*)*test\s*[,)])")
+
+
+def module_declarations(source):
+    """The attribute blocks of every module declared by this test-only file, across its crate."""
+    crate = v.ROOT.joinpath(*source.relative_to(v.ROOT).parts[:2])
+    stem, directory = source.stem, source.parent
+    found = []
+    for candidate in crate.rglob("*.rs"):
+        text = candidate.read_text()
+        for match in re.finditer(RUST_ATTRIBUTES + r"(?:pub(?:\([^)]*\))?\s+)?mod\s+(\w+)\s*;", text):
+            attributes, name = match[1], match[2]
+            path = re.search(r'#\[path\s*=\s*"([^"]+)"\]', attributes)
+            if path:
+                if (candidate.parent / path[1]).resolve() == source.resolve():
+                    found.append(attributes)
+                continue
+            if name != stem:
+                continue
+            if candidate in (directory.with_suffix(".rs"), directory / "mod.rs", directory / "lib.rs",
+                             directory / "main.rs"):
+                found.append(attributes)
+            elif candidate in (directory.parent.with_suffix(".rs"), directory.parent / "mod.rs"):
+                # Declared inside an inline `mod <directory> { ... }` of the grandparent.
+                inline = [block[1] for block in re.finditer(RUST_ATTRIBUTES + rf"mod\s+{directory.name}\s*\{{",
+                                                              text[:match.start()])]
+                if inline:
+                    found.append(inline[-1])
+    return found
+
+
+class TestOnlyChanges(unittest.TestCase):
+    def test_test_only_paths(self):
+        for path in ("crates/iptv-app/tests/app/vod_library.rs", "crates/iptv-app/tests/app/fixtures/playlist.m3u",
+                     "crates/iptv-app/src/host/native/casting/tests.rs", "crates/iptv-runtime/src/imports/recovery_tests.rs",
+                     "crates/iptv-store-sqlite/tests/it/migrations.rs"):
+            self.assertTrue(v.test_only(path), path)
+        # A `tests/` directory inside src can hold shared fixtures (iptv-cast's test-support feature).
+        for path in ("crates/iptv-cast/src/googlecast/tests/fixture.rs", "crates/iptv-app/src/tests_support.rs",
+                     "crates/iptv-app/build.rs", "tools/ci/test-sbom.py", "crates/iptv-app/src/lib.rs"):
+            self.assertFalse(v.test_only(path), path)
+
+    def test_test_configuration_pattern(self):
+        for attribute in ("#[cfg(test)]", "#[cfg(all(test, feature = \"native\"))]",
+                          "#[cfg(all(target_os = \"linux\", test))]", "#[cfg(all(test, not(target_family = \"wasm\")))]"):
+            self.assertRegex(attribute, TEST_CFG)
+        for attribute in ("#[cfg(not(test))]", "#[cfg(any(test, feature = \"test-support\"))]",
+                          "#[cfg(all(feature = \"foo\", not(test)))]", "#[cfg(feature = \"test\")]",
+                          "#[cfg(all(not(target_arch = \"wasm32\"), any(test, target_os = \"android\")))]"):
+            self.assertNotRegex(attribute, TEST_CFG)
+
+    def test_every_test_module_file_is_compiled_only_into_tests(self):
+        tracked = subprocess.check_output(["git", "ls-files", "-z", "crates"], cwd=v.ROOT, text=True).split("\0")
+        modules = [path for path in tracked if v.test_only(path) and not re.match(r"crates/[^/]+/tests/", path)]
+        self.assertGreater(len(modules), 20)
+        for path in modules:
+            with self.subTest(path=path):
+                declarations = module_declarations(v.ROOT / path)
+                self.assertTrue(declarations, "no module declaration found; teach module_declarations its form")
+                for attributes in declarations:
+                    self.assertRegex(attributes, TEST_CFG, "declare test-only files under #[cfg(test)]")
+
+    def test_production_code_never_includes_integration_test_files(self):
+        tracked = subprocess.check_output(["git", "ls-files", "-z", "crates"], cwd=v.ROOT, text=True).split("\0")
+        for path in tracked:
+            if not path.endswith(".rs") or v.test_only(path) or path.split("/")[2] not in ("src", "build.rs"):
+                continue
+            text = (v.ROOT / path).read_text()
+            if "tests/" not in text:
+                continue
+            declarations = module_declarations(v.ROOT / path)
+            if declarations and all(TEST_CFG.search(attributes) for attributes in declarations):
+                continue  # This whole module is compiled only into tests.
+            # Modules under #[cfg(test)] may share integration-test support files.
+            targets = re.findall(r'include(?:_str|_bytes)?!\s*\(\s*"([^"]+)"', text)
+            for declaration in re.finditer(RUST_ATTRIBUTES + r"(?:pub(?:\([^)]*\))?\s+)?mod\s+\w+\s*;", text):
+                target = re.search(r'#\[path\s*=\s*"([^"]+)"\]', declaration[1])
+                if target and not TEST_CFG.search(declaration[1]):
+                    targets.append(target[1])
+            for target in targets:
+                resolved = (v.ROOT / path).parent.joinpath(target).resolve()
+                if resolved.is_relative_to(v.ROOT):
+                    relative = resolved.relative_to(v.ROOT).as_posix()
+                    self.assertIsNone(re.match(r"crates/[^/]+/tests/", relative), (path, target))
+
+    def test_test_only_changes_skip_targets_that_never_compile_tests(self):
+        for paths in (["crates/iptv-app/tests/app/vod_library.rs"],
+                      ["crates/iptv-providers/src/m3u/tests.rs"],
+                      ["crates/iptv-runtime/src/imports/recovery_tests.rs", "crates/iptv-net/tests/it/hls.rs"]):
+            with self.subTest(paths=paths):
+                plan = v.select(paths)
+                for lane in ("android", "smoke", "ios", "packages", "windows-package"):
+                    self.assertFalse(plan[lane], lane)
+                self.assertEqual(plan["fuzz"], [])
+                # The tests themselves still run on every host, and coverage still measures them.
+                self.assertTrue(plan["host"] and plan["windows"] and plan["coverage"])
+                self.assertNotEqual(plan["macos_host"], "skip")
+                self.assertEqual(v.gate(plan, Aggregate.successful_needs(plan)), [])
+        # Storage tests still run the allocation and credential lanes that execute them.
+        plan = v.select(["crates/iptv-store-sqlite/tests/it/migrations.rs"])
+        self.assertTrue(plan["stress"] and plan["credentials"])
+        # The same crate's production code keeps its usual lanes.
+        plan = v.select(["crates/iptv-providers/src/m3u/parser.rs"])
+        self.assertTrue(plan["android"])
+        self.assertEqual(plan["fuzz"], ["catchup", "gzip", "m3u"])
+
+
+class ScopedCiInputs(unittest.TestCase):
+    def test_the_planner_alone_runs_only_helpers(self):
+        plan = v.select(["tools/ci/validation-plan.py", "tools/ci/test-validation-plan.py", "docs/ci.md"])
+        self.assertFalse(any(plan[lane] for lane in v.LANES))
+        self.assertEqual((plan["macos_host"], plan["macos_app"], plan["helpers_full"]), ("skip", False, True))
+        self.assertEqual(v.gate(plan, Aggregate.successful_needs(plan)), [])
+
+    def test_the_cargo_check_runner_runs_the_lanes_that_execute_it(self):
+        plan = v.select(["tools/ci/check-plan.py", "tools/ci/test-check-plan.py"])
+        self.assertEqual([lane for lane in v.LANES if plan[lane]], ["host", "windows", "coverage"])
+        self.assertEqual((plan["macos_host"], plan["macos_app"]), ("host", True))
+        self.assertEqual(v.gate(plan, Aggregate.successful_needs(plan)), [])
+
+    def test_scoped_inputs_with_any_other_ci_input_select_every_lane(self):
+        for other in ("tools/ci/apt-install.sh", ".github/workflows/validation.yml", "tools/ci/pins.py"):
+            for scoped in v.SCOPED_CI:
+                with self.subTest(other=other, scoped=scoped):
+                    plan = v.select([scoped, other])
+                    self.assertTrue(all(plan[lane] for lane in v.LANES))
+
+    def test_scoped_inputs_are_ci_inputs_and_their_consumers_are_known(self):
+        for path, lanes in v.SCOPED_CI.items():
+            self.assertIn(path, v.CI)
+            self.assertLessEqual(set(lanes), set(v.LANES))
+        # Every workflow or script naming the cargo check runner belongs to a scoped lane,
+        # the helpers (planner, candidates) or the runner's own entry points.
+        users = subprocess.check_output(["git", "grep", "-l", "check-plan.py", "--", ".github", "tools", "hosts"],
+                                        cwd=v.ROOT, text=True).split()
+        expected = {".github/workflows/ci.yml", ".github/workflows/package-check.yml", ".github/workflows/windows.yml",
+                    "tools/build-windows.ps1", "tools/check.sh", "tools/ci/coverage.sh", "tools/ci/dependency-candidate.py",
+                    "tools/ci/release-candidate.py", "tools/ci/validation-plan.py"}
+        self.assertLessEqual({path for path in users if not re.search(r"(^|/)test[-_]", path)}, expected,
+                             "a new consumer of check-plan.py: extend SCOPED_CI or drop the scope")
+
+
+VERSION_REPOSITORY = {
+    "Cargo.toml": '[workspace]\nmembers = ["crates/a"]\n\n[workspace.package]\nversion = "0.1.4"\nedition = "2024"\n\n'
+                  '[workspace.dependencies]\nserde = { version = "1.0.1" }\n',
+    "Cargo.lock": '# generated\nversion = 4\n\n[[package]]\nname = "a"\nversion = "0.1.4"\ndependencies = [\n "serde",\n]\n\n'
+                  '[[package]]\nname = "serde"\nversion = "0.1.4"\nsource = "registry+https://github.com/rust-lang/crates.io-index"\n',
+    "crates/iptv-app/nsh.json": '{\n  "app": {\n    "version": "0.1.4"\n  },\n  "version": "0.1.4",\n  "schemes": []\n}\n',
+    "hosts/tizen-nsh/Cargo.toml": '[package]\nname = "patina-tizen"\nversion = "0.1.4"\n\n[dependencies]\nx = { version = "0.1.4" }\n',
+    "CHANGELOG.md": "# Changelog\n",
+    "crates/a/src/lib.rs": "pub fn a() {}\n",
+}
+
+
+def bumped(text, old="0.1.4", new="0.1.5"):
+    """What tools/bump-version.py writes: only the workspace's own version lines."""
+    lines = text.split("\n")
+    for index, line in enumerate(lines):
+        if line in (f'version = "{old}"', f'  "version": "{old}",') and not (
+                index and lines[index - 1] == 'name = "serde"'):
+            lines[index] = line.replace(old, new)
+    return "\n".join(lines)
+
+
+class VersionBump(unittest.TestCase):
+    def setUp(self):
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        self.repo = IncrementalRepository.__new__(IncrementalRepository)
+        self.repo.root = Path(directory.name)
+        self.repo.git("init", "-q", "-b", "master")
+        self.base = self.repo.commit(VERSION_REPOSITORY, "base")
+
+    def bump(self, **overrides):
+        files = {path: bumped(text) for path, text in VERSION_REPOSITORY.items() if path != "crates/a/src/lib.rs"}
+        files["CHANGELOG.md"] = "# Changelog\n\n## 0.1.5\n"
+        files.update(overrides)
+        return self.repo.commit(files, "bump")
+
+    def test_a_bump_and_its_changelog_are_version_only(self):
+        self.assertTrue(v.version_bump_only(self.base, self.bump(), self.repo.root))
+
+    def test_any_other_change_is_not(self):
+        cases = {
+            "dependency moved": {"Cargo.lock": bumped(VERSION_REPOSITORY["Cargo.lock"]).replace(
+                'name = "serde"\nversion = "0.1.4"', 'name = "serde"\nversion = "0.1.5"')},
+            "dependency requirement": {"hosts/tizen-nsh/Cargo.toml": bumped(
+                VERSION_REPOSITORY["hosts/tizen-nsh/Cargo.toml"]).replace('x = { version = "0.1.4" }', 'x = { version = "0.1.5" }')},
+            "nested JSON version": {"crates/iptv-app/nsh.json": bumped(VERSION_REPOSITORY["crates/iptv-app/nsh.json"]).replace(
+                '    "version": "0.1.4"', '    "version": "0.1.5"')},
+            "other edit": {"Cargo.toml": bumped(VERSION_REPOSITORY["Cargo.toml"]).replace('"2024"', '"2021"')},
+            "code": {"crates/a/src/lib.rs": "pub fn a() { /* changed */ }\n"},
+            "new lockfile": {"fuzz/Cargo.lock": "version = 4\n"},
+            "lock version without the manifest": {"Cargo.toml": VERSION_REPOSITORY["Cargo.toml"]},
+            "a version file left behind": {"Cargo.lock": VERSION_REPOSITORY["Cargo.lock"]},
+            "manifest version left behind": {"hosts/tizen-nsh/Cargo.toml": VERSION_REPOSITORY["hosts/tizen-nsh/Cargo.toml"]},
+            "invalid JSON": {"crates/iptv-app/nsh.json": bumped(VERSION_REPOSITORY["crates/iptv-app/nsh.json"]).replace(
+                '"version": "0.1.5",', '"version": "0.1.5"')},
+        }
+        for name, change in cases.items():
+            with self.subTest(name):
+                self.repo.git("reset", "-q", "--hard", self.base)
+                self.assertFalse(v.version_bump_only(self.base, self.bump(**change), self.repo.root))
+        self.repo.git("reset", "-q", "--hard", self.base)
+        self.assertFalse(v.version_bump_only(self.base, self.repo.commit({"CHANGELOG.md": "# Changes\n"}, "doc"),
+                                             self.repo.root))
+
+    def test_a_version_only_plan_runs_linux_host_checks_and_helpers(self):
+        paths = [*(path for path in VERSION_REPOSITORY if path != "crates/a/src/lib.rs"), "fuzz/Cargo.lock",
+                 "tools/ci/package.Cargo.lock"]
+        ordinary = v.select(paths)
+        self.assertTrue(ordinary["windows"] and ordinary["android"] and ordinary["fuzz"])
+        plan = v.select(paths, version_only=True)
+        self.assertEqual([lane for lane in v.LANES if plan[lane]], ["host"])
+        self.assertEqual((plan["macos_host"], plan["macos_app"], plan["helpers_full"], plan["version_only"]),
+                         ("skip", False, True, True))
+        needs = Aggregate.successful_needs(plan)
+        self.assertEqual(v.gate(plan, needs), [])
+        self.assertEqual(v.select(paths, draft=True, version_only=True)["deferred"], [])
+        for corrupt in ({"windows": True}, {"macos_host": "host"}, {"version_only": "yes"}, {"tier": "full"}):
+            with self.subTest(corrupt=corrupt):
+                self.assertIn("version-only selection is missing or invalid", v.gate({**plan, **corrupt}, needs))
+        for paths, options in ((["crates/a/src/lib.rs"], {}), (["Cargo.toml"], {"tier": "full"})):
+            with self.subTest(paths=paths), self.assertRaises(ValueError):
+                v.select(paths, version_only=True, **options)
+
+    def test_lookup_uses_the_whole_pull_request_and_fails_toward_the_ordinary_plan(self):
+        head = self.bump()
+        environment = {"EVENT": "pull_request", "BASE_SHA": self.base, "HEAD_SHA": head}
+        stderr = io.StringIO()
+        with redirect_stderr(stderr):
+            self.assertTrue(v.lookup_version_only(environment, self.repo.root))
+            self.assertFalse(v.lookup_version_only({**environment, "EVENT": "push"}, self.repo.root))
+            self.assertFalse(v.lookup_version_only({**environment, "BASE_SHA": "9" * 40}, self.repo.root))
+        self.assertIn("::warning::Not treating this pull request as a version bump", stderr.getvalue())
+
+    def test_the_real_bump_tool_output_is_version_only(self):
+        # The last release commit (#550) in this repository's history, when available.
+        try:
+            commit = subprocess.check_output(["git", "rev-parse", "--verify", "-q", "ce790fcc^{commit}"],
+                                             cwd=v.ROOT, text=True).strip()
+        except subprocess.CalledProcessError:
+            self.skipTest("shallow checkout without the 0.1.15 release commit")
+        self.assertTrue(v.version_bump_only(f"{commit}^1", commit))
+        self.assertFalse(v.version_bump_only(f"{commit}^1^1", commit))
+
+
+def master_run(identifier, head_sha, **changes):
+    return {"id": identifier, "run_attempt": 1, "event": "push", "head_branch": "master", "path": v.WORKFLOW,
+            "repository": {"full_name": REPOSITORY}, "head_repository": {"full_name": REPOSITORY},
+            "status": "completed", "conclusion": "success", "head_sha": head_sha,
+            "created_at": f"2026-12-01T10:{identifier % 60:02}:00Z", **changes}
+
+
+class MasterGitHub(FakeGitHub):
+    """Synthetic master push runs, plus the PR runs FakeGitHub serves."""
+
+    def __init__(self, master_sha, parent_sha, tree, runs):
+        super().__init__(master_sha)
+        self.commit = {"sha": master_sha, "tree": {"sha": tree}, "parents": [{"sha": parent_sha}]}
+        self.master_runs = runs
+        self.runs = [pr_run(head_commit={"id": HEAD_SHA, "tree_id": tree})]
+        self.parent_sha = parent_sha
+
+    def __call__(self, path, paginate=False):
+        if "branch=master&event=push" in path:
+            self.calls.append(path)
+            if self.fail and self.fail in path:
+                raise OSError("synthetic GitHub API failure")
+            assert "status=success" in path, path
+            return {"workflow_runs": self.master_runs}
+        if path.endswith(f"compare/{self.parent_sha}...{HEAD_SHA}?per_page=1"):
+            self.calls.append(path)
+            return self.comparison
+        return super().__call__(path, paginate)
+
+
+class ScopedMaster(unittest.TestCase):
+    def setUp(self):
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        self.repo = IncrementalRepository.__new__(IncrementalRepository)
+        self.repo.root = Path(directory.name)
+        self.repo.git("init", "-q", "-b", "master")
+        self.released = self.repo.commit(VERSION_REPOSITORY, "release 0.1.4")
+        self.repo.git("tag", "v0.1.4")
+        self.validated = self.repo.commit({"docs/ci.md": "# CI\n"}, "validated")
+        self.head = self.repo.commit({"crates/a/src/lib.rs": "pub fn a() { /* merged */ }\n"}, "merge")
+        self.stderr = io.StringIO()
+
+    def github(self, runs=None, pull_base=None):
+        tree = self.repo.git("rev-parse", f"{self.head}^{{tree}}")
+        github = MasterGitHub(self.head, self.repo.sha("HEAD^1"), tree,
+                              [master_run(80, self.validated)] if runs is None else runs)
+        github.runs[0]["pull_requests"] = [{"number": 7, "base": {
+            "ref": "master", "sha": pull_base or self.released,
+            "repo": {"url": f"https://api.github.com/repos/{REPOSITORY}"}}}]
+        return github
+
+    def lookup(self, github=None, **changes):
+        environment = {"SCOPED_MASTER": "true", "EVENT": "push", "GITHUB_REPOSITORY": REPOSITORY,
+                       "HEAD_SHA": self.head, **changes}
+        with redirect_stderr(self.stderr):
+            return v.lookup_scoped_master(environment, github or self.github(), self.repo.root)
+
+    def test_a_push_plans_what_changed_since_validated_master(self):
+        github = self.github()
+        github.runs = []
+        record = self.lookup(github)
+        self.assertEqual(record, {"base": self.validated, "run_id": 80, "paths": ["crates/a/src/lib.rs"], "pr_run": None})
+        plan = v.select(record["paths"], master=record)
+        ordinary = v.select(record["paths"])
+        self.assertEqual({key: value for key, value in plan.items() if key != "master"}, ordinary)
+        self.assertEqual((plan["tier"], plan["candidate_build"], plan["master"]), ("pr", False, record))
+        self.assertEqual(v.gate(plan, Aggregate.successful_needs(plan)), [])
+
+    def test_unvalidated_master_commits_stay_in_the_plan(self):
+        # The run of the commit in between failed or was replaced while pending.
+        middle = self.head
+        self.head = self.repo.commit({"tools/ci/test-sbom.py": "# synthetic\n"}, "next merge")
+        github = self.github()
+        github.master_runs = [master_run(80, self.validated), master_run(81, middle, conclusion="failure")]
+        record = self.lookup(github)
+        self.assertEqual((record["base"], record["paths"], record["pr_run"]),
+                         (self.validated, ["crates/a/src/lib.rs", "tools/ci/test-sbom.py"], None))
+
+    def test_a_tree_its_ready_pull_request_run_passed_runs_no_lanes(self):
+        record = self.lookup()
+        self.assertEqual(record["pr_run"], {"run_id": 900, "attempt": 1})
+        plan = v.select([], master=record)
+        self.assertFalse(any(plan[lane] for lane in v.LANES))
+        self.assertEqual(v.gate(plan, Aggregate.successful_needs(plan)), [])
+        self.assertIn("a master commit its pull request run already tested still selects lanes",
+                      v.gate({**v.select(record["paths"]), "master": record},
+                             Aggregate.successful_needs(v.select(record["paths"]))))
+        with self.assertRaises(ValueError):
+            v.select(record["paths"], master=record)
+        # Only when this commit's parent is the validated base: otherwise the PR run
+        # never saw the unvalidated commits in between.
+        github = self.github([master_run(80, self.released)])
+        record = self.lookup(github)
+        self.assertIsNone(record["pr_run"])
+        self.assertEqual(record["paths"], ["crates/a/src/lib.rs", "docs/ci.md"])
+        # A failed, draft or behind PR run never qualifies.
+        github = self.github()
+        github.comparison = {"status": "diverged", "behind_by": 1}
+        self.assertIsNone(self.lookup(github)["pr_run"])
+        # Nor one into another branch, another repository's master, or from a base
+        # the validated commit does not contain: its plan saw another diff.
+        for base in ({"ref": "staging"}, {"repo": {"url": "https://api.github.com/repos/example/other"}},
+                     {"sha": self.head}, {"sha": "9" * 40}):
+            with self.subTest(base=base):
+                github = self.github()
+                pull = github.runs[0]["pull_requests"][0]
+                pull["base"] = {**pull["base"], **base}
+                self.assertIsNone(self.lookup(github)["pr_run"])
+        github = self.github()
+        github.runs[0]["pull_requests"] = []
+        self.assertIsNone(self.lookup(github)["pr_run"])
+
+    def test_a_pending_release_builds_the_full_candidate(self):
+        # The version changed in this push: tools/bump-version.py output, no tag yet.
+        bump = self.head = self.repo.commit({path: bumped(text) for path, text in VERSION_REPOSITORY.items()}, "bump")
+        self.assertIsNone(self.lookup())
+        self.assertIn("v0.1.5 is not tagged yet", self.stderr.getvalue())
+        # Fixes merged after the bump but before the tag still build candidates.
+        self.head = self.repo.commit({"crates/a/src/lib.rs": "pub fn a() { /* fix */ }\n"}, "fix")
+        self.assertIsNone(self.lookup())
+        # The bump was tagged, but no run validated it: the version changed since validated master.
+        self.repo.git("tag", "v0.1.5", bump)
+        self.assertIsNone(self.lookup())
+        self.assertIn("the workspace version changed since validated master", self.stderr.getvalue())
+        # A fix tagged before its own master run was planned builds the candidate.
+        self.repo.git("tag", "-d", "v0.1.5")
+        self.validated = self.head
+        self.head = self.repo.commit({"crates/a/src/lib.rs": "pub fn a() { /* tagged fix */ }\n"}, "tagged fix")
+        self.repo.git("tag", "v0.1.5")
+        self.assertIsNone(self.lookup(self.github([master_run(81, self.validated)])))
+        self.assertIn("v0.1.5 already tags this commit", self.stderr.getvalue())
+        # Once the candidate's master run passed, later pushes are scoped again.
+        self.validated = self.head
+        self.head = self.repo.commit({"docs/ci.md": "# CI notes\n"}, "after release")
+        self.assertEqual(self.lookup(self.github([master_run(82, self.validated)]))["paths"], ["docs/ci.md"])
+
+    def test_any_doubt_builds_the_full_candidate(self):
+        cases = {
+            "no validated master run": self.github([]),
+            "only other branches, events or failures": self.github([
+                master_run(80, self.validated, head_branch="feature"), master_run(81, self.validated, event="schedule"),
+                master_run(82, self.validated, conclusion="failure"),
+                master_run(83, self.validated, path=".github/workflows/ci.yml"),
+                master_run(84, self.validated, head_repository={"full_name": "example/fork"})]),
+            "validated commit is not an ancestor": self.github([master_run(80, "9" * 40)]),
+        }
+        for name, github in cases.items():
+            with self.subTest(name):
+                self.assertIsNone(self.lookup(github))
+        github = self.github()
+        github.fail = "branch=master"
+        self.assertIsNone(self.lookup(github))
+        self.assertIn("::warning::Building the full release candidate", self.stderr.getvalue())
+        self.assertIsNone(self.lookup(HEAD_SHA="not-a-sha"))
+
+    def test_switch_and_event_keep_todays_candidate(self):
+        github = self.github()
+        for changes in ({"SCOPED_MASTER": ""}, {"SCOPED_MASTER": "false"}, {"EVENT": "workflow_dispatch"}):
+            with self.subTest(changes=changes):
+                self.assertIsNone(self.lookup(github, **changes))
+        self.assertEqual(github.calls, [])
+
+    def test_the_record_is_checked_where_it_is_trusted(self):
+        record = self.lookup()
+        plan = v.select([], master=record)
+        needs = Aggregate.successful_needs(plan)
+        for bad in ({**record, "base": "short"}, {**record, "run_id": "80"}, {**record, "paths": ["b", "a"]},
+                    {**record, "pr_run": {"run_id": 1}}, {**record, "extra": 1}):
+            with self.subTest(bad=bad):
+                with self.assertRaises(ValueError):
+                    v.select([], master=bad)
+                self.assertIn("invalid scoped master evidence", v.gate({**plan, "master": bad}, needs))
+        for options in ({"tier": "release", "candidate_build": True}, {"draft": True}, {"version_only": True}):
+            with self.subTest(options=options), self.assertRaises(ValueError):
+                v.select([], master=record, **options)
+        self.assertIn("a scoped master plan is a plain pull request tier plan",
+                      v.gate({**plan, "candidate_build": True}, {**needs, "candidate": {"result": "success"}}))
+        # Without PR evidence the gate recomputes the selection from the recorded paths.
+        scoped = {**record, "pr_run": None}
+        plan = v.select(scoped["paths"], master=scoped)
+        needs = Aggregate.successful_needs(plan)
+        self.assertEqual(v.gate(plan, needs), [])
+        dropped = {**plan, **{lane: False for lane in v.LANES}, "fuzz": [], "macos_host": "skip", "macos_app": False,
+                   "ios_on_host": False, "credentials_on_host": False}
+        self.assertIn("a scoped master plan does not match the selection for its recorded paths",
+                      v.gate(dropped, Aggregate.successful_needs(dropped)))
 
 
 if __name__ == "__main__":

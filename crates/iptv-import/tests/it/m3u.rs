@@ -16,6 +16,7 @@ fn config(url: &str) -> SourceConfig {
         location: SecretUrl::new(url),
         user_agent: Some("SyntheticPlayer/1.0".into()),
         referrer: Some("http://ref.example.com/".into()),
+        origin: None,
     })
 }
 

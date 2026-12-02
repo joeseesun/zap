@@ -7,7 +7,8 @@
 //!   rail (collapsed to icons); the guide shifts right. Hold Left (Tab on a
 //!   keyboard) shows them from anywhere in the grid ([`Focus::open_groups`]).
 //! - Moving over the groups previews each one: the guide shows that list
-//!   at once, from its first row ([`Outcome::Preview`]). OK chooses it: the
+//!   from its first row ([`Outcome::Preview`]), which the shell may defer
+//!   until the focus rests ([`Focus::pending_preview`]). OK chooses it: the
 //!   columns close and the list's first channel has the focus, with a hint
 //!   card. Right goes to the guide without moving the row. A tap selects a
 //!   group as moving onto it does.
@@ -375,6 +376,15 @@ impl Focus {
         if list.channel_count() == 0 && self.pane == Pane::Guide {
             self.pane = Pane::Groups;
         }
+    }
+
+    /// The groups column entry whose list is owed: the shell may defer a
+    /// step's [`Outcome::Preview`] while the focus keeps moving over the
+    /// groups, and shows this entry's list once the focus rests (or before
+    /// any other input). `shown` is the entry of the list on screen; `None`
+    /// when it is the selected one.
+    pub fn pending_preview(&self, shown: usize) -> Option<usize> {
+        (self.pane == Pane::Groups && self.group != shown).then_some(self.group)
     }
 
     fn select(&mut self, entry: usize) -> Outcome {

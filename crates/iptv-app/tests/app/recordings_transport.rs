@@ -50,6 +50,7 @@ fn saved_fixture_with_protection(
                 location: SecretUrl::new("https://example.test/generated.m3u"),
                 user_agent: None,
                 referrer: None,
+                origin: None,
             }),
         })
         .unwrap();

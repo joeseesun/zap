@@ -185,6 +185,7 @@ fn repair_journey(home: crate::isolated::Home, protected: bool) {
                     location: SecretUrl::new(path.to_string_lossy()),
                     user_agent: None,
                     referrer: None,
+                    origin: None,
                 }),
             })
             .unwrap();

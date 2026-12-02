@@ -454,7 +454,9 @@ type Geometry = (fn() -> f32, Pan, Scale);
 /// An iPad's tap on the guide beside the open groups column (and rail)
 /// closes them, as a tap beside a side panel does there, and does nothing
 /// else (it plays nothing). Whether they were open. Elsewhere a tap or
-/// click keeps acting at once.
+/// click keeps acting at once. Its callers settle a groups column step
+/// first (`lists::settle`): the tap chooses the group the focus is on,
+/// whether it comes before or after the step's wait.
 pub(crate) fn closed_columns(guide: crate::GuideUi) -> bool {
     if !crate::IOS || guide.focus.with_untracked(|f| f.pane) == Pane::Guide {
         return false;

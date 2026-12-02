@@ -499,6 +499,7 @@ mod tests {
                 location: iptv_providers::SecretUrl::new(PLAYLIST_URL),
                 user_agent: None,
                 referrer: None,
+                origin: None,
             }),
         }
     }

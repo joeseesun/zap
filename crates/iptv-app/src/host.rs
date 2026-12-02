@@ -16,6 +16,7 @@ pub(crate) mod backup_documents;
 pub(crate) mod diagnostics;
 #[cfg(not(target_family = "wasm"))]
 mod native;
+pub(crate) mod playlist_files;
 pub(crate) mod updates;
 #[cfg(not(target_family = "wasm"))]
 pub(crate) use native::*;

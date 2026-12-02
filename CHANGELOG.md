@@ -7,8 +7,33 @@ is below 1.0, a minor release may change behavior.
 
 ## [Unreleased]
 
+### Fixed
+
+- Refreshing a playlist added from a file on Linux, macOS or Windows now reads
+  that file again, so channels you added to it appear. Before, Patina re-read
+  the copy it made when you added the file and reported an update with the old
+  channels. If the file was moved or deleted, the refresh says the playlist
+  file could not be opened and keeps your channels; **Change file…** picks it
+  again. A file playlist restored from a backup, added before this version, or
+  added on a device that cannot open the file again is shown as a saved copy:
+  its refresh reads that copy, and **Locate file…** (or **Replace file…**)
+  picks the file again, keeping its favorites and settings.
+- Moving up and down the groups column in the TV Guide keeps up with the
+  keys: the guide shows a group's channels once you stop on it, as the
+  player's channel list does. In both, the list now waits for quick
+  separate presses to stop, not only for a held key, so tapping through
+  several groups no longer shows each one on the way. OK, Right and the
+  other keys act on the group the focus is on.
+
+## [0.1.15] - 2026-12-01
+
 ### Changed
 
+- On Android 13 and later phones and tablets, Patina's card in the recent
+  apps shows a plain Patina background, not a still of the channel that was
+  playing. Pressing Home during multiview no longer stalls the system for
+  seconds on slow devices while it took that picture, and a channel that
+  parental controls lock no longer stays visible there.
 - Windows can install updates from inside Patina once releases publish a
   signed update manifest. **Download and update** downloads the setup the
   manifest names, checks it, and, once you confirm, closes Patina and opens
@@ -26,12 +51,12 @@ is below 1.0, a minor release may change behavior.
   command that installs it (`sudo apt install`, `sudo dnf install` or
   `sudo pacman -U`), which you can copy. Patina never installs these
   packages itself.
-- Windows video playback now uses GPU hardware decoding (`d3d11va`) when
-  supported and Direct3D 11 ANGLE rendering at native display resolution up to
-  3840×2160 when bundled with the GPU-enabled Windows runtime instead of CPU
-  software decoding and scaling, significantly reducing CPU usage and improving
-  sharpness on HiDPI screens (with automatic software fallback when GPU
-  acceleration is unavailable or a stream has no supported hardware decoder).
+- Windows video playback now decodes on the GPU (`d3d11va`) where the
+  graphics card supports it and draws with Direct3D 11 (through ANGLE) at the
+  display's native resolution, up to 3840×2160, instead of decoding and
+  scaling on the CPU. CPU use drops sharply and video is sharper on HiDPI
+  screens. Patina falls back to software by itself when GPU acceleration is
+  unavailable or a stream has no hardware decoder.
 - Closing the main window no longer closes the player windows on Linux,
   macOS and Windows. While a player window is open, the main window hides
   and stops its own playback, and the player windows play on. **New
@@ -101,13 +126,11 @@ is below 1.0, a minor release may change behavior.
   across playlists: reordering in one playlist or in All playlists keeps
   every other favorite in its place, including a hidden playlist's, which
   return to their places when it is shown again.
-
 - The play bar keeps its **Subtitles and tracks** (CC) button while a
   stream plays, even when the stream has no subtitles or other tracks to
   choose. It opens Subtitles, which then says "No subtitles available", and
   lists the stream's audio and video choices beneath, so the bar no longer
   shifts from channel to channel.
-
 - **Record** pressed in the last seconds of a program, or at the end of an
   hour on a channel without guide data, now records instead of ending at
   once as a missed recording with nothing captured. When the program has
@@ -878,7 +901,8 @@ First public release, for Android TV and tablets, Linux and macOS.
 - Packages: a signed Android APK, Linux `.deb`, `.rpm`, pacman package and
   AppImage, and an ad hoc signed macOS disk image.
 
-[Unreleased]: https://github.com/teng-lin/patina-iptv/compare/v0.1.14...HEAD
+[Unreleased]: https://github.com/teng-lin/patina-iptv/compare/v0.1.15...HEAD
+[0.1.15]: https://github.com/teng-lin/patina-iptv/compare/v0.1.14...v0.1.15
 [0.1.14]: https://github.com/teng-lin/patina-iptv/compare/v0.1.13...v0.1.14
 [0.1.13]: https://github.com/teng-lin/patina-iptv/compare/v0.1.12...v0.1.13
 [0.1.12]: https://github.com/teng-lin/patina-iptv/compare/v0.1.11...v0.1.12

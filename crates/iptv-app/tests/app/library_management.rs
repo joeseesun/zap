@@ -123,6 +123,7 @@ fn organization_playlist_policies_and_remote_bindings_are_editable_and_persisted
                 location: SecretUrl::new(playlist_path.to_string_lossy()),
                 user_agent: None,
                 referrer: None,
+                origin: None,
             }),
         })
         .unwrap();
@@ -147,7 +148,8 @@ fn organization_playlist_policies_and_remote_bindings_are_editable_and_persisted
     step(app.wait_for_within("text:Local A", Duration::from_secs(20)));
     step(app.open_playlist_actions("Synthetic library"));
     // Channel editor is available by remote; hidden items remain in this manager.
-    for _ in 0..6 {
+    // The fixture is a saved copy, whose actions start with "Locate file…".
+    for _ in 0..7 {
         step(app.press_key("down"));
     }
     step(app.press_key("enter"));

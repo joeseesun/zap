@@ -233,6 +233,7 @@ mod tests {
             guide_failed: false,
             user_agent: None,
             from_file: false,
+            linked: false,
             policy: Default::default(),
         }
     }

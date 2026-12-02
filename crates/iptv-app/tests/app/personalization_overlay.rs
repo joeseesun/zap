@@ -159,6 +159,7 @@ fn disabling_the_playing_playlist_keeps_the_overlay_and_player_surface() {
                         location: SecretUrl::new(file.to_string_lossy()),
                         user_agent: None,
                         referrer: None,
+                        origin: None,
                     }),
                 })
                 .unwrap();

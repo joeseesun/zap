@@ -207,6 +207,7 @@ mod tests {
                 location: SecretUrl::new("http://lists.example.test/get.php?username=u&password=p"),
                 user_agent: None,
                 referrer: None,
+                origin: None,
             }),
         };
         assert_eq!(Form::new(ID, m3u).prefill(Param::Link), None);

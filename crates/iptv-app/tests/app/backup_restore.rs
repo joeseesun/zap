@@ -133,6 +133,7 @@ fn backup_export_cancel_restore_and_restart_preserve_personalized_library() {
                 location: SecretUrl::new(playlist.to_string_lossy()),
                 user_agent: None,
                 referrer: None,
+                origin: None,
             }),
         })
         .unwrap();
@@ -520,6 +521,7 @@ fn without_pickers_a_scheduled_restore_stays_reviewable_and_cancelable() {
                             location: SecretUrl::new(stored.to_string_lossy()),
                             user_agent: None,
                             referrer: None,
+                            origin: None,
                         }),
                     },
                 )
@@ -938,6 +940,7 @@ fn exercise_compatibility_failures(
                     location: SecretUrl::new(root.join("playlists/generated/list.m3u").to_string_lossy()),
                     user_agent: None,
                     referrer: None,
+                    origin: None,
                 }),
             }).unwrap();
             drop(store);

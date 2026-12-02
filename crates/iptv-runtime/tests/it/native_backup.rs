@@ -43,6 +43,7 @@ fn seed(owner: &Runtime, name: &str) -> (SourceId, PathBuf) {
                 location: SecretUrl::new(&document),
                 user_agent: None,
                 referrer: None,
+                origin: None,
             }),
         })
         .unwrap();

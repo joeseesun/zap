@@ -19,7 +19,6 @@ use iptv_presentation::wizard::{
     Field, Notice, Origin, PlaylistKind, Step, Target, Wizard, WizardEffect, WizardEvent,
     WizardExit,
 };
-use nsh_core::picker::FilePickRequest;
 use nsh_core::prelude::*;
 
 use crate::kit::list_rows::Mark;
@@ -180,17 +179,19 @@ fn perform(ui: Ui, effect: WizardEffect) {
             );
         }),
         WizardEffect::PickFile => crate::wiring::tasks::spawn_in_app(async move {
-            let files = pick_files(FilePickRequest::new(false, 1)).await;
-            let path = if let Some(file) = files.first() {
-                crate::wiring::runtime_owner::runtime()
-                    .keep_picked_file(&file.name, file.data.bytes())
-                    .await
-                    .inspect_err(|e| log::warn!("iptv wizard: keeping the file failed: {e}"))
-                    .ok()
-            } else {
-                None
+            let runtime = crate::wiring::runtime_owner::runtime();
+            let event = match crate::host::playlist_files::choose(&runtime).await {
+                Some(crate::host::playlist_files::Chosen {
+                    path,
+                    origin: Some(origin),
+                }) => WizardEvent::FileLinked {
+                    path,
+                    origin: iptv_presentation::wizard::SecretText::new(origin),
+                },
+                Some(chosen) => WizardEvent::FilePicked(Some(chosen.path)),
+                None => WizardEvent::FilePicked(None),
             };
-            send(ui, WizardEvent::FilePicked(path));
+            send(ui, event);
         }),
         WizardEffect::StartImport { draft } => {
             let runtime = crate::wiring::runtime_owner::runtime();

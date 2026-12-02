@@ -1203,16 +1203,7 @@ fn notice_over_resumed_playback(home: crate::isolated::Home, click: bool) {
             !app.screen().matches("id:app-update-notice").unwrap(),
             "the dismissed notice stays away in full screen"
         );
-        step(app.press_key("backspace"));
-        step(
-            app.wait_until("Back shows the guide", Duration::from_secs(5), |screen| {
-                screen
-                    .view_style("id:guide-ui")
-                    .ok()
-                    .flatten()
-                    .is_some_and(|s| s.effective_opacity > 0.0)
-            }),
-        );
+        back_to_guide(app);
         step(app.wait(Duration::from_secs(1)));
         assert!(
             !app.screen().matches("id:app-update-notice").unwrap(),
@@ -1220,6 +1211,36 @@ fn notice_over_resumed_playback(home: crate::isolated::Home, click: bool) {
         );
         assert_eq!(api.requests(), 1, "one launch check");
     }
+}
+
+/// Back from bare full-screen playback shows the guide. A key that went
+/// down while the player's banner was up kept it for its full timeout
+/// (`keep_controls` in `shell/input.rs`), and a Back that reaches the banner
+/// only hides it (`shell/back.rs`), so the press waits until the banner has
+/// hidden: on a real clock, a fixed wait as long as the banner's timeout
+/// races its timer.
+fn back_to_guide(app: &mut super::Headless) {
+    step(app.wait_until(
+        "the player's banner hides",
+        Duration::from_secs(10),
+        |screen| {
+            screen
+                .view_style("id:player-panels")
+                .ok()
+                .flatten()
+                .is_some_and(|s| s.effective_opacity == 0.0)
+        },
+    ));
+    step(app.press_key("backspace"));
+    step(
+        app.wait_until("Back shows the guide", Duration::from_secs(5), |screen| {
+            screen
+                .view_style("id:guide-ui")
+                .ok()
+                .flatten()
+                .is_some_and(|s| s.effective_opacity > 0.0)
+        }),
+    );
 }
 
 /// #517 with the signed manifest: the launch question about a manifest-
@@ -1274,16 +1295,7 @@ fn a_signed_release_s_launch_notice_shows_over_full_screen_and_its_summary_in_th
     assert!(crate::desktop_workflows::video_full_screen(app));
     assert_eq!(iptv_app::player_opens(0), opens, "no stream reopens");
     step(app.wait(Duration::from_secs(3)));
-    step(app.press_key("backspace"));
-    step(
-        app.wait_until("Back shows the guide", Duration::from_secs(5), |screen| {
-            screen
-                .view_style("id:guide-ui")
-                .ok()
-                .flatten()
-                .is_some_and(|s| s.effective_opacity > 0.0)
-        }),
-    );
+    back_to_guide(app);
     about(app);
     step(app.wait_for("id:app-update-notes >> text:/Synthetic release 9.8.7./"));
     step(app.wait_for("id:app-update-panel >> text:/Latest version: 9.8.7/"));

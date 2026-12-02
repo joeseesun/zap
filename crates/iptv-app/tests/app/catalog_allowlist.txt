@@ -68,6 +68,7 @@ iptv-presentation/src/wizard.rs	ClipboardText
 iptv-presentation/src/wizard.rs	Down
 iptv-presentation/src/wizard.rs	Failed
 iptv-presentation/src/wizard.rs	FilePicked
+iptv-presentation/src/wizard.rs	FileLinked([redacted])
 iptv-presentation/src/wizard.rs	Ok
 iptv-presentation/src/wizard.rs	Paste
 iptv-presentation/src/wizard.rs	Progress
@@ -231,10 +232,20 @@ iptv-runtime/src/credential_store.rs	pending restore cannot be read
 iptv-runtime/src/credential_store.rs	secure random generator failed
 iptv-runtime/src/store_service/favorites_repo.rs	recent favorite edits are not saved
 iptv-runtime/src/imports.rs	cannot create document identity
-iptv-runtime/src/imports.rs	cannot create private document directory
 iptv-runtime/src/imports.rs	import blocked by parental controls
 iptv-runtime/src/imports.rs	import superseded
 iptv-runtime/src/imports.rs	private document cannot be saved
+iptv-runtime/src/file_host/documents.rs	the playlist file could not be copied: {error}
+iptv-runtime/src/file_host/documents.rs	the playlist file is unavailable
+iptv-app/src/host/playlist_files/android.rs	the document could not be opened
+iptv-app/src/host/playlist_files/android.rs	the document host is unavailable
+iptv-runtime/src/private_files.rs	cannot create private document directory
+iptv-runtime/src/private_files.rs	cannot read picked document
+iptv-runtime/src/picked_files.rs	invalid private document path
+iptv-runtime/src/picked_files.rs	private document directory cannot be created
+iptv-runtime/src/picked_files.rs	the copy could not be saved
+iptv-runtime/src/picked_files.rs	the copy stopped
+iptv-runtime/src/picked_files.rs	the playlist's copy is not a private document
 # Probe errors become typed inspection failures before reaching the UI.
 iptv-runtime/src/inspection/probe.rs	probe identity unavailable
 iptv-runtime/src/inspection/probe.rs	probe inspection stopped
@@ -302,6 +313,7 @@ iptv-app/src/kit/ui_kit.rs	Patina
 iptv-app/src/playback/player_windows.rs	Patina
 iptv-app/src/playback/pip_window.rs	Patina
 # What an edit or an effect is called in the log.
+iptv-app/src/library_ui/playlists_view.rs	choose file {}
 iptv-app/src/library_ui/epg_sources_view.rs	add (named {})
 iptv-app/src/library_ui/epg_sources_view.rs	move {} by {step}
 iptv-app/src/library_ui/epg_sources_view.rs	new link for {}

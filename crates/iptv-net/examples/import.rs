@@ -43,6 +43,7 @@ async fn main() {
             location: SecretUrl::new(*location),
             user_agent: None,
             referrer: None,
+            origin: None,
         }),
         ["xtream", server, user] => SourceConfig::Xtream(XtreamCredentials {
             server_url: (*server).into(),

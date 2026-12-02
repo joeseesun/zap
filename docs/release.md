@@ -122,6 +122,14 @@ empty temporary app state under Xvfb:
   the package with the distribution's package manager, which resolves its
   dependencies, checks that the notices were installed, and launches the app.
 
+The three images are prebuilt on ghcr.io (`tools/ci/smoke-images.py`, see
+docs/ci.md). The Fedora and Arch images already hold the dependencies the
+packages declare, so dnf and pacman resolve them against the installed system
+without a download; the package job contacts no distribution mirror. An image
+whose inputs changed and is not yet published is built in the job, the Ubuntu
+one through the runner's own mirror list plus mirrors.edge.kernel.org
+(`tools/ci/apt-mirrors.sh`), so an outage of one archive host does not fail it.
+
 These containers have no GPU and no audio device, so they prove installation
 and start-up, not playback on real desktops.
 
@@ -221,6 +229,10 @@ and the NSH packaging version in `crates/iptv-app/nsh.json` without
 updating dependencies. It accepts increasing MAJOR.MINOR.PATCH versions.
 Review and commit those changes, then tag that commit `v<version>` when ready.
 The command does not commit, tag, or publish. Tag/version mismatch fails.
+Until `v<version>` exists, every master push builds and seals a full release
+candidate. Tag a master commit whose Validation run passed, so the Release
+workflow reuses its candidate instead of rebuilding it
+([Master pushes](ci.md#master-pushes)).
 An ordinary workflow dispatch builds artifacts
 without publishing; use platforms=desktop to validate desktop packages alone.
 A manual run on master is also the dry run for the release-only steps: it
@@ -463,7 +475,11 @@ How the per-release archives of the remaining system libraries are produced:
    the signed archive index. A version that has left the index (a newer update
    was published after the runner image was built) uses the historical `.dsc`
    from the official Ubuntu HTTPS archive or Launchpad. Each source file must
-   match the size and checksum in that exact version’s description.
+   match the size and checksum in that exact version’s description. The
+   source cache (`.github/actions/linux-sources`, saved only by master runs)
+   keeps each verified file with a record of that version's file list; when it
+   holds every bundled version, the job checks the cached files against those
+   records and contacts no archive.
 3. **The archive and a `.json` manifest are released** next to the packages and
    listed in `SHA256SUMS`. The manifest names every file with its address and
    SHA-256; the archive contains the same manifest, `SOURCE.txt` and, on macOS,

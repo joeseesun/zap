@@ -31,6 +31,7 @@ fn store() -> (Store, SourceId) {
                 location: SecretUrl::new("https://playlist.example.test/list.m3u"),
                 user_agent: None,
                 referrer: None,
+                origin: None,
             }),
         })
         .unwrap();
@@ -411,6 +412,7 @@ fn a_stage_publication_writes_what_master_wrote() {
             location: SecretUrl::new("https://playlist.example.test/edited.m3u"),
             user_agent: Some("Synthetic/2".into()),
             referrer: None,
+            origin: None,
         }),
     };
     // Only the catalog; with details and plain guides; with provider guides.
@@ -1130,6 +1132,7 @@ fn an_unfinished_job_on_a_copy_cannot_be_published_by_a_later_one() {
                     location: SecretUrl::new("https://playlist.example.test/other.m3u"),
                     user_agent: None,
                     referrer: None,
+                    origin: None,
                 }),
             })
             .unwrap();

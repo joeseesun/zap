@@ -132,6 +132,9 @@ pub fn open_window(playback: crate::PlaybackUi, guide: crate::GuideUi) {
     if untracked(|| !can_open_window(playback)) {
         return;
     }
+    // From the list on screen: a key settled an owed groups column step
+    // already (Ctrl+N); the macOS menu drops it.
+    crate::guide::lists::forgo_preview(guide);
     // The channel this window plays, else its guide's focused one, else
     // its list's first, else the catalog's first one shown (an empty group
     // shown): the new window's guide opens in that channel's own group
@@ -557,9 +560,17 @@ fn player_content(
     // older day must not hold that day for a window that opens elsewhere
     // (`pages::bind_window`).
     let mut focus = parent.guide.focus.get_untracked();
+    // The cursor with it, as `jump_to_now` moves both: never a program
+    // outside the time the guide shows.
+    focus.cursor = focus.now;
     focus.window = crate::guide::home_window(focus.now);
+    let list = parent.guide.list.get_untracked();
+    // The list the parent shows, not a groups column step it still owes.
+    if focus.pending_preview(list.entry()).is_some() {
+        focus.group = list.entry();
+    }
     local.guide.focus.set(focus);
-    local.guide.list.set(parent.guide.list.get_untracked());
+    local.guide.list.set(list);
     if !initial.playing
         && let Some(channel) =
             crate::wiring::runtime_owner::schedule().find_channel(&initial.channel)

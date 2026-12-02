@@ -221,6 +221,7 @@ fn perform(ui: Ui, effect: Effect) {
             | Effect::Delete(_)
             | Effect::OpenDetails(_)
             | Effect::TryDetails(..)
+            | Effect::ChooseFile(_)
             | Effect::SetUserAgent(..)
             | Effect::ToggleOnDemand(_)
     ) && crate::wiring::runtime_owner::runtime().parental_has_pin()
@@ -280,6 +281,10 @@ fn apply_effect(ui: Ui, effect: Effect) {
             }
             Effect::Refresh(id) => {
                 data::refresh(&crate::wiring::runtime_owner::runtime(), id);
+                Ok(())
+            }
+            Effect::ChooseFile(id) => {
+                choose_file(id).await;
                 Ok(())
             }
             Effect::Policy(id, edit) => {
@@ -375,6 +380,7 @@ fn effect_name(effect: &Effect) -> String {
         Effect::AllPlaylists => "show all playlists".to_owned(),
         Effect::Show(id) => format!("show {}", id.0),
         Effect::Refresh(id) => format!("refresh {}", id.0),
+        Effect::ChooseFile(id) => format!("choose file {}", id.0),
         Effect::Policy(id, _) => format!("playlist policy {}", id.0),
         Effect::ToggleOnDemand(id) => format!("movie and series import of {}", id.0),
         Effect::CustomGroups(id) => format!("custom groups {}", id.0),
@@ -394,6 +400,24 @@ fn effect_name(effect: &Effect) -> String {
 
 /// Whether playlist `id` imports its movies and series (its own setting,
 /// else the global one).
+/// Picks the file of file playlist `id` again (#551) and tries it: it
+/// replaces the stored file only if it imports, as new details do.
+async fn choose_file(id: SourceId) {
+    let runtime = crate::wiring::runtime_owner::runtime();
+    let Some(mut source) = runtime.source_details(id) else {
+        return;
+    };
+    let iptv_providers::model::SourceConfig::M3u(config) = &mut source.config else {
+        return;
+    };
+    let Some(chosen) = crate::host::playlist_files::choose(&runtime).await else {
+        return;
+    };
+    config.location = iptv_providers::SecretUrl::new(chosen.path);
+    config.origin = chosen.origin.map(iptv_providers::SecretUrl::new);
+    data::try_details(&runtime, id, source);
+}
+
 fn on_demand(id: SourceId) -> bool {
     crate::wiring::settings::get().bool(
         iptv_settings::keys::PLAYLISTS_INCLUDE_VOD,
@@ -769,6 +793,10 @@ fn actions_card(ui: Ui, size: Scale, id: SourceId) -> impl IntoElement {
                 (Act::Delete, _) if guide => tr("Delete playlist").to_owned(),
                 (Act::Hide, _) if guide => tr("Hide playlist").to_owned(),
                 (Act::Refresh, _) if guide && !running() => tr("Refresh Now").to_owned(),
+                (Act::ChooseFile, Some(p)) => {
+                    words::choose_file(p.linked, crate::host::playlist_files::available())
+                        .to_owned()
+                }
                 (Act::RefreshInterval, Some(p)) => {
                     let every = match p.policy.refresh_seconds {
                         0 => tr("Off").to_owned(),
@@ -1012,6 +1040,7 @@ mod tests {
                     ),
                     user_agent: None,
                     referrer: None,
+                    origin: None,
                 },
             ),
         };

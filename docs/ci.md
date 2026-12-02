@@ -5,14 +5,14 @@ and release-candidate checks. Reusable workflows have no independent PR/push
 subscriptions, so each selected lane runs once. Selection and the aggregate use
 [the same tested plan](../tools/ci/validation-plan.py).
 
-| Validation | PR | Nightly | Master/release candidate |
+| Validation | PR | Nightly | Release candidate (master while a release is pending) |
 |---|---|---|---|
 | Formatting, lint, dependency policy and CI helper tests | Relevant code/build changes; documentation-only changes run tier-contract tests | Full | Full |
 | Linux unit/integration correctness and doctests | Full suite for application/Rust changes | Full | Full |
 | iOS device/simulator adapters | Compile shared production Rust/iOS input changes with verified MPVKit | Compile | Compile |
 | Production Linux credential broker | Credential/storage/build changes, isolated DBus and disposable keyring | Full | Full |
 | Portable crates and the Tizen core (`iptv-web`) built for wasm | Once, on Linux | Once, on Linux | Once, on Linux |
-| macOS/Windows | Compile all test targets, native player tests, Windows chrome and application tests, production app build; ready PRs reaching macOS app paths also run the macOS application harnesses | Full host suites | Full host suites |
+| macOS/Windows | Clippy on all targets with warnings denied, native player tests, Windows chrome and application tests, production app build; ready PRs reaching macOS app paths also run the macOS application harnesses | Full host suites | Full host suites |
 | Linux GTK PiP/context-loss and correlated first-render journeys | Ordinary host checks; no dependency on coverage | Full | Full |
 | Reader/writer/analysis independence gates | Exact isolated gates on Linux | Exact gates on every host | Exact gates on every host |
 | Android compile | Both ARM ABIs for production Rust/dependency/Android changes | Both ARM ABIs | Shipping package jobs compile both |
@@ -22,10 +22,19 @@ subscriptions, so each selected lane runs once. Selection and the aggregate use
 | Fuzz | Affected targets, 30 seconds each; common dependency changes select all | All targets, 300 seconds each | All targets, 30 seconds each from the restored corpus (only nightly saves it) |
 | Allocation and large EPG/catalog budgets | Storage/import/EPG and their parser, schedule and model dependencies; small functional regressions stay in Linux tests | Full release-mode fixture, including ignored million-program EPG case | Full release-mode fixture |
 
+Other master pushes run the PR column for what changed since the last master
+commit whose Validation passed, and nothing when a passing ready PR run already
+tested the exact tree on top of it ([Master pushes](#master-pushes)). The nightly
+run keeps the full suites on master between releases.
 With the [reuse switch](#reusing-a-ready-prs-test-results-on-master) on, a
 master candidate whose tree a passing ready PR run already tested takes that
 run's Linux host, coverage, emulator smoke, stress and credential results
 instead of repeating them; every other master column above still runs.
+
+Some PR changes have narrower plans ([Narrow PR plans](#narrow-pr-plans)): a
+version bump runs Linux host checks and helpers, test-only Rust skips the
+targets that never compile tests, and edits to the planner or the cargo check
+runner run only the lanes that execute them.
 
 Ordinary PR correctness tests still cover the whole Linux workspace. Only the
 three allocation-measurement modules are deferred to the explicit stress lane;
@@ -33,8 +42,11 @@ functional streaming, import, encryption, cancellation and storage tests stay in
 the ordinary suite. The stress lane uses the existing `memory` executable and
 `--include-ignored`, retaining the original allocation assertions.
 
-The PR native tier checks every test target, executes the native player suite
-and Windows chrome tests, and builds the production app without test-support.
+The PR native tier runs the full tier's workspace Clippy over every target with
+warnings denied, so a warning only macOS or Windows compiles (a field only
+Linux tests read, #537) fails the PR rather than master. It also executes the
+native player suite and Windows chrome tests, and builds the production app
+without test-support.
 On Windows it also runs the application integration harness, so a failure that
 only Windows shows is caught before merge. A ready PR that changes
 `crates/iptv-app`, `crates/iptv-player-mpv`, `crates/iptv-cast`,
@@ -206,7 +218,8 @@ skipped blocks PRs.
 
 ## Release artifacts
 
-Master pushes run the complete `release` validation tier alongside
+While a release is pending ([Master pushes](#master-pushes)), master pushes run
+the complete `release` validation tier alongside
 [Unsigned candidate packages](../.github/workflows/unsigned-candidate.yml). This
 replaces master's selective preview installer jobs; it does not add another copy
 of packaging. Every candidate has coverage, all native host suites, both emulator
@@ -261,6 +274,71 @@ On a master candidate with a failed validation or package job, the seal job
 reports the failed gate before downloading artifacts. Re-running failed jobs
 retries the seal after the gate passes and reuses successful package jobs in the
 same run.
+
+### Master pushes
+
+Every merge used to build and fully validate a release candidate: about 270
+runner minutes and 37 minutes of wall time per push, 38% of all Validation
+minutes between November 27 and December 1, 2026, for about one release a day.
+A master push now builds the candidate only while a release is pending. A
+release is pending when the workspace version has no `v<version>` tag yet, the
+tag already points at the pushed commit, or the version changed since the last
+validated master commit. That covers the
+version bump merge and any fixes merged before the tag. Tag a commit whose
+master run sealed a candidate, and the Release workflow reuses it. Otherwise
+the Release workflow runs complete validation and the unsigned build itself,
+taking roughly 35 minutes longer.
+
+Any other master push runs the PR tier for every path changed since the newest
+successful master push Validation run at an ancestor commit, whether that run
+was scoped or a candidate. A push whose run failed, or was replaced while
+pending, stays in the next push's plan until a run passes. When that validated
+commit is this push's parent and a passing ready PR run tested this exact tree
+(the same qualification as [reuse](#reusing-a-ready-prs-test-results-on-master)),
+from a pull request into master whose base that commit contains, nothing is
+left to run: the plan selects no lanes and only helpers run. No
+candidate is built or sealed (`candidate_build=false`; `seal-candidate` skips).
+Lanes a scoped push skips do not refresh their master caches; the nightly run,
+which selects every lane, still does at least daily.
+
+Full-tier-only failures (the complete macOS and Windows suites, every fuzz
+target) now surface in the nightly run and on the next pending
+release rather than on the merge that caused them. The
+[master observer](#master-failure-signal-and-bounded-infrastructure-retry)
+reports nightly failures.
+
+The plan step writes its base, its changed paths or the qualifying PR run, or
+why it builds the candidate, to its summary. The aggregate recomputes a scoped
+plan from its recorded paths and rejects any other selection. Any doubt builds the candidate: no
+qualifying master run, an API or Git error, or a validated commit that is not
+an ancestor. The repository variable `VALIDATION_SCOPED_MASTER` set to `false`
+restores a candidate on every master push.
+
+### Narrow PR plans
+
+- **Version bumps.** A PR whose diff from its fork point changes only the
+  workspace's own version lines, as `tools/bump-version.py` writes them, plus
+  prose (`CHANGELOG.md`) runs Linux host checks and helpers
+  (`version_only` in the plan). The changes allowed are `[workspace.package]`
+  and `[package]` versions in the manifests, path-package entries in the
+  lockfiles and the top-level `version` in `crates/iptv-app/nsh.json`, which must
+  still parse. Every version file must carry the new version, so a lockfile the
+  bump left stale plans normally. Any other line, a third-party lock entry, or a
+  new file plans the PR normally too. Its
+  merge builds the full candidate, because the release is then pending.
+- **Test-only Rust.** Integration test directories (`crates/*/tests/**`) and
+  `tests.rs` or `*_tests.rs` module files never compile into Android, iOS, the
+  smoke APK or fuzz targets, so they skip those lanes. Host, Windows,
+  macOS application, coverage, stress and credential lanes still run them.
+  `test-validation-plan.py` checks that every such module is declared under
+  `#[cfg(test)]` and that production code never includes an integration test
+  file. A `tests/` directory inside `src` is not test-only: iptv-cast's
+  `test-support` feature compiles one.
+- **Planner and cargo check runner.** `tools/ci/validation-plan.py` runs in the
+  PR's own plan and gate jobs and in its helper tests, so it selects no lane.
+  `tools/ci/check-plan.py` selects only the host, Windows and coverage lanes
+  that execute it, with the macOS application harness. Together with any other
+  CI input, every lane runs as before (`SCOPED_CI`).
 
 ### Reusing a ready PR's test results on master
 
@@ -518,12 +596,43 @@ Hosted runner setup must fail fast, not consume a job's whole timeout (#159).
 `.github/actions/setup` installs Linux packages through `tools/ci/apt-install.sh`.
 Each download attempt is bounded to four minutes, each list refresh or dpkg
 repair to 90 seconds, and each offline install to three minutes. On GitHub's
-Ubuntu runners, known cloud archive URLs use Canonical's HTTPS archive first.
+Ubuntu runners, known cloud archive URLs use Canonical's HTTPS archive first,
+with mirrors.edge.kernel.org behind it in the same mirror list
+(`/etc/apt/patina-archive-mirrors.txt`): kernel.org is hosted apart from both
+Canonical and GitHub's Azure mirror, so the first attempt survives an outage of
+the archive alone.
 Where the image keeps Ubuntu's entries in `ubuntu.sources`, the script and the
 source index refresh (`tools/ci/enable-deb-src.sh`) read that file alone: the
 jobs need only Ubuntu packages, and an outage of one of the image's vendor
 feeds would fail the refresh. A job needing a vendor package must change this.
-A failed fetch retries once with the configured mirror. apt refreshes signed
+A failed fetch retries once with the configured mirror. The script keeps the
+image's own entries in `/etc/apt/patina-configured/` while the archive is in
+use, so a later call in the same job (package-linux.sh after setup) also falls
+back to them instead of to the archive again. Those entries use the runner's
+mirror list (`mirror+file:/etc/apt/apt-mirrors.txt`: GitHub's Azure mirror,
+then archive.ubuntu.com, then security.ubuntu.com), where apt moves to the
+next mirror whenever one fails. Every other Ubuntu download in CI goes through
+that list, with mirrors.edge.kernel.org added last (`tools/ci/apt-mirrors.sh`),
+from the start: the source package indexes and `apt-get source` downloads
+(`tools/ci/enable-deb-src.sh`, skipped entirely when the Linux source cache
+already holds every bundled version, docs/release.md) and the AppImage smoke
+image, when a job has to build it (below). The historical `.dsc` fallback in
+`native-sources.py` fetches the `.dsc` itself only from archive.ubuntu.com or
+Launchpad, over HTTPS for its transport trust, since it is the only record of
+that version's checksums; the files it lists may also come from kernel.org. The
+mpv runtime builders use a dated snapshot.ubuntu.com on purpose.
+
+The Linux package smoke images (`tools/ci/Dockerfile.*-smoke`: Ubuntu, Fedora
+and Arch) are prebuilt on ghcr.io by the **Smoke images** workflow on master
+and weekly. Each tag is a digest of the image's Dockerfile, the files it copies
+and, for the RPM and pacman images, the dependencies `package-linux.sh`
+declares, which the image installs ahead of time (`tools/ci/smoke-images.py`).
+`check-linux-packages.sh` pulls the image for its checkout and installs the
+package in it offline, so a package job downloads nothing from a distribution
+mirror. When no image matches (a PR changing one of those inputs, until master
+publishes it) or ghcr.io does not answer within five minutes, the job builds
+the image itself from the mirrors, as it did before. The images are public
+packages of this repository, so jobs pull them without credentials. apt refreshes signed
 indexes and can reuse completed downloads across attempts. The install starts after the download
 finishes, and a failed install gets one offline retry after dpkg repair.
 apt gives up on a connection that sends nothing for 30 seconds.

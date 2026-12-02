@@ -74,9 +74,10 @@ pub fn failure(kind: PlaylistKind, failure: ImportFailure) -> &'static str {
     }
     let m3u = matches!(kind, PlaylistKind::M3uUrl | PlaylistKind::M3uFile);
     match failure.kind {
-        FailureKind::Network if kind == PlaylistKind::M3uFile => {
+        FailureKind::Network | FailureKind::FileUnavailable if kind == PlaylistKind::M3uFile => {
             tr("The file could not be read. Choose it again.")
         }
+        FailureKind::FileUnavailable => tr("The file could not be read. Choose it again."),
         FailureKind::Network => {
             tr("No answer from the server. Check the address and the connection, then try again.")
         }

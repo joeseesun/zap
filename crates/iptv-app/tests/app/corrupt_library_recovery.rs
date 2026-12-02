@@ -64,6 +64,7 @@ fn seed_encrypted_library(root: &Path, key: [u8; 32], source_name: &str) -> Path
                 location: SecretUrl::new("http://playlist.example.test/list.m3u"),
                 user_agent: None,
                 referrer: None,
+                origin: None,
             }),
         })
         .unwrap();
@@ -315,6 +316,7 @@ fn corrupt_library_restore_backup_rejects_bad_archive_then_restores_valid_librar
                     location: SecretUrl::new(&local_doc),
                     user_agent: None,
                     referrer: None,
+                    origin: None,
                 }),
             })
             .unwrap();

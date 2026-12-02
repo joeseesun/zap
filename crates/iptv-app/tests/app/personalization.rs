@@ -146,6 +146,7 @@ pub(super) fn launch_playlist(
                 location: SecretUrl::new(playlist.to_string_lossy()),
                 user_agent: None,
                 referrer: None,
+                origin: None,
             }),
         })
         .unwrap();
