@@ -166,6 +166,46 @@ class Workflows(unittest.TestCase):
                     )
         self.assertGreaterEqual(found, 7)
 
+    def test_validation_callers_grant_required_validation_permissions(self):
+        validation = (ROOT / ".github/workflows/validation.yml").read_text(encoding="utf-8")
+        # Collect every permission validation.yml requests (top-level or job-level).
+        required: dict[str, str] = {}
+        for perm, level in re.findall(r"(?m)^\s+([a-z-]+):\s+(read|write)\s*$", validation):
+            if required.get(perm) != "write":
+                required[perm] = level
+        self.assertTrue({"contents", "actions", "checks"}.issubset(required))
+
+        def parse_permissions(block: str) -> dict[str, str]:
+            return dict(re.findall(r"(?m)^\s+([a-z-]+):\s+(read|write|none)\s*$", block))
+
+        callers = 0
+        for workflow in sorted((ROOT / ".github/workflows").glob("*.yml")):
+            if workflow.name == "validation.yml":
+                continue
+            text = workflow.read_text(encoding="utf-8")
+            if "uses: ./.github/workflows/validation.yml" not in text:
+                continue
+            callers += 1
+            top_match = re.search(r"(?m)^permissions:\n((?:  [^\n]+\n)*)", text)
+            top_perms = parse_permissions(top_match.group(1)) if top_match else {}
+            # Check each job calling validation.yml; a job-level permissions block
+            # overrides the top-level permissions for that job.
+            jobs_section = text.split("\njobs:\n", 1)[1] if "\njobs:\n" in text else ""
+            for job_block in re.split(r"(?m)^  (?=[A-Za-z0-9_-]+:\s*$)", jobs_section):
+                if "uses: ./.github/workflows/validation.yml" not in job_block:
+                    continue
+                job_match = re.search(r"(?m)^    permissions:\n((?:      [^\n]+\n)*)", job_block)
+                effective = parse_permissions(job_match.group(1)) if job_match else top_perms
+                for perm, needed in sorted(required.items()):
+                    granted = effective.get(perm)
+                    ok = granted == "write" or (needed == "read" and granted == "read")
+                    self.assertTrue(
+                        ok,
+                        f"{workflow.name} calls validation.yml and must grant `{perm}: {needed}` "
+                        f"(got {granted!r})",
+                    )
+        self.assertGreaterEqual(callers, 1)
+
     def test_aggregate_waits_for_every_lane_and_current_protection_mirrors_it(self):
         plan = module("validation-plan")
         text = (ROOT / ".github/workflows/validation.yml").read_text()
