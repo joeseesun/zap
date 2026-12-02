@@ -4,6 +4,7 @@ import android.content.Context
 import androidx.annotation.OptIn
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem
+import androidx.media3.common.util.ExperimentalApi
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.common.util.Util
 import androidx.media3.datasource.DataSource
@@ -22,6 +23,8 @@ import androidx.media3.exoplayer.upstream.ParsingLoadable
 import androidx.media3.exoplayer.util.ReleasableExecutor
 import androidx.media3.extractor.text.SubtitleParser
 import com.google.common.base.Supplier
+import java.io.ByteArrayInputStream
+import java.io.InputStream
 
 /**
  * [PlayerComponent]'s media sources: Media3's [DefaultMediaSourceFactory],
@@ -34,7 +37,7 @@ import com.google.common.base.Supplier
  * default factory's own extras for an item (side-loaded subtitles,
  * clipping, ads, factory-wide live offsets) are not used by this player.
  */
-@OptIn(UnstableApi::class)
+@OptIn(UnstableApi::class, ExperimentalApi::class)
 internal class PlayerMediaSources(
     context: Context,
     dataSource: DataSource.Factory,
@@ -102,13 +105,30 @@ internal class SteeringFreePlaylistParserFactory(
 
     private fun strip(parser: ParsingLoadable.Parser<HlsPlaylist>) =
         ParsingLoadable.Parser<HlsPlaylist> { uri, input ->
-            when (val playlist = parser.parse(uri, input)) {
+            when (val playlist = parser.parse(uri, withoutSteeringTags(input))) {
                 is HlsMultivariantPlaylist -> withoutSteering(playlist)
                 else -> playlist
             }
         }
 
     companion object {
+        private const val STEERING_TAG = "#EXT-X-CONTENT-STEERING"
+
+        /** Line by line, as Media3 reads it: `\n`, `\r\n` or a lone `\r` ends a line. */
+        private val STEERING_LINE = Regex("""(?m)^[ \t]*#EXT-X-CONTENT-STEERING.*$""")
+
+        /**
+         * `input` without its steering tags, which Media3 1.11 refuses when
+         * malformed or repeated (1.5 ignored them). Playlists are small: the
+         * relay caps them.
+         */
+        fun withoutSteeringTags(input: InputStream): InputStream {
+            val bytes = input.readBytes()
+            val text = String(bytes, Charsets.UTF_8)
+            if (!text.contains(STEERING_TAG)) return ByteArrayInputStream(bytes)
+            return ByteArrayInputStream(text.replace(STEERING_LINE, "").toByteArray(Charsets.UTF_8))
+        }
+
         fun withoutSteering(playlist: HlsMultivariantPlaylist): HlsMultivariantPlaylist {
             if (playlist.contentSteeringInfo == null && playlist.variants.all { it.pathwayId == null }) {
                 return playlist
