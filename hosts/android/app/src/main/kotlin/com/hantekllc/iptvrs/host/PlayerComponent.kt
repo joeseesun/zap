@@ -3,9 +3,11 @@ package com.hantekllc.iptvrs.host
 import android.content.Context
 import android.graphics.Color
 import android.net.Uri
+import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
+import android.util.Log
 import android.view.Gravity
 import android.view.SurfaceView
 import android.view.View
@@ -16,6 +18,7 @@ import androidx.media3.common.Format
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MimeTypes
 import androidx.media3.common.PlaybackException
+import androidx.media3.common.PlaybackParameters
 import androidx.media3.common.Player
 import androidx.media3.common.Tracks
 import androidx.media3.common.VideoSize
@@ -28,8 +31,12 @@ import androidx.media3.exoplayer.DecoderReuseEvaluation
 import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.Renderer
 import androidx.media3.exoplayer.analytics.AnalyticsListener
 import androidx.media3.exoplayer.audio.AudioSink
+import androidx.media3.exoplayer.mediacodec.MediaCodecSelector
+import androidx.media3.exoplayer.video.MediaCodecVideoRenderer
+import androidx.media3.exoplayer.video.VideoRendererEventListener
 import androidx.media3.ui.SubtitleView
 import com.longbridge.nsh.NshComponent
 import com.longbridge.nsh.NshComponentContext
@@ -142,6 +149,20 @@ class PlayerComponent(
 
         /** Buffered before a stream that stalled plays on ([loadControl]). */
         private const val START_BUFFER_AFTER_STALL_MS = 5_000
+
+        /**
+         * `setprop log.tag.PatinaVideo DEBUG`: each `pacing` window's detail
+         * (the gate's lattice evidence, the meter's window, the spacing of
+         * admitted frames) in logcat.
+         */
+        private const val VIDEO_TAG = "PatinaVideo"
+
+        /**
+         * `setprop log.tag.PatinaVideoStock DEBUG`, read when a player is
+         * built: Media3's own frame releases (the A/B control); the gate
+         * only runs in the shadow, for the log.
+         */
+        private const val STOCK_TAG = "PatinaVideoStock"
     }
 
     /** What [foreground] reopens. */
@@ -222,6 +243,19 @@ class PlayerComponent(
     /** The viewer's track choices for the open stream. */
     private var choice = PlayerTracks.Choice()
 
+    /** The display's vsync period, for the frame gate. */
+    private val vsync = VsyncPeriod(context)
+    private val videoLog = Log.isLoggable(VIDEO_TAG, Log.DEBUG)
+
+    /** This player's frame pacing ([PacedVideoRenderer]) and its `pacing` event. */
+    private val pacing =
+        FramePacing(
+            stock = Log.isLoggable(STOCK_TAG, Log.DEBUG),
+            countPresented = Build.VERSION.SDK_INT >= 34 && (FramePacing.PRESENTED_FROM_CODEC || videoLog),
+            period = { vsync.periodNs },
+        )
+    private val pacingReport = PacingReport(pacing) { SystemClock.elapsedRealtime() }
+
     /** This player's audio sink (made when the player is built). */
     private var sink: DelayedAudioSink? = null
     private var audioDelayUs = 0L
@@ -239,9 +273,38 @@ class PlayerComponent(
                     .setConnectTimeoutMs(8_000)
                     .setReadTimeoutMs(15_000),
             ) { transport.prefix }
-        // The audio sink carries the audio delay (one per player).
+        // The audio sink carries the audio delay (one per player); the
+        // video renderer paces its frames ([PacedVideoRenderer]).
         val renderers =
             object : DefaultRenderersFactory(context) {
+                override fun buildVideoRenderers(
+                    context: Context,
+                    extensionRendererMode: Int,
+                    mediaCodecSelector: MediaCodecSelector,
+                    enableDecoderFallback: Boolean,
+                    eventHandler: Handler,
+                    eventListener: VideoRendererEventListener,
+                    allowedVideoJoiningTimeMs: Long,
+                    out: ArrayList<Renderer>,
+                ) {
+                    // Built as Media3's own is, with this factory's settings
+                    // (its other video settings are left at their defaults).
+                    // Extension renderers are off (the default mode).
+                    out +=
+                        PacedVideoRenderer(
+                            MediaCodecVideoRenderer
+                                .Builder(context)
+                                .setCodecAdapterFactory(codecAdapterFactory)
+                                .setMediaCodecSelector(mediaCodecSelector)
+                                .setAllowedJoiningTimeMs(allowedVideoJoiningTimeMs)
+                                .setEnableDecoderFallback(enableDecoderFallback)
+                                .setEventHandler(eventHandler)
+                                .setEventListener(eventListener)
+                                .setMaxDroppedFramesToNotify(MAX_DROPPED_VIDEO_FRAME_COUNT_TO_NOTIFY),
+                            pacing,
+                        )
+                }
+
                 override fun buildAudioSink(
                     context: Context,
                     enableFloatOutput: Boolean,
@@ -405,9 +468,29 @@ class PlayerComponent(
             override fun onPlayWhenReadyChanged(
                 playWhenReady: Boolean,
                 reason: Int,
-            ) = keepScreen()
+            ) {
+                if (!playWhenReady) pacingReport.dirty()
+                keepScreen()
+            }
+
+            override fun onIsPlayingChanged(isPlaying: Boolean) {
+                if (!isPlaying) pacingReport.dirty()
+            }
+
+            override fun onPositionDiscontinuity(
+                oldPosition: Player.PositionInfo,
+                newPosition: Player.PositionInfo,
+                reason: Int,
+            ) {
+                if (reason != Player.DISCONTINUITY_REASON_AUTO_TRANSITION) pacingReport.dirty()
+            }
+
+            override fun onPlaybackParametersChanged(parameters: PlaybackParameters) {
+                pacingReport.dirty()
+            }
 
             override fun onPlaybackStateChanged(state: Int) {
+                if (state != Player.STATE_READY) pacingReport.dirty()
                 keepScreen()
                 // The stop of [background]: the app sees the stream as it was.
                 if (away) return
@@ -537,13 +620,46 @@ class PlayerComponent(
                         ),
                     )
                 }
+                if (!away) pacingReport.tick(facts())?.let { emitPacing(it) }
                 ticker.postDelayed(this, 1_000)
             }
         }
 
+    private fun facts() =
+        PacingReport.Facts(
+            playing = player.isPlaying,
+            speed = player.playbackParameters.speed.toDouble(),
+            video = player.videoFormat,
+        )
+
+    /**
+     * Emits a `pacing` window and, when [VIDEO_TAG] is enabled, a line of
+     * numeric `key=value` fields for `tools/perf-android-cadence.sh`: the
+     * counters since the player was built (decoded, rendered, ...) and the
+     * meter's and the gate's state now.
+     */
+    private fun emitPacing(event: PlayerEvent.Pacing) {
+        emit(event)
+        if (!videoLog) return
+        val s = pacingReport.last ?: return
+        val spacing = s.admittedSpacing.entries.joinToString(" ") { (frames, n) -> "spacing$frames=$n" }
+        Log.d(
+            VIDEO_TAG,
+            "token=${event.token} stock=${if (pacing.stock) 1 else 0} clean=${if (event.clean) 1 else 0} " +
+                "fps=${event.fps ?: 0.0} measured=${event.measured ?: 0.0} estimate=${s.estimate ?: 0.0} " +
+                "speed=${s.speed} decoded=${s.decoded} duplicates=${s.duplicates} rendered=${s.rendered} " +
+                "presented=${s.presented} gateSkips=${s.gateSkips} shadowSkips=${s.shadowSkips} forced=${s.forced} " +
+                "periodNs=${s.periodNs} intervals=${s.intervals} offLattice=${s.offLattice} " +
+                "snapped=${s.snappedDecisions} maxSkippedDeltaNs=${s.maxSkippedDeltaNs} " +
+                "droppedInputs=${s.droppedInputs} inliers=${s.inliers} gaps=${s.gaps} " +
+                "windowDuplicates=${s.windowDuplicates} reacquired=${s.reacquired} $spacing hdr ${event.hdr.wire}",
+        )
+    }
+
     // After `listener` is initialized: build() registers it.
     init {
         player = build(context)
+        vsync.start()
         ticker.postDelayed(tick, 1_000)
     }
 
@@ -634,6 +750,7 @@ class PlayerComponent(
         applyHeaders()
         reportAudible()
         if (!changed) return
+        pacingReport.open(if (next != null) nextToken else 0L, facts())?.let { emitPacing(it) }
         seekId = 0
         triedOtherFormat = false
         if (!keepFrame) rendered = false
@@ -662,6 +779,8 @@ class PlayerComponent(
     fun background() {
         if (away) return
         away = true
+        pacingReport.dirty()
+        vsync.stop()
         ticker.removeCallbacks(tick)
         val active =
             player.playbackState == Player.STATE_BUFFERING ||
@@ -680,6 +799,7 @@ class PlayerComponent(
     fun foreground(allowed: Boolean = true) {
         if (!away) return
         away = false
+        vsync.start()
         ticker.postDelayed(tick, 1_000)
         val what = reopen
         reopen = Reopen.NONE
@@ -758,6 +878,8 @@ class PlayerComponent(
 
     override fun destroy() {
         ticker.removeCallbacks(tick)
+        pacingReport.open(0L, facts())?.let { emitPacing(it) }
+        vsync.stop()
         player.removeListener(listener)
         player.removeAnalyticsListener(formats)
         surface.keepScreenOn = false
