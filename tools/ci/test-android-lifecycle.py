@@ -14,41 +14,29 @@ import xml.etree.ElementTree as ET
 
 ROOT = Path(__file__).resolve().parents[2]
 SOURCE = (ROOT / "tools/ci/android-smoke.sh").read_text()
-STOP_EVENTS = re.search(r"(?ms)^stop_events\(\) \{\n.*?^\}", SOURCE)
-WAIT = re.search(r"(?ms)^wait_stopped\(\) \{\n.*?^\}", SOURCE)
+LIFECYCLE = re.search(r"(?ms)^device_time\(\) \{\n.*?^wait_destroyed\(\) \{\n.*?^\}", SOURCE)
 BACKGROUND = re.search(r'(?ms)^step "background and resume"\n(.*?)^echo "  ok: activity stopped"', SOURCE)
 FAILURE = re.search(r"(?ms)^stall_wait=.*?^fail\(\) \{\n.*?^\}", SOURCE)
-if STOP_EVENTS is None or WAIT is None or BACKGROUND is None or FAILURE is None:
-    raise RuntimeError("Android smoke must expose its stopped-state wait and background journey")
+if LIFECYCLE is None or BACKGROUND is None or FAILURE is None:
+    raise RuntimeError("Android smoke must expose its lifecycle waits and background journey")
 
+# A synthetic adb: records every call in order, answers the device clock from
+# clock.json and each events-buffer read from the next entry of events.json.
 MOCK = '''import json, os, pathlib, sys
 root = pathlib.Path(os.environ["LIFECYCLE_CASE"])
-# Diagnostic snapshots write directly to a named file. Event polls and dumpsys
-# confirmations are captured through pipes by stop_events/wait_stopped.
-snapshot = next((path for path in root.glob("activities-*.log")
-                 if os.path.samestat(path.stat(), os.fstat(sys.stdout.fileno()))), None)
-if snapshot is not None:
-    calls = root / "snapshots.json"
-    history = json.loads(calls.read_text()) if calls.exists() else []
-    history.append({"file": snapshot.name, "args": sys.argv[1:]})
-    calls.write_text(json.dumps(history))
-    print("mState=RESUMED")
-    raise SystemExit(0)
-if sys.argv[1:3] == ["logcat", "-b"]:
-    calls = root / "event_calls.json"
-    history = json.loads(calls.read_text()) if calls.exists() else []
-    responses = json.loads((root / "event_responses.json").read_text())
-    response = responses[min(len(history), len(responses) - 1)]
-    history.append(sys.argv[1:])
-    calls.write_text(json.dumps(history))
-    print(response["text"])
-    raise SystemExit(response.get("code", 0))
+args = sys.argv[1:]
 calls = root / "calls.json"
 history = json.loads(calls.read_text()) if calls.exists() else []
-responses = json.loads((root / "responses.json").read_text())
-response = responses[min(len(history), len(responses) - 1)]
-history.append(sys.argv[1:])
+history.append(args)
 calls.write_text(json.dumps(history))
+if args[:2] == ["shell", "date"]:
+    response = json.loads((root / "clock.json").read_text())
+elif args[:1] == ["logcat"]:
+    responses = json.loads((root / "events.json").read_text())
+    reads = sum(1 for call in history if call[:1] == ["logcat"])
+    response = responses[min(reads, len(responses)) - 1]
+else:
+    response = {"text": ""}
 print(response["text"])
 raise SystemExit(response.get("code", 0))
 '''
@@ -294,242 +282,153 @@ fail "generated failure"
 
 @unittest.skipUnless(os.name == "posix" and shutil.which("bash"), "Android smoke uses a Unix host")
 class Lifecycle(unittest.TestCase):
-    STOP_LINE = (
-        "12-02 01:13:21.612  4253  4253 I wm_on_stop_called: "
-        "[166947740,com.synthetic.host.TvActivity,STOP_ACTIVITY_ITEM,42]"
-    )
+    ACT = "com.synthetic.patina/com.synthetic.host.TvActivity"
+    CLOCK = "1764638001.500000000"
+    DATE = ["shell", "date", "+%s.%N"]
 
-    def run_wait(self, responses, event_responses=None, attempts=None, baseline=None,
-                 background=False, act="com.synthetic.patina/com.synthetic.host.TvActivity"):
-        if event_responses is None:
-            event_responses = (
-                [{"text": ""}, {"text": self.STOP_LINE}] if background
-                else [{"text": self.STOP_LINE}]
-            )
+    @staticmethod
+    def event(time, tag="wm_on_stop_called", activity="com.synthetic.host.TvActivity"):
+        # `logcat -v epoch`: seconds since the epoch, as `date +%s.%N` reads them.
+        return f"  {time}  4253  4253 I {tag}: [166947740,{activity},STOP_ACTIVITY_ITEM,42]"
+
+    def run_lifecycle(self, body, events, clock=None, act=ACT):
+        """Runs the smoke's lifecycle helpers, then `body`, against a mock adb.
+
+        `events` holds the events buffer at each successive read; the last one
+        repeats. Every adb call and remote key is recorded in order.
+        """
         with tempfile.TemporaryDirectory(prefix="patina-lifecycle-") as temporary:
             root = Path(temporary)
-            (root / "responses.json").write_text(json.dumps(responses))
-            (root / "event_responses.json").write_text(json.dumps(event_responses))
+            (root / "events.json").write_text(json.dumps(events))
+            (root / "clock.json").write_text(json.dumps(clock or {"text": self.CLOCK + "\r"}))
             (root / "adb.py").write_text(MOCK)
             script = f'''
 pkg=com.synthetic.patina
 act={act}
 out=$LIFECYCLE_CASE
 adb() {{ "$LIFECYCLE_PYTHON" "$LIFECYCLE_CASE/adb.py" "$@"; }}
+keys() {{ "$LIFECYCLE_PYTHON" "$LIFECYCLE_CASE/adb.py" keys "$@"; }}
 pause() {{ :; }}
 mark() {{ :; }}
-keys() {{ :; }}
 fail() {{ echo "$*" >&2; exit 1; }}
-'''
-            script += STOP_EVENTS[0] + "\n" + WAIT[0] + "\n"
-            if background:
-                script += BACKGROUND[1]
-            else:
-                args = []
-                if attempts is not None:
-                    args.append(str(attempts))
-                elif baseline is not None:
-                    args.append("40")
-                if baseline is not None:
-                    args.append(str(baseline))
-                script += "wait_stopped" + (f" {' '.join(args)}" if args else "")
+''' + LIFECYCLE[0] + "\n" + body
             result = subprocess.run(
                 [shutil.which("bash"), "-euo", "pipefail", "-c", script], text=True,
-                capture_output=True, check=False,
+                capture_output=True, check=False, timeout=60,
                 env=dict(os.environ, LIFECYCLE_CASE=str(root), LIFECYCLE_PYTHON=sys.executable),
             )
             calls_file = root / "calls.json"
             calls = json.loads(calls_file.read_text()) if calls_file.exists() else []
-            expected_call = ["shell", "dumpsys", "activity", "-p", "com.synthetic.patina", "activities"]
             for call in calls:
-                self.assertEqual(call, expected_call)
-            event_calls_file = root / "event_calls.json"
-            event_calls = json.loads(event_calls_file.read_text()) if event_calls_file.exists() else []
-            expected_event_call = ["logcat", "-b", "events", "-d", "-s", "wm_on_stop_called:I", "*:S"]
-            for call in event_calls:
-                self.assertEqual(call, expected_event_call)
-            snapshots_file = root / "snapshots.json"
-            snapshots = json.loads(snapshots_file.read_text()) if snapshots_file.exists() else []
-            self.assertEqual(snapshots, [
-                {"file": "activities-before-home.log", "args": expected_call},
-            ] if background else [])
-            if background:
-                self.assertEqual((root / "activities-before-home.log").read_text(), "mState=RESUMED\n")
-            diagnostic = root / "activities.log"
-            return result, calls, event_calls, diagnostic.read_text() if diagnostic.exists() else None
+                self.assertNotIn("dumpsys", call, "lifecycle waits must not take WindowManagerGlobalLock (#445)")
+                if call[:1] == ["logcat"]:
+                    self.assertEqual(call[:6], ["logcat", "-b", "events", "-d", "-v", "epoch"])
+            return result, calls
 
-    def test_one_successful_observation_is_not_rechecked(self):
-        result, calls, event_calls, diagnostic = self.run_wait([
-            {"text": "ActivityRecord{synthetic state=STOPPED}"},
-            {"text": "mState=RESUMED"},
-        ], background=True)
+    @staticmethod
+    def reads(calls):
+        return sum(1 for call in calls if call[:1] == ["logcat"])
+
+    def test_background_reads_the_clock_before_home_and_waits_for_a_later_stop(self):
+        result, calls = self.run_lifecycle(BACKGROUND[1], [
+            {"text": self.event("1764637900.000")},  # an earlier journey's stop
+            {"text": self.event("1764637900.000") + "\n" + self.event("1764638002.100")},
+        ])
         self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertEqual(len(calls), 1)
-        self.assertEqual(len(event_calls), 2)
-        self.assertIsNone(diagnostic)
+        self.assertEqual(calls[:2], [self.DATE, ["keys", "KEYCODE_HOME"]])
+        self.assertEqual(calls[2:], [["logcat", "-b", "events", "-d", "-v", "epoch",
+                                      "-s", "wm_on_stop_called:I", "*:S"]] * 2)
 
-    def test_supported_activity_dump_formats(self):
-        for stopped in ("state=STOPPED", "  mState=STOPPED", "  mAppStopped=true"):
-            with self.subTest(stopped=stopped):
-                result, calls, event_calls, _ = self.run_wait([{"text": stopped}], attempts=20)
-                self.assertEqual(result.returncode, 0, result.stderr)
-                self.assertEqual(len(calls), 1)
-                self.assertEqual(len(event_calls), 1)
-
-    def test_waits_for_new_stop_event_without_polling_dumpsys(self):
-        other = (
-            "12-02 01:10:00.967  1286  1286 I wm_on_stop_called: "
-            "[203729880,com.google.android.apps.nexuslauncher.NexusLauncherActivity,STOP_ACTIVITY_ITEM,60]\n"
-            "12-02 01:10:01.000  4253  4253 I wm_on_stop_called: "
-            "[166947741,com.synthetic.host.TvActivityOther,STOP_ACTIVITY_ITEM,10]"
-        )
-        earlier = f"{other}\n{self.STOP_LINE}"
-        second_stop = f"{earlier}\n{self.STOP_LINE}"
-        result, calls, event_calls, diagnostic = self.run_wait(
-            [{"text": "mState=STOPPED"}],
-            event_responses=[
-                {"text": earlier},     # baseline before KEYCODE_HOME
-                {"text": earlier},     # poll 1: only earlier stop
-                {"text": earlier},     # poll 2: still only earlier stop
-                {"text": second_stop}, # poll 3: new stop observed
-            ],
-            background=True,
-        )
+    def test_an_evicted_earlier_stop_cannot_hide_the_new_one(self):
+        # Before Home the buffer held one earlier stop; the ring has since dropped
+        # it. A count compared with the one before Home would still read one.
+        result, calls = self.run_lifecycle(f"wait_stopped {self.CLOCK} 20", [
+            {"text": self.event("1764638002.100")},
+        ])
         self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertEqual(len(event_calls), 4)
-        self.assertEqual(len(calls), 1)
-        self.assertIsNone(diagnostic)
+        self.assertEqual(self.reads(calls), 1)
+
+    def test_only_this_activitys_stop_after_the_clock_reading_counts(self):
+        result, calls = self.run_lifecycle(f"wait_stopped {self.CLOCK} 3", [{"text": "\n".join([
+            "--------- beginning of events",
+            self.event("1764637999.999"),
+            self.event("1764638001.500"),  # the reading's own millisecond: before Home
+            self.event("1764638002.000", activity="com.synthetic.host.TvActivityOther"),
+            self.event("1764638002.000", activity="com.synthetic.launcher.LauncherActivity"),
+            self.event("1764638002.000", tag="wm_on_destroy_called"),
+        ])}])
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("activity did not stop and flush its queued writes", result.stderr)
+        self.assertEqual(self.reads(calls), 3)
 
     def test_short_activity_class_name_resolves_against_package(self):
-        short_stop = (
-            "12-02 01:13:21.612  4253  4253 I wm_on_stop_called: "
-            "[166947740,com.synthetic.patina.TvActivity,STOP_ACTIVITY_ITEM,42]"
-        )
-        result, calls, event_calls, _ = self.run_wait(
-            [{"text": "mState=STOPPED"}],
-            event_responses=[{"text": short_stop}],
-            attempts=5,
-            act="com.synthetic.patina/.TvActivity",
-        )
+        result, _ = self.run_lifecycle(f"wait_stopped {self.CLOCK} 5", [
+            {"text": self.event("1764638002.100", activity="com.synthetic.patina.TvActivity")},
+        ], act="com.synthetic.patina/.TvActivity")
         self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertEqual(len(event_calls), 1)
-        self.assertEqual(len(calls), 1)
 
-    def test_unstopped_activity_fails_with_existing_poll_limits_and_diagnostics(self):
-        for attempts, expected_events, background in ((20, 20, False), (None, 40, False), (None, 21, True)):
-            with self.subTest(attempts=attempts, background=background):
-                result, calls, event_calls, diagnostic = self.run_wait(
-                    [{"text": "mState=RESUMED\nmAppStopped=false"}],
-                    event_responses=[{"text": ""}],
-                    attempts=attempts,
-                    background=background,
-                )
+    def test_existing_poll_limits(self):
+        for body, reads, message in (
+            (f"wait_stopped {self.CLOCK} 20", 20, "did not stop"),
+            (f"wait_stopped {self.CLOCK}", 40, "did not stop"),
+            (BACKGROUND[1], 20, "did not stop"),
+            (f"wait_destroyed {self.CLOCK}", 60, "was not destroyed"),
+        ):
+            with self.subTest(body=body.splitlines()[0]):
+                result, calls = self.run_lifecycle(body, [{"text": ""}])
                 self.assertNotEqual(result.returncode, 0)
-                self.assertEqual(len(event_calls), expected_events)
-                self.assertEqual(len(calls), 1)
-                self.assertIn("did not stop", result.stderr)
-                self.assertIn("mState=RESUMED", diagnostic)
+                self.assertIn(message, result.stderr)
+                self.assertEqual(self.reads(calls), reads)
 
-    def test_failed_event_logcat_fails_without_dumpsys(self):
-        result, calls, event_calls, diagnostic = self.run_wait(
-            [{"text": "mState=STOPPED"}],
-            event_responses=[{"text": self.STOP_LINE, "code": 7}],
-            attempts=20,
-        )
+    def test_destroy_waits_for_its_own_event(self):
+        result, calls = self.run_lifecycle(f"wait_destroyed {self.CLOCK}", [
+            {"text": self.event("1764638002.000")},
+            {"text": self.event("1764638002.000") + "\n"
+             + self.event("1764638002.300", tag="wm_on_destroy_called")},
+        ])
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(self.reads(calls), 2)
+        self.assertEqual(calls[0][-2:], ["wm_on_destroy_called:I", "*:S"])
+
+    def test_unreadable_events_fail_without_acknowledging(self):
+        result, calls = self.run_lifecycle(f"wait_stopped {self.CLOCK} 20", [
+            {"text": self.event("1764638002.100"), "code": 7},
+        ])
         self.assertNotEqual(result.returncode, 0)
-        self.assertEqual(len(event_calls), 1)
-        self.assertEqual(len(calls), 0)
-        self.assertIn("cannot inspect activity shutdown events", result.stderr)
-        self.assertIsNone(diagnostic)
+        self.assertIn("cannot read activity lifecycle events", result.stderr)
+        self.assertEqual(self.reads(calls), 1)
 
-    def test_failed_adb_output_cannot_acknowledge_shutdown(self):
-        result, calls, event_calls, diagnostic = self.run_wait(
-            [{"text": "mState=STOPPED", "code": 7}],
-            attempts=20,
-        )
-        self.assertNotEqual(result.returncode, 0)
-        self.assertEqual(len(event_calls), 1)
-        self.assertEqual(len(calls), 1)
-        self.assertIn("cannot inspect", result.stderr)
-        self.assertIn("mState=STOPPED", diagnostic)
+    def test_unreadable_clock_fails_before_home(self):
+        for clock in ({"text": self.CLOCK, "code": 7}, {"text": "%s.%N"}, {"text": ""}):
+            with self.subTest(clock=clock):
+                result, calls = self.run_lifecycle(BACKGROUND[1], [{"text": ""}], clock=clock)
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn("cannot read the device clock", result.stderr)
+                self.assertEqual(calls, [self.DATE])
 
-    def test_similar_field_values_do_not_acknowledge_shutdown(self):
-        result, calls, _, diagnostic = self.run_wait(
-            [{"text": "mState=STOPPED_LATER\nmAppStopped=trueSoon"}],
-            attempts=2,
-        )
-        self.assertNotEqual(result.returncode, 0)
-        self.assertEqual(len(calls), 1)
-        self.assertIn("did not stop", result.stderr)
-        self.assertIn("STOPPED_LATER", diagnostic)
+    def test_every_home_is_timed_and_awaited_by_its_event(self):
+        lines = SOURCE.splitlines()
+        homes = [index for index, line in enumerate(lines) if line.strip() == "keys KEYCODE_HOME"]
+        self.assertEqual(len(homes), 4)
+        for index in homes:
+            self.assertRegex(lines[index - 1], r'^home_time=\$\(device_time\) \|\| fail ')
+            self.assertRegex(lines[index + 1], r'^wait_(stopped|destroyed) "\$home_time"( [0-9]+)?$')
 
-    def test_no_polling_loop_invokes_dumpsys_activity(self):
-        script = (Path(__file__).with_name("android-smoke.sh")).read_text(encoding="utf-8")
-
-        def strip_shell_quotes_and_comments(line: str) -> str:
-            out = []
-            in_single = False
-            in_double = False
-            escape = False
-            for idx, ch in enumerate(line):
-                if escape:
-                    escape = False
-                    continue
-                if in_single:
-                    if ch == "'":
-                        in_single = False
-                    continue
-                if in_double:
-                    if ch == "\\":
-                        escape = True
-                    elif ch == '"':
-                        in_double = False
-                    continue
-                if ch == "\\":
-                    escape = True
-                    continue
-                if ch == "'":
-                    in_single = True
-                    out.append(" ")
-                    continue
-                if ch == '"':
-                    in_double = True
-                    out.append(" ")
-                    continue
-                if ch == "#" and (idx == 0 or line[idx - 1].isspace()):
-                    break
-                out.append(ch)
-            return "".join(out).strip()
-
-        # wait_stopped must never poll `dumpsys activity` inside a loop (#445:
-        # acquires WindowManagerGlobalLock during multiview HOME transitions).
-        # Other polling loops are capped at the single existing `wait_destroyed` call.
-        loop_depth = 0
-        current_fn = ""
-        hits = []
-        for line_no, raw in enumerate(script.splitlines(), 1):
-            stripped = strip_shell_quotes_and_comments(raw)
-            fn_match = re.match(r"^([a-zA-Z_][a-zA-Z0-9_]*)\s*\(\)\s*\{", stripped)
-            if fn_match:
-                current_fn = fn_match.group(1)
-            elif raw.startswith("}"):
-                current_fn = ""
-            loop_opens = len(re.findall(r"(?:^|[;|&])\s*(?:while|for|until)\b", stripped))
-            loop_depth += loop_opens
-            if loop_depth > 0 and "dumpsys activity" in stripped:
-                self.assertNotEqual(
-                    current_fn,
-                    "wait_stopped",
-                    f"android-smoke.sh:{line_no} polls `dumpsys activity` inside wait_stopped (#445)",
-                )
-                hits.append((current_fn, line_no))
-            loop_closes = len(re.findall(r"(?:^|[;|&])\s*done(?=$|[\s;|&<>])", stripped))
-            loop_depth = max(0, loop_depth - loop_closes)
-        self.assertLessEqual(
-            len(hits),
-            1,
-            f"android-smoke.sh polling loops calling `dumpsys activity` grew past wait_destroyed: {hits}",
-        )
+    def test_dumpsys_runs_only_once_the_smoke_has_failed(self):
+        # #445: `dumpsys activity` waits on, then holds, WindowManagerGlobalLock
+        # for as long as a busy Home transition does. Failure diagnostics only.
+        function = None
+        offenders = []
+        for number, line in enumerate(SOURCE.splitlines(), 1):
+            opened = re.match(r"^([A-Za-z_][A-Za-z0-9_]*)\(\) \{", line)
+            if opened:
+                function = opened[1]
+            if "dumpsys" in line and not line.lstrip().startswith("#") \
+                    and function not in ("fail", "guest_evidence"):
+                offenders.append((number, function, line.strip()))
+            if (opened and line.rstrip().endswith("}")) or line == "}":
+                function = None
+        self.assertEqual(offenders, [])
 
 
 if __name__ == "__main__":
