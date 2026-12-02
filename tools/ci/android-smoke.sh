@@ -214,49 +214,50 @@ keys() {
 shot() { adb exec-out screencap -p > "$out/$1.png" || true; }
 step() { phase=$*; echo "== $*"; }
 
-# Count wm_on_stop_called events for this activity without taking WindowManagerGlobalLock (#445).
-stop_events() {
-  local events target=${act:-$pkg}
+# Activity lifecycle after Home is read only from the app's own events
+# (`wm_on_*_called`, logged once each callback has returned). `dumpsys activity`
+# takes WindowManagerGlobalLock, which the Home transition holds for many
+# seconds on a busy host, and holds it itself for as long again (#445); it is
+# read only once the smoke has failed (fail).
+#
+# The device clock (CLOCK_REALTIME, as `logcat -v epoch` prints it), read
+# before an action so that only events after it count.
+device_time() {
+  local now
+  now=$(adb shell date +%s.%N | tr -d '\r') || return 1
+  [[ "$now" =~ ^[0-9]+\.[0-9]+$ ]] || return 1
+  printf '%s\n' "$now"
+}
+# Counts the launcher activity's $1 events logged after device time $2. Matched
+# by time rather than against an earlier count: the events buffer is never
+# cleared, and its ring dropping an older event must not hide a new one.
+activity_events_since() {
+  local tag=$1 since=$2 events target=${act:-$pkg}
   if [[ "$target" == */* ]]; then
     target=${target#*/}
     [[ "$target" == .* ]] && target="${pkg}${target}"
   fi
-  if ! events=$(adb logcat -b events -d -s wm_on_stop_called:I '*:S'); then
-    return 1
-  fi
+  events=$(adb logcat -b events -d -v epoch -s "$tag:I" '*:S') || return 1
   events=${events//$'\r'/}
-  printf '%s\n' "$events" | grep -cE "wm_on_stop_called[^:]*: \[[^,]+,${target//./\\.}," || true
+  printf '%s\n' "$events" | awk -v since="$since" '$1 + 0 > since + 0' |
+    grep -cE "${tag}[^:]*: \[[^,]+,${target//./\\.}," || true
 }
-
-wait_stopped() {
-  local attempts=${1:-40} baseline=${2:-0} stops=0 stopped=false activities=
+# Waits up to $3 polls for an $1 event after device time $2, else fails with $4.
+await_activity_event() {
+  local tag=$1 since=$2 attempts=$3 seen
   for _ in $(seq 1 "$attempts"); do
-    if ! stops=$(stop_events); then
-      fail "cannot inspect activity shutdown events"
-    fi
-    if [ "$stops" -gt "$baseline" ]; then
-      stopped=true
-      break
-    fi
+    seen=$(activity_events_since "$tag" "$since") || fail "cannot read activity lifecycle events"
+    [ "$seen" = 0 ] || return 0
     pause 0.5
   done
-  if [ "$stopped" != true ]; then
-    activities=$(adb shell dumpsys activity -p "$pkg" activities || true)
-    printf '%s\n' "$activities" > "$out/activities.log"
-    fail "activity did not stop and flush its queued writes"
-  fi
-  if ! activities=$(adb shell dumpsys activity -p "$pkg" activities); then
-    printf '%s\n' "$activities" > "$out/activities.log"
-    fail "cannot inspect activity shutdown"
-  fi
-  # ActivityManager emits compact and full state fields on different images.
-  # Keep the successful observation: a second dump can race a state change.
-  if printf '%s\n' "$activities" | grep -E \
-    '(^|[[:space:]{])(state|mState)=STOPPED([[:space:],}]|$)|(^|[[:space:]{])mAppStopped=true([[:space:],}]|$)' >/dev/null; then
-    return 0
-  fi
-  printf '%s\n' "$activities" > "$out/activities.log"
-  fail "activity did not stop and flush its queued writes"
+  fail "$4"
+}
+# onStop flushes the queued writes before it returns.
+wait_stopped() {
+  await_activity_event wm_on_stop_called "$1" "${2:-40}" "activity did not stop and flush its queued writes"
+}
+wait_destroyed() {
+  await_activity_event wm_on_destroy_called "$1" 60 "activity was not destroyed with don't-keep-activities enabled"
 }
 
 [ "$(curl -sf --max-time 10 "http://127.0.0.1:$port/iptv/playlist.m3u" | head -c 7)" = "#EXTM3U" ] ||
@@ -639,18 +640,15 @@ pause 2
 shot 06-multiview
 
 step "background and resume"
-adb shell dumpsys activity -p "$pkg" activities > "$out/activities-before-home.log"
 mark
-stops_before=$(stop_events) || fail "cannot read lifecycle events before backgrounding"
+home_time=$(device_time) || fail "cannot read the device clock before backgrounding"
 keys KEYCODE_HOME
-wait_stopped 20 "$stops_before"
+wait_stopped "$home_time" 20
 echo "  ok: activity stopped"
 pause 3
 alive || fail "the app died in the background"
-adb shell dumpsys activity -p "$pkg" activities > "$out/activities-stopped.log"
 mark
 adb shell am start -W -n "$act" >/dev/null
-adb shell dumpsys activity -p "$pkg" activities > "$out/activities-resumed.log"
 expect 'iptv player 0 state: ready' 60
 expect 'iptv player 1 state: ready' 60
 # Both reopen on the start, each with a new token.
@@ -689,19 +687,6 @@ assert_resume() {
   if [ -z "$expected" ] || [ "$actual" != "$expected" ]; then
     fail "$label: persisted channel changed"
   fi
-}
-wait_destroyed() {
-  local activities
-  for _ in $(seq 1 60); do
-    activities=$(adb shell dumpsys activity -p "$pkg" activities) ||
-      fail "cannot inspect activity destruction"
-    if ! printf '%s\n' "$activities" | grep -E "ActivityRecord.*${pkg//./\\.}" >/dev/null ||
-      printf '%s\n' "$activities" | grep -E 'state=DESTROYED' >/dev/null; then
-      return 0
-    fi
-    pause 0.5
-  done
-  fail "activity was not destroyed with don't-keep-activities enabled"
 }
 reopen_and_expect_resume() {
   adb shell am start -W -n "$act" >/dev/null
@@ -777,9 +762,9 @@ done
 if [ -z "$changed_identity" ] || [ "$changed_identity" = "$before_refresh" ]; then
   fail "playing another channel did not persist its identity"
 fi
-stops_before=$(stop_events) || fail "cannot read lifecycle events before backgrounding"
+home_time=$(device_time) || fail "cannot read the device clock before backgrounding"
 keys KEYCODE_HOME
-wait_stopped 40 "$stops_before"
+wait_stopped "$home_time"
 assert_resume "$changed_identity" "background flush"
 adb shell am force-stop "$pkg"
 ! alive || fail "app failed to stop on kill"
@@ -794,8 +779,9 @@ orig_pid=$(adb shell pidof "$pkg" | tr -d '\r')
 # fontScale/orientation are handled by configChanges and do not recreate this
 # Activity. Don't-keep-activities destroys it on background, retaining its process.
 set_always_finish true
+home_time=$(device_time) || fail "cannot read the device clock before backgrounding"
 keys KEYCODE_HOME
-wait_destroyed
+wait_destroyed "$home_time"
 [ "$orig_pid" = "$(adb shell pidof "$pkg" | tr -d '\r')" ] || fail "process died before recreation"
 mark
 reopen_and_expect_resume
@@ -806,9 +792,9 @@ set_always_finish false
 shot 11-recreated
 
 step "interrupt then recover a restore"
-stops_before=$(stop_events) || fail "cannot read lifecycle events before backgrounding"
+home_time=$(device_time) || fail "cannot read the device clock before backgrounding"
 keys KEYCODE_HOME
-wait_stopped 40 "$stops_before"
+wait_stopped "$home_time"
 assert_resume "$changed_identity" "before interrupted restore"
 adb shell am force-stop "$pkg"
 ! alive || fail "app failed to stop before staged restore"
