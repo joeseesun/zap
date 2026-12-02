@@ -192,6 +192,18 @@ impl PressDetector {
             .is_some_and(|h| h.key == key && down_matches(h.source_down_ms, source_down_ms))
     }
 
+    /// Whether `source_down_ms` belongs to a newer press of the currently held
+    /// `key` (indicating the previous press's release was missed).
+    pub(crate) fn is_newer_press(&self, key: RemoteKey, source_down_ms: Option<u64>) -> bool {
+        self.held.is_some_and(|h| {
+            h.key == key
+                && matches!(
+                    (h.source_down_ms, source_down_ms),
+                    (Some(held_down), Some(incoming_down)) if incoming_down > held_down
+                )
+        })
+    }
+
     /// Cancels the held press if it matches `key` (and `source_down_ms` when
     /// both are present) without synthesizing a tap or hold. Returns whether a
     /// held press was cancelled.
