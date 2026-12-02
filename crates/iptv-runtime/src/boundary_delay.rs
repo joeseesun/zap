@@ -208,6 +208,42 @@ fn matches_any(patterns: &[String], value: &str) -> bool {
 
 type OccurrenceKey = (String, String, Option<usize>);
 
+struct PendingHold {
+    operation: String,
+    phase: String,
+    entered: std::sync::Arc<std::sync::atomic::AtomicBool>,
+    release: tokio::sync::oneshot::Receiver<()>,
+}
+
+/// Deterministic test gate pausing the next matching boundary hook until
+/// [`BoundaryHold::release`] (or drop), without relying on wall-clock timers.
+pub struct BoundaryHold {
+    entered: std::sync::Arc<std::sync::atomic::AtomicBool>,
+    release: Option<tokio::sync::oneshot::Sender<()>>,
+}
+
+impl BoundaryHold {
+    /// Returns whether the held boundary hook has been reached.
+    pub fn is_entered(&self) -> bool {
+        self.entered.load(Ordering::SeqCst)
+    }
+
+    /// Release the held boundary hook so execution continues.
+    pub fn release(mut self) {
+        if let Some(tx) = self.release.take() {
+            let _ = tx.send(());
+        }
+    }
+}
+
+impl Drop for BoundaryHold {
+    fn drop(&mut self) {
+        if let Some(tx) = self.release.take() {
+            let _ = tx.send(());
+        }
+    }
+}
+
 /// Stateful controller for matching, counting occurrences, delaying, and
 /// recording JSONL hit records.
 pub struct Controller {
@@ -216,6 +252,7 @@ pub struct Controller {
     per_key_counts: Mutex<HashMap<OccurrenceKey, usize>>,
     log_lock: Mutex<()>,
     source_prep_phases: Mutex<SourcePrepPhases>,
+    holds: Mutex<Vec<PendingHold>>,
     #[cfg(feature = "native")]
     timer: crate::native::execution::RealTimeTimer,
 }
@@ -229,6 +266,7 @@ impl Controller {
             per_key_counts: Mutex::new(HashMap::new()),
             log_lock: Mutex::new(()),
             source_prep_phases: Mutex::new(SourcePrepPhases::default()),
+            holds: Mutex::new(Vec::new()),
             #[cfg(feature = "native")]
             timer: crate::native::execution::RealTimeTimer::new(),
         }
@@ -304,9 +342,42 @@ impl Controller {
         })
     }
 
+    /// Register a deterministic hold for the next `(operation, phase)` hook.
+    pub fn hold_next(&self, operation: &str, phase: &str) -> BoundaryHold {
+        let (tx, rx) = tokio::sync::oneshot::channel();
+        let entered = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+        self.holds
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .push(PendingHold {
+                operation: operation.to_owned(),
+                phase: phase.to_owned(),
+                entered: entered.clone(),
+                release: rx,
+            });
+        BoundaryHold {
+            entered,
+            release: Some(tx),
+        }
+    }
+
+    fn take_hold(&self, operation: &str, phase: &str) -> Option<PendingHold> {
+        let mut holds = self.holds.lock().unwrap_or_else(PoisonError::into_inner);
+        let pos = holds
+            .iter()
+            .position(|h| h.operation == operation && h.phase == phase)?;
+        Some(holds.remove(pos))
+    }
+
     /// Await an async, cancellable real-time delay if this call matches.
     pub async fn wait(&self, operation: &str, phase: &str, surface: Option<usize>) {
-        let Some(armed) = self.arm(operation, phase, surface) else {
+        let hold = self.take_hold(operation, phase);
+        let armed = self.arm(operation, phase, surface);
+        if let Some(hold) = hold {
+            hold.entered.store(true, Ordering::SeqCst);
+            let _ = hold.release.await;
+        }
+        let Some(armed) = armed else {
             return;
         };
         if armed.delay_ms > 0 {
@@ -327,7 +398,27 @@ impl Controller {
     ) where
         F: Future<Output = ()>,
     {
-        let Some(armed) = self.arm(operation, phase, surface) else {
+        let hold = self.take_hold(operation, phase);
+        let armed = self.arm(operation, phase, surface);
+        tokio::pin!(cancel);
+        if let Some(hold) = hold {
+            hold.entered.store(true, Ordering::SeqCst);
+            let mut release = hold.release;
+            let cancelled = std::future::poll_fn(|cx| {
+                if cancel.as_mut().poll(cx).is_ready() {
+                    return std::task::Poll::Ready(true);
+                }
+                if std::pin::Pin::new(&mut release).poll(cx).is_ready() {
+                    return std::task::Poll::Ready(false);
+                }
+                std::task::Poll::Pending
+            })
+            .await;
+            if cancelled {
+                return;
+            }
+        }
+        let Some(armed) = armed else {
             return;
         };
         if armed.delay_ms == 0 {
@@ -336,7 +427,6 @@ impl Controller {
         }
         let sleep = self.sleep_real_time(Duration::from_millis(armed.delay_ms));
         tokio::pin!(sleep);
-        tokio::pin!(cancel);
         let completed = std::future::poll_fn(|cx| {
             if cancel.as_mut().poll(cx).is_ready() {
                 return std::task::Poll::Ready(false);
@@ -452,6 +542,12 @@ static GLOBAL: OnceLock<Controller> = OnceLock::new();
 
 fn global() -> &'static Controller {
     GLOBAL.get_or_init(Controller::from_env)
+}
+
+/// Pause the next `(operation, phase)` boundary hook deterministically until
+/// [`BoundaryHold::release`] (or drop).
+pub fn hold_next(operation: &str, phase: &str) -> BoundaryHold {
+    global().hold_next(operation, phase)
 }
 
 /// Await an async, cancellable real-time boundary delay using the process-wide

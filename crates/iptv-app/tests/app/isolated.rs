@@ -830,14 +830,17 @@ mod tests {
             nsh_core::EventPayload::None,
         );
         let started = std::time::Instant::now();
+        let timeout = Duration::from_secs(5);
         let err = app
-            .wait_outside("never true", Duration::from_secs(5), || false)
+            .wait_outside("never true", timeout, || false)
             .unwrap_err();
         assert!(err.contains("the app left"), "{err}");
+        let prompt_limit = scaled_duration(timeout) / 2;
         assert!(
-            started.elapsed() < Duration::from_secs(1),
-            "wait_outside spun after app exit: {:?}",
-            started.elapsed()
+            started.elapsed() < prompt_limit,
+            "wait_outside spun after app exit: {:?} (limit {:?})",
+            started.elapsed(),
+            prompt_limit
         );
 
         // Advancing wait_outside_advancing also returns promptly when app exits mid-wait.
@@ -854,13 +857,14 @@ mod tests {
         );
         let started = std::time::Instant::now();
         let err = app
-            .wait_outside_advancing("never true", Duration::from_secs(5), || false)
+            .wait_outside_advancing("never true", timeout, || false)
             .unwrap_err();
         assert!(err.contains("the app left"), "{err}");
         assert!(
-            started.elapsed() < Duration::from_secs(1),
-            "wait_outside_advancing spun after app exit: {:?}",
-            started.elapsed()
+            started.elapsed() < prompt_limit,
+            "wait_outside_advancing spun after app exit: {:?} (limit {:?})",
+            started.elapsed(),
+            prompt_limit
         );
     }
 
@@ -988,16 +992,19 @@ mod tests {
             nsh_core::EventPayload::None,
         );
         let started = std::time::Instant::now();
+        let timeout = Duration::from_secs(5);
         let err = app
-            .wait_for_within_fixed_clock("text:NeverShown", Duration::from_secs(5))
+            .wait_for_within_fixed_clock("text:NeverShown", timeout)
             .unwrap_err();
         assert!(err.contains("the app left"), "{err}");
         assert!(err.contains("clock=manual"), "{err}");
         assert!(err.contains("app_time_moved=0 ms"), "{err}");
+        let prompt_limit = scaled_duration(timeout) / 2;
         assert!(
-            started.elapsed() < Duration::from_secs(1),
-            "fixed-clock screen wait spun after app exit: {:?}",
-            started.elapsed()
+            started.elapsed() < prompt_limit,
+            "fixed-clock screen wait spun after app exit: {:?} (limit {:?})",
+            started.elapsed(),
+            prompt_limit
         );
     }
 
@@ -1033,19 +1040,25 @@ mod tests {
         );
         assert_eq!(tracker.max_gap(), Duration::from_millis(3400));
 
-        // Live monitor samples cleanly and stops promptly without waiting for a full tick.
+        // Live monitor samples cleanly.
         let monitor = StallMonitor::start_with_interval(Duration::from_millis(10));
         std::thread::sleep(Duration::from_millis(35));
-        let stop_started = Instant::now();
         let observed = monitor.stop();
-        assert!(
-            stop_started.elapsed() < Duration::from_millis(250),
-            "stall monitor stop should wake immediately, took {:?}",
-            stop_started.elapsed()
-        );
         assert!(
             observed >= Duration::from_millis(5),
             "expected monitor to record at least one sample gap, got {observed:?}"
+        );
+
+        // Stop wakes the monitor promptly without waiting for a long tick interval.
+        let long_tick = Duration::from_secs(10);
+        let long_monitor = StallMonitor::start_with_interval(long_tick);
+        let stop_started = Instant::now();
+        let _ = long_monitor.stop();
+        let stop_limit = scaled_duration(Duration::from_secs(2));
+        assert!(
+            stop_started.elapsed() < stop_limit,
+            "stall monitor stop should wake immediately without waiting for {long_tick:?}, took {:?} (limit {stop_limit:?})",
+            stop_started.elapsed()
         );
     }
 

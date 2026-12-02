@@ -133,10 +133,18 @@ impl<S: Copy + PartialEq + Debug> HeldPresses<S> {
             }
             Phase::Repeat => match self.held {
                 Some((held, began)) if held == key => {
-                    if !self.detector.matches_press(key, source.map(|s| s.down_ms)) {
+                    let down_ms = source.map(|s| s.down_ms);
+                    if self.detector.matches_press(key, down_ms) {
+                        began
+                    } else if self.detector.is_newer_press(key, down_ms) {
+                        // Previous release was missed and a newer press arrived
+                        // only as a repeat: start a fresh hold and bump the
+                        // generation so any timer for the stale press is ignored.
+                        self.generation = self.generation.wrapping_add(1);
+                        self.start(key, context, has_long)
+                    } else {
                         return None;
                     }
-                    began
                 }
                 _ if self.displaced.contains(&key) => return None,
                 // A repeat whose press was never seen (focus arrived
@@ -154,6 +162,17 @@ impl<S: Copy + PartialEq + Debug> HeldPresses<S> {
                     self.held = None;
                     self.generation = self.generation.wrapping_add(1);
                     began
+                }
+                // The release of a newer press of the held key whose down
+                // and repeats never came: the held press's own release was
+                // missed, so it ended too. Neither acts, and its timer is
+                // void.
+                Some((held, _))
+                    if held == key
+                        && self.detector.is_newer_press(key, source.map(|s| s.down_ms)) =>
+                {
+                    self.cancel();
+                    return None;
                 }
                 _ => {
                     self.displaced.retain(|k| *k != key);
@@ -457,5 +476,152 @@ mod tests {
         assert_ne!(h.generation(), gen2);
         assert_eq!(h.poll(Controls, 2_100), None);
         let _ = keys;
+    }
+
+    #[test]
+    fn mid_hold_repeat_and_missed_release_repeat_release_cleanly_through_held_presses() {
+        let mut h = HeldPresses::new(400);
+        let src = |down_ms, event_ms| Some(SourceTime { down_ms, event_ms });
+
+        // 1) Focus arrives mid-hold: first seen event is Repeat with real down_ms=1000,
+        //    event_ms=1500. Hold is timed from first seen event (1500), while matching
+        //    uses down_ms=1000 so subsequent repeats and Up release cleanly.
+        assert_eq!(
+            h.feed_timed(Controls, Ok, Phase::Repeat, 100, src(1_000, 1_500), true),
+            None
+        );
+        assert_eq!(h.held_key(), Some(Ok));
+        assert_eq!(
+            h.feed_timed(Controls, Ok, Phase::Repeat, 550, src(1_000, 1_950), true),
+            act(Ok, Press::Long, Controls)
+        );
+        let gen_before_up = h.generation();
+        assert_eq!(
+            h.feed_timed(Controls, Ok, Phase::Up, 600, src(1_000, 2_000), true),
+            None
+        );
+        assert_eq!(h.held_key(), None);
+        assert_eq!(h.long_deadline_ms(), None);
+        assert_ne!(h.generation(), gen_before_up);
+
+        // 2) Missed release: Down arrives at down_ms=5000, Up is lost, then a newer
+        //    press of the same key arrives only as a Repeat (down_ms=6000, event_ms=6500).
+        //    HeldPresses must replace the stale hold and bump generation, ignore stale
+        //    repeats from down_ms=5000, and release cleanly on down_ms=6000 Up.
+        assert_eq!(
+            h.feed_timed(Controls, Ok, Phase::Down, 2_000, src(5_000, 5_000), true),
+            None
+        );
+        let gen_old = h.generation();
+        assert_eq!(
+            h.feed_timed(Controls, Ok, Phase::Repeat, 2_100, src(6_000, 6_500), true),
+            None
+        );
+        assert_ne!(h.generation(), gen_old);
+        assert_eq!(h.held_key(), Some(Ok));
+        // Stale repeat and stale Up from down_ms=5000 are ignored.
+        assert_eq!(
+            h.feed_timed(Controls, Ok, Phase::Repeat, 2_150, src(5_000, 6_600), true),
+            None
+        );
+        assert_eq!(
+            h.feed_timed(Controls, Ok, Phase::Up, 2_160, src(5_000, 6_610), true),
+            None
+        );
+        assert_eq!(h.held_key(), Some(Ok));
+        // Release for the newer press (down_ms=6000, 100 ms after first seen) fires Short
+        // and clears held state.
+        assert_eq!(
+            h.feed_timed(Controls, Ok, Phase::Up, 2_200, src(6_000, 6_600), true),
+            act(Ok, Press::Short, Controls)
+        );
+        assert_eq!(h.held_key(), None);
+        assert_eq!(h.long_deadline_ms(), None);
+    }
+
+    #[test]
+    fn a_newer_press_seen_only_by_its_repeat_voids_the_stale_timer() {
+        let mut h = HeldPresses::new(400);
+        let src = |down_ms, event_ms| Some(SourceTime { down_ms, event_ms });
+        assert_eq!(
+            h.feed_timed(Controls, Ok, Phase::Down, 2_000, src(5_000, 5_000), true),
+            None
+        );
+        let stale = (h.generation(), h.long_deadline_ms());
+        assert_eq!(
+            stale.1,
+            Some(2_000 + 400 + crate::NO_REPEAT_HOLD_FALLBACK_MS)
+        );
+        // The newer press's first repeat, on another surface: it starts a
+        // press there, timed from this repeat.
+        assert_eq!(
+            h.feed_timed(Guide, Ok, Phase::Repeat, 2_100, src(6_000, 6_400), true),
+            None
+        );
+        assert_ne!(h.generation(), stale.0);
+        assert_eq!(h.poll(Guide, stale.1.unwrap()), None);
+        // Its next repeat past the threshold is long on its own surface.
+        assert_eq!(
+            h.feed_timed(Guide, Ok, Phase::Repeat, 2_520, src(6_000, 6_800), true),
+            act(Ok, Press::Long, Guide)
+        );
+        assert_eq!(
+            h.feed_timed(Guide, Ok, Phase::Up, 2_600, src(6_000, 6_900), true),
+            None
+        );
+        assert_eq!(h.held_key(), None);
+    }
+
+    #[test]
+    fn the_release_of_a_newer_press_ends_a_stale_hold_without_acting() {
+        let mut h = HeldPresses::new(400);
+        let src = |down_ms, event_ms| Some(SourceTime { down_ms, event_ms });
+        assert_eq!(
+            h.feed_timed(Controls, Ok, Phase::Down, 2_000, src(5_000, 5_000), true),
+            None
+        );
+        let stale = h.generation();
+        // Its release was missed; so were a newer press's down and repeats.
+        assert_eq!(
+            h.feed_timed(Controls, Ok, Phase::Up, 2_300, src(6_000, 6_001), true),
+            None
+        );
+        assert_ne!(h.generation(), stale);
+        assert_eq!(h.held_key(), None);
+        assert_eq!(h.long_deadline_ms(), None);
+        assert_eq!(h.poll(Controls, 10_000), None);
+        // An older press's release still changes nothing held now.
+        assert_eq!(
+            h.feed_timed(Controls, Ok, Phase::Down, 3_000, src(8_000, 8_000), true),
+            None
+        );
+        assert_eq!(
+            h.feed_timed(Controls, Ok, Phase::Up, 3_050, src(6_000, 6_002), true),
+            None
+        );
+        assert_eq!(h.held_key(), Some(Ok));
+        assert_eq!(
+            h.feed_timed(Controls, Ok, Phase::Up, 3_100, src(8_000, 8_001), true),
+            act(Ok, Press::Short, Controls)
+        );
+    }
+
+    /// #457 through the surface tracking: the timer due before a 1 ms tap's
+    /// release arrives decides nothing; the release is the tap.
+    #[test]
+    fn a_timed_tap_released_after_the_threshold_acts_as_a_tap() {
+        let mut h = HeldPresses::new(400);
+        let src = |down_ms, event_ms| Some(SourceTime { down_ms, event_ms });
+        assert_eq!(
+            h.feed_timed(Controls, Ok, Phase::Down, 1_000, src(500, 500), true),
+            None
+        );
+        assert_eq!(h.poll(Controls, 1_400), None);
+        assert_eq!(h.poll(Controls, 1_470), None);
+        assert_eq!(
+            h.feed_timed(Controls, Ok, Phase::Up, 1_470, src(500, 501), true),
+            act(Ok, Press::Short, Controls)
+        );
+        assert_eq!(h.poll(Controls, 5_000), None);
     }
 }

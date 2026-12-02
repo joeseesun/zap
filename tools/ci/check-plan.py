@@ -282,6 +282,8 @@ def coverage_args(root=ROOT):
 FAILED_TEST_LINE = re.compile(r"^test (.+?) \.\.\. FAILED$")
 STDOUT_HEADER = re.compile(r"^---- (.+?) stdout ----$")
 PANIC_LINE = re.compile(r"^thread '([^']+)'(?: \(\d+\))? panicked at (.+)$")
+RUNNING_TESTS_LINE = re.compile(r"^running \d+ tests?$")
+TEST_RESULT_LINE = re.compile(r"^test result: ")
 
 
 def is_test_step(argv):
@@ -297,7 +299,10 @@ class FailureCollector:
     def __init__(self):
         self._order = []
         self._panics = {}
+        self._inner_panics = set()
+        self._top_level_failed = set()
         self._current_test = None
+        self._embedded_child = 0
         self._pending_panic_location = None
         self._in_failures_list = False
 
@@ -306,24 +311,54 @@ class FailureCollector:
             self._order.append(name)
             self._panics[name] = None
 
-    def _set_panic(self, name, panic):
+    def _set_panic(self, name, panic, inner=False):
         self._record_test(name)
-        if self._panics[name] is None:
+        if inner:
+            if name not in self._inner_panics:
+                self._panics[name] = panic
+                self._inner_panics.add(name)
+        elif self._panics[name] is None:
             self._panics[name] = panic
 
     def feed(self, raw_line):
         line = raw_line.rstrip("\r\n")
         if self._pending_panic_location is not None:
-            test_name, location = self._pending_panic_location
+            test_name, location, is_inner = self._pending_panic_location
             self._pending_panic_location = None
             detail = line.strip()
             if detail:
-                self._set_panic(test_name, f"{location} {detail}")
+                self._set_panic(test_name, f"{location} {detail}", inner=is_inner)
                 return
-            self._set_panic(test_name, location.rstrip(":"))
+            self._set_panic(test_name, location.rstrip(":"), inner=is_inner)
+
+        if self._current_test is not None and RUNNING_TESTS_LINE.match(line):
+            self._embedded_child += 1
+            return
+
+        if self._embedded_child > 0:
+            if TEST_RESULT_LINE.match(line):
+                self._embedded_child -= 1
+                return
+            if match := STDOUT_HEADER.match(line):
+                header_name = match.group(1)
+                if header_name in self._top_level_failed and header_name != self._current_test:
+                    self._embedded_child = 0
+                    self._current_test = header_name
+                    self._record_test(header_name)
+                    self._in_failures_list = False
+                return
+            if match := PANIC_LINE.match(line):
+                location = match.group(2).strip()
+                if location.endswith(":"):
+                    self._pending_panic_location = (self._current_test, location, True)
+                else:
+                    self._set_panic(self._current_test, location, inner=True)
+            return
 
         if match := FAILED_TEST_LINE.match(line):
-            self._record_test(match.group(1))
+            name = match.group(1)
+            self._top_level_failed.add(name)
+            self._record_test(name)
             self._in_failures_list = False
             return
 
@@ -334,7 +369,13 @@ class FailureCollector:
             return
 
         if line == "failures:":
+            self._current_test = None
             self._in_failures_list = True
+            return
+
+        if TEST_RESULT_LINE.match(line):
+            self._current_test = None
+            self._in_failures_list = False
             return
 
         if self._in_failures_list:
@@ -348,15 +389,15 @@ class FailureCollector:
             target = self._current_test or match.group(1)
             location = match.group(2).strip()
             if location.endswith(":"):
-                self._pending_panic_location = (target, location)
+                self._pending_panic_location = (target, location, False)
             else:
-                self._set_panic(target, location)
+                self._set_panic(target, location, inner=False)
 
     def failures(self):
         if self._pending_panic_location is not None:
-            test_name, location = self._pending_panic_location
+            test_name, location, is_inner = self._pending_panic_location
             self._pending_panic_location = None
-            self._set_panic(test_name, location.rstrip(":"))
+            self._set_panic(test_name, location.rstrip(":"), inner=is_inner)
         return [{"test": name, "panic": self._panics[name]} for name in self._order]
 
 
@@ -402,6 +443,16 @@ def write_failure_summary(summary, failure_summary=None, step_summary=None):
             handle.write(format_failure_markdown(summary))
 
 
+def _write_stream_line(line):
+    """Print UTF-8 child output safely even when stdout uses a legacy encoding (e.g. Windows cp1252)."""
+    try:
+        print(line, end="", flush=True)
+    except UnicodeEncodeError:
+        encoding = getattr(sys.stdout, "encoding", None) or "ascii"
+        safe = line.encode(encoding, errors="replace").decode(encoding, errors="replace")
+        print(safe, end="", flush=True)
+
+
 def record_harnesses(argv, options, output, root, collector=None):
     """Keep the workspace test output and record the exact Cargo executables."""
     separator = argv.index("--")
@@ -427,7 +478,7 @@ def record_harnesses(argv, options, output, root, collector=None):
                         raise ValueError(f"Cargo reported two executables for {name}")
                     harnesses[name] = executable
             elif reason not in ("build-finished", "build-script-executed", "compiler-message"):
-                print(line, end="", flush=True)
+                _write_stream_line(line)
                 if collector is not None:
                     collector.feed(line)
         status = process.wait()
@@ -444,7 +495,7 @@ def stream_command(argv, options, collector):
                           stdout=subprocess.PIPE, text=True,
                           encoding="utf-8", errors="replace") as process:
         for line in process.stdout:
-            print(line, end="", flush=True)
+            _write_stream_line(line)
             collector.feed(line)
         return process.wait()
 
@@ -491,6 +542,9 @@ def run(steps, root=ROOT, runner=subprocess.run, harness_output=None, failure_su
 
 
 def main(argv=None):
+    for stream in (sys.stdout, sys.stderr):
+        if hasattr(stream, "reconfigure"):
+            stream.reconfigure(encoding="utf-8", errors="replace")
     parser = argparse.ArgumentParser(description=__doc__)
     actions = parser.add_subparsers(dest="action", required=True)
     listing = actions.add_parser("list", help="show the common Rust plan without executing it")

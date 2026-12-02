@@ -8,12 +8,45 @@
 //! and `Short` on an earlier release, so the
 //! short action never fires before or alongside the long one.
 //!
+//! When the press carries the platform's own timestamps ([`SourceTime`],
+//! Android), the hold is decided by the key's first auto-repeat past the
+//! threshold, measured on the source clock: a held key auto-repeats, while
+//! a tap whose release the platform already saw but delivers late does not.
+//! The timer then
+//! waits [`NO_REPEAT_HOLD_FALLBACK_MS`] longer, for remotes that never
+//! repeat. Without source timestamps the timer fires at the threshold.
+//!
 //! [`poll`]: PressDetector::poll
 
 use crate::RemoteKey;
 
 /// Android's default long-press timeout (`ViewConfiguration`), in ms.
 pub const DEFAULT_LONG_PRESS_MS: u64 = 400;
+
+/// How much longer than the threshold the timer waits before it decides a
+/// hold for a press with source timestamps, in ms (#457).
+///
+/// With source timestamps the first auto-repeat decides a hold, and a
+/// release is classified by its own `event_ms - down_ms`, however late it
+/// arrives. The app clock cannot tell a key still held from a tap whose
+/// release is still on its way: on Android the release can be stalled
+/// between the input dispatcher and the app (a busy device), where nothing
+/// the app does can drain it before the timer fires. The dispatcher, which
+/// makes the repeats, has seen that release and sends no repeat after it;
+/// a release stalled before the dispatcher (the remote's link, the input
+/// reader) still lets repeats through and reads as a hold. The timer is
+/// then only
+/// a fallback for remotes that never auto-repeat (some HDMI-CEC and
+/// Bluetooth remotes), and it waits this much past the threshold so a tap's
+/// late release can still arrive and count as a tap.
+///
+/// 600 ms puts the fallback at 1 s with the default 400 ms threshold. It is
+/// more than the delivery stalls logged in #457 (the release arriving
+/// 400-470 ms after the press), while a repeat-less remote held down still
+/// acts within about a second; released after the threshold, such a press is
+/// a hold at once ([`PressDetector::feed_timed`] measures it on the source
+/// clock).
+pub const NO_REPEAT_HOLD_FALLBACK_MS: u64 = 600;
 
 /// A key event's phase as the platform reports it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -46,8 +79,13 @@ struct Held {
     key: RemoteKey,
     /// App clock (`now_ms`) when this press was received; drives timer deadlines.
     since_ms: u64,
-    /// Source clock (`down_ms`) when this press began, if the source supplied one.
+    /// Source clock (`down_ms`) identifying this physical press, for matching
+    /// subsequent repeats and the matching release.
     source_down_ms: Option<u64>,
+    /// Source clock timestamp from which hold duration is measured (`down_ms`
+    /// on a normal press, or the first repeat's `event_ms` when focus arrives
+    /// mid-hold).
+    source_start_ms: Option<u64>,
     /// Waiting to tell short from long (the key has a long binding).
     deferred: bool,
     long_fired: bool,
@@ -108,6 +146,7 @@ impl PressDetector {
                     key,
                     since_ms: now_ms,
                     source_down_ms: source.map(|s| s.down_ms),
+                    source_start_ms: source.map(|s| s.down_ms),
                     deferred: has_long,
                     long_fired: false,
                 });
@@ -116,18 +155,40 @@ impl PressDetector {
             Phase::Repeat => {
                 let held = match self.held {
                     Some(h) if h.key == key => {
-                        if !down_matches(h.source_down_ms, source.map(|s| s.down_ms)) {
-                            return None;
+                        match (h.source_down_ms, source.map(|s| s.down_ms)) {
+                            (Some(held_down), Some(incoming_down)) if incoming_down < held_down => {
+                                return None;
+                            }
+                            (Some(held_down), Some(incoming_down)) if incoming_down > held_down => {
+                                // Previous release was missed and a newer press's
+                                // repeat arrived: replace the stale hold while
+                                // keeping the newer press's real `down_ms`.
+                                self.held = Some(Held {
+                                    key,
+                                    since_ms: now_ms,
+                                    source_down_ms: Some(incoming_down),
+                                    source_start_ms: source.map(|s| s.event_ms),
+                                    deferred: has_long,
+                                    long_fired: false,
+                                });
+                                return (!has_long).then_some((key, Press::Short));
+                            }
+                            _ => h,
                         }
-                        h
                     }
-                    // A repeat without its press (focus arrived mid-hold): start now.
+                    // A repeat without its press (focus arrived mid-hold): keep
+                    // the real `down_ms` for matching later repeats/release, and
+                    // time the hold from this first observed event.
                     _ => {
-                        let start_source = source.map(|s| SourceTime {
-                            down_ms: s.event_ms,
-                            event_ms: s.event_ms,
+                        self.held = Some(Held {
+                            key,
+                            since_ms: now_ms,
+                            source_down_ms: source.map(|s| s.down_ms),
+                            source_start_ms: source.map(|s| s.event_ms),
+                            deferred: has_long,
+                            long_fired: false,
                         });
-                        return self.feed_timed(key, Phase::Down, now_ms, start_source, has_long);
+                        return (!has_long).then_some((key, Press::Short));
                     }
                 };
                 if !held.deferred {
@@ -164,6 +225,18 @@ impl PressDetector {
             .is_some_and(|h| h.key == key && down_matches(h.source_down_ms, source_down_ms))
     }
 
+    /// Whether `source_down_ms` belongs to a newer press of the currently held
+    /// `key` (indicating the previous press's release was missed).
+    pub(crate) fn is_newer_press(&self, key: RemoteKey, source_down_ms: Option<u64>) -> bool {
+        self.held.is_some_and(|h| {
+            h.key == key
+                && matches!(
+                    (h.source_down_ms, source_down_ms),
+                    (Some(held_down), Some(incoming_down)) if incoming_down > held_down
+                )
+        })
+    }
+
     /// Cancels the held press if it matches `key` (and `source_down_ms` when
     /// both are present) without synthesizing a tap or hold. Returns whether a
     /// held press was cancelled.
@@ -181,19 +254,44 @@ impl PressDetector {
         self.held = None;
     }
 
-    /// Timer fallback: call periodically (or once at `since + threshold`)
-    /// while a key is held; fires `Long` for remotes that never auto-repeat.
+    /// Timer fallback: call periodically (or once at
+    /// [`long_deadline_ms`](Self::long_deadline_ms)) while a key is held;
+    /// fires `Long` for remotes that never auto-repeat.
     pub fn poll(&mut self, now_ms: u64) -> Option<(RemoteKey, Press)> {
         let held = self.held?;
-        self.long_if_elapsed(now_ms.saturating_sub(held.since_ms))
+        let waited = now_ms.saturating_sub(held.since_ms);
+        // Compared as `waited - grace >= threshold`, so a threshold near
+        // `u64::MAX` cannot overflow.
+        let grace = self.timer_grace_ms(held);
+        if waited < grace {
+            return None;
+        }
+        self.long_if_elapsed(waited - grace)
     }
 
-    /// When the held key (if deferred and undecided) becomes long.
+    /// When the held key (if deferred and undecided) becomes long by the
+    /// timer: the threshold after it was received, or, for a press with
+    /// source timestamps, [`NO_REPEAT_HOLD_FALLBACK_MS`] later still.
     /// Returns `None` if that deadline exceeds the `u64` timestamp range.
     pub fn long_deadline_ms(&self) -> Option<u64> {
         self.held
             .filter(|h| h.deferred && !h.long_fired)
-            .and_then(|h| h.since_ms.checked_add(self.threshold_ms))
+            .and_then(|h| {
+                h.since_ms
+                    .checked_add(self.threshold_ms)?
+                    .checked_add(self.timer_grace_ms(h))
+            })
+    }
+
+    /// How long the timer waits past the threshold for `held`: a press with
+    /// source timestamps is decided by its auto-repeats or its release, and
+    /// the timer is only the fallback for remotes that never repeat.
+    fn timer_grace_ms(&self, held: Held) -> u64 {
+        if held.source_start_ms.is_some() {
+            NO_REPEAT_HOLD_FALLBACK_MS
+        } else {
+            0
+        }
     }
 
     fn long_if_elapsed(&mut self, elapsed: u64) -> Option<(RemoteKey, Press)> {
@@ -214,8 +312,8 @@ fn down_matches(held: Option<u64>, incoming: Option<u64>) -> bool {
 }
 
 fn elapsed_ms(held: Held, now_ms: u64, source: Option<SourceTime>) -> u64 {
-    match (held.source_down_ms, source) {
-        (Some(down_ms), Some(src)) => src.event_ms.saturating_sub(down_ms),
+    match (held.source_start_ms, source) {
+        (Some(start_ms), Some(src)) => src.event_ms.saturating_sub(start_ms),
         _ => now_ms.saturating_sub(held.since_ms),
     }
 }
@@ -386,8 +484,12 @@ mod tests {
             ),
             None
         );
-        // App clock drives the timer deadline, separate from source clock.
-        assert_eq!(d.long_deadline_ms(), Some(1_400));
+        // App clock drives the timer deadline, separate from source clock;
+        // with source timestamps the timer is the repeat-less fallback.
+        assert_eq!(
+            d.long_deadline_ms(),
+            Some(1_400 + NO_REPEAT_HOLD_FALLBACK_MS)
+        );
         // Up arrives 406 ms late on the app clock, but source timestamps are 1 ms apart.
         assert_eq!(
             d.feed_timed(
@@ -528,5 +630,287 @@ mod tests {
             ),
             Some((Ok, Press::Short))
         );
+    }
+
+    #[test]
+    fn mid_hold_repeat_keeps_real_down_time_for_matching_and_release() {
+        let mut d = PressDetector::default();
+        // Focus arrived mid-hold: physical down was at 1000 ms, first repeat seen at 1500 ms.
+        assert_eq!(
+            d.feed_timed(
+                Ok,
+                Phase::Repeat,
+                100,
+                Some(SourceTime {
+                    down_ms: 1_000,
+                    event_ms: 1_500,
+                }),
+                true,
+            ),
+            None
+        );
+        // Subsequent repeat 450 ms after first observed event carries the real down_ms=1000
+        // and commits Long once.
+        assert_eq!(
+            d.feed_timed(
+                Ok,
+                Phase::Repeat,
+                550,
+                Some(SourceTime {
+                    down_ms: 1_000,
+                    event_ms: 1_950,
+                }),
+                true,
+            ),
+            Some((Ok, Press::Long))
+        );
+        // Release with down_ms=1000 must match and clear the held state (not stay stuck).
+        assert_eq!(
+            d.feed_timed(
+                Ok,
+                Phase::Up,
+                600,
+                Some(SourceTime {
+                    down_ms: 1_000,
+                    event_ms: 2_000,
+                }),
+                true,
+            ),
+            None
+        );
+        assert_eq!(d.long_deadline_ms(), None);
+
+        // Early release 100 ms after a mid-hold repeat must fire Short (timed from first seen
+        // event, not physical down) and clear the held state.
+        assert_eq!(
+            d.feed_timed(
+                Ok,
+                Phase::Repeat,
+                1_000,
+                Some(SourceTime {
+                    down_ms: 3_000,
+                    event_ms: 3_500,
+                }),
+                true,
+            ),
+            None
+        );
+        assert_eq!(
+            d.feed_timed(
+                Ok,
+                Phase::Up,
+                1_100,
+                Some(SourceTime {
+                    down_ms: 3_000,
+                    event_ms: 3_600,
+                }),
+                true,
+            ),
+            Some((Ok, Press::Short))
+        );
+        assert_eq!(d.long_deadline_ms(), None);
+
+        // If a previous release was missed and a newer press arrives only as a
+        // repeat, the newer press replaces the stale hold; an older repeat is
+        // still ignored.
+        assert_eq!(
+            d.feed_timed(
+                Ok,
+                Phase::Down,
+                2_000,
+                Some(SourceTime {
+                    down_ms: 5_000,
+                    event_ms: 5_000,
+                }),
+                true,
+            ),
+            None
+        );
+        assert_eq!(
+            d.feed_timed(
+                Ok,
+                Phase::Repeat,
+                2_100,
+                Some(SourceTime {
+                    down_ms: 6_000,
+                    event_ms: 6_500,
+                }),
+                true,
+            ),
+            None
+        );
+        // Stale repeat from down_ms=5000 is ignored.
+        assert_eq!(
+            d.feed_timed(
+                Ok,
+                Phase::Repeat,
+                2_150,
+                Some(SourceTime {
+                    down_ms: 5_000,
+                    event_ms: 6_600,
+                }),
+                true,
+            ),
+            None
+        );
+        // Release for down_ms=6000 matches and clears the held state.
+        assert_eq!(
+            d.feed_timed(
+                Ok,
+                Phase::Up,
+                2_200,
+                Some(SourceTime {
+                    down_ms: 6_000,
+                    event_ms: 6_600,
+                }),
+                true,
+            ),
+            Some((Ok, Press::Short))
+        );
+        assert_eq!(d.long_deadline_ms(), None);
+    }
+
+    fn src(down_ms: u64, event_ms: u64) -> Option<SourceTime> {
+        Some(SourceTime { down_ms, event_ms })
+    }
+
+    /// #457: the timer is due on the app clock before a 1 ms tap's release
+    /// arrives, and no repeat came: the release still decides, as a tap.
+    #[test]
+    fn a_timed_tap_whose_release_arrives_after_the_threshold_without_a_repeat_is_short() {
+        for threshold in [DEFAULT_LONG_PRESS_MS, 600] {
+            let mut d = PressDetector::new(threshold);
+            assert_eq!(
+                d.feed_timed(Ok, Phase::Down, 1_000, src(500, 500), true),
+                None
+            );
+            // The app's clock passes the threshold with the release still upstream.
+            assert_eq!(d.poll(1_000 + threshold), None, "{threshold}");
+            assert_eq!(d.poll(1_000 + threshold + 100), None, "{threshold}");
+            assert_eq!(
+                d.feed_timed(Ok, Phase::Up, 1_000 + threshold + 100, src(500, 501), true),
+                Some((Ok, Press::Short)),
+                "{threshold}"
+            );
+            assert_eq!(d.long_deadline_ms(), None);
+            assert_eq!(d.poll(10_000), None);
+        }
+    }
+
+    /// #457: with source timestamps the first auto-repeat at the threshold
+    /// decides the hold, once, well before the fallback timer.
+    #[test]
+    fn a_timed_hold_is_long_on_its_first_repeat_at_the_threshold_once() {
+        for threshold in [DEFAULT_LONG_PRESS_MS, 600] {
+            let mut d = PressDetector::new(threshold);
+            assert_eq!(
+                d.feed_timed(Ok, Phase::Down, 1_000, src(500, 500), true),
+                None
+            );
+            assert_eq!(d.poll(1_000 + threshold), None, "{threshold}");
+            // Delivered 30 ms late on the app clock; on time on the source's.
+            assert_eq!(
+                d.feed_timed(
+                    Ok,
+                    Phase::Repeat,
+                    1_030 + threshold,
+                    src(500, 500 + threshold),
+                    true
+                ),
+                Some((Ok, Press::Long)),
+                "{threshold}"
+            );
+            assert_eq!(d.long_deadline_ms(), None);
+            for (at, event) in [(1_080, 550), (1_130, 600)] {
+                assert_eq!(
+                    d.feed_timed(
+                        Ok,
+                        Phase::Repeat,
+                        at + threshold,
+                        src(500, event + threshold),
+                        true
+                    ),
+                    None
+                );
+            }
+            assert_eq!(d.poll(1_000 + threshold + NO_REPEAT_HOLD_FALLBACK_MS), None);
+            assert_eq!(
+                d.feed_timed(Ok, Phase::Up, 3_000, src(500, 2_000), true),
+                None
+            );
+        }
+    }
+
+    /// #457: a timed press from a remote that never repeats is long by the
+    /// fallback timer while held, or on a release after the threshold.
+    #[test]
+    fn a_timed_hold_without_repeats_is_long_by_the_fallback_or_on_release() {
+        for threshold in [DEFAULT_LONG_PRESS_MS, 600] {
+            let fallback = 1_000 + threshold + NO_REPEAT_HOLD_FALLBACK_MS;
+            let mut d = PressDetector::new(threshold);
+            assert_eq!(
+                d.feed_timed(Ok, Phase::Down, 1_000, src(500, 500), true),
+                None
+            );
+            assert_eq!(d.long_deadline_ms(), Some(fallback));
+            assert_eq!(d.poll(fallback - 1), None, "{threshold}");
+            assert_eq!(d.poll(fallback), Some((Ok, Press::Long)), "{threshold}");
+            assert_eq!(d.poll(fallback + 100), None);
+            assert_eq!(
+                d.feed_timed(Ok, Phase::Up, fallback + 200, src(500, 2_500), true),
+                None
+            );
+
+            // Released past the threshold, before the fallback: long on release.
+            assert_eq!(
+                d.feed_timed(Ok, Phase::Down, 5_000, src(4_000, 4_000), true),
+                None
+            );
+            assert_eq!(
+                d.feed_timed(
+                    Ok,
+                    Phase::Up,
+                    5_000 + threshold + 50,
+                    src(4_000, 4_000 + threshold + 50),
+                    true
+                ),
+                Some((Ok, Press::Long)),
+                "{threshold}"
+            );
+            assert_eq!(d.poll(10_000), None);
+        }
+    }
+
+    /// Without source timestamps (desktop, Tizen, iOS) the timer fires at the
+    /// threshold, as before #457.
+    #[test]
+    fn an_untimed_press_keeps_the_timer_at_the_threshold() {
+        for threshold in [DEFAULT_LONG_PRESS_MS, 600] {
+            let mut d = PressDetector::new(threshold);
+            assert_eq!(d.feed(Ok, Phase::Down, 1_000, true), None);
+            assert_eq!(d.long_deadline_ms(), Some(1_000 + threshold));
+            assert_eq!(d.poll(999 + threshold), None);
+            assert_eq!(d.poll(1_000 + threshold), Some((Ok, Press::Long)));
+            assert_eq!(d.feed(Ok, Phase::Up, 1_001 + threshold, true), None);
+            // A late release without timestamps is long on the app clock.
+            assert_eq!(d.feed(Ok, Phase::Down, 5_000, true), None);
+            assert_eq!(
+                d.feed(Ok, Phase::Up, 5_000 + threshold, true),
+                Some((Ok, Press::Long))
+            );
+        }
+    }
+
+    #[test]
+    fn a_timed_fallback_deadline_handles_the_timestamp_limit() {
+        let mut d = PressDetector::new(u64::MAX - NO_REPEAT_HOLD_FALLBACK_MS + 1);
+        assert_eq!(d.feed_timed(Ok, Phase::Down, 0, src(0, 0), true), None);
+        assert_eq!(d.long_deadline_ms(), None);
+        assert_eq!(d.poll(u64::MAX), None);
+        let mut d = PressDetector::new(u64::MAX - NO_REPEAT_HOLD_FALLBACK_MS);
+        assert_eq!(d.feed_timed(Ok, Phase::Down, 0, src(0, 0), true), None);
+        assert_eq!(d.long_deadline_ms(), Some(u64::MAX));
+        assert_eq!(d.poll(u64::MAX - 1), None);
+        assert_eq!(d.poll(u64::MAX), Some((Ok, Press::Long)));
     }
 }

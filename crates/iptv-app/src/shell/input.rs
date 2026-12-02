@@ -516,10 +516,17 @@ fn key_event(
         crate::playback::browse_playback::activity(ui);
         crate::guide::lists::claim_row(ui.guide);
     }
-    // Menu has no hold: held, its repeats would close and reopen what its
-    // press opened (a menu, the play bar).
+    // Menu has no hold by default: held, its repeats would close and reopen
+    // what its press opened (a menu, the play bar). A Menu press waiting to
+    // tell short from long (a long binding of the user's) takes its repeats:
+    // a waiting press never acts on a repeat as a tap, and with source
+    // timestamps its first repeat is what decides the hold (the timer is
+    // only the late fallback). Once decided, its repeats go again.
     if key == RemoteKey::Menu && phase == Phase::Repeat {
-        return;
+        let presses = &nav.borrow().presses;
+        if presses.held_key() != Some(key) || presses.long_deadline_ms().is_none() {
+            return;
+        }
     }
     // A fresh Back: whatever an earlier one left armed is gone, before a
     // prompt below takes the key (its Back must not be swallowed).
@@ -666,11 +673,16 @@ fn key_event(
     if untracked(|| ui.chrome.stats.try_get()).is_none() {
         return;
     }
-    // IR remotes never auto-repeat: decide long press on a timer too. Before
-    // committing Long, round-trip through the platform's main thread (Android's
-    // UI thread) so any release, cancel, or focus-loss reset queued upstream is
-    // processed first. If the press was resolved, cancelled, or replaced, the
-    // generation check drops the stale timer.
+    // IR remotes never auto-repeat: decide long press on a timer too. A press
+    // with source timestamps (Android) is decided by its first auto-repeat
+    // past the threshold or by its release's own duration; its timer is only
+    // the fallback for remotes that never repeat, due
+    // `iptv_nav::NO_REPEAT_HOLD_FALLBACK_MS` after the threshold, so a tap
+    // whose release is stalled upstream of the app stays a tap (#457).
+    // Before committing Long, round-trip through the platform's main thread
+    // (Android's UI thread) so any release, cancel, or focus-loss reset
+    // already queued there is processed first. If the press was resolved,
+    // cancelled, or replaced, the generation check drops the stale timer.
     if let Some((wait_ms, generation)) = deadline {
         let nav = nav.clone();
         let owner = Owner::current();
