@@ -293,11 +293,14 @@ fn records_file_picks_hit_and_verifies_request_arrives_after_settle() {
     let dir = tempfile::tempdir().unwrap();
     let log_file = dir.path().join("file_picks.jsonl");
     let scenario = "boundary_delay::file_pick_arrives_after_input_step_settles";
+    let delay_ms =
+        crate::isolated::scaled_duration(std::time::Duration::from_millis(500)).as_millis() as u64;
+    let delay_str = delay_ms.to_string();
     let records = run_child_scenario(
         scenario,
         &log_file,
         &[
-            (iptv_runtime::boundary_delay::DELAY_MS_ENV, "150"),
+            (iptv_runtime::boundary_delay::DELAY_MS_ENV, &delay_str),
             (
                 iptv_runtime::boundary_delay::OPERATION_SELECTOR_ENV,
                 "file_picks",
@@ -314,7 +317,7 @@ fn records_file_picks_hit_and_verifies_request_arrives_after_settle() {
     assert_eq!(records[0]["operation"], "file_picks");
     assert_eq!(records[0]["phase"], "pick_files");
     assert_eq!(records[0]["occurrence"], 1);
-    assert_eq!(records[0]["delay_ms"], 150);
+    assert_eq!(records[0]["delay_ms"], delay_ms);
     assert_eq!(records[0]["outcome"], "completed");
 }
 
