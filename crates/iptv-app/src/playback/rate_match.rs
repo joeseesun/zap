@@ -435,6 +435,21 @@ pub(crate) fn layer(ui: Ui) -> impl IntoElement {
         })
     };
     let size = Scale::new();
+    // A screen reader's focus follows the prompt's: on Revert when it
+    // opens, then on the button a move picks (the keys move the app's own
+    // focus, which a screen reader does not see by itself).
+    let buttons = [element_ref(), element_ref()];
+    effect(move || {
+        let open = rm.prompt.with(Option::is_some);
+        let focus = rm.focus.get();
+        if open && let Some(&button) = buttons.get(focus) {
+            // After the frame that mounts the prompt: an unmounted button
+            // takes no focus.
+            drop(request_animation_frame(move |_| {
+                button.set_accessibility_focus()
+            }));
+        }
+    });
     let seconds = move || {
         rm.second.get();
         let ends = rm.prompt.with(|p| p.map_or(0, |p| p.ends_at));
@@ -478,20 +493,26 @@ pub(crate) fn layer(ui: Ui) -> impl IntoElement {
                                 view()
                                     .flex_row()
                                     .gap(move || size.px(12.0))
-                                    .child(ui_kit::button(
-                                        ui,
-                                        size,
-                                        tr("Revert"),
-                                        move || rm.focus.get() == 0,
-                                        move || answer(app, rm, Answer::Revert),
-                                    ))
-                                    .child(ui_kit::button(
-                                        ui,
-                                        size,
-                                        tr("Keep mode"),
-                                        move || rm.focus.get() == 1,
-                                        move || answer(app, rm, Answer::Keep),
-                                    )),
+                                    .child(
+                                        ui_kit::button(
+                                            ui,
+                                            size,
+                                            tr("Revert"),
+                                            move || rm.focus.get() == 0,
+                                            move || answer(app, rm, Answer::Revert),
+                                        )
+                                        .element_ref(&buttons[0]),
+                                    )
+                                    .child(
+                                        ui_kit::button(
+                                            ui,
+                                            size,
+                                            tr("Keep mode"),
+                                            move || rm.focus.get() == 1,
+                                            move || answer(app, rm, Answer::Keep),
+                                        )
+                                        .element_ref(&buttons[1]),
+                                    ),
                             ),
                     )
             },

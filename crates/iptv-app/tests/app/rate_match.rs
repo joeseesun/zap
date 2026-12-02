@@ -310,3 +310,32 @@ fn a_stored_setting_on_an_android_tablet_does_nothing() {
     assert!(!app.screen().matches(NOTICE).unwrap());
     assert_eq!(requested(app, &props), None, "never offered: never asked");
 }
+
+/// Whether `selector`'s node was given the screen reader's focus.
+fn reader_focus(app: &Headless, selector: &str) -> bool {
+    let screen = app.screen();
+    let id = screen.id(selector).unwrap();
+    screen
+        .commands()
+        .iter()
+        .any(|(node, c)| *node == id && *c == nsh_core::Command::AccessibilityFocus)
+}
+
+#[test]
+fn a_screen_reader_follows_the_prompts_focus() {
+    fn here() {}
+    let Some(mut rig) = start(std::any::type_name_of_val(&here)) else {
+        return;
+    };
+    let app = &mut rig.fixture.app;
+    step(app.run_for(Duration::from_secs(8)));
+    send(app, "device-signals", "display", display(2));
+    step(app.wait_for(PROMPT));
+    let revert = format!("{PROMPT} >> role:button[Revert]");
+    let keep = format!("{PROMPT} >> role:button[Keep mode]");
+    step(app.run_for(Duration::from_millis(100)));
+    assert!(reader_focus(app, &revert), "on Revert when it opens");
+    step(app.press_key("right"));
+    step(app.run_for(Duration::from_millis(100)));
+    assert!(reader_focus(app, &keep), "on Keep after a move");
+}
