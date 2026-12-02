@@ -617,7 +617,7 @@ fn the_external_player_option_needs_a_player_and_falls_back_without_one() {
     step(app.press_key("enter"));
     step(app.wait_for("text:No external player is installed, so this channel plays here."));
     step(
-        app.wait_until("the channel playing here", Duration::from_secs(5), |_| {
+        app.wait_outside("the channel playing here", Duration::from_secs(5), || {
             iptv_app::player_has_source(0)
         }),
     );

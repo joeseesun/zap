@@ -345,10 +345,10 @@ fn guide_data_mutations_wait_for_pin_and_cancel_keeps_the_store() {
     assert!(!app.shows("id:parental-layer >> text:Enter parental PIN"));
     step(app.press("id:guide-data-list >> text:1.  Generated protected feed"));
     step(app.press("id:guide-source-actions >> text:No time shift"));
-    step(app.wait_until(
+    step(app.wait_outside(
         "authorized source edit is saved",
         Duration::from_secs(5),
-        |_| snapshot().1[0].shift_minutes == 30,
+        || snapshot().1[0].shift_minutes == 30,
     ));
     // Closing the settings revokes that grant (every use asks): opening
     // them again asks again, and cancelling keeps the stored guide.
@@ -805,7 +805,7 @@ mod hidden_window {
         step(app.press_key("home"));
         step(app.press_key("enter"));
         step(
-            app.wait_until("generated preview plays", Duration::from_secs(5), |_| {
+            app.wait_outside("generated preview plays", Duration::from_secs(5), || {
                 iptv_app::player_has_source(0)
             }),
         );
@@ -832,10 +832,10 @@ mod hidden_window {
                     .is_some()
             },
         ));
-        step(app.wait_until(
+        step(app.wait_outside(
             "PIN entry mounted while hidden",
             Duration::from_secs(20),
-            |_| {
+            || {
                 mounts
                     .lock()
                     .unwrap()
@@ -878,10 +878,10 @@ mod hidden_window {
         let saved =
             code(app.screen()).expect("fresh PIN verification reveals the committed result");
         step(app.press_window_close("main"));
-        step(app.wait_until(
+        step(app.wait_outside(
             "PIN entry mounted after hiding",
             Duration::from_secs(20),
-            |_| {
+            || {
                 mounts
                     .lock()
                     .unwrap()

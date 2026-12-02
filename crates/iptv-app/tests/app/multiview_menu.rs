@@ -299,7 +299,7 @@ fn the_tile_menu_is_a_side_panel_with_pause_and_search_and_add() {
             .selected
     );
     step(
-        app.wait_until("both synthetic tile sources are published", IMPORT, |_| {
+        app.wait_outside("both synthetic tile sources are published", IMPORT, || {
             iptv_app::player_has_source(0) && iptv_app::player_has_source(1)
         }),
     );
@@ -560,10 +560,10 @@ fn closing_the_main_window_stops_grid_streams_and_keeps_pending_recordings() {
     step(app.press("label:Multiview"));
     step(app.wait_for("id:multiview-picker"));
     step(app.press("id:multiview-picker >> text:2  Generated Two"));
-    step(app.wait_until(
+    step(app.wait_outside(
         "both generated grid streams",
         Duration::from_secs(10),
-        |_| active() == 2,
+        || active() == 2,
     ));
     let primary = *props
         .lock()
@@ -573,10 +573,10 @@ fn closing_the_main_window_stops_grid_streams_and_keeps_pending_recordings() {
         .unwrap()
         .0;
     step(app.press_window_close("main"));
-    step(app.wait_until(
+    step(app.wait_outside(
         "hidden grid streams released",
         Duration::from_secs(5),
-        |_| active() == 0,
+        || active() == 0,
     ));
     assert!(
         props.lock().unwrap().contains_key(&primary),
@@ -819,7 +819,7 @@ fn account_streams(home: &crate::isolated::Home, scenario: AccountScenario) {
         step(app.wait_for("id:guide-header-details >> text:/^Alpha · /"));
     }
     step(
-        app.wait_until("primary account stream and native delivery", IMPORT, |_| {
+        app.wait_outside("primary account stream and native delivery", IMPORT, || {
             // Source calculation precedes delivery of the mount batch to the test
             // observer. Both acknowledgements must arrive before checking ownership.
             iptv_app::player_has_source(0)
@@ -855,7 +855,7 @@ fn account_streams(home: &crate::isolated::Home, scenario: AccountScenario) {
         step(app.press("id:multiview-picker >> role:tab[Beta]"));
     }
     step(app.press("id:multiview-picker >> text:/Test Channel Two$/"));
-    step(app.wait_until("second account stream", IMPORT, |_| {
+    step(app.wait_outside("second account stream", IMPORT, || {
         iptv_app::player_has_source(1)
     }));
     assert!(

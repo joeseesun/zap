@@ -546,7 +546,7 @@ fn multiview_by_pointer(app: &mut Headless) {
     // (Until their players report, the tiles say they are loading.)
     let loading = format!("{TILE} >> text:Loading…");
     step(
-        app.wait_until("three synthetic tile sources are published", WAIT, |_| {
+        app.wait_outside("three synthetic tile sources are published", WAIT, || {
             (0..3).all(iptv_app::player_has_source)
         }),
     );
@@ -585,7 +585,7 @@ fn multiview_by_pointer(app: &mut Headless) {
     let opens: Vec<u64> = (0..SURFACES).map(iptv_app::player_opens).collect();
     step(app.press(&format!("{TILE} >> text:Try again")));
     gone(app, &missing);
-    step(app.wait_until("Try again reopens four", WAIT, |_| {
+    step(app.wait_outside("Try again reopens four", WAIT, || {
         (0..SURFACES).any(|s| iptv_app::player_opens(s) > opens[s])
     }));
     // Failed again: the tile's menu offers Try again first.

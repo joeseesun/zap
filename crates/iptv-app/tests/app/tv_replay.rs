@@ -118,10 +118,10 @@ fn a_replays_card_has_its_seek_bar_and_ok_seeks_then_opens_the_play_bar() {
     pick_menu(&mut app, "Play from the beginning");
     step(app.wait_for("text:CATCH-UP"));
     let expected_start = ((now - 25 * 60).div_euclid(60) * 60).to_string();
-    step(app.wait_until(
+    step(app.wait_outside(
         "the native player opens the live program's archive",
         Duration::from_secs(5),
-        |_| {
+        || {
             let archive = lifetime.lock().unwrap().iter().rev().find_map(|item| {
                 let MountItem::ComponentProps { props, .. } = item else {
                     return None;

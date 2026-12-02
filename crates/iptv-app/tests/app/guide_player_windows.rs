@@ -193,7 +193,7 @@ fn guide_context_menu_scenario(mut app: crate::Headless, props: Props) {
     step(app.wait_for("id:guide-row >> text:Local A"));
     step(app.press("id:guide-row >> text:Local A"));
     step(
-        app.wait_until("main preview plays", Duration::from_secs(5), |_| {
+        app.wait_outside("main preview plays", Duration::from_secs(5), || {
             iptv_app::player_has_source(0)
         }),
     );
@@ -202,10 +202,10 @@ fn guide_context_menu_scenario(mut app: crate::Headless, props: Props) {
     step(app.wait_for("text:Open in new window"));
     let main_opens = iptv_app::player_opens(0);
     step(app.press("text:Open in new window"));
-    step(app.wait_until(
+    step(app.wait_outside(
         "the auxiliary source is published",
         Duration::from_secs(5),
-        |_| iptv_app::player_has_source(1),
+        || iptv_app::player_has_source(1),
     ));
     // It opens at the main window's size, less at most a title bar where
     // that fills the display.
@@ -482,7 +482,7 @@ fn guide_context_menu_scenario(mut app: crate::Headless, props: Props) {
     step(app.wait_for("id:auxiliary-player-1 >> id:channel-list >> text:/Local A/"));
     step(app.press("id:auxiliary-player-1 >> id:channel-list >> text:/Local A/"));
     step(
-        app.wait_until("auxiliary channel changed", Duration::from_secs(5), |_| {
+        app.wait_outside("auxiliary channel changed", Duration::from_secs(5), || {
             iptv_app::player_opens(1) > auxiliary_opens
         }),
     );
@@ -503,10 +503,10 @@ fn guide_context_menu_scenario(mut app: crate::Headless, props: Props) {
     step(app.right_click("id:guide-row >> text:Local C"));
     step(app.wait_for("text:Open in new window"));
     step(app.press("text:Open in new window"));
-    step(app.wait_until(
+    step(app.wait_outside(
         "the third source is published",
         Duration::from_secs(5),
-        |_| iptv_app::player_has_source(2),
+        || iptv_app::player_has_source(2),
     ));
     assert!(app.window_state("player-window-2").unwrap().is_some());
     assert!(iptv_app::player_has_source(1) && iptv_app::player_has_source(2));
@@ -701,10 +701,10 @@ fn guide_context_menu_scenario(mut app: crate::Headless, props: Props) {
     // A channel picked in its guide plays in this window only.
     let before = iptv_app::player_opens(1);
     step(app.press(&format!("{window} >> id:guide-row >> text:Local A")));
-    step(app.wait_until(
+    step(app.wait_outside(
         "the window's guide tunes its own player",
         Duration::from_secs(5),
-        |_| iptv_app::player_opens(1) > before,
+        || iptv_app::player_opens(1) > before,
     ));
     assert_ne!(prop(&props, 1, "source"), auxiliary_source);
     assert_eq!(prop(&props, 0, "source"), main_source);
@@ -756,7 +756,7 @@ fn guide_context_menu_scenario(mut app: crate::Headless, props: Props) {
             step(app.right_click("id:app-ui >> id:guide-row >> text:Local B"));
             step(app.press("text:Open in new window"));
             step(
-                app.wait_until("the third stream plays", Duration::from_secs(5), |_| {
+                app.wait_outside("the third stream plays", Duration::from_secs(5), || {
                     iptv_app::player_has_source(3)
                 }),
             );
@@ -767,10 +767,10 @@ fn guide_context_menu_scenario(mut app: crate::Headless, props: Props) {
             app.idle(Duration::from_millis(300)).unwrap();
             // With one free again, its guide plays.
             step(app.press(&format!("id:{root} >> id:guide-row >> text:Local A")));
-            step(app.wait_until(
+            step(app.wait_outside(
                 "the stopped window plays again",
                 Duration::from_secs(5),
-                |_| iptv_app::player_has_source(1),
+                || iptv_app::player_has_source(1),
             ));
             assert_eq!(prop(&props, 0, "source"), main_source);
         }
@@ -821,7 +821,7 @@ fn a_player_window_takes_numbers_and_search_and_multiview_opens_beside_it() {
     step(app.wait_for("id:guide-row >> text:Local A"));
     step(app.press("id:guide-row >> text:Local A"));
     step(
-        app.wait_until("main preview plays", Duration::from_secs(5), |_| {
+        app.wait_outside("main preview plays", Duration::from_secs(5), || {
             iptv_app::player_has_source(0)
         }),
     );
@@ -829,7 +829,7 @@ fn a_player_window_takes_numbers_and_search_and_multiview_opens_beside_it() {
     step(app.right_click("id:guide-row >> text:Local B"));
     step(app.press("text:Open in new window"));
     step(
-        app.wait_until("the window plays Local B", Duration::from_secs(5), |_| {
+        app.wait_outside("the window plays Local B", Duration::from_secs(5), || {
             iptv_app::player_has_source(1)
         }),
     );
@@ -842,10 +842,10 @@ fn a_player_window_takes_numbers_and_search_and_multiview_opens_beside_it() {
     step(app.press_key("3"));
     step(app.wait_for(&format!("id:{root} >> id:window-notice >> text:3")));
     assert!(!app.screen().matches("id:app-notice").unwrap());
-    step(app.wait_until(
+    step(app.wait_outside(
         "the number tunes the window",
         Duration::from_secs(10),
-        |_| iptv_app::player_opens(1) > window_opens,
+        || iptv_app::player_opens(1) > window_opens,
     ));
     assert_eq!(iptv_app::player_opens(0), main_opens);
     assert_ne!(prop(&props, 1, "source"), prop(&props, 0, "source"));
@@ -883,10 +883,10 @@ fn a_player_window_takes_numbers_and_search_and_multiview_opens_beside_it() {
     let row = "id:multiview-picker >> text:/Local B$/";
     step(app.wait_for(row));
     step(app.press(row));
-    step(app.wait_until(
+    step(app.wait_outside(
         "the second tile plays beside the window",
         Duration::from_secs(10),
-        |_| iptv_app::player_has_source(2),
+        || iptv_app::player_has_source(2),
     ));
     assert!(app.screen().matches("id:multiview-tile >> nth=1").unwrap());
     let tile_source = prop(&props, 2, "source");
@@ -915,7 +915,7 @@ fn a_player_window_takes_numbers_and_search_and_multiview_opens_beside_it() {
     step(app.press("label:Exit multiview"));
     step(app.wait_for_gone("id:multiview-tile", Duration::from_secs(3)));
     step(
-        app.wait_until("the tile's surface stops", Duration::from_secs(5), |_| {
+        app.wait_outside("the tile's surface stops", Duration::from_secs(5), || {
             !iptv_app::player_has_source(2)
         }),
     );

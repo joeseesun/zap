@@ -39,7 +39,7 @@ fn resize(app: &mut Headless, (width, height): (f32, f32)) {
 fn full_screen(app: &mut Headless) {
     crate::browse_fixture::tap_fullscreen(app, &format!("id:guide-ui >> text:{}", channel(3)));
     step(
-        app.wait_until("Desk 03 plays", Duration::from_secs(5), |_| {
+        app.wait_outside("Desk 03 plays", Duration::from_secs(5), || {
             iptv_app::player_has_source(0)
         }),
     );
@@ -105,7 +105,7 @@ fn a_tablet_collapses_multiview_to_the_heard_tile_in_split_screen() {
     step(app.press(&row));
     step(app.wait_for_gone(PICKER, Duration::from_secs(2)));
     step(
-        app.wait_until("two tiles play", Duration::from_secs(5), |_| {
+        app.wait_outside("two tiles play", Duration::from_secs(5), || {
             (0..2).all(iptv_app::player_has_source)
         }),
     );
@@ -206,7 +206,7 @@ fn an_ipad_offers_multiview_as_an_android_tablet_does() {
     step(app.press(&row));
     step(app.wait_for_gone(PICKER, Duration::from_secs(2)));
     step(
-        app.wait_until("two tiles play", Duration::from_secs(5), |_| {
+        app.wait_outside("two tiles play", Duration::from_secs(5), || {
             (0..2).all(iptv_app::player_has_source)
         }),
     );
@@ -362,7 +362,7 @@ fn a_phone_metered_network_hides_multiview_and_collapses_the_session() {
     step(app.wait_for(&row));
     step(app.press(&row));
     step(
-        app.wait_until("two tiles play", Duration::from_secs(5), |_| {
+        app.wait_outside("two tiles play", Duration::from_secs(5), || {
             (0..2).all(iptv_app::player_has_source)
         }),
     );
@@ -477,7 +477,7 @@ fn a_decoder_budget_drop_collapses_four_tiles_even_while_multiview_stays_offered
         }
     }
     step(
-        app.wait_until("four tiles play", Duration::from_secs(5), |_| {
+        app.wait_outside("four tiles play", Duration::from_secs(5), || {
             (0..4).all(iptv_app::player_has_source)
         }),
     );

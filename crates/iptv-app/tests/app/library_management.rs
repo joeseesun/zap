@@ -310,10 +310,10 @@ fn organization_playlist_policies_and_remote_bindings_are_editable_and_persisted
     step(app.press_key("up"));
     step(app.press_key("up"));
     step(app.press_key("enter"));
-    step(app.wait_until(
+    step(app.wait_outside(
         "source hidden in the database",
         Duration::from_secs(5),
-        |_| {
+        || {
             !crate::isolated::open_database(&path)
                 .unwrap()
                 .source_policy(source)
@@ -323,10 +323,10 @@ fn organization_playlist_policies_and_remote_bindings_are_editable_and_persisted
     ));
     step(app.back());
     step(app.press("id:settings-content >> role:checkbox[/^Synthetic library · /]"));
-    step(app.wait_until(
+    step(app.wait_outside(
         "source restored by Settings",
         Duration::from_secs(5),
-        |_| {
+        || {
             crate::isolated::open_database(&path)
                 .unwrap()
                 .source_policy(source)

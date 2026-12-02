@@ -327,28 +327,14 @@ pub fn open_database(
 
 /// Waits until `done`, which reads state outside the screen (a database
 /// row, a mock server's requests), `timeout` at most; the app runs
-/// meanwhile. `Headless::wait_until` looks again only when the app sends a
-/// batch: when the awaited change comes after the app's last batch (an
-/// idle guide), it would wait out the whole timeout. This looks every
-/// 50 ms instead.
+/// meanwhile. Delegates to [`crate::headless::Headless::wait_outside`].
 pub fn wait_outside(
     app: &mut crate::headless::Headless,
     what: &str,
     timeout: std::time::Duration,
     done: impl Fn() -> bool,
 ) -> Result<(), String> {
-    let scaled = scaled_duration(timeout);
-    let deadline = std::time::Instant::now() + scaled;
-    while !done() {
-        if std::time::Instant::now() >= deadline {
-            return Err(format!(
-                "{what} never happened in {} ms",
-                scaled.as_millis()
-            ));
-        }
-        app.wait(std::time::Duration::from_millis(50))?;
-    }
-    Ok(())
+    app.wait_outside(what, timeout, done)
 }
 
 #[cfg(test)]
@@ -408,6 +394,46 @@ mod tests {
         assert!(
             elapsed >= Duration::from_millis(90),
             "expected scaled wait to take at least 90ms, took {elapsed:?}"
+        );
+    }
+
+    #[test]
+    fn wait_outside_sees_late_worker_reply_on_idle_screen_with_manual_clock_fixed() {
+        use std::sync::Arc;
+        use std::sync::atomic::{AtomicBool, Ordering};
+
+        fn here() {}
+        let Some(_home) = run(std::any::type_name_of_val(&here)) else {
+            return;
+        };
+        let mut config =
+            nsh_engine::EngineConfig::new(nsh_core::element::Root::of::<iptv_app::App>());
+        config.clock = nsh_core::time::Clock::manual(std::time::SystemTime::now());
+        let mut app = crate::headless::Headless::start(config).unwrap();
+        // Let the UI finish its initial startup render and go completely idle.
+        app.wait_for_gone("id:startup-splash", Duration::from_secs(10))
+            .unwrap();
+        app.settle();
+
+        let clock_before = app.clock().now();
+        let ready = Arc::new(AtomicBool::new(false));
+        let signal = ready.clone();
+        // Release a fake worker reply well after the UI's last batch.
+        let worker = std::thread::spawn(move || {
+            std::thread::sleep(Duration::from_millis(120));
+            signal.store(true, Ordering::SeqCst);
+        });
+
+        app.wait_outside("late fake worker reply", Duration::from_secs(2), || {
+            ready.load(Ordering::SeqCst)
+        })
+        .unwrap();
+        worker.join().unwrap();
+
+        assert_eq!(
+            app.clock().now(),
+            clock_before,
+            "wait_outside must hold a manual app clock fixed while waiting on real threads"
         );
     }
 }

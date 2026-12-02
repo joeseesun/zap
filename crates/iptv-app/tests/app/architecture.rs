@@ -939,3 +939,78 @@ fn ui_parameter_counter_handles_refs_paths_generics_and_tests() {
     ";
     assert_eq!(ui_parameter_functions(&shipped(source)), 3);
 }
+
+fn unused_screen_wait_until_calls(source: &str) -> Vec<usize> {
+    let tokens: Vec<_> = tokens(source).collect();
+    let mut hits = Vec::new();
+    let mut i = 0usize;
+    while i + 2 < tokens.len() {
+        if tokens[i] == "." && tokens[i + 1] == "wait_until" && tokens[i + 2] == "(" {
+            let mut j = i + 3;
+            let mut depth = 1usize;
+            let mut commas = 0usize;
+            while j < tokens.len() && depth > 0 {
+                match tokens[j] {
+                    "(" | "[" | "{" => depth += 1,
+                    ")" | "]" | "}" => depth -= 1,
+                    "," if depth == 1 => {
+                        commas += 1;
+                        if commas == 2 {
+                            let mut k = j + 1;
+                            if tokens.get(k) == Some(&"move") {
+                                k += 1;
+                            }
+                            if tokens.get(k) == Some(&"|")
+                                && tokens
+                                    .get(k + 1)
+                                    .is_some_and(|param| param.starts_with('_'))
+                                && tokens.get(k + 2) == Some(&"|")
+                            {
+                                hits.push(i);
+                            }
+                            break;
+                        }
+                    }
+                    _ => {}
+                }
+                j += 1;
+            }
+        }
+        i += 1;
+    }
+    hits
+}
+
+/// `Headless::wait_until` only re-evaluates its predicate when the UI emits a
+/// batch; waiting on external state (fakes, store, native host) with an unused
+/// `Screen` parameter hangs on an idle screen. Use `Headless::wait_outside`.
+#[test]
+fn wait_until_never_ignores_screen() {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/app");
+    let mut files = Vec::new();
+    sources(&root, &mut files);
+    files.sort();
+    for file in files {
+        let name = file_name(&root, &file);
+        if name == "headless.rs" || name == "architecture.rs" {
+            continue;
+        }
+        let hits = unused_screen_wait_until_calls(&code(&file));
+        assert!(
+            hits.is_empty(),
+            "tests/app/{name} has {} `wait_until` call(s) ignoring `Screen`; use `wait_outside` for non-UI state",
+            hits.len()
+        );
+    }
+}
+
+#[test]
+fn unused_screen_wait_until_detector_catches_external_polls() {
+    let source = "
+        app.wait_until(\"screen\", WAIT, |s| s.matches(\"id:ok\").unwrap());
+        app.wait_until(\"fake\", Duration::from_secs(5), |_| ready());
+        fixture.app.wait_until(\"moved\", WAIT, move |_screen| flag.load());
+        app.wait_outside(\"ok\", WAIT, || ready());
+    ";
+    assert_eq!(unused_screen_wait_until_calls(source).len(), 2);
+}

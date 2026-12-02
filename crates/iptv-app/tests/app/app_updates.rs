@@ -241,7 +241,7 @@ fn a_held_release_check_disables_cached_downloads_and_keeps_remote_focus_on_enab
     api.hold();
     refresh(app);
     step(
-        app.wait_until("manual HTTP check is held", Duration::from_secs(10), |_| {
+        app.wait_outside("manual HTTP check is held", Duration::from_secs(10), || {
             api.requests() > requests
         }),
     );
@@ -419,10 +419,10 @@ fn actual_about_check_shows_notes_retains_result_and_recovers_from_failed_check(
     let mut fixture = personalization::launch(home, settings, false, |_| {}, |_| {});
     let app = &mut fixture.app;
     about(app);
-    step(app.wait_until(
+    step(app.wait_outside(
         "update HTTP request started",
         Duration::from_secs(10),
-        |_| api.requests() > 0,
+        || api.requests() > 0,
     ));
     step(app.wait_for("id:app-update-panel >> text:Checking…"));
     step(app.press("id:app-update-panel >> text:Later"));
@@ -1228,10 +1228,10 @@ fn notice_over_resumed_playback(home: crate::isolated::Home, click: bool) {
         let mut fixture =
             personalization::launch_prepared(home, settings, false, resume_local_c, |_| {}, |_| {});
         let app = &mut fixture.app;
-        step(app.wait_until(
+        step(app.wait_outside(
             "the last channel resumes full screen",
             Duration::from_secs(20),
-            |_| iptv_app::player_has_source(0) && iptv_app::player_opens(0) > before,
+            || iptv_app::player_has_source(0) && iptv_app::player_opens(0) > before,
         ));
         let question =
             "id:app-update-notice >> text:A new version of Patina is available. Update now?";
@@ -1345,10 +1345,10 @@ fn a_signed_release_s_launch_notice_shows_over_full_screen_and_its_summary_in_th
     let mut fixture =
         personalization::launch_prepared(home, settings, false, resume_local_c, |_| {}, |_| {});
     let app = &mut fixture.app;
-    step(app.wait_until(
+    step(app.wait_outside(
         "the last channel resumes full screen",
         Duration::from_secs(20),
-        |_| iptv_app::player_has_source(0) && iptv_app::player_opens(0) > before,
+        || iptv_app::player_has_source(0) && iptv_app::player_opens(0) > before,
     ));
     let question = "id:app-update-notice >> text:A new version of Patina is available. Update now?";
     step(app.wait_for_within(question, Duration::from_secs(20)));

@@ -438,6 +438,23 @@ impl Headless {
         self.0.wait_for_gone(selector, left)
     }
 
+    /// Answers any file pick the app has asked for and nobody answered yet.
+    fn answer_pending_picks(&mut self) {
+        let Some(picker) = self.2.clone() else {
+            return;
+        };
+        while picker.pending(self.0.screen()) {
+            let Some(pick) = self.0.pending_pick() else {
+                return;
+            };
+            let files = picker.answer(&pick);
+            if self.0.answer_pick(files).is_err() {
+                return;
+            }
+            self.catch_up();
+        }
+    }
+
     /// Applies batches until `done` holds for the screen, scaled `timeout` at most.
     pub fn wait_until(
         &mut self,
@@ -448,6 +465,85 @@ impl Headless {
         let timeout = crate::isolated::scaled_duration(timeout);
         let left = self.answering_picks(timeout, &done);
         self.0.wait_until(what, left, done)
+    }
+
+    /// Waits until `done`, which reads state outside the screen (a database
+    /// row, a mock server's requests, a native fake), scaled `timeout` at
+    /// most; the app runs meanwhile. Unlike [`Headless::wait_until`], which
+    /// looks again only when the app sends a batch (so an idle screen would
+    /// wait out the whole timeout), this looks again at least every 50 ms.
+    ///
+    /// On a manual clock, the clock stays fixed so real-thread latency cannot
+    /// push app timers (such as the play bar's auto-hide) ahead of the awaited
+    /// work. Use [`Headless::wait_outside_advancing`] only when the awaited
+    /// event itself requires an app timer to fire.
+    pub fn wait_outside(
+        &mut self,
+        what: &str,
+        timeout: Duration,
+        mut done: impl FnMut() -> bool,
+    ) -> Result<(), String> {
+        let scaled = crate::isolated::scaled_duration(timeout);
+        let deadline = Instant::now() + scaled;
+        loop {
+            self.catch_up();
+            self.answer_pending_picks();
+            if done() {
+                return Ok(());
+            }
+            let remaining = deadline.saturating_duration_since(Instant::now());
+            if remaining.is_zero() {
+                return Err(format!(
+                    "{what} never happened in {} ms",
+                    scaled.as_millis()
+                ));
+            }
+            if self.clock().is_manual() {
+                self.engine().control().frame();
+            }
+            self.0
+                .next_change(remaining.min(Duration::from_millis(50)))?;
+        }
+    }
+
+    /// Like [`Headless::wait_outside`], but on a manual clock advances app
+    /// time one display frame per look (up to scaled `timeout`) so app timers
+    /// such as retry backoffs can fire while waiting.
+    pub fn wait_outside_advancing(
+        &mut self,
+        what: &str,
+        timeout: Duration,
+        mut done: impl FnMut() -> bool,
+    ) -> Result<(), String> {
+        let scaled = crate::isolated::scaled_duration(timeout);
+        let deadline = Instant::now() + scaled;
+        let clock_end = self
+            .clock()
+            .is_manual()
+            .then(|| self.clock().now() + scaled);
+        loop {
+            self.catch_up();
+            self.answer_pending_picks();
+            if done() {
+                return Ok(());
+            }
+            let remaining = deadline.saturating_duration_since(Instant::now());
+            let clock_left = clock_end
+                .map(|end| end.saturating_duration_since(self.clock().now()))
+                .unwrap_or(Duration::ZERO);
+            if remaining.is_zero() && clock_left.is_zero() {
+                return Err(format!(
+                    "{what} never happened in {} ms",
+                    scaled.as_millis()
+                ));
+            }
+            if !clock_left.is_zero() {
+                self.0.next_frame(clock_left)?;
+            } else {
+                self.0
+                    .next_change(remaining.min(Duration::from_millis(50)))?;
+            }
+        }
     }
 
     /// Pumps work from other threads while leaving the manual clock fixed.
@@ -471,7 +567,7 @@ impl Headless {
                 "{what} did not happen before the timeout"
             );
             self.engine().control().frame();
-            self.next_batch(remaining);
+            self.next_batch(remaining.min(Duration::from_millis(50)));
         }
     }
 }

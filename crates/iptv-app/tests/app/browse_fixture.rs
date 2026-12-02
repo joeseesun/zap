@@ -76,10 +76,10 @@ fn activate_twice(
     use std::time::Duration;
 
     step(activate(app));
-    step(app.wait_until(
+    step(app.wait_outside_advancing(
         "the live channel opens in the preview",
         Duration::from_secs(5),
-        |_| iptv_app::player_has_source(0),
+        || iptv_app::player_has_source(0),
     ));
     step(activate(app));
 }

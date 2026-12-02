@@ -407,7 +407,7 @@ fn a_late_result_from_a_closed_wizard_cannot_complete_its_reopened_successor() {
     enter(&mut app, "http://…/playlist.m3u", &old_url);
     step(app.press("text:Add playlist"));
     step(app.wait_for("text:Adding the playlist"));
-    step(app.wait_until("the old import report", IMPORT, |_| {
+    step(app.wait_outside("the old import report", IMPORT, || {
         iptv_app::reports_waiting() > 0
     }));
 
@@ -428,9 +428,11 @@ fn a_late_result_from_a_closed_wizard_cannot_complete_its_reopened_successor() {
     // The old terminal report must leave it in the processing step.
     let delivered = iptv_app::wizard_reports_delivered();
     iptv_app::hold_reports(false);
-    step(app.wait_until("the old report was delivered", IMPORT, |_| {
-        iptv_app::wizard_reports_delivered() > delivered
-    }));
+    step(
+        app.wait_outside("the old report was delivered", IMPORT, || {
+            iptv_app::wizard_reports_delivered() > delivered
+        }),
+    );
     assert!(app.shows("Adding the playlist"));
     release_new.send(()).unwrap();
     step(app.wait_for_within("text:Playlist added", IMPORT));
