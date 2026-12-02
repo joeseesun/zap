@@ -30,7 +30,6 @@ import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.analytics.AnalyticsListener
 import androidx.media3.exoplayer.audio.AudioSink
-import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.ui.SubtitleView
 import com.longbridge.nsh.NshComponent
 import com.longbridge.nsh.NshComponentContext
@@ -257,8 +256,8 @@ class PlayerComponent(
             .setStuckPlayingNotEndingTimeoutMs(Int.MAX_VALUE)
             .setStuckSuppressedDetectionTimeoutMs(Int.MAX_VALUE)
             .setMediaSourceFactory(
-                DefaultMediaSourceFactory(context)
-                    .setDataSourceFactory(http)
+                // HLS without content steering ([SteeringFreePlaylistParserFactory]).
+                PlayerMediaSources(context, http)
                     .setLoadErrorHandlingPolicy(LiveLoadPolicy()),
             ).build()
             .also { p ->
