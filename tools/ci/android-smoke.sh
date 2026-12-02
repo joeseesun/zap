@@ -5,7 +5,8 @@
 # and touch, play a channel in the guide, full screen, multiview with a second
 # player, background and resume (the players stop and reopen), and back to
 # the guide. Fails on a crash, on a load the
-# player refused outside its playback relay, or on a step that never happens.
+# player refused outside its playback relay, on a step that never happens, or
+# on a stream opened whose first frame is never reported (`firstRender`).
 #
 #   tools/ci/disposable-avd.py ~/.android/avd/tab36.avd <validation-debug.apk>
 #
@@ -183,6 +184,23 @@ expect() {
   echo "  ok: $(applog | grep -E -m1 "$pattern" | sed 's/^.*: iptv/iptv/')"
 }
 alive() { [ -n "$(adb shell pidof $pkg | tr -d '\r')" ]; }
+# Waits up to $2 s (default 60) for the first frame of the stream surface $1
+# opened last since the last mark: the `firstRender` line naming the token
+# of its newest `open:` line (a retry that reopens first moves it on).
+expect_render() {
+  local surface=$1 limit=${2:-60} start=$SECONDS token
+  while :; do
+    token=$(applog | sed -n "s/.*iptv player $surface open: session [0-9]*, token \([0-9]*\),.*/\1/p" | tail -n 1)
+    if [ -n "$token" ] && applog | grep -E "iptv player $surface firstRender: $token\$" >/dev/null; then
+      echo "  ok: iptv player $surface firstRender: $token"
+      return
+    fi
+    alive || fail "the app is not running (waiting for surface $surface's first frame)"
+    [ $((SECONDS - start)) -lt "$limit" ] ||
+      fail "no firstRender for surface $surface's open${token:+ (token $token)} within ${limit}s"
+    pause 0.5
+  done
+}
 # Queue each short Down/Up pair without waiting for app handling between them.
 # State/log acknowledgements below still wait for the requested app behavior.
 # Deliberate long presses use the same helper with an explicit hold below.
@@ -517,6 +535,7 @@ mark
 keys KEYCODE_DPAD_CENTER
 expect 'key=ok .*ctx=Guide action=Some\(Select\).*mode=Guide' 10
 expect 'iptv player 0 state: ready' 60
+expect_render 0
 # Confirm the actual first-import identity before spending its fixture allowance.
 resume_file=
 for _ in $(seq 1 60); do
@@ -589,6 +608,7 @@ pause 2
 keys KEYCODE_DPAD_DOWN KEYCODE_DPAD_CENTER          # another channel for tile 2
 expect 'iptv multiview: surface 1 plays' 10
 expect 'iptv player 1 state: ready' 60
+expect_render 1
 pause 2
 shot 06-multiview
 
@@ -606,6 +626,9 @@ adb shell am start -W -n "$act" >/dev/null
 adb shell dumpsys activity -p "$pkg" activities > "$out/activities-resumed.log"
 expect 'iptv player 0 state: ready' 60
 expect 'iptv player 1 state: ready' 60
+# Both reopen on the start, each with a new token.
+expect_render 0
+expect_render 1
 shot 07-resumed
 
 step "back to the guide"
@@ -613,6 +636,10 @@ mark
 keys KEYCODE_BACK                                   # leaves multiview
 expect 'iptv multiview: leaving to surface' 10
 expect 'iptv player 0 state: ready' 30
+# Leaving to another tile reopens that tile's channel on surface 0.
+if ! applog | grep -E 'iptv multiview: leaving to surface 0$' >/dev/null; then
+  expect_render 0
+fi
 # Back leaves full screen (a first one may only hide the channel banner;
 # a TV keeps the Guide key for itself).
 for _ in 1 2 3 4; do
@@ -655,6 +682,7 @@ reopen_and_expect_resume() {
   expect 'iptv pip: supported' 60
   expect 'iptv player: resuming the last channel' 60
   expect 'iptv player 0 state: ready' 60
+  expect_render 0
   expect 'iptv (data: guide switched to|startup: guide shown)' 60
 }
 
@@ -712,6 +740,7 @@ keys KEYCODE_DPAD_CENTER
 expect 'key=ok .*ctx=Guide' 10
 expect 'iptv player 0 open:' 30
 expect 'iptv player 0 state: ready' 60
+expect_render 0
 changed_identity=
 for _ in $(seq 1 60); do
   changed_identity=$(resume_identity)

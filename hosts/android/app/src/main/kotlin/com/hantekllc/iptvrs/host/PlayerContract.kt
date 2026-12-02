@@ -279,6 +279,13 @@ internal sealed class PlayerEvent(
             )
     }
 
+    /** The stream opened with source [token] showed its first frame. */
+    data class FirstRender(
+        val token: Long,
+    ) : PlayerEvent("firstRender") {
+        override fun data(): Map<String, Any?> = mapOf("token" to token)
+    }
+
     /** The open stream's tracks and what plays; a null number is unknown. */
     data class Tracks(
         val video: List<Video>,
