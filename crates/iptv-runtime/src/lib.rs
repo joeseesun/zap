@@ -64,6 +64,8 @@ pub use error::Error;
 pub use model::StoreQueueStats;
 pub use operations::ExternalPlaybackAuthorization;
 #[cfg(feature = "test-support")]
+pub mod boundary_delay;
+#[cfg(feature = "test-support")]
 mod testing;
 #[cfg(feature = "test-support")]
 pub use testing::TestGate;

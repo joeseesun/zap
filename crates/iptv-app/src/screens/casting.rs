@@ -443,6 +443,9 @@ fn start(ui: Ui, channel: usize, receiver: Target) {
                         .and_then(|key| schedule().find_channel(key))
                 {
                     ui.playback.playing.set(None);
+                    #[cfg(feature = "test-support")]
+                    let _prep_hint =
+                        iptv_runtime::boundary_delay::source_preparation_hint(0, "cast_return");
                     ui.play(ch, Playback::Live);
                     if ui.playback.playing.get_untracked() == Some(ch) {
                         ui.playback.paused.set(old_paused);
@@ -553,6 +556,9 @@ fn control(ui: Ui, command: Command, resume_local: bool) {
                     && !pending_stop_current(ui.cast)
                     && let Some(ch) = schedule().find_channel(&key)
                 {
+                    #[cfg(feature = "test-support")]
+                    let _prep_hint =
+                        iptv_runtime::boundary_delay::source_preparation_hint(0, "cast_return");
                     ui.play(ch, Playback::Live);
                 }
             }
@@ -609,6 +615,8 @@ pub(crate) fn finish_pending_stop(ui: Ui) {
         }) {
             close_chooser(ui);
         }
+        #[cfg(feature = "test-support")]
+        let _prep_hint = iptv_runtime::boundary_delay::source_preparation_hint(0, "cast_return");
         ui.play(channel, Playback::Live);
     }
 }

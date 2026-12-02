@@ -154,6 +154,7 @@ pub fn run_with_env(here: &str, overrides: &[(&str, &str)]) -> Option<Home> {
             for (key, value) in overrides {
                 std::env::set_var(key, value);
             }
+            std::env::set_var("IPTV_TEST_SCENARIO", name);
             std::env::set_var("HOME", home.path());
             #[cfg(windows)]
             std::env::set_var("LOCALAPPDATA", home.path());
@@ -176,6 +177,7 @@ pub fn run_with_env(here: &str, overrides: &[(&str, &str)]) -> Option<Home> {
     cmd.args([name, "--exact", "--nocapture", "--test-threads=1"])
         .arg("--include-ignored")
         .env(CHILD, name)
+        .env("IPTV_TEST_SCENARIO", name)
         .env(RAN, &ran)
         .env("IPTV_RS_TEST_LOCALE", "en-US")
         .env("HOME", &home)

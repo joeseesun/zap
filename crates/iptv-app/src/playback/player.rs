@@ -778,6 +778,9 @@ pub(crate) fn reauthorize(ui: Ui, surface: usize, allowed: bool) {
         if surface == 0 {
             recover::resume_position(ui.playback);
         }
+        #[cfg(feature = "test-support")]
+        let _prep_hint =
+            iptv_runtime::boundary_delay::source_preparation_hint(surface, "reauthorize");
         open(ui, surface, session);
     }
 }
@@ -788,6 +791,8 @@ fn open(ui: Ui, surface: usize, session: u64) {
     if stream.health.with_untracked(|health| health.session()) != session {
         return;
     }
+    #[cfg(feature = "test-support")]
+    iptv_runtime::boundary_delay::bind_source_preparation_session(surface, session);
     stream.publication.update(|publication| publication.clear());
     if surface == 0
         && let Some((playing, _)) = ui.playback.player.vod.get_untracked()
@@ -1261,6 +1266,16 @@ fn load_authorized(
             );
             return;
         };
+        #[cfg(feature = "test-support")]
+        iptv_runtime::boundary_delay::stage_source_preparation_phase(
+            surface,
+            session,
+            if surface > 0 {
+                "multiview_tile"
+            } else {
+                "live"
+            },
+        );
         let prepared = owner.prepare_live_source(surface, source_id, channel, source, authority);
         crate::wiring::tasks::spawn_in_app(async move {
             match prepared.await {
@@ -1310,6 +1325,16 @@ fn load_authorized(
                 None
             }
         });
+        #[cfg(feature = "test-support")]
+        iptv_runtime::boundary_delay::stage_source_preparation_phase(
+            surface,
+            session,
+            if surface > 0 {
+                "multiview_tile"
+            } else {
+                "independent"
+            },
+        );
         let prepared = owner.prepare_independent_source(surface, provider, source, authority);
         crate::wiring::tasks::spawn_in_app(async move {
             let source = match prepared.await {
