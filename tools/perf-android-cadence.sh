@@ -55,7 +55,7 @@ out=${out:-$root/target/cadence/$(date +%Y%m%d-%H%M%S)}
 mkdir -p "$out"
 adb=(adb -s "$serial")
 
-pid=$("${adb[@]}" shell pidof "$pkg" | tr -d '\r')
+pid=$("${adb[@]}" shell pidof -s "$pkg" | tr -d '\r')
 [ -n "$pid" ] || { echo "$pkg is not running on $serial" >&2; exit 2; }
 # The app's video layers, oldest (lowest id) first. Android 15 and later
 # list each as `RequestedLayerState{<name> parentId=...}`, its name

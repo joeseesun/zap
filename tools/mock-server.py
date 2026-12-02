@@ -380,6 +380,7 @@ class Progressive(io.RawIOBase):
             self.seq = following
         self.deadline = opened + item
         self.pending = memoryview(b"")
+        self.sent = False  # every response carries one segment at least
 
     def readable(self):
         return True
@@ -388,7 +389,7 @@ class Progressive(io.RawIOBase):
         while not self.pending:
             if self.closed:
                 return 0
-            if self.loop.end(self.seq) > self.deadline:
+            if self.loop.end(self.seq) > self.deadline and self.sent:
                 with self.loops.lock:
                     self.loops.closed[self.channel] = (self.seq, self.loops.elapsed(self.loop))
                 return 0
@@ -398,6 +399,7 @@ class Progressive(io.RawIOBase):
                 continue
             self.pending = memoryview(self.loop.segment(self.seq, self.loops.elapsed(self.loop)))
             self.seq += 1
+            self.sent = True
         size = min(len(buffer), len(self.pending))
         buffer[:size] = self.pending[:size]
         self.pending = self.pending[size:]
