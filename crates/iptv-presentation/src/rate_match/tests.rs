@@ -1835,6 +1835,30 @@ fn a_trial_whose_mode_is_lost_asks_again_once_it_is_back() {
     assert!(r.m.prompt().is_some(), "asked again");
 }
 
+/// A kept mode recovered after a blip keeps its old Back window: Back to
+/// leave full screen is not taken for a revert.
+#[test]
+fn a_recovered_mode_opens_no_new_back_window() {
+    let mut r = Rig::uniform();
+    r.switch_to_50(1);
+    r.apply();
+    r.answer(Answer::Keep);
+    r.wait(BACK_MS + 1);
+    let serial = r.m.request().serial;
+    // The host names a mode the facts do not list yet.
+    r.m.acknowledged(serial, Ack::Pending, Some(999), r.now);
+    assert_eq!(
+        r.m.phase(),
+        Phase::Requesting,
+        "not confirmed from old facts"
+    );
+    r.wait(1_000);
+    r.display.active = r.display.mode(6).unwrap().clone();
+    r.m.set_display(Some(r.display.clone()), r.now);
+    assert!(!r.m.back(r.now), "Back is not a revert");
+    assert!(r.m.memory().accepted(key(50.0)));
+}
+
 /// Away from the app, a step under way waits: the window shows the
 /// system's mode, and its request applies again only on the return.
 #[test]

@@ -305,6 +305,9 @@ struct Switch {
     /// The source it was requested for, and its last clean window then.
     token: u64,
     pre: Option<Window>,
+    /// Looked for again after the display lost it: confirmed, it keeps
+    /// its Back window (no new one opens).
+    recovered: bool,
 }
 
 #[derive(Clone, Debug)]
@@ -695,14 +698,17 @@ impl Matcher {
                 // mode not shown); a kept mode is not.
                 let switch = Switch {
                     trial: trial.is_some(),
+                    recovered: true,
                     ..switch.clone()
                 };
                 // The host's reading is the newer one: the display facts
-                // may not have caught up yet.
-                if let (Some(active), Some(display)) = (active, &mut self.display)
-                    && let Some(mode) = display.mode(active).cloned()
-                {
-                    display.active = mode;
+                // may not have caught up yet. A mode it names that the
+                // facts do not list yet is none of theirs either.
+                if let Some(display) = &mut self.display {
+                    match active.and_then(|id| display.mode(id).cloned()) {
+                        Some(mode) => display.active = mode,
+                        None => display.active.id = 0,
+                    }
                 }
                 self.hold = Hold::Requesting {
                     switch,
@@ -956,9 +962,15 @@ impl Matcher {
                             display,
                             short: 0,
                         }),
-                        // Back reverts it for 10 s from now, when it shows.
+                        // Back reverts it for 10 s from now, when it shows
+                        // (a recovered one keeps the window it had).
                         switch: Switch {
-                            at: Some(now),
+                            at: if switch.recovered {
+                                switch.at
+                            } else {
+                                Some(now)
+                            },
+                            recovered: false,
                             ..switch
                         },
                     };
@@ -1114,6 +1126,7 @@ impl Matcher {
                 at: Some(now),
                 token,
                 pre,
+                recovered: false,
             },
             since: now,
             reasserted: false,
