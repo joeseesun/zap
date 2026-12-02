@@ -214,21 +214,47 @@ keys() {
 shot() { adb exec-out screencap -p > "$out/$1.png" || true; }
 step() { phase=$*; echo "== $*"; }
 
+# Count wm_on_stop_called events for this activity without taking WindowManagerGlobalLock (#445).
+stop_events() {
+  local events target=${act:-$pkg}
+  if [[ "$target" == */* ]]; then
+    target=${target#*/}
+    [[ "$target" == .* ]] && target="${pkg}${target}"
+  fi
+  if ! events=$(adb logcat -b events -d -s wm_on_stop_called:I '*:S'); then
+    return 1
+  fi
+  events=${events//$'\r'/}
+  printf '%s\n' "$events" | grep -cE "wm_on_stop_called[^:]*: \[[^,]+,${target//./\\.}," || true
+}
+
 wait_stopped() {
-  local attempts=${1:-40} activities=
+  local attempts=${1:-40} baseline=${2:-0} stops=0 stopped=false activities=
   for _ in $(seq 1 "$attempts"); do
-    if ! activities=$(adb shell dumpsys activity -p "$pkg" activities); then
-      printf '%s\n' "$activities" > "$out/activities.log"
-      fail "cannot inspect activity shutdown"
+    if ! stops=$(stop_events); then
+      fail "cannot inspect activity shutdown events"
     fi
-    # ActivityManager emits compact and full state fields on different images.
-    # Keep the successful observation: a second dump can race a state change.
-    if printf '%s\n' "$activities" | grep -E \
-      '(^|[[:space:]{])(state|mState)=STOPPED([[:space:],}]|$)|(^|[[:space:]{])mAppStopped=true([[:space:],}]|$)' >/dev/null; then
-      return 0
+    if [ "$stops" -gt "$baseline" ]; then
+      stopped=true
+      break
     fi
     pause 0.5
   done
+  if [ "$stopped" != true ]; then
+    activities=$(adb shell dumpsys activity -p "$pkg" activities || true)
+    printf '%s\n' "$activities" > "$out/activities.log"
+    fail "activity did not stop and flush its queued writes"
+  fi
+  if ! activities=$(adb shell dumpsys activity -p "$pkg" activities); then
+    printf '%s\n' "$activities" > "$out/activities.log"
+    fail "cannot inspect activity shutdown"
+  fi
+  # ActivityManager emits compact and full state fields on different images.
+  # Keep the successful observation: a second dump can race a state change.
+  if printf '%s\n' "$activities" | grep -E \
+    '(^|[[:space:]{])(state|mState)=STOPPED([[:space:],}]|$)|(^|[[:space:]{])mAppStopped=true([[:space:],}]|$)' >/dev/null; then
+    return 0
+  fi
   printf '%s\n' "$activities" > "$out/activities.log"
   fail "activity did not stop and flush its queued writes"
 }
@@ -615,8 +641,9 @@ shot 06-multiview
 step "background and resume"
 adb shell dumpsys activity -p "$pkg" activities > "$out/activities-before-home.log"
 mark
+stops_before=$(stop_events) || fail "cannot read lifecycle events before backgrounding"
 keys KEYCODE_HOME
-wait_stopped 20
+wait_stopped 20 "$stops_before"
 echo "  ok: activity stopped"
 pause 3
 alive || fail "the app died in the background"
@@ -750,8 +777,9 @@ done
 if [ -z "$changed_identity" ] || [ "$changed_identity" = "$before_refresh" ]; then
   fail "playing another channel did not persist its identity"
 fi
+stops_before=$(stop_events) || fail "cannot read lifecycle events before backgrounding"
 keys KEYCODE_HOME
-wait_stopped
+wait_stopped 40 "$stops_before"
 assert_resume "$changed_identity" "background flush"
 adb shell am force-stop "$pkg"
 ! alive || fail "app failed to stop on kill"
@@ -778,8 +806,9 @@ set_always_finish false
 shot 11-recreated
 
 step "interrupt then recover a restore"
+stops_before=$(stop_events) || fail "cannot read lifecycle events before backgrounding"
 keys KEYCODE_HOME
-wait_stopped
+wait_stopped 40 "$stops_before"
 assert_resume "$changed_identity" "before interrupted restore"
 adb shell am force-stop "$pkg"
 ! alive || fail "app failed to stop before staged restore"
