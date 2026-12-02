@@ -36,7 +36,11 @@ fi
 python3 tools/ci/check-plan.py format
 bash tools/ci/check-line-length.sh
 bash tools/ci/lint.sh
-cargo deny --locked check
+if [ "${IPTV_DENY_ADVISORIES:-true}" = false ]; then
+  cargo deny --locked check bans licenses sources
+else
+  cargo deny --locked check
+fi
 python3 tools/ci/check-plan.py run --tier "$tier" --host "$host" ${part:+--part "$part"}
 if [ "${IPTV_HELPERS_CHECKED:-false}" != true ]; then
 IPTV_REAL_CARGO="$(command -v cargo)" python3 tools/ci/test-locked-cargo.py

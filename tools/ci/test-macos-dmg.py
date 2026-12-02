@@ -125,6 +125,13 @@ class Verification(unittest.TestCase):
         self.assertNotIn('hdiutil attach', script)
         self.assertNotIn('hdiutil verify', script)
 
+    def test_package_script_supports_custom_dmg_path_and_logs_hdiutil_create_diagnostics(self):
+        script = (Path(__file__).parents[2] / "tools/ci/package-macos.sh").read_text()
+        self.assertIn('dmg="${IPTV_DMG_PATH:-$PWD/dist/Patina-$VERSION-macos-arm64.dmg}"', script)
+        self.assertIn('mkdir -p "$(dirname "$dmg")"', script)
+        self.assertIn('hdiutil info >&2 || true', script)
+        self.assertIn('lsof -- "$dmg" >&2 || true', script)
+
 
 
 

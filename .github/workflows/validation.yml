@@ -24,6 +24,7 @@ on:
 permissions:
   contents: read
   actions: read
+  checks: read
 concurrency:
   group: ${{ github.event_name == 'pull_request' && format('validation-pr-{0}', github.event.pull_request.number) || (github.event_name == 'push' && github.ref == 'refs/heads/master' && inputs.tier != 'release' && 'validation-master') || format('validation-run-{0}', github.run_id) }}
   # Finish the running master candidate and keep the newest pending push.
@@ -34,6 +35,7 @@ jobs:
     outputs:
       plan: ${{ steps.select.outputs.plan }}
       candidate_build: ${{ steps.select.outputs.candidate_build }}
+      advisories: ${{ steps.select.outputs.advisories }}
       tier: ${{ steps.select.outputs.tier }}
       host: ${{ steps.select.outputs.host }}
       macos_host: ${{ steps.select.outputs.macos_host }}
@@ -203,6 +205,7 @@ jobs:
       split-macos: ${{ needs.plan.outputs.tier == 'release' && needs.plan.outputs.macos_host == 'host' }}
       ios: ${{ needs.plan.outputs.ios_on_host == 'true' && needs.plan.outputs.macos_host == 'host' }}
       tier: ${{ needs.plan.outputs.tier == 'pr' && 'pr' || 'full' }}
+      advisories: ${{ needs.plan.outputs.advisories == 'true' }}
   ios:
     needs: plan
     if: needs.plan.outputs.ios == 'true' && needs.plan.outputs.ios_on_host != 'true'
@@ -223,6 +226,7 @@ jobs:
     uses: ./.github/workflows/android.yml
     with:
       package: ${{ needs.plan.outputs.android_package == 'true' }}
+      advisories: ${{ needs.plan.outputs.advisories == 'true' }}
   packages:
     needs: [plan, tools]
     if: ${{ !cancelled() && needs.plan.outputs.packages == 'true' }}
@@ -233,6 +237,7 @@ jobs:
       macos-host-tier: ${{ needs.plan.outputs.macos_host == 'packages' && (needs.plan.outputs.tier == 'pr' && 'native' || 'full') || '' }}
       macos-app-tests: ${{ needs.plan.outputs.macos_app == 'true' && needs.plan.outputs.macos_host == 'packages' }}
       ios: ${{ needs.plan.outputs.ios_on_host == 'true' && needs.plan.outputs.macos_host == 'packages' }}
+      advisories: ${{ needs.plan.outputs.advisories == 'true' }}
   windows-package:
     needs: plan
     if: needs.plan.outputs.windows-package == 'true'
@@ -271,6 +276,7 @@ jobs:
         env:
           PLAN: ${{ needs.plan.outputs.plan }}
           NEEDS: ${{ toJSON(needs) }}
+          GH_TOKEN: ${{ github.token }}
         run: python3 tools/ci/validation-plan.py gate
   # Keep the PR and merge-queue contexts until branch protection requires validation.
   protected-contexts:

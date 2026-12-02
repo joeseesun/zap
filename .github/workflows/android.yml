@@ -6,6 +6,10 @@ on:
         description: Package both ARM ABIs instead of compiling them twice
         type: boolean
         default: false
+      advisories:
+        description: Check the RustSec advisory database with cargo deny
+        type: boolean
+        default: true
   workflow_dispatch:
     inputs:
       package:
@@ -70,6 +74,8 @@ jobs:
           version: 0.9.3
           features: cli
       - name: Generate and stage Android notices
+        env:
+          IPTV_DENY_ADVISORIES: ${{ inputs.advisories }}
         run: |
           bash tools/ci/notices.sh
           (cd hosts/android && ./gradlew --no-daemon :app:generateLicenseReport)

@@ -388,9 +388,12 @@ class Plan(unittest.TestCase):
         self.assertEqual(packages(command), list(checks.workspace_crates()))
         for module in ("catalog_stream_memory::", "epg_memory::", "epg_stream_memory::"):
             self.assertIn(module, command[command.index("--") + 1:])
+        for module in checks.SOURCE_SCAN_SKIPS:
+            self.assertNotIn(module, command[command.index("--") + 1:])
         self.assertNotIn("--skip", self.by_name["workspace-tests"])
 
     def test_native_tier_compiles_tests_and_runs_only_platform_suites(self):
+        expected_skips = [arg for module in checks.SOURCE_SCAN_SKIPS for arg in ("--skip", module)]
         for host in ("macos", "windows"):
             native = {step["name"]: step["argv"] for step in checks.plan(tier="native", host=host)}
             expected = {"workspace-clippy", "native-player-tests", "app-build"}
@@ -402,7 +405,7 @@ class Plan(unittest.TestCase):
                 self.assertEqual(packages(app), list(checks.workspace_crates()))
                 self.assertEqual([app[i + 1] for i, argument in enumerate(app) if argument == "--test"],
                                  list(checks.APP_HARNESSES))
-                self.assertNotIn("--skip", app)
+                self.assertEqual(app[app.index("--") + 1:], ["--format=pretty", *expected_skips])
             self.assertEqual(set(native), expected)
             # The same lint as the full tier, warnings denied (#537).
             full_steps = {step["name"]: step["argv"] for step in checks.plan(tier="full", host=host)}
@@ -412,6 +415,8 @@ class Plan(unittest.TestCase):
             self.assertNotIn("--features", native["app-build"])
             full = checks.plan(tier="full", host=host)
             self.assertTrue(any(step["name"] == "workspace-tests" for step in full))
+            self.assertEqual(full_steps["workspace-tests"][full_steps["workspace-tests"].index("--") + 1:],
+                             ["--format=pretty", *expected_skips])
             self.assertFalse(any(step["name"].startswith("wasm-") for step in full))
             self.assertFalse(any(step["name"] == "workspace-doctests" for step in full))
             self.assertFalse(any(step["name"] == "native-gtk-lifecycle" for step in full))

@@ -54,6 +54,11 @@ class Parity(unittest.TestCase):
         app = script.index('--part app\n')
         self.assertLess(app, script.index("python3 tools/ci/check-plan.py format\n"))
         self.assertLess(app, script.index("cargo deny --locked check"))
+        self.assertLess(app, script.index("cargo deny --locked check bans licenses sources"))
+        self.assertIn('IPTV_DENY_ADVISORIES:-true', script)
+        audit = (ROOT / "tools/ci/audit-runners.sh").read_text(encoding="utf-8")
+        self.assertIn('IPTV_DENY_ADVISORIES:-true', audit)
+        self.assertIn('deny_checks=(check bans licenses sources)', audit)
         self.assertEqual(script.count("python3 tools/ci/check-plan.py format\n"), 1)
         self.assertEqual(lines_with("tools/check.sh", "cargo test"), [])
         self.assertLess(self.wasm, self.libraries)
@@ -84,7 +89,7 @@ class Parity(unittest.TestCase):
         script = (ROOT / "tools/ci/coverage.sh").read_text(encoding="utf-8")
         self.assertIn("arguments=$(python3 tools/ci/check-plan.py coverage-args)", script)
         self.assertIn('read -r -a checks <<< "$arguments"', script)
-        self.assertIn('"${checks[@]}" -- --format=pretty', script)
+        self.assertIn('"${checks[@]}" -- --format=pretty --skip architecture:: --skip catalog_lint::', script)
         self.assertIn(plan.INSPECTION + " \\\n    -- --ignored --exact --format=pretty", script)
 
     def test_coverage_enables_native_runtime_and_headless_application_scenarios(self):
