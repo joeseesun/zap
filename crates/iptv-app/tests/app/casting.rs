@@ -45,6 +45,47 @@ impl FakeCast {
         *self.next_command.lock().unwrap() = Some(receive);
         send
     }
+
+    fn load_with_phase(&mut self, phase: &'static str) -> Task<'_, ()> {
+        Box::pin(async move {
+            self.events.lock().unwrap().push("load");
+            iptv_runtime::boundary_delay::wait("cast", phase, None).await;
+            self.load_error.map_or(Ok(()), Err)
+        })
+    }
+
+    fn command_with_phase(&self, phase: &'static str, command: Command) -> Task<'_, ()> {
+        Box::pin(async move {
+            let event = match command {
+                Command::Pause => "pause",
+                Command::Play => "play",
+                Command::Stop => "disconnected at stop",
+                _ => panic!("unexpected control {command:?}"),
+            };
+            self.events.lock().unwrap().push(event);
+            let held = self.next_command.lock().unwrap().take();
+            if let Some(held) = held {
+                let _ = held.await;
+            }
+            iptv_runtime::boundary_delay::wait("cast", phase, None).await;
+            if command == Command::Stop {
+                Err(Error::Unavailable)
+            } else {
+                Ok(())
+            }
+        })
+    }
+
+    fn state_with_phase(&self, phase: &'static str) -> Task<'_, RemoteState> {
+        Box::pin(async move {
+            iptv_runtime::boundary_delay::wait("cast", phase, None).await;
+            self.states
+                .lock()
+                .unwrap()
+                .pop_front()
+                .unwrap_or(Ok(RemoteState::Playing))
+        })
+    }
 }
 
 impl Port for FakeCast {
@@ -56,6 +97,7 @@ impl Port for FakeCast {
                 self.events.lock().unwrap().push("forget pending");
                 wait.await.map_err(|_| Error::Cancelled)?;
             }
+            iptv_runtime::boundary_delay::wait("cast", "network.forget", None).await;
             assert!(self.changed_identity.swap(false, Ordering::SeqCst));
             self.events.lock().unwrap().push("forgot pairing");
             Ok(())
@@ -64,6 +106,7 @@ impl Port for FakeCast {
 
     fn discover(&self) -> Task<'_, Vec<Receiver>> {
         Box::pin(async move {
+            iptv_runtime::boundary_delay::wait("cast", "network.discover", None).await;
             let mut receivers = vec![Receiver {
                 name: self
                     .discovered_name
@@ -120,6 +163,7 @@ impl Port for FakeCast {
                 self.events.lock().unwrap().push("connecting");
                 let _ = held.await;
             }
+            iptv_runtime::boundary_delay::wait("cast", "network.prepare", None).await;
             if let Some(error) = self.prepare_error.lock().unwrap().take() {
                 return Err(error);
             }
@@ -141,14 +185,12 @@ impl Port for FakeCast {
 }
 impl Prepared for FakeCast {
     fn load(&mut self) -> Task<'_, ()> {
-        Box::pin(async {
-            self.events.lock().unwrap().push("load");
-            self.load_error.map_or(Ok(()), Err)
-        })
+        self.load_with_phase("network.load")
     }
     fn allow(self: Box<Self>, authorization: &Authorization) -> Task<'_, Admitted> {
         Box::pin(authorization.while_current(async move {
             self.events.lock().unwrap().push("allow");
+            iptv_runtime::boundary_delay::wait("cast", "network.allow", None).await;
             if let Some(error) = self.allow_error {
                 return Err(error);
             }
@@ -165,24 +207,7 @@ impl Remote for FakeCast {
     }
 
     fn command(&self, command: Command) -> Task<'_, ()> {
-        Box::pin(async move {
-            let event = match command {
-                Command::Pause => "pause",
-                Command::Play => "play",
-                Command::Stop => "disconnected at stop",
-                _ => panic!("unexpected control {command:?}"),
-            };
-            self.events.lock().unwrap().push(event);
-            let held = self.next_command.lock().unwrap().take();
-            if let Some(held) = held {
-                let _ = held.await;
-            }
-            if command == Command::Stop {
-                Err(Error::Unavailable)
-            } else {
-                Ok(())
-            }
-        })
+        self.command_with_phase("network.command", command)
     }
     fn stop_checked(&self) -> Task<'_, ()> {
         Box::pin(async move {
@@ -194,17 +219,12 @@ impl Remote for FakeCast {
         })
     }
     fn state(&self) -> Task<'_, RemoteState> {
-        Box::pin(async {
-            self.states
-                .lock()
-                .unwrap()
-                .pop_front()
-                .unwrap_or(Ok(RemoteState::Playing))
-        })
+        self.state_with_phase("network.state")
     }
     fn retire(&self) -> Retirement<'_> {
         Box::pin(async {
             self.events.lock().unwrap().push("retire");
+            iptv_runtime::boundary_delay::wait("cast", "network.retire", None).await;
         })
     }
 }
@@ -595,7 +615,7 @@ fn remote_controls_and_play_here_recover_one_connection_after_disconnect() {
     for event in ["pause", "play"] {
         step(app.press("id:play-bar-play-pause"));
         step(app.wait_outside(event, Duration::from_secs(10), || {
-            fake.events.lock().unwrap().contains(&event)
+            fake.events.lock().unwrap().contains(&event) && !iptv_app::cast_busy()
         }));
     }
     open_cast(app);
@@ -1000,6 +1020,7 @@ impl iptv_runtime::cast::NativePort for FakeNative {
                 prepared.cast.events.lock().unwrap().push("preparing");
                 gate.notified().await;
             }
+            iptv_runtime::boundary_delay::wait("cast", "native.prepare", None).await;
             Ok(Box::new(prepared) as Box<dyn Prepared>)
         })
     }
@@ -1016,12 +1037,13 @@ impl iptv_runtime::cast::NativePort for FakeNative {
     fn flush(&self) -> Retirement<'_> {
         Box::pin(async {
             self.cast.events.lock().unwrap().push("native flush");
+            iptv_runtime::boundary_delay::wait("cast", "native.flush", None).await;
         })
     }
 }
 impl Prepared for FakeNative {
     fn load(&mut self) -> Task<'_, ()> {
-        self.cast.load()
+        self.cast.load_with_phase("native.load")
     }
     fn allow(self: Box<Self>, authorization: &Authorization) -> Task<'_, Admitted> {
         Box::pin(authorization.while_current(async move {
@@ -1030,6 +1052,7 @@ impl Prepared for FakeNative {
                 "the one-stream account still has a local player source"
             );
             self.cast.events.lock().unwrap().push("native admission");
+            iptv_runtime::boundary_delay::wait("cast", "native.allow", None).await;
             if self.wait_for_approval {
                 self.cancel.notified().await;
                 return Err(Error::Cancelled);
@@ -1048,14 +1071,15 @@ impl Remote for NativeRemote {
         self.0.controls()
     }
     fn command(&self, command: Command) -> Task<'_, ()> {
-        self.0.command(command)
+        self.0.command_with_phase("native.command", command)
     }
     fn state(&self) -> Task<'_, RemoteState> {
-        self.0.state()
+        self.0.state_with_phase("native.state")
     }
     fn retire(&self) -> Retirement<'_> {
         Box::pin(async {
             self.0.events.lock().unwrap().push("native retire");
+            iptv_runtime::boundary_delay::wait("cast", "native.retire", None).await;
         })
     }
 }
@@ -1069,6 +1093,7 @@ fn select_generated_airplay(
             .app
             .wait_outside("native handoff admission", Duration::from_secs(10), || {
                 fake.events.lock().unwrap().contains(&"native admission")
+                    && (wait_for_approval || !iptv_app::cast_busy())
             }),
     );
     (fixture, fake)
@@ -1319,12 +1344,13 @@ fn native_airplay_remote_controls_and_play_here_share_the_one_stream_handoff() {
     let Some(home) = isolated!() else { return };
     let (mut fixture, fake) = select_generated_airplay(home, false);
     for event in ["pause", "play"] {
+        show_controls_afresh(&mut fixture.app);
         step(fixture.app.press("id:play-bar-play-pause"));
         step(
             fixture
                 .app
                 .wait_outside(event, Duration::from_secs(10), || {
-                    fake.events.lock().unwrap().contains(&event)
+                    fake.events.lock().unwrap().contains(&event) && !iptv_app::cast_busy()
                 }),
         );
     }
@@ -1961,7 +1987,7 @@ fn stopping_airplay_from_the_bar_then_playing_restores_it(home: crate::isolated:
     step(app.press_remote(nsh_tv::RemoteKey::Stop));
     step(
         app.wait_outside("AirPlay stopped", Duration::from_secs(10), || {
-            count(&fake, "native retire") == 1
+            count(&fake, "native retire") == 1 && !iptv_app::cast_busy()
         }),
     );
     assert!(!iptv_app::player_has_source(0));
@@ -2148,7 +2174,7 @@ fn stop_then_play_restores_the_bar(home: crate::isolated::Home, via: Via) {
     step(app.press_remote(nsh_tv::RemoteKey::Stop));
     step(
         app.wait_outside("the cast stopped", Duration::from_secs(10), || {
-            count(&fake, "retire") + count(&fake, "native retire") == 1
+            count(&fake, "retire") + count(&fake, "native retire") == 1 && !iptv_app::cast_busy()
         }),
     );
     assert!(!iptv_app::player_has_source(0));

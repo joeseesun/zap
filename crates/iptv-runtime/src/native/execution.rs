@@ -106,6 +106,11 @@ thread_local! {
     static STARTING_TOKIO_WORKER: Cell<bool> = const { Cell::new(false) };
 }
 
+#[cfg(feature = "test-support")]
+pub(crate) async fn sleep_real_time(duration: Duration) {
+    tokio::time::sleep(duration).await;
+}
+
 pub(crate) fn recovering_worker_spawn(payload: &(dyn std::any::Any + Send)) -> bool {
     STARTING_TOKIO_WORKER.try_with(Cell::get).unwrap_or(false)
         && crate::execution::worker_spawn_refusal(payload).is_some()

@@ -29,6 +29,7 @@ mod app_updates;
 mod architecture;
 mod archive_external;
 mod backup_restore;
+mod boundary_delay;
 mod casting;
 mod catalog_lint;
 mod cold_start;

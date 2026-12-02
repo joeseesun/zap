@@ -534,6 +534,18 @@ impl Runtime {
         authority: Option<iptv_guide::playback::ResolutionAuthority>,
     ) -> impl std::future::Future<Output = Result<PlaySource, Error>> + use<> {
         let retired = self.retire_viewing_inputs(surface);
+        #[cfg(feature = "test-support")]
+        let local_delay = provider.is_none().then(|| {
+            let phase = crate::boundary_delay::take_staged_source_preparation_phase(
+                surface,
+                if surface > 0 {
+                    "multiview_tile"
+                } else {
+                    "independent"
+                },
+            );
+            (self.services(), phase)
+        });
         let prepared = provider.map(|(provider, key)| {
             self.prepare_provider_source(surface, provider, key, source.clone(), false, authority)
         });
@@ -541,7 +553,22 @@ impl Runtime {
             retired.await;
             match prepared {
                 Some(prepared) => prepared.await,
-                None => Ok(source),
+                None => {
+                    #[cfg(feature = "test-support")]
+                    if let Some((services, phase)) = local_delay {
+                        let _ = services
+                            .spawn(async move {
+                                crate::boundary_delay::wait(
+                                    "source_preparation",
+                                    phase,
+                                    Some(surface),
+                                )
+                                .await;
+                            })
+                            .await;
+                    }
+                    Ok(source)
+                }
             }
         }
     }
@@ -580,6 +607,17 @@ impl Runtime {
         let pause = share
             .then(|| self.services().take_source_preparation())
             .flatten();
+        #[cfg(feature = "test-support")]
+        let delay_phase = crate::boundary_delay::take_staged_source_preparation_phase(
+            surface,
+            if surface > 0 {
+                "multiview_tile"
+            } else if share {
+                "live"
+            } else {
+                "independent"
+            },
+        );
         let state = self.recordings.shared().clone();
         let services = state
             .host
@@ -929,6 +967,15 @@ impl Runtime {
                 } else {
                     "worker refused source"
                 });
+                drop(_gate);
+                #[cfg(feature = "test-support")]
+                crate::boundary_delay::wait_cancellable(
+                    "source_preparation",
+                    delay_phase,
+                    Some(surface),
+                    stopping.canceled(),
+                )
+                .await;
                 result
             });
             struct Cancel(CancelToken);
