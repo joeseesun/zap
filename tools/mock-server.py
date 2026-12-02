@@ -365,7 +365,8 @@ class Progressive(io.RawIOBase):
     client's last response to the channel (the player reconnecting at once)
     continues with the segment after that response's last instead, so the
     joined stream neither repeats nor skips anything. `channel` names the
-    channel and the client."""
+    channel and the client host: two players on one host streaming the same
+    channel at once share that cursor."""
 
     def __init__(self, loops, loop, item, channel):
         super().__init__()

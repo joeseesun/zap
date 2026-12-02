@@ -77,10 +77,12 @@ trap 'kill "$logcat" 2>/dev/null' EXIT
 # One shell on the device polls without a break: each poll holds the last
 # 128 frames, far more than the half second between polls at 60 Hz.
 # Log lines mark where the polling starts and ends, read back on the
-# monotonic clock SurfaceFlinger's times use.
+# monotonic clock SurfaceFlinger's times use; a last poll after the end
+# mark sees the frames up to it.
 mark="cadence-$$-$start"
 "${adb[@]}" shell "log -t PatinaCadence '$mark start'; end=\$((\$(date +%s) + $seconds)); while [ \$(date +%s) -lt \$end ]; do
-  echo \"@ \$(date +%s%N)\"; dumpsys SurfaceFlinger --latency '$layer'; sleep 0.5; done; log -t PatinaCadence '$mark end'" |
+  echo \"@ \$(date +%s%N)\"; dumpsys SurfaceFlinger --latency '$layer'; sleep 0.5; done; log -t PatinaCadence '$mark end'
+  echo \"@ \$(date +%s%N)\"; dumpsys SurfaceFlinger --latency '$layer'" |
   tr -d '\r' > "$out/latency.txt"
 "${adb[@]}" logcat -d -v monotonic -s PatinaCadence:I | tr -d '\r' | grep -F "$mark" > "$out/window.txt"
 end=$("${adb[@]}" shell date +%s%N | tr -d '\r')

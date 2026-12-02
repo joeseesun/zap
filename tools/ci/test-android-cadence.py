@@ -57,7 +57,7 @@ class Display(unittest.TestCase):
     def test_the_active_mode_before_and_after_android_15(self):
         self.assertEqual(cadence.display_mode(MODE.format(id=299, hz="29.97003")), (299, 3840, 2160, 29.97003))
         api36 = ("    mActiveSfDisplayMode=DisplayMode{id=0, width=1920, height=1080, xDpi=320.0, yDpi=320.0, "
-                 "peakRefreshRate=60.000004, vsyncRate=59.94006, appVsyncOffsetNanos=1000000, "
+                 "peakRefreshRate=59.94006, vsyncRate=119.88012, appVsyncOffsetNanos=1000000, "
                  "presentationDeadlineNanos=16666666, supportedHdrTypes=[], group=0}\n")
         self.assertEqual(cadence.display_mode(api36), (0, 1920, 1080, 59.94006))
 

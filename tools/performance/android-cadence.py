@@ -38,9 +38,10 @@ import sys
 from pathlib import Path
 
 PENDING = (1 << 63) - 1  # SurfaceFlinger's "not known yet"
-# `refreshRate` until Android 15, then `peakRefreshRate` and `vsyncRate`.
+# The mode's refresh rate: `refreshRate` until Android 15, then
+# `peakRefreshRate` (beside a `vsyncRate` that adaptive panels can set apart).
 MODE = re.compile(
-    r"mActiveSfDisplayMode=DisplayMode\{id=(\d+), width=(\d+), height=(\d+),.*?(?:\bvsyncRate|\brefreshRate)=([0-9.]+)"
+    r"mActiveSfDisplayMode=DisplayMode\{id=(\d+), width=(\d+), height=(\d+),.*?(?:\bpeakRefreshRate|\brefreshRate)=([0-9.]+)"
 )
 NO_FENCE = re.compile(r"no present fence for frame (\d+)")
 FIELD = re.compile(r"(\w+)=(-?\d+(?:\.\d+)?)\b")
