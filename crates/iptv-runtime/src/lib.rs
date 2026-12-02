@@ -837,6 +837,11 @@ impl Runtime {
     ) {
         boundary_delay::stage_source_preparation_phase(surface, session, default_phase);
     }
+
+    /// Await an async, cancellable real-time boundary delay for `(operation, phase)`.
+    pub async fn wait_boundary_delay(&self, operation: &str, phase: &str) {
+        boundary_delay::wait(operation, phase, None).await;
+    }
 }
 
 #[cfg(all(test, feature = "native"))]

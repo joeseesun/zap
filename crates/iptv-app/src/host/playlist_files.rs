@@ -95,7 +95,9 @@ pub(crate) async fn choose(runtime: &iptv_runtime::Runtime) -> Option<Chosen> {
         };
     }
     #[cfg(feature = "test-support")]
-    iptv_runtime::boundary_delay::wait("file_picks", "pick_files", None).await;
+    runtime
+        .wait_boundary_delay("file_picks", "pick_files")
+        .await;
     let files =
         nsh_core::element::pick_files(nsh_core::picker::FilePickRequest::new(false, 1)).await;
     let file = files.first()?;
