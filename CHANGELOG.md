@@ -40,6 +40,11 @@ is below 1.0, a minor release may change behavior.
 
 ### Fixed
 
+- Live progressive MPEG-TS channels whose server ends each HTTP response (for
+  example every 30–60 seconds) no longer freeze for 15–20 seconds before
+  reconnecting: Patina's shared live input now reopens the provider response at
+  once so playback and shared recordings continue without dropping the player
+  connection.
 - On Android, a quick remote tap whose release arrives late under load is no
   longer misread as a long press. Press duration now uses the system's key
   event timestamps, and cancelled presses or window focus loss clear any
