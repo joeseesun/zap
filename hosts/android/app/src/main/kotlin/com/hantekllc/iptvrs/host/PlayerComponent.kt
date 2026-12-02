@@ -250,6 +250,12 @@ class PlayerComponent(
             // Nothing plays in the background ([background] stops the
             // player), so a wake lock would only duplicate the screen's.
             .setWakeMode(C.WAKE_MODE_NONE)
+            // The app owns stall checks and retries; Media3's own stuck-player
+            // errors (since 1.9) would end a stalled stream on their own clock.
+            .setStuckBufferingDetectionTimeoutMs(Int.MAX_VALUE)
+            .setStuckPlayingDetectionTimeoutMs(Int.MAX_VALUE)
+            .setStuckPlayingNotEndingTimeoutMs(Int.MAX_VALUE)
+            .setStuckSuppressedDetectionTimeoutMs(Int.MAX_VALUE)
             .setMediaSourceFactory(
                 DefaultMediaSourceFactory(context)
                     .setDataSourceFactory(http)
