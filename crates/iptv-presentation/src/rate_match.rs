@@ -45,7 +45,7 @@ pub use matcher::{
     Prompt, Request, Revert, Scene, Source, TRIAL_MS,
 };
 pub use memory::{Memory, UNANSWERED_LIMIT};
-pub use rate::{Choice, Connection, Display, Hdr, Mode, ModeKey, Preference, Rate, Why};
+pub use rate::{Choice, Connection, Display, Hdr, Mode, ModeKey, Preference, Rate, SetupMode, Why};
 
 #[cfg(test)]
 mod tests;

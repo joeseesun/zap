@@ -290,10 +290,18 @@ fn key(hz: f64) -> ModeKey {
     }
 }
 
+/// `key(hz)` as a setup mode with HDR10 and HLG.
+fn setup_mode(hz: f64) -> SetupMode {
+    SetupMode {
+        key: key(hz),
+        hdr: Some(SetupMode::hdr_bits(&[Hdr::Hdr10, Hdr::Hlg])),
+    }
+}
+
 #[test]
 fn memory_is_stored_and_read_back() {
     let mut memory = Memory::new(Some("SYN:0001:2024:Synthetic\nTV".into()));
-    memory.modes = vec![key(50.0), key(60.0)];
+    memory.modes = vec![setup_mode(50.0), setup_mode(60.0)];
     memory.accept(key(50.0));
     memory.unanswered(key(HZ_5994));
     memory.unanswered(key(60.0));
@@ -303,7 +311,7 @@ fn memory_is_stored_and_read_back() {
     assert!(!memory.unusable(key(HZ_5994)));
     let text = memory.encode().unwrap();
     assert!(text.starts_with(
-        "patina-rate-match 1\nSYN:0001:2024:Synthetic TV\nmodes 3840 2160 50050;3840 2160 60060\n"
+        "patina-rate-match 2\nSYN:0001:2024:Synthetic TV\nmodes 3840 2160 50050 5;3840 2160 60060 5\n"
     ));
     let back = Memory::decode(&text).unwrap();
     assert!(back.accepted(key(50.0)));
@@ -314,14 +322,28 @@ fn memory_is_stored_and_read_back() {
     // A display without an identity is never stored.
     assert_eq!(Memory::new(None).encode(), None);
     assert_eq!(Memory::decode("patina-rate-match 2\nX\n"), None);
-    assert_eq!(Memory::decode(""), None);
-    assert_eq!(back.modes, [key(50.0), key(60.0)]);
+    // A version 1 file (no HDR types) is not read: its modes are tried again.
     assert_eq!(
-        Memory::decode("patina-rate-match 1\nSYN\naccepted 3840 2160 50050 0\n"),
+        Memory::decode("patina-rate-match 1\nSYN\nmodes \naccepted 3840 2160 50050 0\n"),
+        None
+    );
+    // A mode whose HDR types the platform did not give.
+    let unknown = Memory::decode("patina-rate-match 2\nSYN\nmodes 3840 2160 50050 -\n").unwrap();
+    assert_eq!(
+        unknown.modes,
+        [SetupMode {
+            key: key(50.0),
+            hdr: None
+        }]
+    );
+    assert_eq!(Memory::decode(""), None);
+    assert_eq!(back.modes, [setup_mode(50.0), setup_mode(60.0)]);
+    assert_eq!(
+        Memory::decode("patina-rate-match 2\nSYN\naccepted 3840 2160 50050 0\n"),
         None,
         "no mode list: not this version's"
     );
-    let damaged = "patina-rate-match 1\nSYN\nmodes \naccepted 3840 2160 50050 0\naccepted x 2160 1 0\nkept 1 1 50050 0\n";
+    let damaged = "patina-rate-match 2\nSYN\nmodes \naccepted 3840 2160 50050 0\naccepted x 2160 1 0\nkept 1 1 50050 0\n";
     let damaged = Memory::decode(damaged).unwrap();
     assert!(damaged.accepted(ModeKey {
         width: 3840,
@@ -711,6 +733,29 @@ fn stored_modes_are_used_only_on_a_direct_identified_display() {
             "what is remembered from now on may be stored"
         );
     }
+}
+
+#[test]
+fn stored_modes_need_the_same_hdr_types() {
+    // Kept on a TV whose modes show HDR10 and HLG; the same TV with its
+    // HDMI mode or Dolby Vision changed is another setup: trials again.
+    let mut memory = stored_for(&uniform());
+    memory.accept(key(50.0));
+    let mut m = Matcher::new();
+    m.restore(memory.clone());
+    let mut changed = uniform();
+    for mode in &mut changed.modes {
+        mode.hdr = Some(vec![Hdr::Hdr10, Hdr::Hlg, Hdr::DolbyVision]);
+    }
+    m.set_display(Some(changed.clone()), 0);
+    assert!(!m.memory().accepted(key(50.0)), "another setup");
+    // And on a running matcher: the remembered modes are dropped.
+    let mut m = Matcher::new();
+    m.restore(memory);
+    m.set_display(Some(uniform()), 0);
+    assert!(m.memory().accepted(key(50.0)));
+    m.set_display(Some(changed), matcher::HOTPLUG_MS + 1);
+    assert!(!m.memory().accepted(key(50.0)), "forgotten");
 }
 
 #[test]

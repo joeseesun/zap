@@ -7,7 +7,7 @@
 use std::collections::BTreeSet;
 
 use super::memory::Memory;
-use super::rate::{Choice, Display, Hdr, Mode, ModeKey, Rate, choose};
+use super::rate::{Choice, Display, Hdr, Mode, Rate, SetupMode, choose};
 
 /// Full-screen time on a channel before its mode is requested (ms).
 pub const DWELL_MS: u64 = 7_000;
@@ -329,7 +329,7 @@ pub struct Matcher {
     display: Option<Display>,
     /// The display's setup remembered modes belong to, and until when
     /// display events are taken for a switch's own.
-    setup: Option<(Option<String>, Vec<ModeKey>)>,
+    setup: Option<(Option<String>, Vec<SetupMode>)>,
     quiet_until: u64,
     memory: Memory,
     /// What the app's file held, until the display it was for is seen.

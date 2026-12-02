@@ -181,6 +181,31 @@ pub struct ModeKey {
     pub rate: Rate,
 }
 
+/// One mode of a display's setup, as remembered modes are tied to it: its
+/// size and rate, and the HDR types it supports (`None` where the platform
+/// does not say). A mode that gains or loses an HDR type (the TV's HDMI
+/// mode changed, Dolby Vision switched on or off) is another setup.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub struct SetupMode {
+    pub key: ModeKey,
+    pub hdr: Option<u8>,
+}
+
+impl SetupMode {
+    /// `types` as a set of bits, one per HDR type a mode can show.
+    pub fn hdr_bits(types: &[Hdr]) -> u8 {
+        types.iter().fold(0, |bits, t| {
+            bits | match t {
+                Hdr::Hdr10 => 1,
+                Hdr::Hdr10Plus => 2,
+                Hdr::Hlg => 4,
+                Hdr::DolbyVision => 8,
+                Hdr::Sdr | Hdr::Unknown => 0,
+            }
+        })
+    }
+}
+
 /// The display the window is on, as the host reports it.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Display {
@@ -199,10 +224,20 @@ impl Display {
     }
 
     /// What identifies the display's setup for remembered modes: its
-    /// identity and the modes it supports. A change of either is a new
-    /// setup (another TV, a receiver in between, new HDMI settings).
-    pub(super) fn setup(&self) -> (Option<String>, Vec<ModeKey>) {
-        let mut modes: Vec<_> = self.modes.iter().filter_map(Mode::key).collect();
+    /// identity and the modes it supports, with their HDR types. A change
+    /// of either is a new setup (another TV, a receiver in between, new
+    /// HDMI settings).
+    pub(super) fn setup(&self) -> (Option<String>, Vec<SetupMode>) {
+        let mut modes: Vec<_> = self
+            .modes
+            .iter()
+            .filter_map(|m| {
+                Some(SetupMode {
+                    key: m.key()?,
+                    hdr: m.hdr.as_deref().map(SetupMode::hdr_bits),
+                })
+            })
+            .collect();
         modes.sort_unstable();
         modes.dedup();
         (self.identity.clone(), modes)
