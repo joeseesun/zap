@@ -189,6 +189,8 @@ def classify_from_summary(summary):
             return "source_lint_test", test_name, detail
         return "test_failure", test_name, detail
     step_lower = step.lower()
+    if step_lower in ("app-wasm", "runtime-wasm", "web-adapters-wasm", "tizen-nsh-wasm"):
+        return "lint_or_compile", step, step
     if any(token in step_lower for token in ("clippy", "format", "fmt", "rustdoc")):
         return "lint_or_compile", step or "lint", step or "lint"
     if any(token in step_lower for token in ("test", "scenario", "doctest", "wasm", "repair", "inspection", "busy-")):
@@ -319,7 +321,10 @@ def collect_report(
         runs.append(run)
 
     runs.sort(key=lambda item: (item["created_at"], int(item["id"])))
+    matching_completed_runs = len(runs)
+    truncated_runs = 0
     if max_runs is not None and len(runs) > max_runs:
+        truncated_runs = len(runs) - max_runs
         runs = runs[-max_runs:]
 
     artifact_cache = {}
@@ -327,10 +332,11 @@ def collect_report(
 
     excluded_draft_gates = 0
     excluded_superseded_cancellations = 0
+    incomplete_runs = 0
     eligible_runs = []
     failed_lanes = []
     # Track passing points to classify confirmed flakes vs unrecovered failures:
-    # - commit_passes[sha] = list of (created_at, run_id, attempt)
+    # - commit_passes[sha] = list of (completed_at, run_id, attempt)
     # - job_passes[(run_id, job_name)] = max attempt where job succeeded
     commit_passes = {}
     job_passes = {}
@@ -341,13 +347,14 @@ def collect_report(
         event = run.get("event") or "unknown"
         head_sha = run.get("head_sha") or ""
         created_at = run["created_at"]
+        run_completed_at = run.get("updated_at") or created_at
         run_url = run.get("html_url") or f"https://github.com/{repository}/actions/runs/{run_id}"
 
         # Fast path: single-attempt runs that succeeded, were cancelled, or were skipped.
         if latest_attempt == 1:
             conclusion = run.get("conclusion")
             if conclusion == "success":
-                commit_passes.setdefault(head_sha, []).append((created_at, run_id, 1))
+                commit_passes.setdefault(head_sha, []).append((run_completed_at, run_id, 1))
                 if event in HEADLINE_EVENTS:
                     eligible_runs.append({
                         "run_id": run_id,
@@ -375,8 +382,9 @@ def collect_report(
             if attempt_meta.get("status", "completed") != "completed":
                 continue
             attempt_conclusion = attempt_meta.get("conclusion")
+            attempt_completed_at = attempt_meta.get("updated_at") or attempt_meta.get("created_at") or created_at
             if attempt_conclusion == "success":
-                commit_passes.setdefault(head_sha, []).append((created_at, run_id, attempt))
+                commit_passes.setdefault(head_sha, []).append((attempt_completed_at, run_id, attempt))
                 attempt_records.append({
                     "attempt": attempt,
                     "conclusion": "success",
@@ -437,6 +445,7 @@ def collect_report(
                                 "event": event,
                                 "head_sha": head_sha,
                                 "created_at": created_at,
+                                "completed_at": job.get("completed_at") or attempt_completed_at,
                                 "run_url": run_url,
                                 "job_id": job_id,
                                 "job_name": job_name,
@@ -474,6 +483,7 @@ def collect_report(
                     "event": event,
                     "head_sha": head_sha,
                     "created_at": created_at,
+                    "completed_at": job.get("completed_at") or attempt_completed_at,
                     "run_url": run_url,
                     "job_id": job_id,
                     "job_name": job_name,
@@ -505,6 +515,7 @@ def collect_report(
                 failed_lanes.extend(attempt_lanes)
 
         if not attempt_records:
+            incomplete_runs += 1
             continue
         if all(record["superseded_cancelled"] for record in attempt_records):
             excluded_superseded_cancellations += 1
@@ -513,8 +524,10 @@ def collect_report(
             excluded_draft_gates += 1
             continue
         if event in HEADLINE_EVENTS:
-            first_attempt = attempt_records[0]
-            if not first_attempt["draft_gate_only"] and not first_attempt["superseded_cancelled"]:
+            first_attempt = next((record for record in attempt_records if record["attempt"] == 1), None)
+            if first_attempt is None:
+                incomplete_runs += 1
+            elif not first_attempt["draft_gate_only"] and not first_attempt["superseded_cancelled"]:
                 eligible_runs.append({
                     "run_id": run_id,
                     "event": event,
@@ -528,11 +541,11 @@ def collect_report(
         sha = lane["head_sha"]
         run_id = lane["run_id"]
         attempt = lane["attempt"]
-        created_at = lane["created_at"]
+        completed_at = lane["completed_at"]
         later_commit_pass = any(
             (pass_run_id == run_id and pass_attempt > attempt)
-            or (pass_created_at, pass_run_id) > (created_at, run_id)
-            for pass_created_at, pass_run_id, pass_attempt in commit_passes.get(sha, ())
+            or (pass_run_id != run_id and parse_timestamp(pass_completed_at) > parse_timestamp(completed_at))
+            for pass_completed_at, pass_run_id, pass_attempt in commit_passes.get(sha, ())
         )
         later_job_pass = job_passes.get((run_id, lane["job_name"]), 0) > attempt
         recovered = later_commit_pass or later_job_pass
@@ -610,7 +623,10 @@ def collect_report(
             "until": format_timestamp(until_utc),
         },
         "counts": {
+            "matching_completed_runs": matching_completed_runs,
             "total_completed_runs": len(runs),
+            "truncated_runs": truncated_runs,
+            "incomplete_runs": incomplete_runs,
             "excluded_draft_gates": excluded_draft_gates,
             "excluded_superseded_cancellations": excluded_superseded_cancellations,
             "eligible_ready_pr_or_master_runs": eligible_count,
@@ -637,6 +653,17 @@ def render_markdown(report, max_details=50):
     window = report["window"]
     baseline = report["baseline"]
 
+    coverage_notes = []
+    if counts.get("truncated_runs"):
+        coverage_notes.append(
+            f"truncated to newest **{counts['total_completed_runs']}** of "
+            f"**{counts['matching_completed_runs']}** matching runs"
+        )
+    if counts.get("incomplete_runs"):
+        coverage_notes.append(
+            f"**{counts['incomplete_runs']}** run(s) omitted from first-attempt metrics because attempt 1 metadata was unavailable"
+        )
+
     lines = [
         MARKER,
         f"## Weekly CI stability report ({window['since']} to {window['until']})",
@@ -645,6 +672,7 @@ def render_markdown(report, max_details=50):
             f"Scanned **{counts['total_completed_runs']}** completed Validation runs "
             f"(excluded **{counts['excluded_draft_gates']}** draft-only gates and "
             f"**{counts['excluded_superseded_cancellations']}** superseded cancellations)."
+            + (f" Note: {'; '.join(coverage_notes)}." if coverage_notes else "")
         ),
         "",
         "### Headline metrics",

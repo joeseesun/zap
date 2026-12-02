@@ -35,6 +35,7 @@ def make_run(
     conclusion="success",
     status="completed",
     created_at="2026-12-01T12:00:00Z",
+    updated_at=None,
     path=reporter.WORKFLOW,
 ):
     return {
@@ -46,6 +47,7 @@ def make_run(
         "conclusion": conclusion,
         "status": status,
         "created_at": created_at,
+        "updated_at": updated_at or created_at,
         "path": path,
         "html_url": f"https://github.com/example/synthetic/actions/runs/{run_id}",
     }
@@ -59,6 +61,7 @@ def make_job(
     steps=None,
     labels=None,
     check_run_id=None,
+    completed_at=None,
 ):
     job = {
         "id": job_id,
@@ -68,6 +71,8 @@ def make_job(
         "labels": [] if labels is None else labels,
         "html_url": f"https://github.com/example/synthetic/actions/runs/1/job/{job_id}",
     }
+    if completed_at is not None:
+        job["completed_at"] = completed_at
     if check_run_id is not None:
         job["check_run_url"] = f"https://api.github.com/repos/example/synthetic/check-runs/{check_run_id}"
     return job
@@ -95,6 +100,8 @@ class MockGitHubAPI:
         if "/attempts/" in path and method == "GET":
             parts = path.split("/")
             run_id, attempt = int(parts[2]), int(parts[4])
+            if (run_id, attempt) not in self.attempts:
+                raise subprocess.CalledProcessError(1, "synthetic attempt 404")
             return copy.deepcopy(self.attempts[(run_id, attempt)])
         if path.startswith("check-runs/") and "/annotations" in path:
             check_id = int(path.split("/")[1])
@@ -387,6 +394,52 @@ class UnitTests(unittest.TestCase):
         }
         md = reporter.render_markdown(report)
         self.assertIn("`mod::a\\|b'c`", md)
+
+    def test_wasm_lint_steps_classify_as_lint_and_wasm_tests_as_test(self):
+        for step in ("app-wasm", "runtime-wasm", "web-adapters-wasm", "tizen-nsh-wasm"):
+            cause, target, _ = reporter.classify_from_summary({"schema_version": 1, "step": step, "failures": []})
+            self.assertEqual((cause, target), ("lint_or_compile", step))
+        cause, target, _ = reporter.classify_from_summary({"schema_version": 1, "step": "wasm-tests", "failures": []})
+        self.assertEqual((cause, target), ("test_failure", "wasm-tests"))
+
+    def test_truncation_missing_attempt1_and_overlapping_completion_times(self):
+        client = MockGitHubAPI()
+        since = datetime(2026, 11, 25, 0, 0, tzinfo=timezone.utc)
+        until = datetime(2026, 12, 2, 0, 0, tzinfo=timezone.utc)
+        sha_overlap = "8888888888888888888888888888888888888888"
+
+        # Oldest run dropped by max_runs=3
+        client.runs.append(make_run(500, created_at="2026-11-26T00:00:00Z"))
+        # Run 501 created at 10:00, fails at 12:00.
+        client.runs.append(make_run(501, event="pull_request", head_sha=sha_overlap, conclusion="failure",
+                                    created_at="2026-12-01T10:00:00Z", updated_at="2026-12-01T12:00:00Z"))
+        client.jobs[(501, 1)] = [
+            make_job(5011, "windows / windows", "failure", labels=["windows-2025"],
+                     steps=[{"name": "Run checks", "conclusion": "failure"}],
+                     completed_at="2026-12-01T12:00:00Z"),
+        ]
+        # Run 502 created at 11:00, passes at 11:30 (BEFORE 501 failed -> must NOT count as recovery).
+        client.runs.append(make_run(502, event="push", head_sha=sha_overlap, conclusion="success",
+                                    created_at="2026-12-01T11:00:00Z", updated_at="2026-12-01T11:30:00Z"))
+        # Run 503 has attempt 2 passing, but attempt 1 metadata is unavailable -> incomplete run, not eligible.
+        client.runs.append(make_run(503, attempt=2, event="pull_request", conclusion="success",
+                                    created_at="2026-12-01T13:00:00Z", updated_at="2026-12-01T13:10:00Z"))
+
+        report = reporter.collect_report(since, until, client=client, repository="example/synthetic", max_runs=3)
+        counts = report["counts"]
+        self.assertEqual(counts["matching_completed_runs"], 4)
+        self.assertEqual(counts["total_completed_runs"], 3)
+        self.assertEqual(counts["truncated_runs"], 1)
+        self.assertEqual(counts["incomplete_runs"], 1)
+        # Only runs 501 and 502 are eligible (500 truncated, 503 missing attempt 1).
+        self.assertEqual(counts["eligible_ready_pr_or_master_runs"], 2)
+        self.assertEqual(len(report["failed_lanes"]), 1)
+        self.assertFalse(report["failed_lanes"][0]["commit_later_passed"])
+        self.assertEqual(report["failed_lanes"][0]["outcome"], "unrecovered")
+
+        md = reporter.render_markdown(report)
+        self.assertIn("truncated to newest **3** of **4** matching runs", md)
+        self.assertIn("**1** run(s) omitted from first-attempt metrics", md)
 
     def test_workflow_permissions_schedule_and_safety_contract(self):
         workflow = (ROOT / ".github/workflows/stability-report.yml").read_text(encoding="utf-8")
