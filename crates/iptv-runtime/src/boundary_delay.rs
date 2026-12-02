@@ -30,7 +30,7 @@ use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Mutex, OnceLock, PoisonError};
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use std::time::Duration;
 
 /// Scenario name environment variable set by `isolated!` (for both `cargo test`
 /// and `cargo-nextest`).
@@ -214,6 +214,7 @@ pub struct Controller {
     matched_count: AtomicUsize,
     per_key_counts: Mutex<HashMap<OccurrenceKey, usize>>,
     log_lock: Mutex<()>,
+    source_prep_phases: Mutex<SourcePrepPhases>,
 }
 
 impl Controller {
@@ -224,6 +225,7 @@ impl Controller {
             matched_count: AtomicUsize::new(0),
             per_key_counts: Mutex::new(HashMap::new()),
             log_lock: Mutex::new(()),
+            source_prep_phases: Mutex::new(SourcePrepPhases::default()),
         }
     }
 
@@ -280,9 +282,7 @@ impl Controller {
             *entry
         };
 
-        let armed_at_ms = SystemTime::now()
-            .duration_since(UNIX_EPOCH)
-            .map_or(0, |d| d.as_millis() as u64);
+        let armed_at_ms = crate::time::since_epoch().as_millis() as u64;
 
         Some(Armed {
             controller: self,
@@ -390,7 +390,7 @@ impl Controller {
 
 #[cfg(feature = "native")]
 async fn sleep_real_time(duration: Duration) {
-    tokio::time::sleep(duration).await;
+    crate::native::execution::sleep_real_time(duration).await;
 }
 
 #[cfg(not(feature = "native"))]
@@ -477,10 +477,8 @@ struct SourcePrepPhases {
     staged: HashMap<usize, &'static str>,
 }
 
-static SOURCE_PREP_PHASES: OnceLock<Mutex<SourcePrepPhases>> = OnceLock::new();
-
 fn source_prep_phases() -> &'static Mutex<SourcePrepPhases> {
-    SOURCE_PREP_PHASES.get_or_init(|| Mutex::new(SourcePrepPhases::default()))
+    &global().source_prep_phases
 }
 
 /// RAII guard that tags the next `open(surface, session)` call on `surface`

@@ -814,6 +814,31 @@ mod threading;
 pub use threading::{MaybeSend, MaybeSync};
 pub mod time;
 
+#[cfg(feature = "test-support")]
+impl Runtime {
+    /// Tag the next playback open on `surface` with a specific source-preparation phase.
+    pub fn source_preparation_hint(
+        surface: usize,
+        phase: &'static str,
+    ) -> boundary_delay::SourcePrepHint {
+        boundary_delay::source_preparation_hint(surface, phase)
+    }
+
+    /// Bind any pending source-preparation phase hint for `surface` to `(surface, session)`.
+    pub fn bind_source_preparation_session(surface: usize, session: u64) {
+        boundary_delay::bind_source_preparation_session(surface, session);
+    }
+
+    /// Stage the resolved source-preparation phase for the imminent preparation call.
+    pub fn stage_source_preparation_phase(
+        surface: usize,
+        session: u64,
+        default_phase: &'static str,
+    ) {
+        boundary_delay::stage_source_preparation_phase(surface, session, default_phase);
+    }
+}
+
 #[cfg(all(test, feature = "native"))]
 impl Default for Runtime {
     fn default() -> Self {

@@ -779,8 +779,7 @@ pub(crate) fn reauthorize(ui: Ui, surface: usize, allowed: bool) {
             recover::resume_position(ui.playback);
         }
         #[cfg(feature = "test-support")]
-        let _prep_hint =
-            iptv_runtime::boundary_delay::source_preparation_hint(surface, "reauthorize");
+        let _prep_hint = iptv_runtime::Runtime::source_preparation_hint(surface, "reauthorize");
         open(ui, surface, session);
     }
 }
@@ -792,7 +791,7 @@ fn open(ui: Ui, surface: usize, session: u64) {
         return;
     }
     #[cfg(feature = "test-support")]
-    iptv_runtime::boundary_delay::bind_source_preparation_session(surface, session);
+    iptv_runtime::Runtime::bind_source_preparation_session(surface, session);
     stream.publication.update(|publication| publication.clear());
     if surface == 0
         && let Some((playing, _)) = ui.playback.player.vod.get_untracked()
@@ -1267,7 +1266,7 @@ fn load_authorized(
             return;
         };
         #[cfg(feature = "test-support")]
-        iptv_runtime::boundary_delay::stage_source_preparation_phase(
+        iptv_runtime::Runtime::stage_source_preparation_phase(
             surface,
             session,
             if surface > 0 {
@@ -1326,7 +1325,7 @@ fn load_authorized(
             }
         });
         #[cfg(feature = "test-support")]
-        iptv_runtime::boundary_delay::stage_source_preparation_phase(
+        iptv_runtime::Runtime::stage_source_preparation_phase(
             surface,
             session,
             if surface > 0 {

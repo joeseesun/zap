@@ -118,6 +118,8 @@ const STATICS: &[(&str, &str)] = &[
     ("store_service/mod.rs", "BY_ROOT"),
     // Serialize native service startup/restore and retain its independent owner.
     ("recordings/host.rs", "ACTIVATION"),
+    // Process-wide test-support boundary delay switch, parsed from inherited env vars.
+    ("boundary_delay.rs", "GLOBAL"),
     ("recordings/host.rs", "HOSTS"),
     // Synthetic callback handoff barrier used only by recording unit tests.
     ("recordings/tests.rs", "PUBLICATION_GATE"),

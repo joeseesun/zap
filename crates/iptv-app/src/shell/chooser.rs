@@ -453,8 +453,7 @@ pub fn pick(ui: Ui, index: usize) {
                 && let Some(channel) = crate::wiring::runtime_owner::schedule().find_channel(&value)
             {
                 #[cfg(feature = "test-support")]
-                let _prep_hint =
-                    iptv_runtime::boundary_delay::source_preparation_hint(0, "cast_return");
+                let _prep_hint = iptv_runtime::Runtime::source_preparation_hint(0, "cast_return");
                 ui.play(channel, Playback::Live);
             }
         }
