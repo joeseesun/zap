@@ -6,6 +6,7 @@ import hashlib
 import importlib.util
 import io
 from pathlib import Path
+import re
 import shutil
 import subprocess
 import plistlib
@@ -294,6 +295,70 @@ class SparkleConfiguration(unittest.TestCase):
             marker = Path(directory) / "normal-quit.txt"
             subprocess.run([str(executable), "--quit-child", str(marker)], check=True, timeout=15)
             self.assertIn("Cocoa cancelled", marker.read_text())
+
+    def test_multi_stage_macos_packaging_uses_distinct_dmg_paths(self):
+        import posixpath
+
+        workflow = (Path(__file__).resolve().parents[2] / ".github/workflows/package-check.yml").read_text(
+            encoding="utf-8"
+        )
+        steps = re.split(r"(?m)^      - ", workflow)[1:]
+        invocations = []
+        for step in steps:
+            step_env = None
+            env_match = re.search(r"(?m)^        env:\n((?:          .+\n)+)", step)
+            if env_match:
+                m = re.search(r"(?m)^          IPTV_DMG_PATH:\s*(.+)$", env_match.group(1))
+                if m:
+                    step_env = m.group(1).strip().strip("'\"")
+            run_match = re.search(r"(?m)^        run:\s*(?:\|\n((?:          .*\n)+)|(.+))$", step)
+            if not run_match:
+                continue
+            script = run_match.group(1) or run_match.group(2)
+            logical_lines = re.sub(r"\\\n\s*", " ", script).splitlines()
+            for line in logical_lines:
+                stripped = line.split("#", 1)[0].strip()
+                if "bash tools/ci/package-macos.sh" not in stripped:
+                    continue
+                inline = re.search(r'IPTV_DMG_PATH=(?:"([^"]+)"|\'([^\']+)\'|(\S+)).*bash tools/ci/package-macos\.sh', stripped)
+                dmg_path = next((g for g in inline.groups() if g is not None), None) if inline else step_env
+                invocations.append((stripped, dmg_path))
+        self.assertGreaterEqual(len(invocations), 2)
+        seen_paths = set()
+        for index, (cmd, dmg_path) in enumerate(invocations[:-1]):
+            self.assertIsNotNone(
+                dmg_path,
+                f"package-macos.sh invocation #{index + 1} ({cmd}) must set IPTV_DMG_PATH outside dist/",
+            )
+            normalized = posixpath.normpath(dmg_path.replace("$PWD/", "").replace("${PWD}/", ""))
+            self.assertNotIn(
+                normalized,
+                seen_paths,
+                f"package-macos.sh invocation #{index + 1} reuses DMG path {dmg_path!r}",
+            )
+            seen_paths.add(normalized)
+            self.assertFalse(
+                normalized == "dist"
+                or normalized.startswith("dist/")
+                or "/dist/" in normalized
+                or normalized.endswith("/dist"),
+                f"package-macos.sh invocation #{index + 1} resolves inside dist/: {dmg_path!r}",
+            )
+        final_cmd, final_dmg_path = invocations[-1]
+        final_effective = (
+            posixpath.normpath(final_dmg_path.replace("$PWD/", "").replace("${PWD}/", ""))
+            if final_dmg_path is not None
+            else "dist/Patina-$VERSION-macos-arm64.dmg"
+        )
+        self.assertNotIn(
+            final_effective,
+            seen_paths,
+            f"final package-macos.sh invocation ({final_cmd}) collides with an earlier DMG path: {final_effective!r}",
+        )
+        self.assertTrue(
+            final_effective.startswith("dist/") or "/dist/" in final_effective,
+            f"final package-macos.sh invocation ({final_cmd}) must write to dist/ for smoke testing, got {final_effective!r}",
+        )
 
 
 if __name__ == "__main__":

@@ -1234,3 +1234,254 @@ fn unused_screen_wait_until_detector_handles_comments_and_url_strings() {
     "#;
     assert_eq!(unused_screen_wait_until_calls(source).len(), 1);
 }
+
+/// Shrink-only cap on `wait_outside_advancing` call sites across `tests/app/`.
+/// Prefer advancing a known timer explicitly and waiting with `wait_outside`
+/// (which holds manual app clocks fixed).
+const WAIT_OUTSIDE_ADVANCING_LIMIT: usize = 13;
+
+fn count_method_calls(source: &str, method: &str) -> usize {
+    let tokens = rust_tokens(source);
+    let mut count = 0usize;
+    let mut i = 0usize;
+    while i + 2 < tokens.len() {
+        if tokens[i] == "." && tokens[i + 1] == method && tokens[i + 2] == "(" {
+            count += 1;
+        }
+        i += 1;
+    }
+    count
+}
+
+#[test]
+fn wait_outside_advancing_count_only_shrinks() {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/app");
+    let mut files = Vec::new();
+    sources(&root, &mut files);
+    files.sort();
+    let mut total = 0usize;
+    for file in files {
+        let name = file_name(&root, &file);
+        if matches!(
+            name.as_str(),
+            "headless.rs" | "isolated.rs" | "architecture.rs"
+        ) {
+            continue;
+        }
+        let source = std::fs::read_to_string(&file).unwrap();
+        total += count_method_calls(&source, "wait_outside_advancing");
+    }
+    assert_eq!(
+        total, WAIT_OUTSIDE_ADVANCING_LIMIT,
+        "tests/app has {total} `wait_outside_advancing` call(s); expected \
+         {WAIT_OUTSIDE_ADVANCING_LIMIT} (use `wait_outside` or lower the limit)"
+    );
+}
+
+/// Shrink-only cap on `thread::sleep` calls across `tests/app/` (excluding
+/// harness internals `isolated.rs` and `support.rs`). Prefer deterministic
+/// waits (`wait_outside`, `wait_for*`, manual-clock `run_for`) or latches.
+const TEST_THREAD_SLEEP_LIMIT: usize = 27;
+
+fn count_thread_sleeps(source: &str) -> usize {
+    let tokens = rust_tokens(source);
+    let mut count = 0usize;
+    let mut i = 0usize;
+    while i + 1 < tokens.len() {
+        if tokens[i] == "sleep" && tokens[i + 1] == "(" && (i == 0 || tokens[i - 1] != ".") {
+            count += 1;
+        }
+        i += 1;
+    }
+    count
+}
+
+#[test]
+fn test_thread_sleep_count_only_shrinks() {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/app");
+    let mut files = Vec::new();
+    sources(&root, &mut files);
+    files.sort();
+    let mut total = 0usize;
+    for file in files {
+        let name = file_name(&root, &file);
+        if matches!(
+            name.as_str(),
+            "isolated.rs" | "support.rs" | "architecture.rs"
+        ) {
+            continue;
+        }
+        let source = std::fs::read_to_string(&file).unwrap();
+        total += count_thread_sleeps(&source);
+    }
+    assert_eq!(
+        total, TEST_THREAD_SLEEP_LIMIT,
+        "tests/app has {total} `thread::sleep` call(s); expected \
+         {TEST_THREAD_SLEEP_LIMIT} (use `wait_outside`/`run_for` or lower the limit)"
+    );
+}
+
+fn imported_nsh_headless_names(tokens: &[&str]) -> (BTreeSet<String>, BTreeSet<String>) {
+    let mut type_names = BTreeSet::new();
+    let mut crate_aliases = BTreeSet::from(["nsh_testing".to_owned()]);
+    let mut i = 0usize;
+    while i < tokens.len() {
+        if tokens[i] != "use" {
+            i += 1;
+            continue;
+        }
+        let start = i + 1;
+        let mut end = start;
+        while end < tokens.len() && tokens[end] != ";" {
+            end += 1;
+        }
+        let mut stmt = &tokens[start..end];
+        if stmt.first() == Some(&"::") {
+            stmt = &stmt[1..];
+        }
+        if stmt.first() == Some(&"nsh_testing") {
+            if stmt.get(1) == Some(&"as")
+                && let Some(&alias) = stmt.get(2)
+            {
+                crate_aliases.insert(alias.to_owned());
+            } else if stmt.get(1) == Some(&"::") {
+                let mut j = 2usize;
+                while j < stmt.len() {
+                    if stmt[j] == "*" {
+                        type_names.insert("Headless".to_owned());
+                    } else if stmt[j] == "Headless" {
+                        if stmt.get(j + 1) == Some(&"as")
+                            && let Some(&alias) = stmt.get(j + 2)
+                        {
+                            type_names.insert(alias.to_owned());
+                            j += 3;
+                            continue;
+                        }
+                        type_names.insert("Headless".to_owned());
+                    }
+                    j += 1;
+                }
+            }
+        }
+        i = end + 1;
+    }
+    (type_names, crate_aliases)
+}
+
+fn direct_nsh_headless_starts(source: &str) -> usize {
+    let tokens = rust_tokens(source);
+    let (imported, crate_aliases) = imported_nsh_headless_names(&tokens);
+    let mut count = 0usize;
+    let mut i = 0usize;
+    while i < tokens.len() {
+        if i + 5 < tokens.len()
+            && crate_aliases.contains(tokens[i])
+            && tokens[i + 1] == "::"
+            && tokens[i + 2] == "Headless"
+            && tokens[i + 3] == "::"
+            && tokens[i + 4].starts_with("start")
+            && tokens[i + 5] == "("
+        {
+            count += 1;
+            i += 6;
+            continue;
+        }
+        if i + 3 < tokens.len()
+            && (i == 0 || tokens[i - 1] != "::")
+            && imported.contains(tokens[i])
+            && tokens[i + 1] == "::"
+            && tokens[i + 2].starts_with("start")
+            && tokens[i + 3] == "("
+        {
+            count += 1;
+            i += 4;
+            continue;
+        }
+        i += 1;
+    }
+    count
+}
+
+/// Every app scenario must start `Headless` through `crate::headless::Headless`
+/// so `IPTV_TEST_WAIT_SCALE`, late-pick handling, and wait failure diagnostics
+/// are never bypassed.
+#[test]
+fn app_tests_start_headless_through_wrapper() {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/app");
+    let mut files = Vec::new();
+    sources(&root, &mut files);
+    files.sort();
+    for file in files {
+        let name = file_name(&root, &file);
+        if name == "headless.rs" || name == "architecture.rs" {
+            continue;
+        }
+        let source = std::fs::read_to_string(&file).unwrap();
+        let hits = direct_nsh_headless_starts(&source);
+        assert_eq!(
+            hits, 0,
+            "tests/app/{name} starts `nsh_testing::Headless` directly ({hits} call(s)); use `crate::headless::Headless`"
+        );
+    }
+}
+
+fn standard_clock_reads(source: &str) -> Vec<String> {
+    let stripped = shipped(source);
+    let tokens = rust_tokens(&stripped);
+    tokens
+        .into_iter()
+        .filter(|tok| matches!(*tok, "Instant" | "SystemTime"))
+        .map(str::to_owned)
+        .collect()
+}
+
+#[test]
+fn stability_ratchet_detectors_handle_comments_and_paths() {
+    let source = r#"
+        // std::thread::sleep(Duration::from_secs(1));
+        std::thread::sleep(Duration::from_millis(5));
+        thread::sleep(Duration::from_millis(5));
+        app.wait_outside_advancing("timer", WAIT, || true);
+        // nsh_testing::Headless::start(cfg);
+        use nsh_testing::Headless;
+        use nsh_testing::{Headless as RawHeadless};
+        nsh_testing::Headless::start(cfg);
+        nsh_testing::Headless::start_with_link(cfg, "url");
+        Headless::start(cfg);
+        RawHeadless::start_with_text_engine(cfg, f);
+        crate::headless::Headless::start(cfg);
+    "#;
+    assert_eq!(count_thread_sleeps(source), 2);
+    assert_eq!(count_method_calls(source, "wait_outside_advancing"), 1);
+    assert_eq!(direct_nsh_headless_starts(source), 4);
+
+    let nav_source = r#"
+        let url = "https://example.test/Instant::now()";
+        let _ = Instant::now();
+    "#;
+    assert_eq!(standard_clock_reads(nav_source), vec!["Instant"]);
+}
+
+/// `iptv-nav` classifies taps vs holds from explicit `SourceTime` and caller-
+/// supplied monotonic timestamps; reading OS clocks there would reintroduce
+/// handler-latency skew (#457).
+#[test]
+fn nav_crate_never_reads_standard_clocks() {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .parent()
+        .unwrap()
+        .join("iptv-nav/src");
+    let mut files = Vec::new();
+    sources(&root, &mut files);
+    files.sort();
+    for file in files {
+        let name = file_name(&root, &file);
+        let source = std::fs::read_to_string(&file).unwrap();
+        let reads = standard_clock_reads(&source);
+        assert!(
+            reads.is_empty(),
+            "iptv-nav/src/{name} references OS clock type `{}`; pass explicit SourceTime/monotonic timestamps instead (#457)",
+            reads[0]
+        );
+    }
+}
