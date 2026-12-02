@@ -24,13 +24,16 @@ import android.os.PowerManager
 import android.provider.Settings
 import android.util.DisplayMetrics
 import android.util.Log
+import android.view.Display
 import android.view.InputDevice
 import android.view.MotionEvent
 import android.view.View
 import android.view.WindowManager
 import android.view.accessibility.AccessibilityManager
+import androidx.annotation.RequiresApi
 import com.longbridge.nsh.NshComponent
 import com.longbridge.nsh.NshComponentContext
+import java.util.concurrent.Executor
 
 /**
  * Reports the device's form factor, connected input and video decoder
@@ -49,10 +52,21 @@ import com.longbridge.nsh.NshComponentContext
  *
  * It reports what can stop a capture ([CaptureLimits]) as a `limits` event
  * on attach and when the default network or Low Power Standby changes.
+ *
+ * And the display the window is on, as a `display` event (`DeviceEvent.Display`,
+ * typed in `DeviceContract.kt`): its identity, connection, active and
+ * supported modes, and the system's frame-rate matching preference. Sent on
+ * attach, when a display changes (from Android 16 the listener asks for
+ * refresh-rate changes too, which no longer arrive as plain changes) and
+ * when the window regains the focus (back from the system's settings,
+ * where the preference is set). Its `displayMode` prop ([DeviceProps]) asks
+ * the activity's window for a display mode: [DisplayModeHost] executes it
+ * and answers with `displayMode` events.
  */
 internal class DeviceComponent(
     private val context: NshComponentContext,
     private val updatePhoneOrientation: (Boolean) -> Unit,
+    private val displayModes: DisplayModeHost,
 ) : NshComponent {
     companion object {
         const val NAME = "tv.device"
@@ -62,12 +76,16 @@ internal class DeviceComponent(
     private var lastDimensions: Pair<Int, Int>? = null
     private var reportedAccessibility: Map<String, Any>? = null
     private var limits: Map<String, Any>? = null
+    private var reportedDisplay: DeviceEvent.Display? = null
     private val main = Handler(Looper.getMainLooper())
     private val inputs = context.context.getSystemService(InputManager::class.java)
     private val displays = context.context.getSystemService(DisplayManager::class.java)
     private val refreshDevice =
         Runnable {
-            if (observer.isAttachedToWindow) report(observer.resources.configuration)
+            if (observer.isAttachedToWindow) {
+                report(observer.resources.configuration)
+                reportDisplay()
+            }
         }
     private val inputChanges =
         object : InputManager.InputDeviceListener {
@@ -79,11 +97,20 @@ internal class DeviceComponent(
         }
     private val displayChanges =
         object : DisplayManager.DisplayListener {
-            override fun onDisplayAdded(id: Int) = refreshDeviceSoon()
+            override fun onDisplayAdded(id: Int) {
+                refreshDeviceSoon()
+                displayModes.displayChanged(id)
+            }
 
-            override fun onDisplayRemoved(id: Int) = refreshDeviceSoon()
+            override fun onDisplayRemoved(id: Int) {
+                refreshDeviceSoon()
+                displayModes.displayChanged(id)
+            }
 
-            override fun onDisplayChanged(id: Int) = refreshDeviceSoon()
+            override fun onDisplayChanged(id: Int) {
+                refreshDeviceSoon()
+                displayModes.displayChanged(id)
+            }
         }
     private val accessibility = context.context.getSystemService(AccessibilityManager::class.java)
     private val accessibilityChanged = AccessibilityManager.AccessibilityStateChangeListener { reportAccessibilitySoon() }
@@ -119,8 +146,10 @@ internal class DeviceComponent(
             override fun onAttachedToWindow() {
                 super.onAttachedToWindow()
                 inputs?.registerInputDeviceListener(inputChanges, main)
-                displays?.registerDisplayListener(displayChanges, main)
+                watchDisplays()
+                displayModes.attached(::emitDisplayMode)
                 report(resources.configuration)
+                reportDisplay()
                 accessibility?.addAccessibilityStateChangeListener(accessibilityChanged)
                 for (name in AccessibilitySignals.SETTINGS) {
                     context.contentResolver.registerContentObserver(
@@ -137,6 +166,7 @@ internal class DeviceComponent(
             override fun onDetachedFromWindow() {
                 inputs?.unregisterInputDeviceListener(inputChanges)
                 displays?.unregisterDisplayListener(displayChanges)
+                displayModes.listener = null
                 accessibility?.removeAccessibilityStateChangeListener(accessibilityChanged)
                 context.contentResolver.unregisterContentObserver(accessibilitySettings)
                 watchLimits(false)
@@ -150,6 +180,8 @@ internal class DeviceComponent(
                 if (hasWindowFocus) {
                     report(resources.configuration)
                     reportAccessibility()
+                    reportDisplay()
+                    displayModes.focused()
                 }
             }
 
@@ -162,6 +194,26 @@ internal class DeviceComponent(
             importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
             isFocusable = false
         }
+
+    /**
+     * Display changes, refresh-rate changes included: from Android 16 a
+     * listener registered the old way no longer hears a refresh-rate change.
+     */
+    private fun watchDisplays() {
+        val manager = displays ?: return
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.BAKLAVA) {
+            val events =
+                DisplayManager.EVENT_TYPE_DISPLAY_ADDED or DisplayManager.EVENT_TYPE_DISPLAY_CHANGED or
+                    DisplayManager.EVENT_TYPE_DISPLAY_REMOVED or DisplayManager.EVENT_TYPE_DISPLAY_REFRESH_RATE
+            manager.registerDisplayListener(Executor { main.post(it) }, events, displayChanges)
+        } else {
+            manager.registerDisplayListener(displayChanges, main)
+        }
+    }
+
+    private fun emitDisplayMode(event: DeviceEvent.DisplayMode) {
+        context.emit(event.name, event.data())
+    }
 
     private fun refreshDeviceSoon() {
         main.removeCallbacks(refreshDevice)
@@ -234,6 +286,59 @@ internal class DeviceComponent(
         }
     }
 
+    /** The display the window is on, as a `display` event, when it changed. */
+    private fun reportDisplay() {
+        if (!observer.isAttachedToWindow) return
+        val display = observer.display ?: displays?.getDisplay(Display.DEFAULT_DISPLAY) ?: return
+        val next =
+            runCatching { displayFacts(display) }
+                .onFailure { Log.w("nsh", "iptv display: not read", it) }
+                .getOrNull() ?: return
+        if (next != reportedDisplay) {
+            reportedDisplay = next
+            Log.i(
+                "nsh",
+                "iptv display: ${next.active.width}x${next.active.height}@${next.active.hz} " +
+                    "modes=${next.modes.size} connection=${next.connection.wire} " +
+                    "preference=${next.preference.wire} identified=${next.identity != null}",
+            )
+            context.emit(next.name, next.data())
+        }
+    }
+
+    private fun displayFacts(display: Display): DeviceEvent.Display {
+        val modes =
+            display.supportedModes.map { mode ->
+                val hdr = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) mode.supportedHdrTypes else null
+                DisplayFacts.mode(mode, hdr)
+            }
+        val sink = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) sink(display) else null
+        return DeviceEvent.Display(
+            identity = sink?.first,
+            connection = DisplayConnection.of(sink?.second),
+            // The mode's own rate, what the panel runs at: the display's
+            // `refreshRate` can be an app's frame-rate override instead.
+            active = DisplayFacts.mode(display.mode, null),
+            modes = modes,
+            preference = preference(),
+        )
+    }
+
+    /** The sink's identity and connection type from its product info (null fields without one). */
+    @RequiresApi(Build.VERSION_CODES.S)
+    private fun sink(display: Display): Pair<String?, Int?> {
+        val product = display.deviceProductInfo ?: return null to null
+        val identity = DisplayFacts.identity(product.manufacturerPnpId, product.productId, product.modelYear, product.name)
+        return identity to product.connectionToSinkType
+    }
+
+    /** The system's "match content frame rate" setting; `unsupported` before Android 12. */
+    private fun preference(): MatchPreference {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) return MatchPreference.UNSUPPORTED
+        val manager = displays ?: return MatchPreference.UNKNOWN
+        return MatchPreference.of(manager.matchContentFrameRateUserPreference)
+    }
+
     private fun reportLimits() {
         if (!observer.isAttachedToWindow) return
         val next = CaptureLimits.report(observer.context)
@@ -269,10 +374,20 @@ internal class DeviceComponent(
 
     override fun view(): View = observer
 
+    /** A malformed request is no request: nothing is answered. */
+    private val props =
+        object : DeviceProps {
+            override fun displayMode(request: DisplayModeRequest?) {
+                request?.let { displayModes.request(it.modeId, it.request) }
+            }
+        }
+
     override fun setProp(
         name: String,
         value: Any?,
-    ) = Unit
+    ) {
+        props.setProp(name, value)
+    }
 }
 
 /**

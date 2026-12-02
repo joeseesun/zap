@@ -225,10 +225,10 @@ fn recycled_playlist_and_guide_rows_keep_their_content_and_actions() {
     step(app.press("id:guide-data-list >> text:20.  Feed 19"));
     step(app.wait_for("id:guide-source-actions >> text:Feed 19"));
     step(app.press("id:guide-source-actions >> text:Switch off"));
-    step(app.wait_until(
+    step(app.wait_outside(
         "only the selected feed is switched off",
         Duration::from_secs(5),
-        |_| {
+        || {
             let feeds = crate::isolated::open_database(&path)
                 .unwrap()
                 .guide_sources(last)
@@ -764,7 +764,7 @@ fn combined_browsing_routes_duplicate_keys_favorites_search_and_playback() {
     });
     step(app.press("text:/^Only Beta/"));
     step(
-        app.wait_until("Beta stream opened", Duration::from_secs(5), |_| {
+        app.wait_outside("Beta stream opened", Duration::from_secs(5), || {
             opened
                 .lock()
                 .unwrap()
@@ -1041,10 +1041,10 @@ fn playlist_popup_hides_and_settings_restores_the_original_playlist() {
     playlists(&mut app);
     step(app.press(&row("Alpha")));
     step(app.wait_for("id:settings-content >> role:checkbox[/^Alpha · /]"));
-    step(app.wait_until(
+    step(app.wait_outside(
         "Alpha restored from Settings",
         Duration::from_secs(5),
-        |_| load().source_policy(alpha).unwrap().enabled,
+        || load().source_policy(alpha).unwrap().enabled,
     ));
     step(app.press("id:settings-content >> role:button[Close]"));
     step(app.wait_for("text:Only Alpha"));
@@ -1069,18 +1069,18 @@ fn playlist_popup_hides_and_settings_restores_the_original_playlist() {
     hidden(&mut app);
     step(app.back());
     step(app.press(&row("Gamma")));
-    step(app.wait_until(
+    step(app.wait_outside(
         "Gamma restored from Settings",
         Duration::from_secs(5),
-        |_| load().source_policy(gamma).unwrap().enabled,
+        || load().source_policy(gamma).unwrap().enabled,
     ));
     step(app.long_press(&row("Gamma")));
     step(app.press(hide));
     hidden(&mut app);
-    step(app.wait_until(
+    step(app.wait_outside(
         "Gamma hidden in the saved playlist policy",
         Duration::from_secs(5),
-        |_| !load().source_policy(gamma).unwrap().enabled,
+        || !load().source_policy(gamma).unwrap().enabled,
     ));
     step(app.back());
     let settings_delete = "id:settings-content >> role:button[Delete “Gamma”]";
@@ -1377,6 +1377,8 @@ fn playlist_reorder_from_settings_and_guide_restores_expansion_and_visibility() 
             "Rename",
             "Delete",
             "Refresh now",
+            // Beta is a saved copy of a file (#561).
+            "Locate file…",
             "Hide",
             "Automatic refresh: Off",
             "Refresh on startup: No",
@@ -1543,10 +1545,10 @@ fn persisted_combined_mode_recovers_disabled_and_failed_sources_and_deletion() {
     step(app.back());
     step(app.back());
     step(app.wait_for_within("text:Only Alpha", Duration::from_secs(15)));
-    step(app.wait_until(
+    step(app.wait_outside(
         "failed refresh recorded with cache retained",
         Duration::from_secs(15),
-        |_| {
+        || {
             crate::isolated::open_database(&path)
                 .unwrap()
                 .import_status(source)
@@ -2186,10 +2188,10 @@ fn automatic_join_keeps_account_format_limit_and_the_original_guide_job_and_time
     step(app.wait_for_within("text:Delayed Beta guide 2", Duration::from_secs(20)));
     assert_eq!(accounts.load(Ordering::SeqCst), 1);
     step(app.press("text:Imported Beta One"));
-    step(app.wait_until(
+    step(app.wait_outside(
         "TS-only account stream opened",
         Duration::from_secs(5),
-        |_| {
+        || {
             opened
                 .lock()
                 .unwrap()
@@ -2873,10 +2875,10 @@ fn the_all_playlists_menu_checks_an_unchecked_playlist_again() {
                 })
             },
         ));
-        step(app.wait_until(
+        step(app.wait_outside(
             &format!("{layout}: Alpha stored as enabled={on}"),
             Duration::from_secs(5),
-            |_| enabled() == on,
+            || enabled() == on,
         ));
     };
     step(app.wait_for("text:Only Beta"));

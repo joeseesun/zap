@@ -277,7 +277,7 @@ fn retrying_an_auxiliary_player_keeps_the_main_stalker_request_alive() {
         state.0.lock().unwrap().quick_calls == 1
     })
     .unwrap();
-    app.wait_until("auxiliary source resolved", WAIT, |_| {
+    app.wait_outside("auxiliary source resolved", WAIT, || {
         iptv_app::player_has_source(1)
     })
     .unwrap();
@@ -389,10 +389,10 @@ fn cached_static_stalker_playback_keeps_its_origin_without_a_portal_session() {
     let before = iptv_app::player_opens(0);
     app.press_key("home").unwrap();
     app.press_key("enter").unwrap();
-    app.wait_until(
+    app.wait_outside(
         "the cached static source reaches the native player",
         WAIT,
-        |_| !opened.lock().unwrap().is_empty(),
+        || !opened.lock().unwrap().is_empty(),
     )
     .unwrap();
     let opened = opened.lock().unwrap();

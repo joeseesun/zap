@@ -2,6 +2,7 @@ package com.longbridge.nsh
 
 import androidx.media3.common.Player
 import com.hantekllc.iptvrs.host.AudioChange
+import com.hantekllc.iptvrs.host.HdrType
 import com.hantekllc.iptvrs.host.PipButton
 import com.hantekllc.iptvrs.host.PlayerEvent
 import com.hantekllc.iptvrs.host.PlayerPip
@@ -281,6 +282,7 @@ class PlayerContractTest {
                 PlayerEvent.Error("ERROR_CODE_IO_NETWORK_CONNECTION_FAILED"),
                 PlayerEvent.Position(4000L),
                 PlayerEvent.Timeline(37L, 9L, 12345L, 120000L, true),
+                PlayerEvent.FirstRender(37L),
                 tracks,
                 PlayerEvent.Tracks(emptyList(), emptyList(), emptyList(), "auto", null, "off"),
                 PlayerEvent.Format(25f, 2),
@@ -295,6 +297,11 @@ class PlayerContractTest {
                 PlayerEvent.Audio(AudioChange.FOCUS_LOSS_TRANSIENT),
                 PlayerEvent.Audio(AudioChange.FOCUS_GAIN),
                 PlayerEvent.Audio(AudioChange.NOISY),
+                PlayerEvent.Pacing(37L, 59.94, 59.94, HdrType.SDR, 1.0, true, 59.94, 29.97, 29.95, 150L, 1L),
+                PlayerEvent.Pacing(37L, 50.0, null, HdrType.HDR10, 1.05, false, 50.0, 29.8, null, 101L, 0L),
+                PlayerEvent.Pacing(38L, null, null, HdrType.HLG, 1.0, false, 0.0, 0.0, null, 0L, 0L),
+                PlayerEvent.Pacing(38L, 25.0, null, HdrType.DOLBY_VISION, 1.0, true, 25.0, 25.0, 25.0, 0L, 0L),
+                PlayerEvent.Pacing(39L, 29.97, 29.97, HdrType.UNKNOWN, 0.0, false, 0.0, 0.0, null, 0L, 2L),
             )
         val fixture = fixture("player-events.json") as List<*>
         assertEquals(fixture.size, events.size)
@@ -318,10 +325,26 @@ class PlayerContractTest {
             AudioChange.entries.toSet(),
             events.filterIsInstance<PlayerEvent.Audio>().map { it.change }.toSet(),
         )
+        assertEquals(
+            HdrType.entries.toSet(),
+            events.filterIsInstance<PlayerEvent.Pacing>().map { it.hdr }.toSet(),
+        )
         for (button in PipButton.entries) assertEquals(button, PipButton.of(button.wire))
         assertNull(PipButton.of("unknown"))
         assertNull(PipButton.of(null))
         assertEquals(mapOf("action" to "unknown"), PlayerEvent.PipAction("unknown").data())
+        // Rust reads a pacing's token and counts as JSON integers: both
+        // the fixture and the host's event carry whole numbers, not doubles.
+        val pacings = fixture.map { it as Map<*, *> }.filter { it["name"] == "pacing" }
+        val hosts = events.filterIsInstance<PlayerEvent.Pacing>()
+        assertEquals(pacings.size, hosts.size)
+        for ((entry, event) in pacings.zip(hosts)) {
+            for (key in listOf("token", "gateSkips", "forced")) {
+                val wire = (entry["data"] as Map<*, *>)[key]
+                assertTrue("fixture $key: $wire", wire is Int || wire is Long)
+                assertTrue("host $key", event.data()[key] is Long)
+            }
+        }
         // Nothing known is no `format` event; one known field is.
         assertTrue(PlayerEvent.Format(null, null).isEmpty)
         assertFalse(PlayerEvent.Format(null, 2).isEmpty)

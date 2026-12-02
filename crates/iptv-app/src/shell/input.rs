@@ -6,7 +6,7 @@ use std::rc::Rc;
 use std::time::Duration;
 
 use iptv_nav::{
-    Action, BackGuard, Context, Decision, HeldPresses, Keymap, Phase, Press, RemoteKey,
+    Action, BackGuard, Context, Decision, HeldPresses, Keymap, Phase, Press, RemoteKey, SourceTime,
 };
 use nsh_core::keymap::Keystroke;
 use nsh_core::prelude::*;
@@ -209,11 +209,59 @@ pub(crate) struct InputScope {
 
 impl InputScope {
     fn raw_event(&self, event: &KeyEvent, phase: Phase) {
+        if phase == Phase::Up && event.cancelled {
+            self.cancel_event(event);
+            return;
+        }
         let key = self.nav.borrow_mut().raw.key(event, phase, long_press());
         if let Some(key) = key {
-            self.owner.run(|| key_event(self.ui, &self.nav, key, phase));
+            let source = source_time(event);
+            self.owner
+                .run(|| key_event(self.ui, &self.nav, key, phase, source));
         }
     }
+
+    fn cancel_event(&self, event: &KeyEvent) {
+        let key = self
+            .nav
+            .borrow_mut()
+            .raw
+            .key(event, Phase::Up, long_press());
+        let Some(key) = key else {
+            return;
+        };
+        self.owner.run(|| {
+            let mut nav = self.nav.borrow_mut();
+            nav.unconsume(key);
+            if key == RemoteKey::Back {
+                nav.back_in = None;
+            }
+            let cancelled = nav.presses.cancel_key(key, event.down_time_ms);
+            let waiting = nav.presses.long_deadline_ms().is_some();
+            drop(nav);
+            if cancelled && !waiting {
+                release_controls(self.ui);
+            }
+        });
+    }
+
+    fn focus_lost(&self) {
+        self.owner.run(|| {
+            let mut nav = self.nav.borrow_mut();
+            let had_pending = nav.presses.held_key().is_some();
+            nav.presses.cancel();
+            drop(nav);
+            if had_pending {
+                release_controls(self.ui);
+            }
+        });
+    }
+}
+
+fn source_time(event: &KeyEvent) -> Option<SourceTime> {
+    let event_ms = event.event_time_ms?;
+    let down_ms = event.down_time_ms.unwrap_or(event_ms);
+    Some(SourceTime { down_ms, event_ms })
 }
 
 /// Listen on the window's root so a remote works before native focus exists.
@@ -252,6 +300,11 @@ pub(crate) fn window<V: Interactive>(view: V, input: Stored<Option<InputScope>>)
         .on_key_up(move |event: &KeyEvent| {
             if let Some(input) = input.get() {
                 input.raw_event(event, Phase::Up);
+            }
+        })
+        .on_blur(move || {
+            if let Some(input) = input.get() {
+                input.focus_lost();
             }
         })
 }
@@ -341,7 +394,7 @@ pub(crate) fn bind(ui: Ui) -> InputScope {
                 keyboard_repeats::set(name, options.repeat);
                 let nav = nav.clone();
                 on_key_with(name, options, move |_| {
-                    key_event(ui, &nav, key, Phase::Down)
+                    key_event(ui, &nav, key, Phase::Down, None)
                 });
             });
         }
@@ -429,7 +482,13 @@ pub(crate) fn bind(ui: Ui) -> InputScope {
     input
 }
 
-fn key_event(ui: Ui, nav: &Rc<RefCell<Nav>>, key: RemoteKey, phase: Phase) {
+fn key_event(
+    ui: Ui,
+    nav: &Rc<RefCell<Nav>>,
+    key: RemoteKey,
+    phase: Phase,
+    source: Option<SourceTime>,
+) {
     // A key in a window: what it says shows in that window's notice line.
     crate::kit::toast::set_active(ui.playback.player_surface);
     // A compact window (any window's picture in picture) takes only the
@@ -572,11 +631,13 @@ fn key_event(ui: Ui, nav: &Rc<RefCell<Nav>>, key: RemoteKey, phase: Phase) {
             && nav.keymap.has_long(ctx, key)
             && (crate::shell::remote_editor::overridden(ctx, key)
                 || !crate::playback::player_keys::seeks(ui.playback, ctx, key));
-        let decision = nav.presses.feed(here, key, phase, now, has_long);
+        let decision = nav
+            .presses
+            .feed_timed(here, key, phase, now, source, has_long);
         let deadline = (phase == Phase::Down)
             .then(|| nav.presses.long_deadline_ms())
             .flatten()
-            .map(|at| at.saturating_sub(now));
+            .map(|at| (at.saturating_sub(now), nav.presses.generation()));
         (decision, deadline)
     };
     // A card or bar on screen outlasts the wait (its own timeout can be
@@ -605,30 +666,49 @@ fn key_event(ui: Ui, nav: &Rc<RefCell<Nav>>, key: RemoteKey, phase: Phase) {
     if untracked(|| ui.chrome.stats.try_get()).is_none() {
         return;
     }
-    // IR remotes never auto-repeat: decide long press on a timer too. If the
-    // key was released (or a repeat already fired it), the poll finds nothing.
-    if let Some(wait_ms) = deadline {
+    // IR remotes never auto-repeat: decide long press on a timer too. Before
+    // committing Long, round-trip through the platform's main thread (Android's
+    // UI thread) so any release, cancel, or focus-loss reset queued upstream is
+    // processed first. If the press was resolved, cancelled, or replaced, the
+    // generation check drops the stale timer.
+    if let Some((wait_ms, generation)) = deadline {
         let nav = nav.clone();
-        let _task = set_timeout(Duration::from_millis(wait_ms), move || {
-            // The surface of the moment: a press whose surface changed
-            // while it was held does nothing (`HeldPresses`), nor does one
-            // that a PIN prompt or the remote editor now captures.
-            let captured = untracked(|| capture(ui.screens)).is_some();
-            let decision = nav.borrow_mut().presses.poll(surface(&ui), ui.now_ms());
-            let Some(decision) = decision else {
-                return;
-            };
-            release_controls(ui);
-            if captured {
-                log::info!("iptv long press by timer dropped: a prompt took the keys");
-                nav.borrow_mut().cut_short();
+        let owner = Owner::current();
+        let _task = spawn(async move {
+            timer(Duration::from_millis(wait_ms)).await;
+            if nav.borrow().presses.generation() != generation {
                 return;
             }
-            let action = resolve(ui, &nav.borrow().keymap, decision);
-            if let Some((key, press, action)) = action {
-                log::info!("iptv long press by timer: {action:?}");
-                act(ui, key, press, action, false);
+            if run_on_main_thread(|| ()).await.is_err() {
+                return;
             }
+            owner.run(|| {
+                if untracked(|| ui.chrome.stats.try_get()).is_none() {
+                    return;
+                }
+                if nav.borrow().presses.generation() != generation {
+                    return;
+                }
+                // The surface of the moment: a press whose surface changed
+                // while it was held does nothing (`HeldPresses`), nor does one
+                // that a PIN prompt or the remote editor now captures.
+                let captured = untracked(|| capture(ui.screens)).is_some();
+                let decision = nav.borrow_mut().presses.poll(surface(&ui), ui.now_ms());
+                let Some(decision) = decision else {
+                    return;
+                };
+                release_controls(ui);
+                if captured {
+                    log::info!("iptv long press by timer dropped: a prompt took the keys");
+                    nav.borrow_mut().cut_short();
+                    return;
+                }
+                let action = resolve(ui, &nav.borrow().keymap, decision);
+                if let Some((key, press, action)) = action {
+                    log::info!("iptv long press by timer: {action:?}");
+                    act(ui, key, press, action, false);
+                }
+            });
         });
     }
     let us = t.elapsed().as_micros();
@@ -664,11 +744,16 @@ fn resolve(
             context: (ctx, _),
         } => {
             if ctx == Context::Menu
-                && (ui.top_overlay() == Some(crate::shell::overlays::Overlay::Leave)
-                    || ui.screens.menu.with(|menu| {
-                        menu.as_ref()
-                            .is_some_and(|menu| menu.group_offset.is_some())
-                    }))
+                && (matches!(
+                    ui.top_overlay(),
+                    Some(
+                        crate::shell::overlays::Overlay::Leave
+                            | crate::shell::overlays::Overlay::KeepPictureMode
+                    )
+                ) || ui.screens.menu.with(|menu| {
+                    menu.as_ref()
+                        .is_some_and(|menu| menu.group_offset.is_some())
+                }))
             {
                 match key {
                     RemoteKey::Left => return Some((key, press, Action::MoveLeft)),
@@ -810,7 +895,7 @@ fn apply(ui: Ui, key: RemoteKey, press: Press, action: Action, repeat: bool) {
 #[cfg(feature = "test-support")]
 pub(crate) fn synthetic_enter(ui: Ui) {
     let nav = Rc::new(RefCell::new(Nav::new()));
-    key_event(ui, &nav, RemoteKey::Ok, Phase::Down);
+    key_event(ui, &nav, RemoteKey::Ok, Phase::Down, None);
 }
 
 #[cfg(test)]

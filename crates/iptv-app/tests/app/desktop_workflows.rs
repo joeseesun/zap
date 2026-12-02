@@ -647,7 +647,7 @@ fn window_full_screen_resizing_and_display_scale_keep_the_stream_and_the_channel
 pub(crate) fn play_then_guide(app: &mut Headless, n: usize) {
     step(app.press(&format!("id:guide-ui >> text:{}", channel(n))));
     step(
-        app.wait_until("the channel plays", Duration::from_secs(5), |_| {
+        app.wait_outside("the channel plays", Duration::from_secs(5), || {
             iptv_app::player_has_source(0)
         }),
     );
@@ -740,7 +740,7 @@ fn keys_follow_the_focused_window_and_focus_never_moves_the_sound() {
     step(app.wait_for("id:menu-panel >> text:Open in new window"));
     step(app.press("id:menu-panel >> text:Open in new window"));
     step(
-        app.wait_until("the second player plays", Duration::from_secs(5), |_| {
+        app.wait_outside("the second player plays", Duration::from_secs(5), || {
             iptv_app::player_has_source(1)
         }),
     );
@@ -862,7 +862,7 @@ fn new_window_opens_a_window_on_its_own_guide_playing_nothing() {
         channel(5)
     )));
     step(
-        app.wait_until("the new window plays", Duration::from_secs(5), |_| {
+        app.wait_outside("the new window plays", Duration::from_secs(5), || {
             iptv_app::player_has_source(1)
         }),
     );
@@ -925,7 +925,7 @@ fn closing_the_main_window_during_recordings_hides_it_while_player_windows_play_
     step(app.right_click(&format!("id:guide-ui >> text:{}", channel(6))));
     step(app.press("id:menu-panel >> text:Open in new window"));
     step(
-        app.wait_until("the second player plays", Duration::from_secs(5), |_| {
+        app.wait_outside("the second player plays", Duration::from_secs(5), || {
             iptv_app::player_has_source(1)
         }),
     );
@@ -1009,10 +1009,10 @@ fn closing_the_main_window_during_recordings_hides_it_while_player_windows_play_
     assert!(!iptv_app::player_has_source(0), "reopening plays nothing");
     let before = iptv_app::player_opens(0);
     step(app.press(&format!("id:guide-ui >> text:{}", channel(3))));
-    step(app.wait_until(
+    step(app.wait_outside(
         "the same channel plays again",
         Duration::from_secs(5),
-        |_| iptv_app::player_has_source(0),
+        || iptv_app::player_has_source(0),
     ));
     assert!(
         iptv_app::player_opens(0) > before,
@@ -1090,7 +1090,7 @@ fn open_in_new_window(app: &mut Headless, n: usize, surface: usize) {
     step(app.right_click(&format!("id:guide-ui >> text:{}", channel(n))));
     step(app.press("id:menu-panel >> text:Open in new window"));
     step(
-        app.wait_until("the player window plays", Duration::from_secs(5), |_| {
+        app.wait_outside("the player window plays", Duration::from_secs(5), || {
             iptv_app::player_has_source(surface)
         }),
     );
@@ -1262,10 +1262,10 @@ fn with_autoplay_closing_the_main_window_plays_nothing_until_the_viewer_moves() 
 
     // Moving to another channel is the viewer's own: autoplay again.
     step(app.press_key("down"));
-    step(app.wait_until(
+    step(app.wait_outside(
         "autoplay tunes the next channel",
         Duration::from_secs(5),
-        |_| iptv_app::player_has_source(0),
+        || iptv_app::player_has_source(0),
     ));
 }
 
@@ -1357,7 +1357,7 @@ fn back_from_a_movie_restores_the_window_then_its_details_and_continue_watching(
     step(app.press("text:Play"));
     step(app.wait_for_gone("id:vod-screen", Duration::from_secs(5)));
     step(
-        app.wait_until("the movie plays", Duration::from_secs(5), |_| {
+        app.wait_outside("the movie plays", Duration::from_secs(5), || {
             iptv_app::player_has_source(0)
         }),
     );
@@ -1371,7 +1371,7 @@ fn back_from_a_movie_restores_the_window_then_its_details_and_continue_watching(
         json!({"token": token, "seekId": 0, "ms": 37_000, "durationMs": 120_000, "seekable": true}),
     );
     step(
-        app.wait_until("progress saved", Duration::from_secs(5), |_| {
+        app.wait_outside("progress saved", Duration::from_secs(5), || {
             continuing(&fixture._home) == 1
         }),
     );
@@ -1417,7 +1417,7 @@ fn back_from_a_movie_restores_the_window_then_its_details_and_continue_watching(
     step(app.press("text:Resume"));
     step(app.wait_for_gone("id:vod-screen", Duration::from_secs(5)));
     step(
-        app.wait_until("the movie plays again", Duration::from_secs(5), |_| {
+        app.wait_outside("the movie plays again", Duration::from_secs(5), || {
             iptv_app::player_opens(0) > opens
         }),
     );
@@ -1431,7 +1431,7 @@ fn back_from_a_movie_restores_the_window_then_its_details_and_continue_watching(
     );
     native(app, &seen, "state", json!({"state": "ended"}));
     step(
-        app.wait_until("the end saved", Duration::from_secs(5), |_| {
+        app.wait_outside("the end saved", Duration::from_secs(5), || {
             continuing(&fixture._home) == 0
         }),
     );
@@ -1543,7 +1543,7 @@ fn back_from_a_movie_keeps_a_deep_continue_watching_title_focused() {
     step(app.press("text:Resume"));
     step(app.wait_for_gone("id:vod-screen", Duration::from_secs(5)));
     step(
-        app.wait_until("the movie plays", Duration::from_secs(5), |_| {
+        app.wait_outside("the movie plays", Duration::from_secs(5), || {
             iptv_app::player_has_source(0)
         }),
     );
@@ -1642,10 +1642,10 @@ fn with_autoplay_dismissing_a_right_clicked_menu_tunes_nothing() {
 
     // A key moves the focus on from Desk 05: autoplay as before.
     step(app.press_key("down"));
-    step(app.wait_until(
+    step(app.wait_outside(
         "autoplay tunes the next channel",
         Duration::from_secs(5),
-        |_| main_stream(&seen).ends_with("/6.m3u8"),
+        || main_stream(&seen).ends_with("/6.m3u8"),
     ));
 
     // A click on a right-clicked channel is a choice: it plays.
@@ -1655,7 +1655,7 @@ fn with_autoplay_dismissing_a_right_clicked_menu_tunes_nothing() {
     menu_closed(app);
     step(app.press(&format!("id:guide-ui >> text:{}", channel(8))));
     step(
-        app.wait_until("the chosen channel plays", Duration::from_secs(5), |_| {
+        app.wait_outside("the chosen channel plays", Duration::from_secs(5), || {
             main_stream(&seen).ends_with("/8.m3u8")
         }),
     );
@@ -1672,7 +1672,7 @@ fn with_autoplay_dismissing_a_right_clicked_menu_tunes_nothing() {
         step(app.wait_for("id:menu-panel >> text:Open in new window"));
         step(app.press("id:menu-panel >> text:Open in new window"));
         step(
-            app.wait_until("the new window plays", Duration::from_secs(5), |_| {
+            app.wait_outside("the new window plays", Duration::from_secs(5), || {
                 iptv_app::player_has_source(1)
             }),
         );

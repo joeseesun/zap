@@ -197,6 +197,21 @@ internal enum class AudioChange(
     NOISY("noisy"),
 }
 
+/**
+ * The selected video format's HDR type (the `pacing` event): `Hdr` in the
+ * Rust contract. 8-bit video without a colour description is [SDR];
+ * [UNKNOWN] is a 10-bit or Dolby Vision codec without transfer information.
+ */
+internal enum class HdrType(
+    val wire: String,
+) {
+    SDR("sdr"),
+    HDR10("hdr10"),
+    HLG("hlg"),
+    DOLBY_VISION("dolbyVision"),
+    UNKNOWN("unknown"),
+}
+
 /** One button of the picture-in-picture window (the `pipAction` event). */
 internal enum class PipButton(
     val wire: String,
@@ -277,6 +292,13 @@ internal sealed class PlayerEvent(
                 "durationMs" to durationMs,
                 "seekable" to seekable,
             )
+    }
+
+    /** The stream opened with source [token] showed its first frame. */
+    data class FirstRender(
+        val token: Long,
+    ) : PlayerEvent("firstRender") {
+        override fun data(): Map<String, Any?> = mapOf("token" to token)
     }
 
     /** The open stream's tracks and what plays; a null number is unknown. */
@@ -372,6 +394,49 @@ internal sealed class PlayerEvent(
         constructor(button: PipButton) : this(button.wire)
 
         override fun data(): Map<String, Any?> = mapOf("action" to action)
+    }
+
+    /**
+     * How the video renderer paced source [token] over the last window:
+     * rates are per second over the window, [gateSkips] and [forced] are
+     * counts in it (sent as JSON integers, which Rust requires; the token is
+     * the positive source token of the `source` prop); a null field is left
+     * out.
+     */
+    data class Pacing(
+        val token: Long,
+        /** The rate to show: measured exact, else declared, else the measured family. */
+        val fps: Double?,
+        /** The meter's exact rate; never a declared one. */
+        val measured: Double?,
+        val hdr: HdrType,
+        val speed: Double,
+        /** No buffering, pause, seek or speed other than 1.0 in the window. */
+        val clean: Boolean,
+        val decoded: Double,
+        val rendered: Double,
+        /** The codec's frame-rendered callbacks (API 34+, when trusted). */
+        val presented: Double?,
+        val gateSkips: Long,
+        val forced: Long,
+    ) : PlayerEvent("pacing") {
+        override fun data(): Map<String, Any?> {
+            val data =
+                mutableMapOf<String, Any?>(
+                    "token" to token,
+                    "hdr" to hdr.wire,
+                    "speed" to speed,
+                    "clean" to clean,
+                    "decoded" to decoded,
+                    "rendered" to rendered,
+                    "gateSkips" to gateSkips,
+                    "forced" to forced,
+                )
+            fps?.let { data["fps"] = it }
+            measured?.let { data["measured"] = it }
+            presented?.let { data["presented"] = it }
+            return data
+        }
     }
 
     /** The audio focus or route changed ([AudioFocusHost]). */

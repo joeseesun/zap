@@ -223,7 +223,7 @@ fn a_slow_live_edge_does_not_hold_the_resumed_stream_behind_the_guide() {
     let opens = iptv_app::player_opens(0);
     let started = Instant::now();
     let mut app = app();
-    app.wait_until("the resumed stream is published", IMPORT, |_| {
+    app.wait_outside("the resumed stream is published", IMPORT, || {
         iptv_app::player_has_source(0)
     })
     .unwrap();
@@ -243,7 +243,7 @@ fn a_slow_live_edge_does_not_hold_the_resumed_stream_behind_the_guide() {
         !provider.released.load(Ordering::SeqCst),
         "the segment is still held"
     );
-    app.wait_until("the guide window is read", IMPORT, |_| {
+    app.wait_outside("the guide window is read", IMPORT, || {
         marked("guide window read").is_some()
     })
     .unwrap();

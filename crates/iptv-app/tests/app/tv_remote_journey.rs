@@ -184,7 +184,7 @@ fn source(lifetime: &Arc<Mutex<Lifetime>>) -> Option<String> {
 #[track_caller]
 fn plays(app: &mut crate::Headless, lifetime: &Arc<Mutex<Lifetime>>, url: &str, opens: u64) {
     step(
-        app.wait_until(&format!("{url} opens"), Duration::from_secs(10), |_| {
+        app.wait_outside_advancing(&format!("{url} opens"), Duration::from_secs(10), || {
             source(lifetime).as_deref() == Some(url) && iptv_app::player_opens(0) >= opens
         }),
     );
@@ -655,10 +655,10 @@ fn a_desktop_key_remapped_to_select_repeats_only_outside_the_guide_grid() {
     assert_eq!(iptv_app::keyboard_repeats("down"), Some(false));
 
     step(app.press_key("down"));
-    step(app.wait_until(
+    step(app.wait_outside_advancing(
         "the remapped key starts preview playback",
         Duration::from_secs(5),
-        |_| iptv_app::player_has_source(0),
+        || iptv_app::player_has_source(0),
     ));
     assert!(shows(app, "id:guide-preview"));
     step(app.press_key("down"));
@@ -1036,7 +1036,7 @@ fn a_press_belongs_to_its_owner_and_a_prompt_takes_its_keys() {
     // (Opens are not counted here: the headless player reports no state,
     // so a long wait lets the stall recovery retry the previous stream.)
     step(
-        app.wait_until("Local C plays", Duration::from_secs(10), |_| {
+        app.wait_outside("Local C plays", Duration::from_secs(10), || {
             source(&lifetime).as_deref() == Some("http://example.test/c")
         }),
     );
@@ -2060,9 +2060,165 @@ fn a_zap_during_a_group_step_stays_in_the_focused_group() {
     // Down, then at once a zap: Generated 01's list, not Generated 00's.
     step(app.remote_tap(RemoteKey::Down));
     step(app.remote_tap(RemoteKey::ChannelDown));
-    step(app.wait_until("a zap", Duration::from_secs(10), |_| {
-        source(&lifetime).is_some()
-    }));
+    step(
+        app.wait_outside_advancing("a zap", Duration::from_secs(10), || {
+            source(&lifetime).is_some()
+        }),
+    );
     let zapped = source(&lifetime).unwrap();
     assert!(zapped.starts_with("http://example.test/g1/"), "{zapped}");
+}
+
+/// #457: source timestamps, timer/release races, cancellation, surface change,
+/// and focus loss on Android remote key phases.
+#[test]
+fn source_timestamps_and_cancellation_prevent_late_taps_from_becoming_holds() {
+    let Some(home) = tv_isolated!() else { return };
+    let (mut fixture, lifetime, _) = tv(home, |_| {});
+    let app = &mut fixture.app;
+
+    // Start fullscreen playback of Local A.
+    first_channel_fullscreen(app, &lifetime);
+
+    // Helper: open play bar and focus the Multiview control.
+    let focus_multiview = |app: &mut crate::headless::Headless| {
+        step(app.remote_tap(RemoteKey::Menu));
+        step(app.wait_for("id:play-bar-layer"));
+        for _ in 0..8 {
+            if selected(app, "play-bar-multiview") {
+                return;
+            }
+            step(app.remote_tap(RemoteKey::Right));
+        }
+        panic!("could not reach play-bar-multiview");
+    };
+
+    // 1. A 1 ms tap whose Down and Up arrive >400 ms apart on the app clock
+    //    must still classify as Short (Select -> Multiview), not Long (ShowControls).
+    focus_multiview(app);
+    let timer_longs_before = logged("iptv long press by timer:");
+    let multiview_opens_before = logged("iptv multiview: open");
+    step(app.remote_phase_timed(RemoteKey::Ok, KeyPhase::Down, 500, 500));
+    step(app.wait(Duration::from_millis(390)));
+    step(app.queue_remote_phase_timed(RemoteKey::Ok, KeyPhase::Up, 500, 501));
+    step(app.wait(Duration::from_millis(20)));
+    assert_eq!(logged("iptv multiview: open"), multiview_opens_before + 1);
+    assert_eq!(logged("iptv long press by timer:"), timer_longs_before);
+    // Close the multiview channel picker, then exit multiview back to fullscreen.
+    step(app.back());
+    step(app.back());
+    assert_eq!(logged("iptv multiview: leaving"), 1);
+    if shows(app, "id:play-bar-layer") {
+        step(app.back());
+        step(app.wait_for_gone("id:play-bar-layer", Duration::from_secs(2)));
+    }
+
+    // 2. Timer racing a queued 1 ms release right at the 400 ms boundary.
+    focus_multiview(app);
+    step(app.remote_phase_timed(RemoteKey::Ok, KeyPhase::Down, 2_000, 2_000));
+    step(app.wait(Duration::from_millis(399)));
+    step(app.queue_remote_phase_timed(RemoteKey::Ok, KeyPhase::Up, 2_000, 2_001));
+    step(app.wait(Duration::from_millis(50)));
+    assert_eq!(logged("iptv multiview: open"), multiview_opens_before + 2);
+    assert_eq!(logged("iptv long press by timer:"), timer_longs_before);
+    step(app.back());
+    step(app.back());
+    assert_eq!(logged("iptv multiview: leaving"), 2);
+    if shows(app, "id:play-bar-layer") {
+        step(app.back());
+        step(app.wait_for_gone("id:play-bar-layer", Duration::from_secs(2)));
+    }
+
+    // 3. A real non-repeating hold fires before release via the timer.
+    assert!(!shows(app, "id:play-bar-layer"));
+    step(app.remote_phase_timed(RemoteKey::Ok, KeyPhase::Down, 3_000, 3_000));
+    step(app.wait(Duration::from_millis(450)));
+    assert!(
+        shows(app, "id:play-bar-layer"),
+        "real non-repeating hold must fire before release"
+    );
+    assert_eq!(logged("iptv long press by timer:"), timer_longs_before + 1);
+    step(app.remote_phase_timed(RemoteKey::Ok, KeyPhase::Up, 3_000, 3_600));
+    step(app.back());
+    step(app.wait_for_gone("id:play-bar-layer", Duration::from_secs(2)));
+
+    // 4. Cancelled release (FLAG_CANCELED) invalidates the pending hold without
+    //    synthesizing a tap, and a subsequent press of the same key works normally.
+    step(app.remote_phase_timed(RemoteKey::Ok, KeyPhase::Down, 4_000, 4_000));
+    step(app.wait(Duration::from_millis(100)));
+    step(app.remote_cancel(RemoteKey::Ok, 4_000, 4_100));
+    step(app.wait(Duration::from_millis(450)));
+    assert!(
+        !shows(app, "id:play-bar-layer"),
+        "cancelled release must not synthesize a tap or fire a hold"
+    );
+    step(app.remote_phase_timed(RemoteKey::Ok, KeyPhase::Down, 5_000, 5_000));
+    step(app.remote_phase_timed(RemoteKey::Ok, KeyPhase::Up, 5_000, 5_050));
+    assert!(
+        shows(app, "id:play-bar-layer"),
+        "a fresh press of the same key after cancel acts normally"
+    );
+    step(app.back());
+    step(app.wait_for_gone("id:play-bar-layer", Duration::from_secs(2)));
+
+    // 5. Cancellation when the input surface changes while a hold is pending.
+    step(app.remote_phase_timed(RemoteKey::Ok, KeyPhase::Down, 6_000, 6_000));
+    step(app.wait(Duration::from_millis(100)));
+    // Opening the play bar via touch/Menu changes the surface from Video to Strip.
+    step(app.remote_tap(RemoteKey::Menu));
+    step(app.wait_for("id:play-bar-layer"));
+    let timer_longs_mid = logged("iptv long press by timer:");
+    step(app.wait(Duration::from_millis(450)));
+    assert_eq!(
+        logged("iptv long press by timer:"),
+        timer_longs_mid,
+        "surface change drops the pending hold"
+    );
+    step(app.remote_phase_timed(RemoteKey::Ok, KeyPhase::Up, 6_000, 6_600));
+    step(app.back());
+    step(app.wait_for_gone("id:play-bar-layer", Duration::from_secs(2)));
+
+    // 7. Focus loss while a hold decision is pending clears the hold and its timer.
+    step(app.remote_phase_timed(RemoteKey::Ok, KeyPhase::Down, 7_000, 7_000));
+    step(app.wait(Duration::from_millis(100)));
+    step(app.remote_blur());
+    step(app.wait(Duration::from_millis(450)));
+    assert!(
+        !shows(app, "id:play-bar-layer"),
+        "focus loss must cancel a pending hold without synthesizing a tap"
+    );
+}
+
+/// #457: auto-repeat near a user-configured non-default long-press threshold
+/// decides Long from source timestamps rather than the default 400 ms.
+#[test]
+fn repeat_near_non_default_long_press_threshold_uses_source_timestamps() {
+    let Some(home) = tv_isolated!() else { return };
+    let (mut fixture, lifetime, _) = tv(home, |settings| {
+        settings
+            .set("remote.long_press", Value::ms(600))
+            .expect("custom long-press threshold");
+    });
+    let app = &mut fixture.app;
+
+    first_channel_fullscreen(app, &lifetime);
+    assert!(!shows(app, "id:play-bar-layer"));
+
+    step(app.remote_phase_timed(RemoteKey::Ok, KeyPhase::Down, 1_000, 1_000));
+    // Past the default 400 ms, but 1 ms before the configured 600 ms threshold.
+    step(app.wait(Duration::from_millis(450)));
+    step(app.remote_phase_timed(RemoteKey::Ok, KeyPhase::Repeat, 1_000, 1_599));
+    assert!(
+        !shows(app, "id:play-bar-layer"),
+        "repeat at 599 ms must not fire before the 600 ms threshold"
+    );
+    // Repeat at 600 ms commits Long on its own.
+    step(app.remote_phase_timed(RemoteKey::Ok, KeyPhase::Repeat, 1_000, 1_600));
+    assert!(
+        shows(app, "id:play-bar-layer"),
+        "repeat at 600 ms must commit Long"
+    );
+    // Later release does nothing extra.
+    step(app.remote_phase_timed(RemoteKey::Ok, KeyPhase::Up, 1_000, 1_700));
+    assert!(shows(app, "id:play-bar-layer"));
 }

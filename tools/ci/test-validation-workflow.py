@@ -105,6 +105,34 @@ class Workflows(unittest.TestCase):
         self.assertIn("format('windows-run-{0}', github.run_id)", text)
         self.assertIn("cancel-in-progress: ${{ github.event_name == 'pull_request' }}", text)
 
+    def test_windows_evidence_and_attempt_scoped_timings_and_failure_summaries(self):
+        windows = (ROOT / ".github/workflows/windows.yml").read_text()
+        ci = (ROOT / ".github/workflows/ci.yml").read_text()
+        packages = (ROOT / ".github/workflows/package-check.yml").read_text()
+        # Windows logs a cold PowerShell start and runner load before running tests.
+        self.assertLess(windows.index("powershell.exe -NoProfile -Command exit"),
+                        windows.index("./tools/build-windows.ps1 -Check"))
+        self.assertIn("Win32_OperatingSystem", windows)
+        self.assertIn("Win32_Processor", windows)
+        # Windows collects and uploads attempt-scoped app scenario timings.
+        self.assertIn("IPTV_RS_TEST_TIMINGS: ${{ runner.temp }}\\patina-app-timings", windows)
+        self.assertIn("New-Item -ItemType Directory -Force -Path $env:IPTV_RS_TEST_TIMINGS", windows)
+        self.assertIn("name: app-scenario-timings-windows-${{ github.run_attempt }}", windows)
+        # Existing timing uploads are also attempt-scoped.
+        self.assertIn("name: app-scenario-timings-${{ runner.os == 'macOS' && 'macos' || 'linux' }}-${{ github.run_attempt }}", ci)
+        self.assertIn("name: app-scenario-timings-macos-${{ github.run_attempt }}", packages)
+        # Every host/Windows/package check-plan runner wires IPTV_CI_FAILURE_SUMMARY and uploads an attempt-scoped artifact.
+        self.assertIn("IPTV_CI_FAILURE_SUMMARY: ${{ runner.temp }}\\patina-failure-summary.json", windows)
+        self.assertIn("name: failure-summary-windows-${{ github.run_attempt }}", windows)
+        self.assertIn("IPTV_CI_FAILURE_SUMMARY: ${{ runner.temp }}/patina-failure-summary.json", ci)
+        self.assertIn(
+            "name: failure-summary-${{ matrix.os }}${{ matrix.part && format('-{0}', matrix.part) || '' }}"
+            "${{ matrix.macos-part && format('-{0}', matrix.macos-part) || '' }}-${{ github.run_attempt }}",
+            ci,
+        )
+        self.assertIn("IPTV_CI_FAILURE_SUMMARY: ${{ runner.temp }}/patina-failure-summary.json", packages)
+        self.assertIn("name: failure-summary-macos-package-${{ github.run_attempt }}", packages)
+
     def test_aggregate_waits_for_every_lane_and_current_protection_mirrors_it(self):
         plan = module("validation-plan")
         text = (ROOT / ".github/workflows/validation.yml").read_text()
@@ -569,6 +597,31 @@ class Workflows(unittest.TestCase):
         self.assertIn("--ignored", command)
         self.assertIn("--exact", command)
         self.assertEqual(command[command.index("--features") + 1], checks.COVERAGE_FEATURES)
+
+    def test_advisories_output_reaches_host_packages_and_android_workflows(self):
+        validation = (ROOT / ".github/workflows/validation.yml").read_text()
+        self.assertIn("advisories: ${{ steps.select.outputs.advisories }}", validation)
+        for job, next_job in (("host", "ios"), ("android", "packages"), ("packages", "windows-package")):
+            block = validation.split(f"  {job}:\n", 1)[1].split(f"  {next_job}:\n", 1)[0]
+            self.assertIn("advisories: ${{ needs.plan.outputs.advisories == 'true' }}", block, job)
+        for name in ("ci", "package-check", "android"):
+            text = (ROOT / f".github/workflows/{name}.yml").read_text()
+            self.assertIn("IPTV_DENY_ADVISORIES: ${{ inputs.advisories }}", text, name)
+
+    def test_gate_has_checks_read_and_token_to_diagnose_unacquired_macos_runners(self):
+        validation = (ROOT / ".github/workflows/validation.yml").read_text()
+        permissions = validation.split("\npermissions:\n", 1)[1].split("\nconcurrency:\n", 1)[0]
+        self.assertIn("  checks: read", permissions)
+        gate_job = validation.split("  validation:\n", 1)[1].split("  protected-contexts:", 1)[0]
+        self.assertIn("GH_TOKEN: ${{ github.token }}", gate_job)
+
+    def test_package_check_writes_first_stage_macos_dmg_outside_dist(self):
+        packages = (ROOT / ".github/workflows/package-check.yml").read_text()
+        step = packages.split("- name: Check macOS DMGs and smoke-test the transferred package\n", 1)[1].split(
+            "      - name:", 1)[0]
+        self.assertIn('IPTV_DMG_PATH="$RUNNER_TEMP/prepare-dmg/Patina-$VERSION-macos-arm64.dmg"', step)
+        self.assertIn("IPTV_SIGNING_STAGE=1 bash tools/ci/package-macos.sh", step)
+        self.assertNotIn("IPTV_DMG_PATH", step.split("IPTV_SIGNING_STAGE=1", 1)[1])
 
 
 class FuzzCommand(unittest.TestCase):

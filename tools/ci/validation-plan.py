@@ -40,7 +40,8 @@ LANE_WORKFLOWS = {
     ".github/workflows/package-check.yml": "packages",
 }
 PYATV_NOTICE = "crates/iptv-cast/NOTICE-pyatv.md"
-NOTICES = ("about.toml", "LICENSE", PYATV_NOTICE, "tools/ci/notices.hbs", "tools/ci/component-inventory.py",
+ADVISORIES = ("Cargo.lock", "tools/ci/package.Cargo.lock", "deny.toml")
+NOTICES = ("about.toml", "deny.toml", "LICENSE", PYATV_NOTICE, "tools/ci/notices.hbs", "tools/ci/component-inventory.py",
            "tools/ci/crypto-native-notices.py", "tools/ci/check-notices.py", "tools/ci/notices.sh",
            "tools/ci/check-package-lock.py", "tools/ci/audit-runners.sh")
 ANDROID_PACKAGE = (*NOTICES, *BUILD, "tools/ci/package.Cargo.lock", "hosts/android/**", "crates/iptv-app/build.rs", "crates/iptv-app/nsh.json",
@@ -319,6 +320,7 @@ def select(paths, tier="pr", root=ROOT, candidate_build=False, draft=False, reus
     result = {
         "tier": tier,
         "candidate_build": candidate_build,
+        "advisories": full or master is not None or matches(inputs, ADVISORIES),
         "ios": full or ci or "ios" in requested or matches(production, IOS),
         "credentials": full or ci or "credentials" in requested or matches(inputs, CREDENTIALS),
         "host": host,
@@ -516,6 +518,70 @@ def verify_reuse(reuse, repository, sha, client=api):
             or not set(lanes) <= set(record["lanes"])):
         raise ValueError(f"reused pull request run {reuse['run_id']} no longer qualifies for {sha}")
     return reuse
+
+
+RUNNER_UNAVAILABLE = "The job was not acquired by Runner of type hosted even after multiple attempts"
+GATE_PROXIES = {"validation", "seal-candidate", "android", "test (ubuntu-24.04)", "test (macos-15)"}
+
+
+def is_macos_job(job):
+    labels = job.get("labels") or ()
+    if any(isinstance(label, str) and label.lower().startswith("macos") for label in labels):
+        return True
+    name = (job.get("name") or "").lower()
+    return "macos" in name or name.startswith("ios /")
+
+
+def check_run_annotations(repository, check_run_url, client=api):
+    check_id = int(check_run_url.rsplit("/", 1)[1])
+    pages = client(f"repos/{repository}/check-runs/{check_id}/annotations?per_page=100", paginate=True)
+    return [annotation for page in pages for annotation in page]
+
+
+def unacquired_macos_jobs(repository, run_id, attempt, client=api):
+    """Job names when every unsuccessful completed job in the attempt is an unacquired macOS runner."""
+    jobs = run_jobs(repository, run_id, attempt, client)
+    primary = [job for job in jobs if job.get("name") not in GATE_PROXIES
+               and job.get("status", "completed") == "completed"]
+    unsuccessful = [job for job in primary if job.get("conclusion") not in ("success", "skipped")]
+    if not unsuccessful:
+        return []
+    names = []
+    for job in unsuccessful:
+        if not is_macos_job(job) or job.get("conclusion") != "cancelled" or job.get("steps") != []:
+            return []
+        check_run_url = job.get("check_run_url")
+        if not isinstance(check_run_url, str) or "/" not in check_run_url:
+            return []
+        annotations = check_run_annotations(repository, check_run_url, client)
+        failures = [a.get("message") for a in annotations if a.get("annotation_level") == "failure"]
+        if failures != [RUNNER_UNAVAILABLE]:
+            return []
+        names.append(job["name"])
+    return names
+
+
+def lookup_unacquired_macos_jobs(environment, client=api):
+    if not all(environment.get(name) for name in ("GH_TOKEN", "GITHUB_REPOSITORY", "GITHUB_RUN_ID", "GITHUB_RUN_ATTEMPT")):
+        return []
+    try:
+        return unacquired_macos_jobs(
+            environment["GITHUB_REPOSITORY"],
+            int(environment["GITHUB_RUN_ID"]),
+            int(environment["GITHUB_RUN_ATTEMPT"]),
+            client,
+        )
+    except (OSError, ValueError, KeyError, TypeError, subprocess.SubprocessError):
+        return []
+
+
+def diagnose_gate_failure(errors, environment, client=api):
+    if not errors:
+        return errors
+    unacquired = lookup_unacquired_macos_jobs(environment, client)
+    if not unacquired:
+        return errors
+    return [f"macOS runner not acquired: re-run ({', '.join(unacquired)})", *errors]
 
 
 def gate(plan, needs):
@@ -1213,9 +1279,14 @@ def main():
     args = parser.parse_args()
     if args.action == "gate":
         try:
-            errors = gate(json.loads(os.environ.get("PLAN", "{}")), json.loads(os.environ["NEEDS"]))
+            errors = diagnose_gate_failure(
+                gate(json.loads(os.environ.get("PLAN", "{}")), json.loads(os.environ["NEEDS"])),
+                os.environ,
+            )
         except (ValueError, KeyError, TypeError) as error:
             errors = [f"invalid validation evidence: {error}"]
+        if errors and errors[0].startswith("macOS runner not acquired: re-run"):
+            print(f"::error::{errors[0]}")
         for error in errors:
             print(error, file=sys.stderr)
         return bool(errors)

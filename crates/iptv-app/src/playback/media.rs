@@ -49,6 +49,7 @@ pub(crate) fn reset(playback: PlaybackUi, surface: usize) {
     if m.format.with_untracked(|f| *f != StreamFormat::default()) {
         m.format.set(StreamFormat::default());
     }
+    crate::playback::pacing::reset(playback, surface);
 }
 
 /// The viewer picked `value` (a track id, `auto` or `off`) for `kind` of
@@ -147,7 +148,9 @@ pub(crate) fn on_format(
 ) {
     let m = playback.player.stream(surface);
     let mut f = m.format.get_untracked();
-    if let Some(fps) = fps {
+    // The declared rate yields to the measured one (`pacing`) for the
+    // source it was measured on.
+    if let Some(fps) = fps.filter(|_| !crate::playback::pacing::has_rate(playback, surface)) {
         f.fps = fps as f32;
     }
     if let Some(channels) = channels {

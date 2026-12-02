@@ -34,7 +34,7 @@ that (`CONFIG_GPL 0`, `CONFIG_VERSION3 0`, `CONFIG_NONFREE 0`, `HAVE_GPL 0`).
 | | Linux x86_64 | macOS arm64 |
 | --- | --- | --- |
 | Video | OpenGL render API without a windowing backend (`plain-gl`), as `tv.player` draws into a GTK GL area | same, into a `CAOpenGLLayer` |
-| Hardware decoding (`hwdec=auto-copy-safe`) | VAAPI (libva, host drivers) and NVDEC (NVIDIA driver loaded at run time) | VideoToolbox |
+| Hardware decoding | `hwdec=auto-copy-safe`: VAAPI (libva, host drivers) and NVDEC (NVIDIA driver loaded at run time), copied back for `plain-gl` | `hwdec=auto-safe`: VideoToolbox, mapped into the CGL context as IOSurface textures (`videotoolbox-gl`, built without cocoa); copies back only when that fails |
 | Audio | PipeWire, PulseAudio, ALSA | Core Audio |
 | HTTPS | OpenSSL 3 (host) | Secure Transport |
 | Subtitle fonts | fontconfig (host) | Core Text |

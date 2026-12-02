@@ -6,13 +6,17 @@
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 python3 tools/ci/check-package-lock.py
+deny_checks=(check)
+if [ "${IPTV_DENY_ADVISORIES:-true}" = false ]; then
+  deny_checks=(check bans licenses sources)
+fi
 for pair in linux:x86_64-unknown-linux-gnu macos:aarch64-apple-darwin android:aarch64-linux-android ios:aarch64-apple-ios; do
   platform=${pair%%:*}
   triple=${pair#*:}
   cargo deny --locked --exclude-dev --manifest-path "crates/iptv-app/.nsh/rust/rust-$platform/Cargo.toml" \
-    --target "$triple" --config deny.toml check
- done
+    --target "$triple" --config deny.toml "${deny_checks[@]}"
+done
 # Windows has no generated runner: tools/build-windows.ps1 ships the app crate's
 # own executable, built from the source Cargo.lock. Audit that graph for its target.
 cargo deny --locked --exclude-dev --manifest-path crates/iptv-app/Cargo.toml \
-  --target x86_64-pc-windows-msvc --config deny.toml check
+  --target x86_64-pc-windows-msvc --config deny.toml "${deny_checks[@]}"

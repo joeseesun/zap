@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The `debug` build type only: a display-mode request and probes for device
+     experiments (DebugDisplayModeReceiver.kt). Never in `release`, `directRelease` or
+     `profile`. Only the shell (adb), which holds DUMP, may send to it. -->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <application>
+        <receiver android:name=".DebugDisplayModeReceiver" android:exported="true"
+            android:permission="android.permission.DUMP"
+            tools:ignore="ExportedReceiver"
+            xmlns:tools="http://schemas.android.com/tools" />
+    </application>
+</manifest>

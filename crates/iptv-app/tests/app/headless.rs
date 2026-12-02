@@ -10,7 +10,7 @@ use nsh_core::keymap::{KeyMatch, Keymap, Keystroke};
 use nsh_core::picker::{Pick, PickedFile};
 use nsh_core::{EventKind, EventPayload, KeyEvent, ROOT_ID, TextEngine};
 use nsh_engine::EngineConfig;
-use nsh_testing::Screen;
+use nsh_testing::{PumpClock, PumpStatus, Screen};
 use nsh_tv::RemoteKey;
 use std::ops::{Deref, DerefMut};
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -50,7 +50,88 @@ impl Picker {
     }
 }
 
+const TRANSIENT_CONTROL_IDS: &[&str] = &[
+    "startup-splash",
+    "play-bar-layer",
+    "player-panels",
+    "player-top-bar",
+    "player-controls",
+    "player-actions",
+    "player-banner",
+    "player-card",
+    "chooser-items",
+    "menu-layer",
+    "description-layer",
+    "channel-list-layer",
+    "multiview-picker",
+    "multiview-menu",
+    "settings-layer",
+    "settings-screen",
+    "settings-editor",
+    "playlists-screen",
+    "playlists-task",
+    "parental-layer",
+    "quit-confirm",
+    "swipe-preview",
+    "keep-picture-mode",
+    "favorites-editor",
+    "search-screen",
+    "vod-screen",
+    "app-update-panel",
+    "app-update-notice",
+    "play-bar-airplay-picker",
+    "store-startup-failure",
+    "store-recovery-confirm-fresh",
+    "remote-editor-screen",
+    "organization-screen",
+    "custom-groups-screen",
+    "guide-sources-screen",
+    "guide-inspection-screen",
+    "guide-repair-screen",
+    "recording-delete-confirmation",
+];
+
+fn mounted_transient_controls(screen: &Screen) -> Vec<&'static str> {
+    let nodes = screen.layout_nodes();
+    TRANSIENT_CONTROL_IDS
+        .iter()
+        .copied()
+        .filter(|target| {
+            nodes
+                .iter()
+                .any(|node| node.test_id.as_deref() == Some(*target))
+        })
+        .collect()
+}
+
+pub(crate) fn format_wait_diagnostics(
+    is_manual_clock: bool,
+    app_time_moved: Duration,
+    mounted_controls: &[&str],
+) -> String {
+    let clock_kind = if is_manual_clock { "manual" } else { "system" };
+    let controls = if mounted_controls.is_empty() {
+        "none".to_owned()
+    } else {
+        mounted_controls.join(", ")
+    };
+    format!(
+        "clock={clock_kind}, app_time_moved={} ms, mounted_controls=[{controls}]",
+        app_time_moved.as_millis()
+    )
+}
+
 impl Headless {
+    fn wait_diagnostics(&self, app_start: nsh_core::time::Instant) -> String {
+        let moved = self.clock().now().saturating_duration_since(app_start);
+        let mounted = mounted_transient_controls(self.screen());
+        format_wait_diagnostics(self.clock().is_manual(), moved, &mounted)
+    }
+
+    fn enrich_wait_error(&self, err: String, app_start: nsh_core::time::Instant) -> String {
+        format!("{err} ({})", self.wait_diagnostics(app_start))
+    }
+
     /// Observe initial mounts normally, but wait for the splash before input.
     fn ready_for_input(&mut self) -> Result<(), String> {
         if !self.1 {
@@ -287,6 +368,72 @@ impl Headless {
     /// them only after `iptv_app::use_remote_key_phases` (before start).
     /// Neither advances the clock: `run_for` between phases holds the key.
     pub fn remote_phase(&mut self, key: RemoteKey, phase: KeyPhase) -> Result<(), String> {
+        self.remote_phase_with(key, phase, None, false, true)
+    }
+
+    /// Like [`Self::remote_phase`], with monotonic source timestamps
+    /// `(down_time_ms, event_time_ms)` as Android's `KeyEvent` supplies them.
+    pub fn remote_phase_timed(
+        &mut self,
+        key: RemoteKey,
+        phase: KeyPhase,
+        down_ms: u64,
+        event_ms: u64,
+    ) -> Result<(), String> {
+        self.remote_phase_with(key, phase, Some((down_ms, event_ms)), false, true)
+    }
+
+    /// Queues a timed remote key phase onto the engine without settling first,
+    /// so a caller can advance the clock and exercise a timer racing a queued
+    /// release.
+    pub fn queue_remote_phase_timed(
+        &mut self,
+        key: RemoteKey,
+        phase: KeyPhase,
+        down_ms: u64,
+        event_ms: u64,
+    ) -> Result<(), String> {
+        self.remote_phase_with(key, phase, Some((down_ms, event_ms)), false, false)
+    }
+
+    /// A cancelled key release (`FLAG_CANCELED` or `keyReset`), carrying its
+    /// source timestamps when supplied.
+    pub fn remote_cancel(
+        &mut self,
+        key: RemoteKey,
+        down_ms: u64,
+        event_ms: u64,
+    ) -> Result<(), String> {
+        self.remote_phase_with(key, KeyPhase::Up, Some((down_ms, event_ms)), true, true)
+    }
+
+    /// Blurs the mounted app root (simulating focus loss while a hold is pending).
+    pub fn remote_blur(&mut self) -> Result<(), String> {
+        self.ready_for_input()?;
+        let root = self
+            .0
+            .screen()
+            .layout_nodes()
+            .into_iter()
+            .find(|node| node.id != ROOT_ID && node.parent == ROOT_ID)
+            .ok_or("missing mounted app root")?;
+        self.0.step("remote blur");
+        self.0
+            .engine()
+            .control()
+            .dispatch_event(root.id, EventKind::Blur, EventPayload::None);
+        self.0.settle();
+        self.0.wait(Duration::ZERO)
+    }
+
+    fn remote_phase_with(
+        &mut self,
+        key: RemoteKey,
+        phase: KeyPhase,
+        source: Option<(u64, u64)>,
+        cancelled: bool,
+        settle: bool,
+    ) -> Result<(), String> {
         self.ready_for_input()?;
         let mut event = KeyEvent::default();
         let name = match key {
@@ -321,6 +468,11 @@ impl Headless {
             _ => name.into(),
         };
         event.repeat = phase == KeyPhase::Repeat;
+        if let Some((down_ms, event_ms)) = source {
+            event.down_time_ms = Some(down_ms);
+            event.event_time_ms = Some(event_ms);
+        }
+        event.cancelled = cancelled;
         let root = self
             .0
             .screen()
@@ -338,8 +490,11 @@ impl Headless {
             .engine()
             .control()
             .dispatch_event(root.id, kind, EventPayload::Key(event));
-        self.0.settle();
-        self.0.wait(Duration::ZERO)
+        if settle {
+            self.0.settle();
+            self.0.wait(Duration::ZERO)?;
+        }
+        Ok(())
     }
 
     /// A quick tap of a remote key: down and up at the same instant.
@@ -424,18 +579,44 @@ impl Headless {
 
     /// [`Headless::wait_for`], waiting scaled `timeout` at most.
     pub fn wait_for_within(&mut self, selector: &str, timeout: Duration) -> Result<(), String> {
+        let app_start = self.clock().now();
         let timeout = crate::isolated::scaled_duration(timeout);
         let left = self.answering_picks(timeout, |screen| screen.matches(selector).unwrap_or(true));
-        self.0.wait_for_within(selector, left)
+        self.0
+            .wait_for_within(selector, left)
+            .map_err(|err| self.enrich_wait_error(err, app_start))
     }
 
     /// The step `waitFor(<selector>, gone)`: applies batches until no view
     /// on screen matches `selector`, waiting scaled `timeout` at most.
     pub fn wait_for_gone(&mut self, selector: &str, timeout: Duration) -> Result<(), String> {
+        let app_start = self.clock().now();
         let timeout = crate::isolated::scaled_duration(timeout);
         let left =
             self.answering_picks(timeout, |screen| !screen.matches(selector).unwrap_or(false));
-        self.0.wait_for_gone(selector, left)
+        self.0
+            .wait_for_gone(selector, left)
+            .map_err(|err| self.enrich_wait_error(err, app_start))
+    }
+
+    /// Answers any file pick the app has asked for and nobody answered yet,
+    /// without entering the settling loop (so a manual clock stays fixed) and
+    /// bounded by `deadline`. Returns whether the app exited while draining.
+    fn answer_pending_picks(&mut self, deadline: Instant) -> Result<bool, String> {
+        let Some(picker) = self.2.clone() else {
+            return Ok(false);
+        };
+        while Instant::now() < deadline && picker.pending(self.0.screen()) {
+            let Some(pick) = self.0.pending_pick() else {
+                return Err("a pending pick disappeared before it could be answered".into());
+            };
+            let files = picker.answer(&pick);
+            self.0.dispatch_pick(files)?;
+            if self.0.catch_up_until(deadline)? == PumpStatus::Exited {
+                return Ok(true);
+            }
+        }
+        Ok(false)
     }
 
     /// Applies batches until `done` holds for the screen, scaled `timeout` at most.
@@ -445,9 +626,194 @@ impl Headless {
         timeout: Duration,
         done: impl Fn(&Screen) -> bool,
     ) -> Result<(), String> {
+        let app_start = self.clock().now();
         let timeout = crate::isolated::scaled_duration(timeout);
         let left = self.answering_picks(timeout, &done);
-        self.0.wait_until(what, left, done)
+        self.0
+            .wait_until(what, left, done)
+            .map_err(|err| self.enrich_wait_error(err, app_start))
+    }
+
+    /// Waits until `done`, which reads state outside the screen (a database
+    /// row, a mock server's requests, a native fake), scaled `timeout` at
+    /// most; the app runs meanwhile. Unlike [`Headless::wait_until`], which
+    /// looks again only when the app sends a batch (so an idle screen would
+    /// wait out the whole timeout), this looks again at least every 50 ms.
+    ///
+    /// On a manual clock, the clock stays fixed so real-thread latency cannot
+    /// push app timers (such as the play bar's auto-hide) ahead of the awaited
+    /// work. Use [`Headless::wait_outside_advancing`] only when the awaited
+    /// event itself requires an app timer to fire.
+    pub fn wait_outside(
+        &mut self,
+        what: &str,
+        timeout: Duration,
+        mut done: impl FnMut() -> bool,
+    ) -> Result<(), String> {
+        let app_start = self.clock().now();
+        let scaled = crate::isolated::scaled_duration(timeout);
+        let deadline = Instant::now() + scaled;
+        let result = (|| -> Result<(), String> {
+            loop {
+                let exited = self.0.catch_up_until(deadline)? == PumpStatus::Exited
+                    || self.answer_pending_picks(deadline)?;
+                if done() {
+                    return Ok(());
+                }
+                if exited {
+                    return Err(format!("{what} never happened: the app left"));
+                }
+                if Instant::now() >= deadline {
+                    return Err(format!(
+                        "{what} never happened in {} ms",
+                        scaled.as_millis()
+                    ));
+                }
+                let slice_deadline = deadline.min(Instant::now() + Duration::from_millis(50));
+                if self.0.pump_until(slice_deadline, PumpClock::Fixed)? == PumpStatus::Exited {
+                    if done() {
+                        return Ok(());
+                    }
+                    return Err(format!("{what} never happened: the app left"));
+                }
+            }
+        })();
+        result.map_err(|err| self.enrich_wait_error(err, app_start))
+    }
+
+    /// Like [`Headless::wait_outside`], but on a manual clock advances app
+    /// time one display frame per look (up to scaled `timeout`), then pumps
+    /// with the clock fixed for the rest of its real-time budget so app timers
+    /// such as retry backoffs can fire while waiting without spinning past the
+    /// deadline or after the app exits.
+    pub fn wait_outside_advancing(
+        &mut self,
+        what: &str,
+        timeout: Duration,
+        mut done: impl FnMut() -> bool,
+    ) -> Result<(), String> {
+        let app_start = self.clock().now();
+        let scaled = crate::isolated::scaled_duration(timeout);
+        let deadline = Instant::now() + scaled;
+        let clock_end = self
+            .clock()
+            .is_manual()
+            .then(|| self.clock().now() + scaled);
+        let result = (|| -> Result<(), String> {
+            loop {
+                let exited = self.0.catch_up_until(deadline)? == PumpStatus::Exited
+                    || self.answer_pending_picks(deadline)?;
+                if done() {
+                    return Ok(());
+                }
+                if exited {
+                    return Err(format!("{what} never happened: the app left"));
+                }
+                if Instant::now() >= deadline {
+                    return Err(format!(
+                        "{what} never happened in {} ms",
+                        scaled.as_millis()
+                    ));
+                }
+                let clock_left = clock_end
+                    .map(|end| end.saturating_duration_since(self.clock().now()))
+                    .unwrap_or(Duration::ZERO);
+                let mode = if !clock_left.is_zero() {
+                    PumpClock::Advance(clock_left)
+                } else {
+                    PumpClock::Fixed
+                };
+                let slice_deadline = deadline.min(Instant::now() + Duration::from_millis(50));
+                if self.0.pump_until(slice_deadline, mode)? == PumpStatus::Exited {
+                    if done() {
+                        return Ok(());
+                    }
+                    return Err(format!("{what} never happened: the app left"));
+                }
+            }
+        })();
+        result.map_err(|err| self.enrich_wait_error(err, app_start))
+    }
+
+    /// Applies batches and pumps work from other threads while leaving a manual
+    /// clock fixed, bounded by scaled `timeout`.
+    ///
+    /// Reports app errors, app exit, and failed pick answers immediately
+    /// instead of spinning. Use this for screen waits on worker results or
+    /// transient controls where advancing app time could fire unrelated timers.
+    pub fn try_wait_until_fixed_clock(
+        &mut self,
+        what: &str,
+        timeout: Duration,
+        done: impl Fn(&Screen) -> bool,
+    ) -> Result<(), String> {
+        assert!(
+            self.clock().is_manual(),
+            "fixed-clock wait requires a manual clock"
+        );
+        let app_start = self.clock().now();
+        let scaled = crate::isolated::scaled_duration(timeout);
+        let deadline = Instant::now() + scaled;
+        let result = (|| -> Result<(), String> {
+            loop {
+                let exited = self.0.catch_up_until(deadline)? == PumpStatus::Exited
+                    || self.answer_pending_picks(deadline)?;
+                if done(self.screen()) {
+                    return Ok(());
+                }
+                if exited {
+                    return Err(format!("{what} never happened: the app left"));
+                }
+                if Instant::now() >= deadline {
+                    return Err(format!(
+                        "{what} never happened in {} ms",
+                        scaled.as_millis()
+                    ));
+                }
+                let slice_deadline = deadline.min(Instant::now() + Duration::from_millis(50));
+                if self.0.pump_until(slice_deadline, PumpClock::Fixed)? == PumpStatus::Exited {
+                    if done(self.screen()) {
+                        return Ok(());
+                    }
+                    return Err(format!("{what} never happened: the app left"));
+                }
+            }
+        })();
+        result.map_err(|err| self.enrich_wait_error(err, app_start))
+    }
+
+    /// Like [`Headless::wait_for`], but holds a manual clock fixed while
+    /// waiting for `selector` to appear.
+    pub fn wait_for_fixed_clock(&mut self, selector: &str) -> Result<(), String> {
+        self.wait_for_within_fixed_clock(selector, nsh_testing::WAIT)
+    }
+
+    /// Like [`Headless::wait_for_within`], but holds a manual clock fixed while
+    /// waiting for `selector` to appear.
+    pub fn wait_for_within_fixed_clock(
+        &mut self,
+        selector: &str,
+        timeout: Duration,
+    ) -> Result<(), String> {
+        self.screen().matches(selector)?;
+        self.0.step(format!("waitForFixed({selector})"));
+        self.try_wait_until_fixed_clock(&format!("`{selector}` showing"), timeout, |s| {
+            s.matches(selector) == Ok(true)
+        })
+    }
+
+    /// Like [`Headless::wait_for_gone`], but holds a manual clock fixed while
+    /// waiting for `selector` to disappear.
+    pub fn wait_for_gone_fixed_clock(
+        &mut self,
+        selector: &str,
+        timeout: Duration,
+    ) -> Result<(), String> {
+        self.screen().matches(selector)?;
+        self.0.step(format!("waitForFixed({selector}, gone)"));
+        self.try_wait_until_fixed_clock(&format!("`{selector}` gone"), timeout, |s| {
+            s.matches(selector) == Ok(false)
+        })
     }
 
     /// Pumps work from other threads while leaving the manual clock fixed.
@@ -458,20 +824,8 @@ impl Headless {
         timeout: Duration,
         done: impl Fn(&Screen) -> bool,
     ) {
-        assert!(self.clock().is_manual());
-        let deadline = std::time::Instant::now() + crate::isolated::scaled_duration(timeout);
-        loop {
-            self.catch_up();
-            if done(self.screen()) {
-                return;
-            }
-            let remaining = deadline.saturating_duration_since(std::time::Instant::now());
-            assert!(
-                !remaining.is_zero(),
-                "{what} did not happen before the timeout"
-            );
-            self.engine().control().frame();
-            self.next_batch(remaining);
+        if let Err(err) = self.try_wait_until_fixed_clock(what, timeout, done) {
+            panic!("{err}");
         }
     }
 }

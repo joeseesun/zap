@@ -18,6 +18,7 @@ impl Overlay {
         match self {
             Overlay::QuitConfirm => crate::shell::desktop::quit_confirm::is_open(ui.chrome),
             Overlay::Leave => crate::shell::chooser::is_open(ui.screens, true),
+            Overlay::KeepPictureMode => crate::playback::rate_match::prompt_open(ui.playback),
             Overlay::StoreStartupFailure => ui.chrome.store_startup_failure.with(Option::is_some),
             Overlay::Parental => crate::screens::parental_view::is_open(ui.screens),
             Overlay::CastPairing => crate::screens::cast_pairing::is_open(ui.cast),

@@ -42,7 +42,8 @@ pub struct Open {
     prefilled: bool,
 }
 
-fn open_with(ui: Ui, wizard: Wizard) {
+fn open_with(ui: Ui, mut wizard: Wizard) {
+    wizard.set_files(crate::library_ui::backup::picks_files());
     if let Some(Step::Processing { id, .. } | Step::Canceling { id }) =
         read(ui.screens, Wizard::step)
     {
@@ -494,12 +495,17 @@ fn empty(ui: Ui) -> View {
     )
 }
 
+/// The types this device can add.
+fn kinds(screens: crate::ScreensUi) -> Vec<PlaylistKind> {
+    read(screens, |w| w.kinds().collect()).unwrap_or_else(|| PlaylistKind::ALL.to_vec())
+}
+
 fn choose_type(ui: Ui) -> View {
     let size = Scale::new();
     let scrolling = ui_kit::FocusScroll::new();
     let content = view()
         .gap(move || size.px(8.0))
-        .children(PlaylistKind::ALL.map(|kind| {
+        .children(kinds(ui.screens).into_iter().map(|kind| {
             choice(
                 ui,
                 size,

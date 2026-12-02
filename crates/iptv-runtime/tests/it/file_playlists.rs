@@ -14,7 +14,7 @@ use std::{
     cell::RefCell,
     path::{Path, PathBuf},
     rc::Rc,
-    sync::Arc,
+    sync::{Arc, Mutex},
     time::Duration,
 };
 
@@ -31,8 +31,13 @@ fn m3u(n: usize) -> String {
     text
 }
 
-/// A desktop's picked files: paths on this file system.
-struct LocalFiles;
+/// A desktop's picked files: paths on this file system. `held` stands in
+/// for Android's persisted grants, `released` records what was given back.
+#[derive(Default)]
+struct LocalFiles {
+    held: Mutex<Vec<String>>,
+    released: Mutex<Vec<String>>,
+}
 
 impl Documents for LocalFiles {
     fn snapshot(&self, origin: &str, destination: &Path) -> Result<u64, DocumentError> {
@@ -41,11 +46,19 @@ impl Documents for LocalFiles {
         std::io::copy(&mut input, &mut output).map_err(DocumentError::Other)
     }
 
-    fn release(&self, _origin: &str) {}
+    fn release(&self, origin: &str) {
+        self.held.lock().unwrap().retain(|held| held != origin);
+        self.released.lock().unwrap().push(origin.to_owned());
+    }
+
+    fn held(&self) -> Vec<String> {
+        self.held.lock().unwrap().clone()
+    }
 }
 
 struct Host {
     owner: Rc<Runtime>,
+    files: Arc<LocalFiles>,
     directory: tempfile::TempDir,
     finished: Rc<RefCell<Vec<(SourceId, Activity)>>>,
 }
@@ -56,7 +69,8 @@ impl Host {
         let mut ports = Ports::new(directory.path().into(), |_| {
             Ok(DatabaseKey::from_bytes(KEY))
         });
-        ports.documents = Some(Arc::new(LocalFiles));
+        let files = Arc::new(LocalFiles::default());
+        ports.documents = Some(files.clone());
         let owner = Rc::new(Runtime::new(ports));
         owner.bind_tasks(
             |task| drop(tokio::task::spawn_local(task)),
@@ -84,6 +98,7 @@ impl Host {
         owner.start_services();
         Self {
             owner,
+            files,
             directory,
             finished,
         }
@@ -247,5 +262,34 @@ fn a_missing_picked_file_keeps_the_channels_and_says_why() {
             .find(|p| p.id == id)
             .unwrap();
         assert!(playlist.from_file && playlist.linked);
+    });
+}
+
+#[test]
+fn a_library_start_gives_back_file_access_no_playlist_uses() {
+    run(async || {
+        let files = tempfile::tempdir().unwrap();
+        let path = original(&files);
+        let kept = path.to_str().unwrap().to_owned();
+        let host = Host::new();
+        host.add_linked(&path).await;
+        // What a replaced library's playlists, or an unsaved pick, held.
+        let stale = files.path().join("restored-away.m3u");
+        let stale = stale.to_str().unwrap().to_owned();
+        *host.files.held.lock().unwrap() = vec![kept.clone(), stale.clone()];
+        data::start(&host.owner);
+        tokio::time::timeout(Duration::from_secs(20), async {
+            while host.files.released.lock().unwrap().is_empty() {
+                tokio::time::sleep(Duration::from_millis(5)).await;
+            }
+        })
+        .await
+        .expect("the stale access was given back");
+        assert_eq!(*host.files.released.lock().unwrap(), vec![stale]);
+        assert_eq!(
+            *host.files.held.lock().unwrap(),
+            vec![kept],
+            "the playlist keeps its file"
+        );
     });
 }

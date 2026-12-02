@@ -803,10 +803,10 @@ fn inactive_player_ui_stays_out_of_accessibility_and_returns_without_recreating_
     exposure.selected_channel(app, "Local B");
     step(app.press_key("enter"));
     step(app.wait_for("text:▶"));
-    step(app.wait_until(
+    step(app.wait_outside(
         "Local B source is published",
         Duration::from_secs(5),
-        |_| {
+        || {
             exposure
                 .0
                 .lock()
@@ -1043,10 +1043,10 @@ fn a_screen_readers_activation_plays_from_the_guide_and_keeps_the_play_bar() {
     // A channel row plays in the guide, then its second activation expands it.
     let row = app.screen().id("role:button[/^Local B$/]").unwrap();
     activate(app, row);
-    step(app.wait_until(
+    step(app.wait_outside(
         "Local B opens in the preview",
         Duration::from_secs(5),
-        |_| iptv_app::player_has_source(0) && iptv_app::player_opens(0) == 1,
+        || iptv_app::player_has_source(0) && iptv_app::player_opens(0) == 1,
     ));
     exposure.shown(app, "guide-ui", true);
     activate(app, row);
@@ -1069,10 +1069,10 @@ fn a_screen_readers_activation_plays_from_the_guide_and_keeps_the_play_bar() {
     // A program cell on another row plays its channel.
     let cell = app.screen().id(live_cell).unwrap();
     activate(app, cell);
-    step(app.wait_until(
+    step(app.wait_outside(
         "Local C opens in the preview",
         Duration::from_secs(5),
-        |_| iptv_app::player_has_source(0) && iptv_app::player_opens(0) == 2,
+        || iptv_app::player_has_source(0) && iptv_app::player_opens(0) == 2,
     ));
     exposure.shown(app, "guide-ui", true);
     let cell = app.screen().id(live_cell).unwrap();

@@ -223,7 +223,7 @@ fn saved_recording_resumes_seeks_paused_and_starts_again_without_changing_surfac
     step(app.wait_for("text:Playback finished"));
     step(app.press("text:Play again"));
     step(
-        app.wait_until("recording reopened", Duration::from_secs(10), |_| {
+        app.wait_outside("recording reopened", Duration::from_secs(10), || {
             iptv_app::player_opens(0) == before + 1
         }),
     );
@@ -266,7 +266,7 @@ fn saved_recording_resumes_seeks_paused_and_starts_again_without_changing_surfac
     );
     step(app.press_remote(nsh_tv::RemoteKey::Stop));
     step(
-        app.wait_until("recording source stopped", Duration::from_secs(10), |_| {
+        app.wait_outside("recording source stopped", Duration::from_secs(10), || {
             !iptv_app::player_has_source(0)
         }),
     );
@@ -594,10 +594,10 @@ fn foreground_before_ready_reauthorizes_retained_recording_without_transport_err
             data: json!({"token":token,"allowed":true}),
         },
     );
-    step(app.wait_until(
+    step(app.wait_outside(
         "foreground publishes a newly authorized token",
         Duration::from_secs(10),
-        |_| iptv_app::player_opens(0) > before,
+        || iptv_app::player_opens(0) > before,
     ));
     let next = props.lock().unwrap()["source"]["token"].clone();
     assert_ne!(next, source["token"]);

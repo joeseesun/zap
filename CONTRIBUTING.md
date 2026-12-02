@@ -164,6 +164,16 @@ pass. Restore the device's accessibility settings afterwards.
   the notice is spoken once and focus stays at the initiating control.
 - Open and close a chooser and a modal; verify focus returns to the same
   content item, including after a list reorder.
+- Frame-rate matching (Android TV only). `tv36` has one display mode and
+  never switches, so run this on a physical Android TV with several modes.
+  Turn on Settings → Advanced → Match the content's frame rate. With the
+  TV's own Match content frame rate setting at Never, confirm the row's
+  second line is spoken, then set it back to its previous value. Then, on
+  a synthetic live channel whose rate
+  differs from the TV's: the notice before the switch is spoken once and
+  leaves focus where it was, and Back during it cancels. The "Keep this
+  picture mode?" prompt announces its title, its countdown and the focused
+  Revert button. Keep needs a move and OK, and Back reverts.
 - Set Patina's Appearance → Font size to Extra large. Also try Android's
   largest system font size and record whether it affects the app. Verify
   settings, backup/restore, organization, custom groups and guide assignment

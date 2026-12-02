@@ -285,10 +285,10 @@ fn playlists_organization_and_failures_speak_the_interface_language() {
     // Distinguish answering the platform picker from the asynchronous private
     // document copy. These helpers receive NSH's raw runner, so scale the two
     // native-operation deadlines explicitly, just as the app wrapper does.
-    step(app.wait_until(
+    step(app.wait_outside(
         "inline playlist picker answered",
         crate::isolated::scaled_duration(Duration::from_secs(5)),
-        |_| picks.load(Ordering::SeqCst) > 0,
+        || picks.load(Ordering::SeqCst) > 0,
     ));
     step(app.wait_for_within(
         "text:synthetic.m3u",

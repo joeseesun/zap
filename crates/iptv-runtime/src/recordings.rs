@@ -167,6 +167,51 @@ struct Data {
     ready: bool,
     stopped: bool,
     completed_run: u64,
+    shutdown_phase: ShutdownPhase,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) enum ShutdownPhase {
+    #[default]
+    Idle,
+    Starting,
+    StartupRecover,
+    StartupRefreshAccounts,
+    StartupRetryWait,
+    RetiringUnusedInputs,
+    JoiningActiveTasks,
+    RetiringUnusedInputsAtShutdown,
+    RefreshAccounts,
+    ReadRecordingJobs,
+    PublishSchedule,
+    ProcessingJobs,
+    IdleWait,
+    RetiringService,
+    Completed,
+    ServiceRetireFailed,
+}
+
+impl ShutdownPhase {
+    pub(crate) fn as_str(self) -> &'static str {
+        match self {
+            Self::Idle => "idle",
+            Self::Starting => "starting",
+            Self::StartupRecover => "startup-recover",
+            Self::StartupRefreshAccounts => "startup-refresh-accounts",
+            Self::StartupRetryWait => "startup-retry-wait",
+            Self::RetiringUnusedInputs => "retiring-unused-inputs",
+            Self::JoiningActiveTasks => "joining-active-tasks",
+            Self::RetiringUnusedInputsAtShutdown => "retiring-unused-inputs-at-shutdown",
+            Self::RefreshAccounts => "refresh-accounts",
+            Self::ReadRecordingJobs => "read-recording-jobs",
+            Self::PublishSchedule => "publish-schedule",
+            Self::ProcessingJobs => "processing-jobs",
+            Self::IdleWait => "idle-wait",
+            Self::RetiringService => "retiring-service",
+            Self::Completed => "completed",
+            Self::ServiceRetireFailed => "service-retire-failed",
+        }
+    }
 }
 impl Data {
     /// Whether a capture is running or due at `at`: what the host keeps
@@ -399,26 +444,59 @@ impl State {
         }
         true
     }
-    pub(crate) fn stop(&self) -> bool {
-        self.stop_with_limit(Duration::from_secs(15))
+    pub(crate) fn set_shutdown_phase(&self, phase: ShutdownPhase) {
+        self.lock().shutdown_phase = phase;
     }
 
-    fn stop_with_limit(&self, limit: Duration) -> bool {
+    pub(crate) fn stop(&self) -> bool {
+        self.stop_with_diagnostics().stopped
+    }
+
+    pub(crate) fn stop_with_diagnostics(&self) -> host::StopDiagnostics {
+        self.stop_with_limit_diagnostics(Duration::from_secs(15))
+    }
+
+    fn stop_with_limit_diagnostics(&self, limit: Duration) -> host::StopDiagnostics {
         self.cancel_all_preparations();
         let generation = {
             let execution = self.execution();
             if !execution.started {
-                return true;
+                let data = self.lock();
+                return host::StopDiagnostics {
+                    stopped: true,
+                    canceled_generation: 0,
+                    completed_generation: data.completed_run,
+                    phase: data.shutdown_phase.as_str(),
+                    active_captures: data.active.len(),
+                };
             }
             execution.shutdown.cancel();
             execution.generation
         };
         // A replacement may already be running when this waiter wakes. Wait
         // for the execution we canceled, rather than its successor's flag.
-        self.changed
+        match self
+            .changed
             .wait_timeout_while(self.lock(), limit, |d| d.completed_run < generation)
-            .map(|(data, _)| data.completed_run >= generation)
-            .unwrap_or(false)
+        {
+            Ok((data, _)) => host::StopDiagnostics {
+                stopped: data.completed_run >= generation,
+                canceled_generation: generation,
+                completed_generation: data.completed_run,
+                phase: data.shutdown_phase.as_str(),
+                active_captures: data.active.len(),
+            },
+            Err(poisoned) => {
+                let (data, _) = poisoned.into_inner();
+                host::StopDiagnostics {
+                    stopped: data.completed_run >= generation,
+                    canceled_generation: generation,
+                    completed_generation: data.completed_run,
+                    phase: data.shutdown_phase.as_str(),
+                    active_captures: data.active.len(),
+                }
+            }
+        }
     }
 }
 
@@ -1344,9 +1422,15 @@ async fn run(services: Services, state: Arc<State>, shutdown: CancelToken) {
         if !services.is_current() || shutdown.is_canceled() {
             return;
         }
-        if recover(&services).await.is_ok() && refresh_accounts(&services, &state).await.is_ok() {
-            break;
+        state.set_shutdown_phase(ShutdownPhase::StartupRecover);
+        let recovered = recover(&services).await.is_ok();
+        if recovered {
+            state.set_shutdown_phase(ShutdownPhase::StartupRefreshAccounts);
+            if refresh_accounts(&services, &state).await.is_ok() {
+                break;
+            }
         }
+        state.set_shutdown_phase(ShutdownPhase::StartupRetryWait);
         tokio::select! {
             _ = shutdown.canceled() => return,
             _ = tokio::time::sleep(retry) => {},
@@ -1356,18 +1440,23 @@ async fn run(services: Services, state: Arc<State>, shutdown: CancelToken) {
     let mut tasks = tokio::task::JoinSet::new();
     loop {
         while tasks.try_join_next().is_some() {}
+        state.set_shutdown_phase(ShutdownPhase::RetiringUnusedInputs);
         state.retire_unused().await;
         if !services.is_current() || shutdown.is_canceled() {
             shutdown.cancel();
+            state.set_shutdown_phase(ShutdownPhase::JoiningActiveTasks);
             while tasks.join_next().await.is_some() {}
+            state.set_shutdown_phase(ShutdownPhase::RetiringUnusedInputsAtShutdown);
             state.retire_unused().await;
             break;
         }
+        state.set_shutdown_phase(ShutdownPhase::RefreshAccounts);
         if refresh_accounts(&services, &state).await.is_err() {
             tokio::time::sleep(Duration::from_millis(100)).await;
             continue;
         }
         let revision = state.lock().intent_revision;
+        state.set_shutdown_phase(ShutdownPhase::ReadRecordingJobs);
         let Ok(jobs) = services.read(|store| store.recording_jobs()).await else {
             tokio::time::sleep(Duration::from_millis(100)).await;
             continue;
@@ -1380,11 +1469,13 @@ async fn run(services: Services, state: Arc<State>, shutdown: CancelToken) {
             data.jobs = jobs.clone();
             data.ready = true;
         }
+        state.set_shutdown_phase(ShutdownPhase::PublishSchedule);
         if !state.publish_schedule(&services, revision, false) {
             continue;
         }
         #[cfg(test)]
         state.changed.notify_all();
+        state.set_shutdown_phase(ShutdownPhase::ProcessingJobs);
         for mut job in jobs {
             if state.lock().finalization_errors.contains(&job.id) {
                 continue;
@@ -1476,6 +1567,7 @@ async fn run(services: Services, state: Arc<State>, shutdown: CancelToken) {
                 record(&services, &state, &job, &stop, &shutdown).await;
             });
         }
+        state.set_shutdown_phase(ShutdownPhase::IdleWait);
         tokio::select! {
             _ = shutdown.canceled() => {},
             _ = tokio::time::sleep(Duration::from_secs(1)) => {},

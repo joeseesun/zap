@@ -232,7 +232,10 @@ pub static PLAYBACK: &[Setting] = &[
         "frame_rate",
         "playback.afr",
         boolean(false),
-        key("Change the display mode to match the content's frame rate; device support varies."),
+        key(
+            "Switches the TV to the live channel's frame rate. The screen goes black for a moment \
+             when the rate changes.",
+        ),
     ),
     // default: ours
     playback(

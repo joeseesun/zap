@@ -1000,9 +1000,12 @@ impl Services {
         });
         async move {
             queued?;
-            receiver
+            let reply = receiver
                 .await
-                .map_err(|_| StoreError::Unavailable("store reply lost"))?
+                .map_err(|_| StoreError::Unavailable("store reply lost"))?;
+            #[cfg(feature = "test-support")]
+            crate::boundary_delay::wait("store_results", "write", None).await;
+            reply
         }
     }
 
@@ -1063,9 +1066,12 @@ impl Services {
         });
         async move {
             queued?;
-            receiver
+            let reply = receiver
                 .await
-                .map_err(|_| StoreError::Unavailable("store reply lost"))?
+                .map_err(|_| StoreError::Unavailable("store reply lost"))?;
+            #[cfg(feature = "test-support")]
+            crate::boundary_delay::wait("store_results", "read", None).await;
+            reply
         }
     }
 
@@ -1099,9 +1105,12 @@ impl Services {
         });
         async move {
             queued?;
-            receiver
+            let reply = receiver
                 .await
-                .map_err(|_| StoreError::Unavailable("store reply lost"))?
+                .map_err(|_| StoreError::Unavailable("store reply lost"))?;
+            #[cfg(feature = "test-support")]
+            crate::boundary_delay::wait("store_results", "analyze", None).await;
+            reply
         }
     }
 

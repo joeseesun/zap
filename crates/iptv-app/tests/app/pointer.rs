@@ -377,7 +377,7 @@ fn multiview(app: &mut Headless, step: impl Fn(Result<(), String>) + Copy) {
     step(app.wait_for(TILE_THREE));
     assert_eq!(tiles(app), 2);
     step(
-        app.wait_until("both synthetic tile sources are published", IMPORT, |_| {
+        app.wait_outside("both synthetic tile sources are published", IMPORT, || {
             iptv_app::player_has_source(0) && iptv_app::player_has_source(1)
         }),
     );
@@ -458,10 +458,10 @@ fn multiview(app: &mut Headless, step: impl Fn(Result<(), String>) + Copy) {
     let opens = iptv_app::player_opens(0);
     step(app.press("label:Exit multiview"));
     step(gone(app, TILE));
-    step(app.wait_until(
+    step(app.wait_outside(
         "the selected tile source moves to surface zero",
         IMPORT,
-        |_| iptv_app::player_has_source(0) && iptv_app::player_opens(0) > opens,
+        || iptv_app::player_has_source(0) && iptv_app::player_opens(0) > opens,
     ));
     assert_eq!(
         iptv_app::player_opens(0),

@@ -114,32 +114,79 @@ pub(crate) fn release_unused(
         return;
     }
     owner.spawn(async move {
-        let used = services
-            .call(|store| {
-                let mut used = Vec::new();
-                for summary in store.sources()? {
-                    if let Some(origin) = store
-                        .source(summary.id)?
-                        .and_then(|stored| origin_of(&stored.source.config))
-                    {
-                        used.push(origin);
-                    }
-                }
-                Ok(used)
-            })
-            .await;
-        let Ok(used) = used else {
+        let Some(used) = stored_origins(&services).await else {
             return;
         };
         origins.retain(|origin| !used.contains(origin));
-        if !origins.is_empty() {
-            let _ = services
-                .spawn_blocking(move || {
-                    for origin in origins {
-                        documents.release(&origin);
-                    }
-                })
-                .await;
-        }
+        release(&services, documents, origins).await;
     });
+}
+
+/// Gives back the host's lasting access to every origin no stored playlist
+/// uses (#561): a restore replaces the library without its origins, and a
+/// pick can be left unsaved. Once per library start, in the background.
+pub(crate) fn release_stale(owner: &std::rc::Rc<crate::Runtime>) {
+    let services = owner.services();
+    let Some(documents) = services.ports().documents.clone() else {
+        return;
+    };
+    owner.spawn(async move {
+        let held = {
+            let documents = documents.clone();
+            services.spawn_blocking(move || documents.held()).await
+        };
+        let Ok(mut held) = held else {
+            return;
+        };
+        if held.is_empty() {
+            return;
+        }
+        let Some(used) = stored_origins(&services).await else {
+            return;
+        };
+        held.retain(|origin| !used.contains(origin));
+        if !held.is_empty() {
+            log::info!(
+                "iptv playlist files: releasing {} unused file grants",
+                held.len()
+            );
+        }
+        release(&services, documents, held).await;
+    });
+}
+
+/// The origins of the stored playlists; `None` when the store cannot say.
+async fn stored_origins(services: &Services) -> Option<Vec<String>> {
+    services
+        .call(|store| {
+            let mut used = Vec::new();
+            for summary in store.sources()? {
+                if let Some(origin) = store
+                    .source(summary.id)?
+                    .and_then(|stored| origin_of(&stored.source.config))
+                {
+                    used.push(origin);
+                }
+            }
+            Ok(used)
+        })
+        .await
+        .ok()
+}
+
+async fn release(
+    services: &Services,
+    documents: std::sync::Arc<dyn crate::file_host::documents::Documents>,
+    origins: Vec<String>,
+) {
+    if origins.is_empty() {
+        return;
+    }
+    let _ = services
+        .spawn_blocking(move || {
+            for origin in origins {
+                documents.release(&origin);
+            }
+        })
+        .await;
 }

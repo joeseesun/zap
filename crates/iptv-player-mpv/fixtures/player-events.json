@@ -9,6 +9,7 @@
   { "name": "error", "data": { "code": "ERROR_CODE_IO_NETWORK_CONNECTION_FAILED" } },
   { "name": "position", "data": { "ms": 4000 } },
   { "name": "timeline", "data": { "token": 37, "seekId": 9, "ms": 12345, "durationMs": 120000, "seekable": true } },
+  { "name": "firstRender", "data": { "token": 37 } },
   {
     "name": "tracks",
     "data": {
@@ -46,5 +47,10 @@
   { "name": "audio", "data": { "change": "focusLoss" } },
   { "name": "audio", "data": { "change": "focusLossTransient" } },
   { "name": "audio", "data": { "change": "focusGain" } },
-  { "name": "audio", "data": { "change": "noisy" } }
+  { "name": "audio", "data": { "change": "noisy" } },
+  { "name": "pacing", "data": { "token": 37, "fps": 59.94, "measured": 59.94, "hdr": "sdr", "speed": 1.0, "clean": true, "decoded": 59.94, "rendered": 29.97, "presented": 29.95, "gateSkips": 150, "forced": 1 } },
+  { "name": "pacing", "data": { "token": 37, "fps": 50.0, "hdr": "hdr10", "speed": 1.05, "clean": false, "decoded": 50.0, "rendered": 29.8, "gateSkips": 101, "forced": 0 } },
+  { "name": "pacing", "data": { "token": 38, "hdr": "hlg", "speed": 1.0, "clean": false, "decoded": 0.0, "rendered": 0.0, "gateSkips": 0, "forced": 0 } },
+  { "name": "pacing", "data": { "token": 38, "fps": 25.0, "hdr": "dolbyVision", "speed": 1.0, "clean": true, "decoded": 25.0, "rendered": 25.0, "presented": 25.0, "gateSkips": 0, "forced": 0 } },
+  { "name": "pacing", "data": { "token": 39, "measured": 29.97, "fps": 29.97, "hdr": "unknown", "speed": 0.0, "clean": false, "decoded": 0.0, "rendered": 0.0, "gateSkips": 0, "forced": 2 } }
 ]

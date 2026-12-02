@@ -29,6 +29,10 @@ on:
       tier:
         type: string
         default: full
+      advisories:
+        description: Check the RustSec advisory database with cargo deny
+        type: boolean
+        default: true
     outputs:
       credentials-verified:
         description: The Linux production credential check succeeded
@@ -138,10 +142,12 @@ jobs:
           MACOS_PART: ${{ matrix.macos-part }}
           MACOS_APP_TESTS: ${{ inputs.tier == 'pr' && inputs.macos-app-tests }}
           IPTV_HELPERS_CHECKED: ${{ inputs.helpers-checked }}
+          IPTV_DENY_ADVISORIES: ${{ inputs.advisories }}
           IPTV_REQUIRE_PLAYER_TESTS: '1'
           IPTV_TEST_WAIT_SCALE: ${{ matrix.os == 'macos-15' && '2' || '1' }}
           IPTV_REQUIRE_LINTERS: ${{ matrix.part == 'core' && '1' || '0' }}
           IPTV_CI_HARNESSES: ${{ matrix.part == 'app' && format('{0}/patina-harnesses.json', runner.temp) || '' }}
+          IPTV_CI_FAILURE_SUMMARY: ${{ runner.temp }}/patina-failure-summary.json
           IPTV_RS_TEST_JOBS: ${{ inputs.app-test-jobs || '6' }}
           IPTV_CI_TEST_THREADS: ${{ matrix.os == 'ubuntu-24.04' && inputs.app-test-jobs || '' }}
       # The appcast interop test fetches the pinned Sparkle archive and checks
@@ -193,7 +199,15 @@ jobs:
         if: always() && matrix.part != 'core' && matrix.macos-part != 'core'
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
-          name: app-scenario-timings-${{ runner.os == 'macOS' && 'macos' || 'linux' }}
+          name: app-scenario-timings-${{ runner.os == 'macOS' && 'macos' || 'linux' }}-${{ github.run_attempt }}
           path: ${{ runner.temp }}/patina-app-timings/*.txt
+          if-no-files-found: ignore
+          retention-days: 7
+      - name: Failure summary
+        if: failure()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: failure-summary-${{ matrix.os }}${{ matrix.part && format('-{0}', matrix.part) || '' }}${{ matrix.macos-part && format('-{0}', matrix.macos-part) || '' }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/patina-failure-summary.json
           if-no-files-found: ignore
           retention-days: 7

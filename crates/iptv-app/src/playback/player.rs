@@ -208,6 +208,9 @@ pub struct Stream {
     /// showing a picture (`video::backdrop_clear`). Picture loss or error
     /// clears it.
     pub rendered: Signal<Option<u64>>,
+    /// The last token whose `firstRender` was logged: one line per open,
+    /// however often the player reports its first frame again.
+    pub(crate) render_logged: Signal<u64>,
     /// The playing channel's key (live or catch-up): finds it again in a
     /// new schedule.
     pub key: Signal<Option<String>>,
@@ -230,6 +233,10 @@ pub struct Stream {
     pub choice: Signal<Choice>,
     /// Frame rate and audio channels; the size is [`Stream::size`].
     pub format: Signal<Format>,
+    /// The host's latest `pacing` report for the open stream (`pacing.rs`).
+    pub pacing: Signal<Option<iptv_player_mpv::Pacing>>,
+    /// Its `pacing` reports summed per stream session, for the log.
+    pub(crate) pacing_log: Stored<crate::playback::pacing::Log>,
 }
 
 impl Stream {
@@ -252,6 +259,7 @@ impl Stream {
             live: signal(true),
             reconnect: signal(false),
             rendered: signal(None),
+            render_logged: signal(0),
             key: signal(None),
             channel: signal(None),
             size: signal(None),
@@ -264,6 +272,8 @@ impl Stream {
             tracks: signal(Tracks::default()),
             choice: signal(Choice::default()),
             format: signal(Format::default()),
+            pacing: signal(None),
+            pacing_log: stored(Default::default()),
         }
     }
 }
@@ -768,6 +778,8 @@ pub(crate) fn reauthorize(ui: Ui, surface: usize, allowed: bool) {
         if surface == 0 {
             recover::resume_position(ui.playback);
         }
+        #[cfg(feature = "test-support")]
+        let _prep_hint = iptv_runtime::Runtime::source_preparation_hint(surface, "reauthorize");
         open(ui, surface, session);
     }
 }
@@ -778,6 +790,8 @@ fn open(ui: Ui, surface: usize, session: u64) {
     if stream.health.with_untracked(|health| health.session()) != session {
         return;
     }
+    #[cfg(feature = "test-support")]
+    iptv_runtime::Runtime::bind_source_preparation_session(surface, session);
     stream.publication.update(|publication| publication.clear());
     if surface == 0
         && let Some((playing, _)) = ui.playback.player.vod.get_untracked()
@@ -1251,6 +1265,16 @@ fn load_authorized(
             );
             return;
         };
+        #[cfg(feature = "test-support")]
+        iptv_runtime::Runtime::stage_source_preparation_phase(
+            surface,
+            session,
+            if surface > 0 {
+                "multiview_tile"
+            } else {
+                "live"
+            },
+        );
         let prepared = owner.prepare_live_source(surface, source_id, channel, source, authority);
         crate::wiring::tasks::spawn_in_app(async move {
             match prepared.await {
@@ -1300,6 +1324,16 @@ fn load_authorized(
                 None
             }
         });
+        #[cfg(feature = "test-support")]
+        iptv_runtime::Runtime::stage_source_preparation_phase(
+            surface,
+            session,
+            if surface > 0 {
+                "multiview_tile"
+            } else {
+                "independent"
+            },
+        );
         let prepared = owner.prepare_independent_source(surface, provider, source, authority);
         crate::wiring::tasks::spawn_in_app(async move {
             let source = match prepared.await {
@@ -1343,8 +1377,10 @@ fn publish_source(ui: Ui, surface: usize, session: u64, source: PlaySource) {
     if surface == 0 {
         crate::kit::startup::mark("player opened");
     }
+    // The token this open publishes: its `firstRender` line names it.
+    let token = stream.token.get_untracked() + 1;
     log::info!(
-        "iptv player {surface} open: session {session}, {} header(s){}",
+        "iptv player {surface} open: session {session}, token {token}, {} header(s){}",
         source.headers.len(),
         if reconnect { ", reconnecting" } else { "" }
     );
@@ -1361,10 +1397,10 @@ fn publish_source(ui: Ui, surface: usize, session: u64, source: PlaySource) {
     batch(|| {
         stream.live.set(live);
         stream.reconnect.set(reconnect);
-        stream.token.update(|t| *t += 1);
-        stream.publication.update(|publication| {
-            publication.publish(session, stream.token.get_untracked(), ownership)
-        });
+        stream.token.set(token);
+        stream
+            .publication
+            .update(|publication| publication.publish(session, token, ownership));
         stream.position_ms.set(0);
         stream.finished.set(false);
         stream.timeline.set(Default::default());

@@ -1,0 +1,372 @@
+//! Frame-rate matching for live TV, run headless with Android's observer
+//! and player simulated (`playback/rate_match.rs`): the host's `display`
+//! report, the player's `size` and `pacing` reports, and the request the
+//! app sends back as the device observer's `displayMode` prop. The headless
+//! app runs as an Android build (`IPTV_TEST_PLATFORM`), so the setting is
+//! offered on a TV and hidden on a tablet, as on a device.
+//!
+//! Synthetic data only: the personalization playlist (M3U) and a generated
+//! display table.
+
+use std::collections::HashMap;
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+
+use iptv_settings::{Settings, Value as Setting};
+use nsh_core::{EventKind, EventPayload, MountItem, NodeId};
+use serde_json::{Value, json};
+
+use crate::headless::Headless;
+use crate::personalization::{self, step};
+
+/// The props the app last sent each native component.
+type Props = Arc<Mutex<HashMap<NodeId, HashMap<String, Value>>>>;
+
+const NOTICE: &str = "id:rate-match-notice";
+const PROMPT: &str = "id:keep-picture-mode";
+
+fn node(app: &Headless, test_id: &str) -> NodeId {
+    app.screen()
+        .layout_nodes()
+        .into_iter()
+        .find(|n| n.test_id.as_deref() == Some(test_id))
+        .unwrap_or_else(|| panic!("missing {test_id}"))
+        .id
+}
+
+fn send(app: &mut Headless, test_id: &str, name: &str, data: Value) {
+    app.engine().control().dispatch_event(
+        node(app, test_id),
+        EventKind::NativeEvent,
+        EventPayload::Native {
+            name: name.into(),
+            data,
+        },
+    );
+    app.settle();
+    step(app.wait(Duration::ZERO));
+}
+
+fn prop(app: &Headless, props: &Props, test_id: &str, name: &str) -> Value {
+    let id = node(app, test_id);
+    props
+        .lock()
+        .unwrap()
+        .get(&id)
+        .and_then(|p| p.get(name).cloned())
+        .unwrap_or(Value::Null)
+}
+
+/// The display mode the app asks for now: `modeId`, or `None` for the
+/// system's own.
+fn requested(app: &Headless, props: &Props) -> Option<u64> {
+    prop(app, props, "device-signals", "displayMode")["modeId"].as_u64()
+}
+
+/// 4K at 29.97 (active), 50 and 59.94; an identified TV on the device's
+/// own port, so what is kept is stored.
+fn display(active: u32) -> Value {
+    let mode = |id: u32, hz: f64| json!({ "id": id, "width": 3840, "height": 2160, "hz": hz });
+    let hz = [29.970_029_830_932_617, 50.0, 59.940_059_661_865_234];
+    json!({
+        "identity": "SYN:0005:2024",
+        "connection": "direct",
+        "active": mode(active, hz[active as usize - 1]),
+        "modes": [mode(1, hz[0]), mode(2, hz[1]), mode(3, hz[2])],
+        "preference": "seamless",
+    })
+}
+
+fn pacing(token: u64, fps: f64, presented: f64) -> Value {
+    json!({
+        "token": token, "fps": fps, "measured": fps, "hdr": "sdr", "speed": 1.0,
+        "clean": true, "decoded": fps, "rendered": fps, "presented": presented,
+        "gateSkips": 0, "forced": 0,
+    })
+}
+
+struct Rig {
+    fixture: personalization::Fixture,
+    props: Props,
+}
+
+/// The app on an Android TV whose display is `display(1)`, matching on,
+/// a 50p channel playing full screen and measured: the notice is due.
+fn start(here: &str) -> Option<Rig> {
+    start_on(here, "tv")
+}
+
+/// [start] on an Android device of form factor `form`.
+fn start_on(here: &str, form: &str) -> Option<Rig> {
+    let home = crate::isolated::run_with_env(
+        here,
+        &[
+            ("IPTV_TEST_DEVICE_SIGNALS", "1"),
+            ("IPTV_TEST_PLATFORM", "android"),
+        ],
+    )?;
+    let mut settings = Settings::new();
+    settings.set("playback.afr", Setting::Bool(true)).unwrap();
+    settings
+        .set("guide.autoplay", Setting::Bool(false))
+        .unwrap();
+    let props: Props = Arc::default();
+    let observed = props.clone();
+    let fixture = personalization::start_with_setup(home, settings, true, move |app| {
+        app.observe(move |_, batch| {
+            let mut props = observed.lock().unwrap();
+            for item in &batch.items {
+                if let MountItem::ComponentProps { id, props: changed } = item {
+                    let entry = props.entry(*id).or_default();
+                    for (name, value) in changed {
+                        let value = value.clone().unwrap_or(Value::Null);
+                        let value = if name.as_ref() == "source" {
+                            crate::support::upstream_source(&value)
+                        } else {
+                            value
+                        };
+                        entry.insert(name.to_string(), value);
+                    }
+                }
+            }
+        });
+    });
+    let mut rig = Rig { fixture, props };
+    let app = &mut rig.fixture.app;
+    crate::device_settings::report(app, form, false, true);
+    send(app, "device-signals", "display", display(1));
+    // OK plays the channel in the preview, OK again goes full screen.
+    step(app.press_key("enter"));
+    step(app.run_for(Duration::from_millis(600)));
+    step(app.press_key("enter"));
+    step(app.run_for(Duration::from_millis(100)));
+    assert_eq!(requested(app, &rig.props), None);
+    let token = rig.token();
+    let app = &mut rig.fixture.app;
+    send(app, "video-player", "state", json!({ "state": "ready" }));
+    send(
+        app,
+        "video-player",
+        "size",
+        json!({ "width": 1920, "height": 1080 }),
+    );
+    send(app, "video-player", "pacing", pacing(token, 50.0, 29.97));
+    Some(rig)
+}
+
+/// Surface 0 fills the window: full-screen playback, not the preview.
+fn full_screen(app: &Headless) -> bool {
+    app.screen()
+        .layout_nodes()
+        .iter()
+        .find(|n| n.test_id.as_deref() == Some("video-player"))
+        .unwrap()
+        .bounds
+        .size
+        .width
+        .0
+        >= 1900.0
+}
+
+impl Rig {
+    /// The main player's source token, once it has one: a busy machine
+    /// can take a while to tune (waited for, never assumed).
+    fn token(&mut self) -> u64 {
+        for _ in 0..100 {
+            if let Some(token) =
+                prop(&self.fixture.app, &self.props, "video-player", "source")["token"].as_u64()
+            {
+                return token;
+            }
+            step(self.fixture.app.run_for(Duration::from_millis(100)));
+        }
+        panic!("no source on the main player after 10 s");
+    }
+}
+
+#[test]
+fn a_switch_after_the_dwell_and_its_trial() {
+    fn here() {}
+    let Some(mut rig) = start(std::any::type_name_of_val(&here)) else {
+        return;
+    };
+    let token = rig.token();
+    let props = rig.props.clone();
+    let app = &mut rig.fixture.app;
+    // The last 2 s of 7 s full screen: the notice, then the request.
+    step(app.run_for(Duration::from_millis(4_800)));
+    assert!(!app.screen().matches(NOTICE).unwrap());
+    step(app.run_for(Duration::from_millis(400)));
+    assert!(app.screen().matches(NOTICE).unwrap(), "the notice");
+    assert_eq!(requested(app, &props), None);
+    step(app.run_for(Duration::from_millis(2_000)));
+    assert!(!app.screen().matches(NOTICE).unwrap());
+    assert_eq!(requested(app, &props), Some(2), "50 Hz");
+    // The host makes it active: first use on this TV, the prompt asks,
+    // its focus on Revert.
+    send(app, "device-signals", "display", display(2));
+    step(app.wait_for(PROMPT));
+    assert!(
+        app.screen()
+            .matches(&format!("{PROMPT} >> text:/50 Hz/"))
+            .unwrap()
+    );
+    // Keep takes a move and OK.
+    step(app.press_key("right"));
+    step(app.press_key("enter"));
+    step(app.wait_for_gone(PROMPT, Duration::from_secs(1)));
+    assert_eq!(requested(app, &props), Some(2), "kept");
+    // Remembered for this TV, in a file of its own.
+    let stored = std::fs::read_to_string(
+        crate::isolated::data_dir(rig.fixture.home.path()).join("display_modes"),
+    )
+    .expect("the remembered modes");
+    assert!(stored.contains("accepted 3840 2160 50050"), "{stored}");
+    // The self-check sees every frame presented.
+    let app = &mut rig.fixture.app;
+    step(app.run_for(Duration::from_secs(10)));
+    send(app, "video-player", "pacing", pacing(token, 50.0, 49.9));
+    assert_eq!(requested(app, &props), Some(2));
+    // Stream information: the stream's rate beside the display's.
+    step(app.press_key("enter"));
+    step(app.wait_for("id:player-rates"));
+    step(app.wait_for("text:50 fps · display 50 Hz"));
+    step(app.back());
+    // A zap to another 50p channel keeps the mode; the guide too.
+    step(app.press_key("down"));
+    step(app.run_for(Duration::from_secs(30)));
+    assert_eq!(requested(app, &props), Some(2));
+}
+
+#[test]
+fn back_during_the_notice_cancels_and_an_unanswered_trial_reverts() {
+    fn here() {}
+    let Some(mut rig) = start(std::any::type_name_of_val(&here)) else {
+        return;
+    };
+    let props = rig.props.clone();
+    let app = &mut rig.fixture.app;
+    step(app.run_for(Duration::from_millis(5_500)));
+    assert!(app.screen().matches(NOTICE).unwrap());
+    step(app.back());
+    assert!(!app.screen().matches(NOTICE).unwrap());
+    assert!(full_screen(app), "Back stays in full-screen playback");
+    step(app.run_for(Duration::from_secs(30)));
+    assert_eq!(requested(app, &props), None, "canceled for this channel");
+
+    // Another 50p channel: requested; nobody answers the prompt.
+    let before = rig.token();
+    let app = &mut rig.fixture.app;
+    step(app.press_key("down"));
+    // The zap's switch delay and the open: wait for the new token.
+    for _ in 0..50 {
+        step(rig.fixture.app.run_for(Duration::from_millis(100)));
+        if rig.token() != before {
+            break;
+        }
+    }
+    let token = rig.token();
+    assert_ne!(token, before, "the next channel opened");
+    let app = &mut rig.fixture.app;
+    send(app, "video-player", "state", json!({ "state": "ready" }));
+    send(
+        app,
+        "video-player",
+        "size",
+        json!({ "width": 1920, "height": 1080 }),
+    );
+    send(app, "video-player", "pacing", pacing(token, 50.0, 29.97));
+    step(app.run_for(Duration::from_secs(8)));
+    assert_eq!(requested(app, &props), Some(2));
+    send(app, "device-signals", "display", display(2));
+    step(app.wait_for(PROMPT));
+    step(app.run_for(Duration::from_secs(16)));
+    assert!(!app.screen().matches(PROMPT).unwrap());
+    assert_eq!(requested(app, &props), Some(1), "back to 29.97");
+    send(app, "device-signals", "display", display(1));
+    assert_eq!(requested(app, &props), None, "then the system's own");
+}
+
+#[test]
+fn back_right_after_a_switch_reverts_it() {
+    fn here() {}
+    let Some(mut rig) = start(std::any::type_name_of_val(&here)) else {
+        return;
+    };
+    let props = rig.props.clone();
+    let app = &mut rig.fixture.app;
+    step(app.run_for(Duration::from_secs(8)));
+    assert_eq!(requested(app, &props), Some(2));
+    send(app, "device-signals", "display", display(2));
+    step(app.wait_for(PROMPT));
+    // Back on the prompt is Revert.
+    step(app.back());
+    step(app.wait_for_gone(PROMPT, Duration::from_secs(1)));
+    assert_eq!(requested(app, &props), Some(1));
+    assert!(full_screen(app));
+}
+
+#[test]
+fn a_stored_setting_on_an_android_tablet_does_nothing() {
+    fn here() {}
+    let Some(mut rig) = start_on(std::any::type_name_of_val(&here), "tablet") else {
+        return;
+    };
+    let props = rig.props.clone();
+    let app = &mut rig.fixture.app;
+    step(app.run_for(Duration::from_secs(10)));
+    assert!(!app.screen().matches(NOTICE).unwrap());
+    assert_eq!(requested(app, &props), None, "never offered: never asked");
+}
+
+/// Whether `selector`'s node was given the screen reader's focus.
+fn reader_focus(app: &Headless, selector: &str) -> bool {
+    let screen = app.screen();
+    let id = screen.id(selector).unwrap();
+    screen
+        .commands()
+        .iter()
+        .any(|(node, c)| *node == id && *c == nsh_core::Command::AccessibilityFocus)
+}
+
+#[test]
+fn a_screen_reader_follows_the_prompts_focus() {
+    fn here() {}
+    let Some(mut rig) = start(std::any::type_name_of_val(&here)) else {
+        return;
+    };
+    let app = &mut rig.fixture.app;
+    step(app.run_for(Duration::from_secs(8)));
+    send(app, "device-signals", "display", display(2));
+    step(app.wait_for(PROMPT));
+    let revert = format!("{PROMPT} >> role:button[Revert]");
+    let keep = format!("{PROMPT} >> role:button[Keep mode]");
+    step(app.run_for(Duration::from_millis(100)));
+    assert!(reader_focus(app, &revert), "on Revert when it opens");
+    step(app.press_key("right"));
+    step(app.run_for(Duration::from_millis(100)));
+    assert!(reader_focus(app, &keep), "on Keep after a move");
+}
+
+#[test]
+fn multiview_starts_no_switch() {
+    fn here() {}
+    let Some(mut rig) = start(std::any::type_name_of_val(&here)) else {
+        return;
+    };
+    let props = rig.props.clone();
+    let app = &mut rig.fixture.app;
+    // Multiview from full-screen video before the dwell ends.
+    // The control strip (M), then its Multiview.
+    step(app.press_key("m"));
+    step(app.wait_for("text:Multiview"));
+    step(app.press("text:Multiview"));
+    step(app.wait_for("id:multiview-picker"));
+    step(app.run_for(Duration::from_secs(30)));
+    assert!(!app.screen().matches(NOTICE).unwrap(), "no notice");
+    assert_eq!(
+        requested(app, &props),
+        None,
+        "nothing asked for in multiview"
+    );
+}

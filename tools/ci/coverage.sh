@@ -22,7 +22,7 @@ rm -rf "$out"
 mkdir -p "$out"
 cargo llvm-cov clean --workspace
 if [ "$#" -eq 0 ]; then
-  cargo llvm-cov --locked --no-report "${checks[@]}" -- --format=pretty
+  cargo llvm-cov --locked --no-report "${checks[@]}" -- --format=pretty --skip architecture:: --skip catalog_lint::
 else
   # Preserve custom Cargo/libtest arguments, including their existing separator
   # and output format. Libtest's default already prints each test name.

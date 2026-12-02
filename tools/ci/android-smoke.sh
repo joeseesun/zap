@@ -5,7 +5,8 @@
 # and touch, play a channel in the guide, full screen, multiview with a second
 # player, background and resume (the players stop and reopen), and back to
 # the guide. Fails on a crash, on a load the
-# player refused outside its playback relay, or on a step that never happens.
+# player refused outside its playback relay, on a step that never happens, or
+# on a stream opened whose first frame is never reported (`firstRender`).
 #
 #   tools/ci/disposable-avd.py ~/.android/avd/tab36.avd <validation-debug.apk>
 #
@@ -183,6 +184,23 @@ expect() {
   echo "  ok: $(applog | grep -E -m1 "$pattern" | sed 's/^.*: iptv/iptv/')"
 }
 alive() { [ -n "$(adb shell pidof $pkg | tr -d '\r')" ]; }
+# Waits up to $2 s (default 60) for the first frame of the stream surface $1
+# opened last since the last mark: the `firstRender` line naming the token
+# of its newest `open:` line (a retry that reopens first moves it on).
+expect_render() {
+  local surface=$1 limit=${2:-60} start=$SECONDS token
+  while :; do
+    token=$(applog | sed -n "s/.*iptv player $surface open: session [0-9]*, token \([0-9]*\),.*/\1/p" | tail -n 1)
+    if [ -n "$token" ] && applog | grep -E "iptv player $surface firstRender: $token\$" >/dev/null; then
+      echo "  ok: iptv player $surface firstRender: $token"
+      return
+    fi
+    alive || fail "the app is not running (waiting for surface $surface's first frame)"
+    [ $((SECONDS - start)) -lt "$limit" ] ||
+      fail "no firstRender for surface $surface's open${token:+ (token $token)} within ${limit}s"
+    pause 0.5
+  done
+}
 # Queue each short Down/Up pair without waiting for app handling between them.
 # State/log acknowledgements below still wait for the requested app behavior.
 # Deliberate long presses use the same helper with an explicit hold below.
@@ -196,21 +214,47 @@ keys() {
 shot() { adb exec-out screencap -p > "$out/$1.png" || true; }
 step() { phase=$*; echo "== $*"; }
 
+# Count wm_on_stop_called events for this activity without taking WindowManagerGlobalLock (#445).
+stop_events() {
+  local events target=${act:-$pkg}
+  if [[ "$target" == */* ]]; then
+    target=${target#*/}
+    [[ "$target" == .* ]] && target="${pkg}${target}"
+  fi
+  if ! events=$(adb logcat -b events -d -s wm_on_stop_called:I '*:S'); then
+    return 1
+  fi
+  events=${events//$'\r'/}
+  printf '%s\n' "$events" | grep -cE "wm_on_stop_called[^:]*: \[[^,]+,${target//./\\.}," || true
+}
+
 wait_stopped() {
-  local attempts=${1:-40} activities=
+  local attempts=${1:-40} baseline=${2:-0} stops=0 stopped=false activities=
   for _ in $(seq 1 "$attempts"); do
-    if ! activities=$(adb shell dumpsys activity -p "$pkg" activities); then
-      printf '%s\n' "$activities" > "$out/activities.log"
-      fail "cannot inspect activity shutdown"
+    if ! stops=$(stop_events); then
+      fail "cannot inspect activity shutdown events"
     fi
-    # ActivityManager emits compact and full state fields on different images.
-    # Keep the successful observation: a second dump can race a state change.
-    if printf '%s\n' "$activities" | grep -E \
-      '(^|[[:space:]{])(state|mState)=STOPPED([[:space:],}]|$)|(^|[[:space:]{])mAppStopped=true([[:space:],}]|$)' >/dev/null; then
-      return 0
+    if [ "$stops" -gt "$baseline" ]; then
+      stopped=true
+      break
     fi
     pause 0.5
   done
+  if [ "$stopped" != true ]; then
+    activities=$(adb shell dumpsys activity -p "$pkg" activities || true)
+    printf '%s\n' "$activities" > "$out/activities.log"
+    fail "activity did not stop and flush its queued writes"
+  fi
+  if ! activities=$(adb shell dumpsys activity -p "$pkg" activities); then
+    printf '%s\n' "$activities" > "$out/activities.log"
+    fail "cannot inspect activity shutdown"
+  fi
+  # ActivityManager emits compact and full state fields on different images.
+  # Keep the successful observation: a second dump can race a state change.
+  if printf '%s\n' "$activities" | grep -E \
+    '(^|[[:space:]{])(state|mState)=STOPPED([[:space:],}]|$)|(^|[[:space:]{])mAppStopped=true([[:space:],}]|$)' >/dev/null; then
+    return 0
+  fi
   printf '%s\n' "$activities" > "$out/activities.log"
   fail "activity did not stop and flush its queued writes"
 }
@@ -517,6 +561,7 @@ mark
 keys KEYCODE_DPAD_CENTER
 expect 'key=ok .*ctx=Guide action=Some\(Select\).*mode=Guide' 10
 expect 'iptv player 0 state: ready' 60
+expect_render 0
 # Confirm the actual first-import identity before spending its fixture allowance.
 resume_file=
 for _ in $(seq 1 60); do
@@ -589,14 +634,16 @@ pause 2
 keys KEYCODE_DPAD_DOWN KEYCODE_DPAD_CENTER          # another channel for tile 2
 expect 'iptv multiview: surface 1 plays' 10
 expect 'iptv player 1 state: ready' 60
+expect_render 1
 pause 2
 shot 06-multiview
 
 step "background and resume"
 adb shell dumpsys activity -p "$pkg" activities > "$out/activities-before-home.log"
 mark
+stops_before=$(stop_events) || fail "cannot read lifecycle events before backgrounding"
 keys KEYCODE_HOME
-wait_stopped 20
+wait_stopped 20 "$stops_before"
 echo "  ok: activity stopped"
 pause 3
 alive || fail "the app died in the background"
@@ -606,6 +653,9 @@ adb shell am start -W -n "$act" >/dev/null
 adb shell dumpsys activity -p "$pkg" activities > "$out/activities-resumed.log"
 expect 'iptv player 0 state: ready' 60
 expect 'iptv player 1 state: ready' 60
+# Both reopen on the start, each with a new token.
+expect_render 0
+expect_render 1
 shot 07-resumed
 
 step "back to the guide"
@@ -613,6 +663,10 @@ mark
 keys KEYCODE_BACK                                   # leaves multiview
 expect 'iptv multiview: leaving to surface' 10
 expect 'iptv player 0 state: ready' 30
+# Leaving to another tile reopens that tile's channel on surface 0.
+if ! applog | grep -E 'iptv multiview: leaving to surface 0$' >/dev/null; then
+  expect_render 0
+fi
 # Back leaves full screen (a first one may only hide the channel banner;
 # a TV keeps the Guide key for itself).
 for _ in 1 2 3 4; do
@@ -655,6 +709,7 @@ reopen_and_expect_resume() {
   expect 'iptv pip: supported' 60
   expect 'iptv player: resuming the last channel' 60
   expect 'iptv player 0 state: ready' 60
+  expect_render 0
   expect 'iptv (data: guide switched to|startup: guide shown)' 60
 }
 
@@ -712,6 +767,7 @@ keys KEYCODE_DPAD_CENTER
 expect 'key=ok .*ctx=Guide' 10
 expect 'iptv player 0 open:' 30
 expect 'iptv player 0 state: ready' 60
+expect_render 0
 changed_identity=
 for _ in $(seq 1 60); do
   changed_identity=$(resume_identity)
@@ -721,8 +777,9 @@ done
 if [ -z "$changed_identity" ] || [ "$changed_identity" = "$before_refresh" ]; then
   fail "playing another channel did not persist its identity"
 fi
+stops_before=$(stop_events) || fail "cannot read lifecycle events before backgrounding"
 keys KEYCODE_HOME
-wait_stopped
+wait_stopped 40 "$stops_before"
 assert_resume "$changed_identity" "background flush"
 adb shell am force-stop "$pkg"
 ! alive || fail "app failed to stop on kill"
@@ -749,8 +806,9 @@ set_always_finish false
 shot 11-recreated
 
 step "interrupt then recover a restore"
+stops_before=$(stop_events) || fail "cannot read lifecycle events before backgrounding"
 keys KEYCODE_HOME
-wait_stopped
+wait_stopped 40 "$stops_before"
 assert_resume "$changed_identity" "before interrupted restore"
 adb shell am force-stop "$pkg"
 ! alive || fail "app failed to stop before staged restore"

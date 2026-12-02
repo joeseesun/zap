@@ -1,11 +1,12 @@
 //! The info card (logo, number and name, stream badges, program, its one
-//! time line, next program) and the compact banner a channel change
+//! time line, next program, and where the host reports its display the
+//! stream's frame rate beside the display's refresh rate) and the compact banner a channel change
 //! shows (number and name, program, progress). The time line is the
 //! program's progress live and the seek bar in a replay
 //! (`iptv_presentation::panels::Line`): the card owns it, nothing else draws one.
 
 use iptv_presentation::panels::Line;
-use iptv_presentation::player_info::{StreamFormat, badges, minutes_left};
+use iptv_presentation::player_info::{StreamFormat, badges, minutes_left, rates};
 use nsh_core::prelude::*;
 
 use super::WHITE;
@@ -288,8 +289,29 @@ pub(super) fn info_card(ui: Ui, panel: impl Fn() -> Rgba + Copy + 'static) -> im
                     .number_of_lines(1)
                     .text_size(px(OSD_DETAIL))
                     .text_color(secondary()),
-                ),
+                )
+                .child(when(
+                    move || rates_line(ui.playback).is_some(),
+                    move || {
+                        text(move || rates_line(ui.playback).unwrap_or_default())
+                            .test_id("player-rates")
+                            .number_of_lines(1)
+                            .text_size(px(OSD_DETAIL))
+                            .text_color(secondary())
+                    },
+                )),
         )
+}
+
+/// "59.94 fps · display 29.97 Hz": what plays beside the display's mode,
+/// where the host reports its display (reactive). The display's rate stays
+/// across zaps; the stream's comes with each stream's format.
+fn rates_line(playback: crate::PlaybackUi) -> Option<String> {
+    let hz = crate::wiring::device::display().map(|d| d.active.hz);
+    let main = playback.player.main();
+    let fps = main.format.with(|f| f.fps);
+    let video = main.size.with(|s| s.is_some_and(|(w, h)| w > 0 && h > 0));
+    rates(crate::kit::i18n::language(), fps, video, hz)
 }
 
 /// The channel-change banner: number and name, the program on now, its

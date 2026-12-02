@@ -8,7 +8,9 @@
 //!   does not follow, and a compact window, where the guide shows its
 //!   preview whatever its layout setting;
 //! - panels that stay while a screen reader or Switch Access runs, and
-//!   wait as long as Android's accessibility timeout asks.
+//!   wait as long as Android's accessibility timeout asks;
+//! - frame-rate matching, on an Android TV's Advanced page only, and the
+//!   line that says when the TV's own setting forbids it.
 //!
 //! Synthetic data only: the personalization playlist (M3U).
 
@@ -191,6 +193,61 @@ fn settings_rows_follow_the_form_factor_the_input_and_the_window() {
     expect_rows(app, "expanded desktop", &LAYOUT, &[]);
 }
 
+/// A display as Android reports it, with the system's frame-rate matching
+/// `preference` (synthetic modes).
+fn display(app: &mut Headless, preference: &str) {
+    native(
+        app,
+        "display",
+        serde_json::json!({
+            "connection": "direct",
+            "active": {"id": 1, "width": 3840, "height": 2160, "hz": 29.97},
+            "modes": [
+                {"id": 1, "width": 3840, "height": 2160, "hz": 29.97},
+                {"id": 2, "width": 3840, "height": 2160, "hz": 50.0},
+            ],
+            "preference": preference,
+        }),
+    );
+}
+
+#[test]
+fn frame_rate_matching_is_an_android_tv_advanced_row_that_says_when_the_tv_forbids_it() {
+    fn here() {}
+    let Some(home) = crate::isolated::run_with_env(
+        std::any::type_name_of_val(&here),
+        &[
+            ("IPTV_TEST_DEVICE_SIGNALS", "1"),
+            ("IPTV_TEST_PLATFORM", "android"),
+        ],
+    ) else {
+        return;
+    };
+    let mut fixture = personalization::start(home, Settings::new(), true);
+    let app = &mut fixture.app;
+    resize(app, (1280.0, 720.0));
+    const ROW: &str = "text:Match the content's frame rate";
+    const NEVER: &str = "text:Turned off in the TV's display settings";
+
+    // A tablet: not offered.
+    report(app, "tablet", false, false);
+    expect_rows(app, "Android tablet", &[], &["playback.afr"]);
+    // A TV: on the Advanced page.
+    report(app, "tv", false, true);
+    expect_rows(app, "Android TV", &["playback.afr"], &[]);
+    display(app, "seamless");
+    step(app.open_guide_groups());
+    step(app.press("id:navigation-rail >> role:tab[Settings]"));
+    step(app.press("role:tab[Advanced]"));
+    step(app.wait_for_within(ROW, WAIT));
+    assert!(!app.screen().matches(NEVER).unwrap(), "seamless: no note");
+    // The TV's own setting says Never: the row says why it does nothing.
+    display(app, "never");
+    step(app.wait_for_within(NEVER, WAIT));
+    display(app, "always");
+    step(app.wait_for_gone(NEVER, WAIT));
+}
+
 fn overlay(after_choosing: &str) -> Settings {
     let mut s = Settings::new();
     s.set("guide.browse_mode", Value::choice("overlay"))
@@ -205,9 +262,7 @@ fn overlay(after_choosing: &str) -> Settings {
 /// went full screen (its banner) or the guide stayed (its menu opens).
 fn choose(app: &mut Headless) -> bool {
     step(app.press_key("enter"));
-    step(app.wait_until("the channel tunes", WAIT, |_| {
-        iptv_app::player_has_source(0)
-    }));
+    step(app.wait_outside("the channel tunes", WAIT, || iptv_app::player_has_source(0)));
     step(app.run_for(Duration::from_millis(500)));
     let full = app.screen().matches("id:player-banner").unwrap();
     if !full {

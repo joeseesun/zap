@@ -1,8 +1,17 @@
-//! Native libmpv adapter and the player wire contract shared with Android.
+//! Native libmpv adapter, and the player and device wire contracts shared
+//! with Android.
 mod wire;
 
+mod device;
+pub use device::{
+    Connection, DEVICE_VIEW, DeviceEvent, DeviceEventError, DeviceEventKind, DeviceProp, Display,
+    DisplayHdr, DisplayMode, DisplayModeProps, MatchPreference, ModeReport, ModeState,
+};
+
 mod events;
-pub use events::{AudioChange, PipAction, PlayerEvent, PlayerEventError, PlayerEventKind};
+pub use events::{
+    AudioChange, Hdr, Pacing, PipAction, PlayerEvent, PlayerEventError, PlayerEventKind,
+};
 mod props;
 pub use props::{
     PipProps, PlayerBindings, PlayerProp, PlayerProps, SeekProps, SourceProps, WireValue,

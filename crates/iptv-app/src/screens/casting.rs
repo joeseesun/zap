@@ -36,12 +36,26 @@ pub(crate) struct CastUi {
     pub(crate) external: crate::playback::external_player::ExternalUi,
 }
 
+/// Whether a cast handoff is in flight (for tests). The play bar's Cast
+/// control shows it only while the bar shows, and the bar hides on its own.
+#[cfg(feature = "test-support")]
+pub fn busy_now() -> bool {
+    BUSY.load(std::sync::atomic::Ordering::Relaxed)
+}
+#[cfg(feature = "test-support")]
+static BUSY: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
 impl CastUi {
     pub(crate) fn new() -> Self {
         let state = signal(State::default());
+        let busy = computed(move || state.with(|state| state.busy));
+        #[cfg(feature = "test-support")]
+        nsh_core::prelude::effect(move || {
+            BUSY.store(busy.get(), std::sync::atomic::Ordering::Relaxed);
+        });
         Self {
             state,
-            busy: computed(move || state.with(|state| state.busy)),
+            busy,
             controls: computed(move || state.with(|state| state.controls)),
             picker_open: computed(move || state.with(|state| state.picker_open)),
             discovering: computed(move || state.with(|state| state.discovering)),
@@ -429,6 +443,9 @@ fn start(ui: Ui, channel: usize, receiver: Target) {
                         .and_then(|key| schedule().find_channel(key))
                 {
                     ui.playback.playing.set(None);
+                    #[cfg(feature = "test-support")]
+                    let _prep_hint =
+                        iptv_runtime::Runtime::source_preparation_hint(0, "cast_return");
                     ui.play(ch, Playback::Live);
                     if ui.playback.playing.get_untracked() == Some(ch) {
                         ui.playback.paused.set(old_paused);
@@ -539,6 +556,9 @@ fn control(ui: Ui, command: Command, resume_local: bool) {
                     && !pending_stop_current(ui.cast)
                     && let Some(ch) = schedule().find_channel(&key)
                 {
+                    #[cfg(feature = "test-support")]
+                    let _prep_hint =
+                        iptv_runtime::Runtime::source_preparation_hint(0, "cast_return");
                     ui.play(ch, Playback::Live);
                 }
             }
@@ -595,6 +615,8 @@ pub(crate) fn finish_pending_stop(ui: Ui) {
         }) {
             close_chooser(ui);
         }
+        #[cfg(feature = "test-support")]
+        let _prep_hint = iptv_runtime::Runtime::source_preparation_hint(0, "cast_return");
         ui.play(channel, Playback::Live);
     }
 }

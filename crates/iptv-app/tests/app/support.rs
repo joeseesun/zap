@@ -99,6 +99,15 @@ impl T {
         self.ok(&format!("wait {sel}"), r);
     }
 
+    /// Like [`T::wait`], but holds a manual clock fixed while waiting for
+    /// worker results or transient controls.
+    pub fn wait_fixed(&mut self, sel: &str, secs: u64) {
+        let r = self
+            .app
+            .wait_for_within_fixed_clock(sel, Duration::from_secs(secs));
+        self.ok(&format!("wait_fixed {sel}"), r);
+    }
+
     /// Presses `sel` and waits for the sheet it opens (`title`).
     pub fn open_sheet(&mut self, sel: &str, title: &str) {
         self.press(sel);
@@ -108,6 +117,15 @@ impl T {
     pub fn gone(&mut self, sel: &str, secs: u64) {
         let r = self.app.wait_for_gone(sel, Duration::from_secs(secs));
         self.ok(&format!("gone {sel}"), r);
+    }
+
+    /// Like [`T::gone`], but holds a manual clock fixed while waiting for
+    /// worker results or transient controls to disappear.
+    pub fn gone_fixed(&mut self, sel: &str, secs: u64) {
+        let r = self
+            .app
+            .wait_for_gone_fixed_clock(sel, Duration::from_secs(secs));
+        self.ok(&format!("gone_fixed {sel}"), r);
     }
 
     /// Waits until `sel` matches `n` views (within `secs`).

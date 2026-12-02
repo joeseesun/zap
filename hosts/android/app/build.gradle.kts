@@ -125,6 +125,8 @@ android {
     sourceSets["main"].java.srcDirs("src/main/kotlin", "src/main/java", nshJava)
     sourceSets["main"].jniLibs.srcDirs(File(nshOut, "jniLibs"))
     sourceSets["main"].assets.srcDirs(File(nshOut, "assets"))
+    // Debug builds only: the display-mode experiments' request and probes.
+    sourceSets["debug"].java.srcDirs("src/debug/kotlin")
 
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
@@ -176,7 +178,7 @@ dependencies {
     testImplementation("junit:junit:4.13.2")
     testImplementation("org.json:json:20250107")
     implementation("androidx.core:core:1.15.0")
-    val media3 = "1.5.1"
+    val media3 = "1.11.1"
     implementation("androidx.media3:media3-exoplayer:$media3")
     implementation("androidx.media3:media3-exoplayer-hls:$media3")
     implementation("androidx.media3:media3-exoplayer-dash:$media3")

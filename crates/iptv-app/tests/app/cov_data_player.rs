@@ -561,7 +561,7 @@ fn the_player_follows_its_host_through_waits_failures_and_replays() {
     step(app.press_key("enter"));
     step(app.wait_for("text:Loading…"));
     step(
-        app.wait_until("authorized player load", Duration::from_secs(5), |_| {
+        app.wait_outside("authorized player load", Duration::from_secs(5), || {
             opens() > before
         }),
     );
@@ -570,7 +570,7 @@ fn the_player_follows_its_host_through_waits_failures_and_replays() {
     // No channel played before it: ⏮ does nothing.
     step(app.press_key("p"));
     step(
-        app.wait_until("authorized player load", Duration::from_secs(5), |_| {
+        app.wait_outside("authorized player load", Duration::from_secs(5), || {
             opens() > before
         }),
     );
@@ -630,7 +630,7 @@ fn the_player_follows_its_host_through_waits_failures_and_replays() {
     run(&mut app, Duration::from_millis(1100));
     step(app.wait_for("text:Reconnecting…"));
     step(
-        app.wait_until("authorized player load", Duration::from_secs(5), |_| {
+        app.wait_outside("authorized player load", Duration::from_secs(5), || {
             opens() >= before + 2
         }),
     );
@@ -694,7 +694,7 @@ fn the_player_follows_its_host_through_waits_failures_and_replays() {
     step(app.press_key("enter"));
     step(app.wait_for_gone("text:/^Can't play/", Duration::from_secs(1)));
     step(
-        app.wait_until("authorized player load", Duration::from_secs(5), |_| {
+        app.wait_outside("authorized player load", Duration::from_secs(5), || {
             opens() > before
         }),
     );
@@ -718,10 +718,10 @@ fn the_player_follows_its_host_through_waits_failures_and_replays() {
         json!({ "code": "ERROR_CODE_IO_BAD_HTTP_STATUS", "http": 410 }),
     );
     run(&mut app, Duration::from_secs(1));
-    step(app.wait_until(
+    step(app.wait_outside(
         "expired live resource retried",
         Duration::from_secs(5),
-        |_| opens() > before,
+        || opens() > before,
     ));
     wait_live_reload(&mut app, &props, &previous, true);
     assert!(
@@ -748,10 +748,10 @@ fn the_player_follows_its_host_through_waits_failures_and_replays() {
     let previous = prop(&app, &props, "source");
     step(app.press_key("enter"));
     step(app.wait_for_gone("text:/^Can't play/", Duration::from_secs(1)));
-    step(app.wait_until(
+    step(app.wait_outside(
         "explicit retry reached the native player",
         Duration::from_secs(5),
-        |_| opens() > before,
+        || opens() > before,
     ));
     wait_live_reload(&mut app, &props, &previous, false);
     for attempt in 0..6 {
@@ -760,10 +760,10 @@ fn the_player_follows_its_host_through_waits_failures_and_replays() {
         network_error(&mut app);
         run(&mut app, Duration::from_secs(5));
         if attempt < 5 {
-            step(app.wait_until(
+            step(app.wait_outside(
                 "fast live retry reached the native player",
                 Duration::from_secs(5),
-                |_| opens() > before,
+                || opens() > before,
             ));
             wait_live_reload(&mut app, &props, &previous, false);
         }
@@ -776,10 +776,10 @@ fn the_player_follows_its_host_through_waits_failures_and_replays() {
     let previous = prop(&app, &props, "source");
     step(app.press_key("enter"));
     step(app.wait_for_gone("text:/^Can't play/", Duration::from_secs(1)));
-    step(app.wait_until(
+    step(app.wait_outside(
         "explicit retry reached the native player",
         Duration::from_secs(5),
-        |_| opens() > before,
+        || opens() > before,
     ));
     wait_live_reload(&mut app, &props, &previous, false);
     for attempt in 0..6 {
@@ -792,10 +792,10 @@ fn the_player_follows_its_host_through_waits_failures_and_replays() {
         );
         run(&mut app, Duration::from_secs(5));
         if attempt < 5 {
-            step(app.wait_until(
+            step(app.wait_outside(
                 "refused live retry reached the native player",
                 Duration::from_secs(5),
-                |_| opens() > before,
+                || opens() > before,
             ));
             wait_live_reload(&mut app, &props, &previous, false);
         }
@@ -909,7 +909,7 @@ fn the_player_follows_its_host_through_waits_failures_and_replays() {
     state(&mut app, "ended");
     run(&mut app, Duration::from_millis(100));
     step(
-        app.wait_until("authorized reconnect", Duration::from_secs(5), |_| {
+        app.wait_outside("authorized reconnect", Duration::from_secs(5), || {
             opens() > before
         }),
     );
@@ -997,7 +997,7 @@ fn the_player_follows_its_host_through_waits_failures_and_replays() {
     network_error(&mut app);
     run(&mut app, Duration::from_millis(1100));
     step(
-        app.wait_until("authorized player load", Duration::from_secs(5), |_| {
+        app.wait_outside("authorized player load", Duration::from_secs(5), || {
             opens() > before
         }),
     );
@@ -1031,10 +1031,10 @@ fn the_player_follows_its_host_through_waits_failures_and_replays() {
     let previous = prop(&app, &props, "source");
     step(app.press_key("enter"));
     step(app.wait_for_gone("text:/^Can't play/", Duration::from_secs(1)));
-    step(app.wait_until(
+    step(app.wait_outside(
         "explicit retry reached the native player",
         Duration::from_secs(5),
-        |_| opens() > before,
+        || opens() > before,
     ));
     wait_archive_source(&mut app, &props, &previous, false);
     state(&mut app, "ready");
@@ -1045,7 +1045,7 @@ fn the_player_follows_its_host_through_waits_failures_and_replays() {
     run(&mut app, Duration::from_secs(1));
     step(app.wait_for_gone("text:/^⇢/", Duration::from_secs(1)));
     step(
-        app.wait_until("authorized player load", Duration::from_secs(5), |_| {
+        app.wait_outside("authorized player load", Duration::from_secs(5), || {
             opens() > before
         }),
     );
@@ -1057,7 +1057,7 @@ fn the_player_follows_its_host_through_waits_failures_and_replays() {
     step(app.wait_for("text:/^⇢/"));
     run(&mut app, Duration::from_secs(1));
     step(
-        app.wait_until("authorized player load", Duration::from_secs(5), |_| {
+        app.wait_outside("authorized player load", Duration::from_secs(5), || {
             opens() >= before + 2
         }),
     );
@@ -1162,6 +1162,41 @@ fn the_player_follows_its_host_through_waits_failures_and_replays() {
     );
     step(app.wait_for("text:720p"));
     step(app.wait_for("text:/50/"));
+    // The rate Android's renderer measured (`pacing`) replaces the declared
+    // one for this source; a declared rate after it, and a report from an
+    // earlier source, change nothing.
+    let token = prop(&app, &props, "source")["token"].as_u64().unwrap();
+    assert!(token > 1, "an earlier source's token exists");
+    let pacing = |token: u64, fps: f64| {
+        json!({
+            "token": token, "fps": fps, "measured": fps, "hdr": "sdr", "speed": 1.0,
+            "clean": true, "decoded": fps, "rendered": fps, "gateSkips": 0, "forced": 0,
+        })
+    };
+    send(&mut app, "pacing", pacing(token, 25.0));
+    step(app.wait_for("text:25 fps"));
+    send(&mut app, "format", json!({ "fps": 50.0 }));
+    send(&mut app, "pacing", pacing(token - 1, 30.0));
+    let mut unrated = pacing(token, 25.0);
+    for key in ["fps", "measured"] {
+        unrated.as_object_mut().unwrap().remove(key);
+    }
+    send(&mut app, "pacing", unrated);
+    send(&mut app, "format", json!({ "fps": 50.0 }));
+    assert!(seen(&app, "text:25 fps"), "the measured rate stays");
+    assert!(!seen(&app, "text:/50 fps|30 fps/"));
+    // A report without its counters is logged once, by the field it lacks.
+    send(&mut app, "pacing", json!({ "token": token, "hdr": "sdr" }));
+    send(&mut app, "pacing", json!({ "token": token, "hdr": "sdr" }));
+    assert_eq!(
+        LOG.0
+            .lock()
+            .unwrap()
+            .iter()
+            .filter(|(_, l)| l == "iptv player 0 pacing: no `speed`")
+            .count(),
+        1
+    );
     // Mute, then the desktop's volume along its bar.
     step(app.press("label:Mute"));
     assert_eq!(prop(&app, &props, "muted"), json!(true));
@@ -1207,13 +1242,35 @@ fn the_player_follows_its_host_through_waits_failures_and_replays() {
     step(app.press("text:Try again"));
     step(app.wait_for_gone("text:Try again", Duration::from_secs(1)));
     step(
-        app.wait_until("authorized player load", Duration::from_secs(5), |_| {
+        app.wait_outside("authorized player load", Duration::from_secs(5), || {
             opens() > before
         }),
     );
     wait_live_reload(&mut app, &props, &previous, false);
     assert_eq!(opens(), before + 1, "tried again");
     state(&mut app, "ready");
+    // The closed source's last report comes after the reopen and counts in
+    // its one log line, written once the new source reports.
+    send(&mut app, "pacing", pacing(token, 25.0));
+    let reopened = prop(&app, &props, "source")["token"].as_u64().unwrap();
+    assert!(reopened > token);
+    let session_logged = |token: u64| {
+        LOG.0
+            .lock()
+            .unwrap()
+            .iter()
+            .any(|(_, l)| l.starts_with(&format!("iptv player 0 pacing: token {token},")))
+    };
+    assert!(!session_logged(token));
+    assert!(
+        !session_logged(token - 1),
+        "a report older than the open source's starts no session"
+    );
+    send(&mut app, "pacing", pacing(reopened, 25.0));
+    assert!(logged(&format!(
+        "iptv player 0 pacing: token {token}, 3 windows (3 clean), fps 25.000 (measured 25.000), \
+         sdr, decoded 25.00/s, rendered 25.00/s, gate skips 0, forced 0"
+    )));
 
     // A replay under the pointer: the bar's TV guide, then two programs
     // back; the bar's rewind and fast-forward, and its progress line under
@@ -1237,7 +1294,7 @@ fn the_player_follows_its_host_through_waits_failures_and_replays() {
     step(app.press("label:Fast-forward"));
     run(&mut app, Duration::from_secs(1));
     step(
-        app.wait_until("authorized player load", Duration::from_secs(5), |_| {
+        app.wait_outside("authorized player load", Duration::from_secs(5), || {
             opens() > before
         }),
     );
@@ -1271,7 +1328,7 @@ fn the_player_follows_its_host_through_waits_failures_and_replays() {
     step(app.press("id:chooser-items >> text:Rewind"));
     run(&mut app, Duration::from_secs(1));
     step(
-        app.wait_until("authorized player load", Duration::from_secs(5), |_| {
+        app.wait_outside("authorized player load", Duration::from_secs(5), || {
             opens() >= before + 2
         }),
     );
@@ -1291,7 +1348,7 @@ fn the_player_follows_its_host_through_waits_failures_and_replays() {
     step(app.drag(&line, Point::new(px(60.0), px(0.0))));
     app.settle();
     step(
-        app.wait_until("authorized player load", Duration::from_secs(5), |_| {
+        app.wait_outside("authorized player load", Duration::from_secs(5), || {
             opens() >= before + 3
         }),
     );

@@ -37,7 +37,10 @@
 //! - events `firstRender` {token} and `pictureLost` {token}: evidence that the
 //!   current source drew a frame or released its picture. AVPlay can reopen
 //!   with the same token after releasing the plane on hide. Rebuffering can
-//!   leave an existing picture on the plane.
+//!   leave an existing picture on the plane. Each open's first
+//!   `firstRender` is logged (`iptv player <surface> firstRender: <token>`,
+//!   the token its `open:` line names); Android sends it with the token of
+//!   the stream it opened.
 //! - picture in picture (surface 0): prop `pip` {auto, enter, window},
 //!   events `pip` {supported, tv, active} and `pipAction` {action}
 //!   (`pip.rs`; Android's host; the desktops' players read `window`).
@@ -304,6 +307,10 @@ fn on_unread(playback: crate::PlaybackUi, surface: usize, error: PlayerEventErro
         PlayerEventError::UnknownName
         | PlayerEventError::NoPosition
         | PlayerEventError::NoRenderToken => return,
+        PlayerEventError::NoPacing(field) => {
+            crate::playback::pacing::on_malformed(playback, surface, field);
+            return;
+        }
         // The window has no such button: logged as every action is.
         PlayerEventError::UnknownAction(action) => {
             log::info!("iptv pip: {action}");
@@ -345,6 +352,9 @@ fn on_event(ui: Ui, surface: usize, event: PlayerEvent) {
         | PlayerEvent::Timeline { token, .. }
         | PlayerEvent::FirstRender { token } => stream.accepts_native(Some(*token)),
         PlayerEvent::Pip { .. } | PlayerEvent::PipAction(_) | PlayerEvent::Audio(_) => true,
+        // A late report still counts in its session's log line: `pacing.rs`
+        // checks the token itself.
+        PlayerEvent::Pacing(_) => true,
         _ => stream.accepts_native(None),
     };
     if !accepts {
@@ -395,12 +405,26 @@ fn on_event(ui: Ui, surface: usize, event: PlayerEvent) {
         PlayerEvent::Audio(change) => {
             return crate::playback::interruption::on_change(ui, surface, change);
         }
+        PlayerEvent::Pacing(pacing) => {
+            // The main player's own windows feed frame-rate matching, every
+            // one (the badge's `Stream::pacing` keeps only a changed one).
+            if surface == 0 && stream.accepts_native(Some(pacing.token)) {
+                crate::playback::rate_match::pacing(ui.app, ui.playback, &pacing);
+            }
+            return crate::playback::pacing::on_pacing(ui.playback, surface, pacing);
+        }
         PlayerEvent::FirstRender { token } => {
             #[cfg(feature = "test-support")]
             crate::wiring::performance_probe::rendered(ui, surface, token);
             if token == stream.token.get_untracked() {
                 if surface == 0 {
                     crate::kit::startup::mark("video rendered");
+                }
+                // Once per open: the Android smoke expects this line after
+                // every source change (`tools/ci/android-smoke.sh`).
+                if stream.render_logged.get_untracked() != token {
+                    stream.render_logged.set(token);
+                    log::info!("iptv player {surface} {}: {token}", kind.wire());
                 }
                 if crate::host::video_under_page() {
                     stream.rendered.set(Some(token));

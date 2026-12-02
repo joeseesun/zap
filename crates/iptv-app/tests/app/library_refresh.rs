@@ -136,6 +136,22 @@ fn startup_and_periodic_refresh_skip_disabled_sources_and_failures_keep_the_cach
         )
         .unwrap();
     drop(store);
+    // Switching to A above recorded `attempts[a]` in real wall-clock seconds
+    // (`now_unix()`), while `fast_forward` moves only the manual app clock.
+    // Wait for the wall-clock second to advance past `refresh_seconds: 1` so
+    // the periodic tick always sees source A as due.
+    let before_unix = SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap()
+        .as_secs();
+    while SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap()
+        .as_secs()
+        <= before_unix
+    {
+        std::thread::sleep(Duration::from_millis(25));
+    }
     // Exercise the production foreground timer with the app's manual clock.
     step(app.fast_forward(Duration::from_secs(60)));
     until(

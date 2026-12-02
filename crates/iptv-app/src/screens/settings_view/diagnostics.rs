@@ -7,7 +7,9 @@ use crate::kit::i18n::tr;
 use crate::kit::toast::notify;
 use iptv_presentation::layout::Class;
 
-pub(super) fn run(create_picker: bool) {
+/// `pacing`: each surface's frame-pacing session so far
+/// (`crate::playback::pacing::so_far`), added after the log; numbers only.
+pub(super) fn run(create_picker: bool, pacing: Vec<String>) {
     let device = crate::wiring::device::current();
     let window_class = match device.window {
         Class::Compact => "compact",
@@ -29,7 +31,14 @@ pub(super) fn run(create_picker: bool) {
         store_lanes,
     };
     let file_name = export_file_name(crate::host::since_epoch().map(|d| d.as_secs()));
-    let content = diagnostics::export(&header);
+    let mut content = diagnostics::export(&header);
+    if !pacing.is_empty() {
+        content.push_str("\n[pacing]\n");
+    }
+    for line in pacing {
+        content.push_str(&line);
+        content.push('\n');
+    }
     crate::wiring::tasks::spawn_in_app(async move {
         let outcome =
             diagnostics::deliver_export(create_picker, file_name, content, tr("Diagnostic log"))

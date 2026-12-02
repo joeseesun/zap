@@ -44,4 +44,14 @@ class PlaylistDocumentsTest {
         )
         assertEquals(0, flags and Intent.FLAG_GRANT_WRITE_URI_PERMISSION)
     }
+
+    @Test fun heldGrantsAreListedOnePerLineAndOnlyDocuments() {
+        assertEquals(
+            "content://provider/document/1\ncontent://provider/document/2",
+            PlaylistDocuments.heldUris(
+                listOf("content://provider/document/1", "file:///sdcard/list.m3u", "content://provider/document/2"),
+            ),
+        )
+        assertEquals("", PlaylistDocuments.heldUris(emptyList()))
+    }
 }

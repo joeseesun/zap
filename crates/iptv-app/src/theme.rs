@@ -177,6 +177,53 @@ impl Theme {
     }
 }
 
+/// The app-update notice's colors (`0xRRGGBB`). It floats over whatever
+/// screen is up (the guide, a list, full-screen video) without a scrim, so
+/// it must read as its own layer: an edge in the light accent, which stands
+/// out from every guide surface, around a fill tinted with the main accent.
+/// No fill alone can: one 3:1 from the dark panels would leave white
+/// labels under 4.5:1 on it.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct NoticeColors {
+    /// The outer edge, [`NOTICE_EDGE`] dp wide.
+    pub edge: u32,
+    /// Inside the edge, behind the question and the buttons.
+    pub surface: u32,
+}
+
+/// The notice's edge width (dp at full size).
+pub const NOTICE_EDGE: f32 = 2.0;
+/// How much of the main accent tints the notice's surface.
+const NOTICE_TINT: u8 = 0x80;
+
+impl Theme {
+    pub const fn notice(&self) -> NoticeColors {
+        NoticeColors {
+            edge: self.accent.light,
+            surface: blend(self.background.alt, self.accent.main, NOTICE_TINT),
+        }
+    }
+}
+
+/// WCAG relative luminance of `0xRRGGBB`.
+fn luminance(rgb: u32) -> f64 {
+    let channel = |shift| {
+        let c = ((rgb >> shift) & 255_u32) as f64 / 255.0;
+        if c <= 0.04045 {
+            c / 12.92
+        } else {
+            ((c + 0.055) / 1.055).powf(2.4)
+        }
+    };
+    0.2126 * channel(16) + 0.7152 * channel(8) + 0.0722 * channel(0)
+}
+
+/// The WCAG contrast ratio of two colors (`0xRRGGBB`), 1 to 21.
+pub fn contrast(a: u32, b: u32) -> f64 {
+    let (a, b) = (luminance(a), luminance(b));
+    (a.max(b) + 0.05) / (a.min(b) + 0.05)
+}
+
 /// A theme bundle's palette key (`"Blue gray"` → `blue_gray`).
 pub(crate) fn palette_key(name: &str) -> String {
     name.to_lowercase().replace(' ', "_")
@@ -225,23 +272,6 @@ mod tests {
         assert_eq!(blend(0x000000, 0xFF8000, 0x80), 0x804000);
     }
 
-    fn luminance(rgb: u32) -> f64 {
-        let channel = |shift| {
-            let c = ((rgb >> shift) & 255_u32) as f64 / 255.0;
-            if c <= 0.04045 {
-                c / 12.92
-            } else {
-                ((c + 0.055) / 1.055).powf(2.4)
-            }
-        };
-        0.2126 * channel(16) + 0.7152 * channel(8) + 0.0722 * channel(0)
-    }
-
-    fn contrast(a: u32, b: u32) -> f64 {
-        let (a, b) = (luminance(a), luminance(b));
-        (a.max(b) + 0.05) / (a.min(b) + 0.05)
-    }
-
     #[test]
     fn text_and_focus_contrast_for_every_saved_palette() {
         assert!(contrast(FOCUSED_TEXT, FOCUSED_CELL) >= 7.0);
@@ -283,6 +313,37 @@ mod tests {
                         accent.light,
                         blend(background.panel, WHITE, RESTING_ALPHA * 2)
                     ) >= 3.0
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn the_update_notice_stands_apart_from_every_guide_surface() {
+        // `ui_kit::button`'s resting fill.
+        let button = RESTING_ALPHA * 2;
+        for accent in ACCENTS {
+            for background in BACKGROUNDS {
+                let theme = Theme { accent, background };
+                let (g, n) = (theme.guide(), theme.notice());
+                let name = format!("{} on {}", accent.name, background.name);
+                for under in [g.window, g.cell, g.row_cell, g.separator, background.panel] {
+                    assert!(contrast(n.edge, under) >= 3.0, "{name}: edge on the guide");
+                }
+                assert!(
+                    contrast(n.edge, n.surface) >= 3.0,
+                    "{name}: edge on its surface"
+                );
+                assert_ne!(n.surface, background.panel, "{name}: surface");
+                assert!(contrast(LIST_TEXT, n.surface) >= 4.5, "{name}: question");
+                let resting = blend(n.surface, WHITE, button);
+                assert!(
+                    contrast(LIST_TEXT, resting) >= 4.5,
+                    "{name}: resting button"
+                );
+                assert!(
+                    contrast(FOCUSED_CELL, n.surface) >= 3.0,
+                    "{name}: focused button"
                 );
             }
         }

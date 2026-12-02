@@ -1,0 +1,118 @@
+name: Boundary delay sweep
+on:
+  schedule:
+    - cron: '29 6 * * *'
+  workflow_dispatch:
+    inputs:
+      operation:
+        description: Boundary delay seam to sweep ('all' or a specific operation)
+        type: choice
+        default: all
+        options:
+          - all
+          - source_preparation
+          - cast
+          - store_result
+          - file_pick
+          - import_publication
+          - dns
+      delay_ms:
+        description: Delay in milliseconds (or comma-separated list, e.g. 250,1000)
+        type: string
+        default: '250'
+      filter:
+        description: Optional scenario or module filter (e.g. casting::)
+        type: string
+        default: ''
+  pull_request:
+    branches: [master]
+permissions: {}
+concurrency:
+  group: ${{ github.event_name == 'pull_request' && format('boundary-delay-sweep-pr-{0}', github.event.pull_request.number) || format('boundary-delay-sweep-run-{0}', github.run_id) }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+jobs:
+  sweep:
+    # Report-only until the first full sweep is clean; intentionally excluded
+    # from the required Validation merge gate.
+    if: github.repository == 'teng-lin/patina-iptv'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    continue-on-error: true
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Plan boundary delay targets
+        id: plan
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          OUT_DIR: ${{ runner.temp }}/boundary-delay-sweep
+        run: |
+          mkdir -p "$OUT_DIR"
+          if [ "$EVENT_NAME" = pull_request ]; then
+            plan_json="$OUT_DIR/plan.json"
+            python3 tools/ci/boundary-delay-sweep.py \
+              --mode pr \
+              --base-ref "$BASE_SHA" \
+              --plan-only \
+              --json-out "$OUT_DIR/report.json" > "$plan_json"
+            count=$(python3 -c 'import json, sys; print(json.load(open(sys.argv[1]))["target_count"])' "$plan_json")
+            if [ "$count" -gt 0 ]; then
+              echo "run=true" >> "$GITHUB_OUTPUT"
+            else
+              echo "run=false" >> "$GITHUB_OUTPUT"
+            fi
+          else
+            echo "run=true" >> "$GITHUB_OUTPUT"
+          fi
+      - uses: ./.github/actions/setup
+        if: steps.plan.outputs.run == 'true'
+        timeout-minutes: 25
+        with:
+          cache-on-failure: 'true'
+          apt-packages: xvfb libgl1-mesa-dri
+          policy-tool: 'false'
+          cargo-cache-save: 'false'
+      - name: Run boundary delay sweep
+        if: steps.plan.outputs.run == 'true'
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          SWEEP_OPERATION: ${{ inputs.operation || 'all' }}
+          SWEEP_DELAY_MS: ${{ inputs.delay_ms || '250' }}
+          SWEEP_FILTER: ${{ inputs.filter || '' }}
+          OUT_DIR: ${{ runner.temp }}/boundary-delay-sweep
+          IPTV_RS_TEST_JOBS: '6'
+        run: |
+          if ! [[ "$SWEEP_DELAY_MS" =~ ^[0-9]+(,[0-9]+)*$ ]]; then
+            echo "delay_ms must be a comma-separated list of non-negative integers (got: $SWEEP_DELAY_MS)" >&2
+            exit 2
+          fi
+          args=(
+            --delay-ms "$SWEEP_DELAY_MS"
+            --log-dir "$OUT_DIR/logs"
+            --json-out "$OUT_DIR/report.json"
+            --test-threads 6
+            --report-only
+          )
+          if [ "$EVENT_NAME" = pull_request ]; then
+            args+=(--mode pr --base-ref "$BASE_SHA")
+          else
+            args+=(--mode nightly --operation "$SWEEP_OPERATION")
+            if [ -n "$SWEEP_FILTER" ]; then
+              args+=(--filter "$SWEEP_FILTER")
+            fi
+          fi
+          python3 tools/ci/boundary-delay-sweep.py "${args[@]}"
+      - name: Upload boundary delay sweep report and hit logs
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: boundary-delay-sweep-${{ github.event_name }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/boundary-delay-sweep
+          if-no-files-found: ignore
+          retention-days: 7

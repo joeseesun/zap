@@ -149,6 +149,10 @@ pub(crate) fn go_back(ui: Ui) -> bool {
                 chooser::close(ui);
                 true
             }
+            _ if top == Some(Overlay::KeepPictureMode) => {
+                crate::playback::rate_match::back_from_prompt(ui.app, ui.playback);
+                true
+            }
             _ if top == Some(Overlay::StoreStartupFailure) => {
                 startup_view::store_failure_back(ui.chrome)
             }
@@ -207,6 +211,20 @@ pub(crate) fn go_back(ui: Ui) -> bool {
             }
             _ if top == Some(Overlay::ChannelPicker) => {
                 multiview_picker::key(ui, iptv_nav::Action::Back);
+                true
+            }
+            // The notice before a frame-rate switch is canceled, or a
+            // switch made moments ago reverted: the video stays.
+            _ if top.is_none()
+                && !menu
+                && !play_bar::shows(ui)
+                && !ui.playback.panels.with(|p| {
+                    use iptv_presentation::panels::Shown;
+                    matches!(p.shown, Shown::Card | Shown::Controls)
+                })
+                && ui.chrome.mode.get() == ViewMode::Fullscreen
+                && crate::playback::rate_match::back(ui.app, ui.playback) =>
+            {
                 true
             }
             // The operating system's full screen is restored first; the

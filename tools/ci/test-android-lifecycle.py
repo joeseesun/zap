@@ -14,16 +14,17 @@ import xml.etree.ElementTree as ET
 
 ROOT = Path(__file__).resolve().parents[2]
 SOURCE = (ROOT / "tools/ci/android-smoke.sh").read_text()
+STOP_EVENTS = re.search(r"(?ms)^stop_events\(\) \{\n.*?^\}", SOURCE)
 WAIT = re.search(r"(?ms)^wait_stopped\(\) \{\n.*?^\}", SOURCE)
 BACKGROUND = re.search(r'(?ms)^step "background and resume"\n(.*?)^echo "  ok: activity stopped"', SOURCE)
 FAILURE = re.search(r"(?ms)^stall_wait=.*?^fail\(\) \{\n.*?^\}", SOURCE)
-if WAIT is None or BACKGROUND is None or FAILURE is None:
+if STOP_EVENTS is None or WAIT is None or BACKGROUND is None or FAILURE is None:
     raise RuntimeError("Android smoke must expose its stopped-state wait and background journey")
 
 MOCK = '''import json, os, pathlib, sys
 root = pathlib.Path(os.environ["LIFECYCLE_CASE"])
-# Diagnostic snapshots write directly to a named file. Poll observations are
-# captured through a pipe by wait_stopped; keep their response sequence separate.
+# Diagnostic snapshots write directly to a named file. Event polls and dumpsys
+# confirmations are captured through pipes by stop_events/wait_stopped.
 snapshot = next((path for path in root.glob("activities-*.log")
                  if os.path.samestat(path.stat(), os.fstat(sys.stdout.fileno()))), None)
 if snapshot is not None:
@@ -33,6 +34,15 @@ if snapshot is not None:
     calls.write_text(json.dumps(history))
     print("mState=RESUMED")
     raise SystemExit(0)
+if sys.argv[1:3] == ["logcat", "-b"]:
+    calls = root / "event_calls.json"
+    history = json.loads(calls.read_text()) if calls.exists() else []
+    responses = json.loads((root / "event_responses.json").read_text())
+    response = responses[min(len(history), len(responses) - 1)]
+    history.append(sys.argv[1:])
+    calls.write_text(json.dumps(history))
+    print(response["text"])
+    raise SystemExit(response.get("code", 0))
 calls = root / "calls.json"
 history = json.loads(calls.read_text()) if calls.exists() else []
 responses = json.loads((root / "responses.json").read_text())
@@ -284,34 +294,60 @@ fail "generated failure"
 
 @unittest.skipUnless(os.name == "posix" and shutil.which("bash"), "Android smoke uses a Unix host")
 class Lifecycle(unittest.TestCase):
-    def run_wait(self, responses, attempts=None, background=False):
+    STOP_LINE = (
+        "12-02 01:13:21.612  4253  4253 I wm_on_stop_called: "
+        "[166947740,com.synthetic.host.TvActivity,STOP_ACTIVITY_ITEM,42]"
+    )
+
+    def run_wait(self, responses, event_responses=None, attempts=None, baseline=None,
+                 background=False, act="com.synthetic.patina/com.synthetic.host.TvActivity"):
+        if event_responses is None:
+            event_responses = (
+                [{"text": ""}, {"text": self.STOP_LINE}] if background
+                else [{"text": self.STOP_LINE}]
+            )
         with tempfile.TemporaryDirectory(prefix="patina-lifecycle-") as temporary:
             root = Path(temporary)
             (root / "responses.json").write_text(json.dumps(responses))
+            (root / "event_responses.json").write_text(json.dumps(event_responses))
             (root / "adb.py").write_text(MOCK)
-            script = '''
+            script = f'''
 pkg=com.synthetic.patina
+act={act}
 out=$LIFECYCLE_CASE
-adb() { "$LIFECYCLE_PYTHON" "$LIFECYCLE_CASE/adb.py" "$@"; }
-pause() { :; }
-mark() { :; }
-keys() { :; }
-fail() { echo "$*" >&2; exit 1; }
+adb() {{ "$LIFECYCLE_PYTHON" "$LIFECYCLE_CASE/adb.py" "$@"; }}
+pause() {{ :; }}
+mark() {{ :; }}
+keys() {{ :; }}
+fail() {{ echo "$*" >&2; exit 1; }}
 '''
-            script += WAIT[0] + "\n"
+            script += STOP_EVENTS[0] + "\n" + WAIT[0] + "\n"
             if background:
                 script += BACKGROUND[1]
             else:
-                script += "wait_stopped" + (f" {attempts}" if attempts is not None else "")
+                args = []
+                if attempts is not None:
+                    args.append(str(attempts))
+                elif baseline is not None:
+                    args.append("40")
+                if baseline is not None:
+                    args.append(str(baseline))
+                script += "wait_stopped" + (f" {' '.join(args)}" if args else "")
             result = subprocess.run(
                 [shutil.which("bash"), "-euo", "pipefail", "-c", script], text=True,
                 capture_output=True, check=False,
                 env=dict(os.environ, LIFECYCLE_CASE=str(root), LIFECYCLE_PYTHON=sys.executable),
             )
-            calls = json.loads((root / "calls.json").read_text())
+            calls_file = root / "calls.json"
+            calls = json.loads(calls_file.read_text()) if calls_file.exists() else []
             expected_call = ["shell", "dumpsys", "activity", "-p", "com.synthetic.patina", "activities"]
             for call in calls:
                 self.assertEqual(call, expected_call)
+            event_calls_file = root / "event_calls.json"
+            event_calls = json.loads(event_calls_file.read_text()) if event_calls_file.exists() else []
+            expected_event_call = ["logcat", "-b", "events", "-d", "-s", "wm_on_stop_called:I", "*:S"]
+            for call in event_calls:
+                self.assertEqual(call, expected_event_call)
             snapshots_file = root / "snapshots.json"
             snapshots = json.loads(snapshots_file.read_text()) if snapshots_file.exists() else []
             self.assertEqual(snapshots, [
@@ -320,54 +356,112 @@ fail() { echo "$*" >&2; exit 1; }
             if background:
                 self.assertEqual((root / "activities-before-home.log").read_text(), "mState=RESUMED\n")
             diagnostic = root / "activities.log"
-            return result, calls, diagnostic.read_text() if diagnostic.exists() else None
+            return result, calls, event_calls, diagnostic.read_text() if diagnostic.exists() else None
 
     def test_one_successful_observation_is_not_rechecked(self):
-        result, calls, diagnostic = self.run_wait([
+        result, calls, event_calls, diagnostic = self.run_wait([
             {"text": "ActivityRecord{synthetic state=STOPPED}"},
             {"text": "mState=RESUMED"},
         ], background=True)
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(len(calls), 1)
+        self.assertEqual(len(event_calls), 2)
         self.assertIsNone(diagnostic)
 
     def test_supported_activity_dump_formats(self):
         for stopped in ("state=STOPPED", "  mState=STOPPED", "  mAppStopped=true"):
             with self.subTest(stopped=stopped):
-                result, calls, _ = self.run_wait([{"text": stopped}], 20)
+                result, calls, event_calls, _ = self.run_wait([{"text": stopped}], attempts=20)
                 self.assertEqual(result.returncode, 0, result.stderr)
                 self.assertEqual(len(calls), 1)
+                self.assertEqual(len(event_calls), 1)
 
-    def test_transitional_states_wait_for_actual_stop(self):
-        result, calls, _ = self.run_wait([
-            {"text": "mState=RESUMED\nmAppStopped=false"},
-            {"text": "mState=PAUSED"}, {"text": "mState=STOPPING"},
-            {"text": ""}, {"text": "mState=STOPPED"},
-        ], 20)
+    def test_waits_for_new_stop_event_without_polling_dumpsys(self):
+        other = (
+            "12-02 01:10:00.967  1286  1286 I wm_on_stop_called: "
+            "[203729880,com.google.android.apps.nexuslauncher.NexusLauncherActivity,STOP_ACTIVITY_ITEM,60]\n"
+            "12-02 01:10:01.000  4253  4253 I wm_on_stop_called: "
+            "[166947741,com.synthetic.host.TvActivityOther,STOP_ACTIVITY_ITEM,10]"
+        )
+        earlier = f"{other}\n{self.STOP_LINE}"
+        second_stop = f"{earlier}\n{self.STOP_LINE}"
+        result, calls, event_calls, diagnostic = self.run_wait(
+            [{"text": "mState=STOPPED"}],
+            event_responses=[
+                {"text": earlier},     # baseline before KEYCODE_HOME
+                {"text": earlier},     # poll 1: only earlier stop
+                {"text": earlier},     # poll 2: still only earlier stop
+                {"text": second_stop}, # poll 3: new stop observed
+            ],
+            background=True,
+        )
         self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertEqual(len(calls), 5)
+        self.assertEqual(len(event_calls), 4)
+        self.assertEqual(len(calls), 1)
+        self.assertIsNone(diagnostic)
+
+    def test_short_activity_class_name_resolves_against_package(self):
+        short_stop = (
+            "12-02 01:13:21.612  4253  4253 I wm_on_stop_called: "
+            "[166947740,com.synthetic.patina.TvActivity,STOP_ACTIVITY_ITEM,42]"
+        )
+        result, calls, event_calls, _ = self.run_wait(
+            [{"text": "mState=STOPPED"}],
+            event_responses=[{"text": short_stop}],
+            attempts=5,
+            act="com.synthetic.patina/.TvActivity",
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(len(event_calls), 1)
+        self.assertEqual(len(calls), 1)
 
     def test_unstopped_activity_fails_with_existing_poll_limits_and_diagnostics(self):
-        for attempts, expected, background in ((20, 20, False), (None, 40, False), (None, 20, True)):
+        for attempts, expected_events, background in ((20, 20, False), (None, 40, False), (None, 21, True)):
             with self.subTest(attempts=attempts, background=background):
-                result, calls, diagnostic = self.run_wait(
-                    [{"text": "mState=RESUMED\nmAppStopped=false"}], attempts, background,
+                result, calls, event_calls, diagnostic = self.run_wait(
+                    [{"text": "mState=RESUMED\nmAppStopped=false"}],
+                    event_responses=[{"text": ""}],
+                    attempts=attempts,
+                    background=background,
                 )
                 self.assertNotEqual(result.returncode, 0)
-                self.assertEqual(len(calls), expected)
+                self.assertEqual(len(event_calls), expected_events)
+                self.assertEqual(len(calls), 1)
                 self.assertIn("did not stop", result.stderr)
                 self.assertIn("mState=RESUMED", diagnostic)
 
-    def test_failed_adb_output_cannot_acknowledge_shutdown(self):
-        result, calls, diagnostic = self.run_wait([{"text": "mState=STOPPED", "code": 7}], 20)
+    def test_failed_event_logcat_fails_without_dumpsys(self):
+        result, calls, event_calls, diagnostic = self.run_wait(
+            [{"text": "mState=STOPPED"}],
+            event_responses=[{"text": self.STOP_LINE, "code": 7}],
+            attempts=20,
+        )
         self.assertNotEqual(result.returncode, 0)
+        self.assertEqual(len(event_calls), 1)
+        self.assertEqual(len(calls), 0)
+        self.assertIn("cannot inspect activity shutdown events", result.stderr)
+        self.assertIsNone(diagnostic)
+
+    def test_failed_adb_output_cannot_acknowledge_shutdown(self):
+        result, calls, event_calls, diagnostic = self.run_wait(
+            [{"text": "mState=STOPPED", "code": 7}],
+            attempts=20,
+        )
+        self.assertNotEqual(result.returncode, 0)
+        self.assertEqual(len(event_calls), 1)
         self.assertEqual(len(calls), 1)
         self.assertIn("cannot inspect", result.stderr)
         self.assertIn("mState=STOPPED", diagnostic)
 
     def test_similar_field_values_do_not_acknowledge_shutdown(self):
-        result, _, _ = self.run_wait([{"text": "mState=STOPPED_LATER\nmAppStopped=trueSoon"}], 2)
+        result, calls, _, diagnostic = self.run_wait(
+            [{"text": "mState=STOPPED_LATER\nmAppStopped=trueSoon"}],
+            attempts=2,
+        )
         self.assertNotEqual(result.returncode, 0)
+        self.assertEqual(len(calls), 1)
+        self.assertIn("did not stop", result.stderr)
+        self.assertIn("STOPPED_LATER", diagnostic)
 
 
 if __name__ == "__main__":
