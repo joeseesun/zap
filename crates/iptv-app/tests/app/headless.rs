@@ -50,7 +50,88 @@ impl Picker {
     }
 }
 
+const TRANSIENT_CONTROL_IDS: &[&str] = &[
+    "startup-splash",
+    "play-bar-layer",
+    "player-panels",
+    "player-top-bar",
+    "player-controls",
+    "player-actions",
+    "player-banner",
+    "player-card",
+    "chooser-items",
+    "menu-layer",
+    "description-layer",
+    "channel-list-layer",
+    "multiview-picker",
+    "multiview-menu",
+    "settings-layer",
+    "settings-screen",
+    "settings-editor",
+    "playlists-screen",
+    "playlists-task",
+    "parental-layer",
+    "quit-confirm",
+    "swipe-preview",
+    "keep-picture-mode",
+    "favorites-editor",
+    "search-screen",
+    "vod-screen",
+    "app-update-panel",
+    "app-update-notice",
+    "play-bar-airplay-picker",
+    "store-startup-failure",
+    "store-recovery-confirm-fresh",
+    "remote-editor-screen",
+    "organization-screen",
+    "custom-groups-screen",
+    "guide-sources-screen",
+    "guide-inspection-screen",
+    "guide-repair-screen",
+    "recording-delete-confirmation",
+];
+
+fn mounted_transient_controls(screen: &Screen) -> Vec<&'static str> {
+    let nodes = screen.layout_nodes();
+    TRANSIENT_CONTROL_IDS
+        .iter()
+        .copied()
+        .filter(|target| {
+            nodes
+                .iter()
+                .any(|node| node.test_id.as_deref() == Some(*target))
+        })
+        .collect()
+}
+
+pub(crate) fn format_wait_diagnostics(
+    is_manual_clock: bool,
+    app_time_moved: Duration,
+    mounted_controls: &[&str],
+) -> String {
+    let clock_kind = if is_manual_clock { "manual" } else { "system" };
+    let controls = if mounted_controls.is_empty() {
+        "none".to_owned()
+    } else {
+        mounted_controls.join(", ")
+    };
+    format!(
+        "clock={clock_kind}, app_time_moved={} ms, mounted_controls=[{controls}]",
+        app_time_moved.as_millis()
+    )
+}
+
 impl Headless {
+    fn wait_diagnostics(&self, app_start: nsh_core::time::Instant) -> String {
+        let moved = self.clock().now().saturating_duration_since(app_start);
+        let mounted = mounted_transient_controls(self.screen());
+        format_wait_diagnostics(self.clock().is_manual(), moved, &mounted)
+    }
+
+    fn enrich_wait_error(&self, err: String, app_start: nsh_core::time::Instant) -> String {
+        format!("{err} ({})", self.wait_diagnostics(app_start))
+    }
+
     /// Observe initial mounts normally, but wait for the splash before input.
     fn ready_for_input(&mut self) -> Result<(), String> {
         if !self.1 {
@@ -424,18 +505,24 @@ impl Headless {
 
     /// [`Headless::wait_for`], waiting scaled `timeout` at most.
     pub fn wait_for_within(&mut self, selector: &str, timeout: Duration) -> Result<(), String> {
+        let app_start = self.clock().now();
         let timeout = crate::isolated::scaled_duration(timeout);
         let left = self.answering_picks(timeout, |screen| screen.matches(selector).unwrap_or(true));
-        self.0.wait_for_within(selector, left)
+        self.0
+            .wait_for_within(selector, left)
+            .map_err(|err| self.enrich_wait_error(err, app_start))
     }
 
     /// The step `waitFor(<selector>, gone)`: applies batches until no view
     /// on screen matches `selector`, waiting scaled `timeout` at most.
     pub fn wait_for_gone(&mut self, selector: &str, timeout: Duration) -> Result<(), String> {
+        let app_start = self.clock().now();
         let timeout = crate::isolated::scaled_duration(timeout);
         let left =
             self.answering_picks(timeout, |screen| !screen.matches(selector).unwrap_or(false));
-        self.0.wait_for_gone(selector, left)
+        self.0
+            .wait_for_gone(selector, left)
+            .map_err(|err| self.enrich_wait_error(err, app_start))
     }
 
     /// Answers any file pick the app has asked for and nobody answered yet,
@@ -465,9 +552,12 @@ impl Headless {
         timeout: Duration,
         done: impl Fn(&Screen) -> bool,
     ) -> Result<(), String> {
+        let app_start = self.clock().now();
         let timeout = crate::isolated::scaled_duration(timeout);
         let left = self.answering_picks(timeout, &done);
-        self.0.wait_until(what, left, done)
+        self.0
+            .wait_until(what, left, done)
+            .map_err(|err| self.enrich_wait_error(err, app_start))
     }
 
     /// Waits until `done`, which reads state outside the screen (a database
@@ -486,31 +576,35 @@ impl Headless {
         timeout: Duration,
         mut done: impl FnMut() -> bool,
     ) -> Result<(), String> {
+        let app_start = self.clock().now();
         let scaled = crate::isolated::scaled_duration(timeout);
         let deadline = Instant::now() + scaled;
-        loop {
-            let exited = self.0.catch_up_until(deadline)? == PumpStatus::Exited
-                || self.answer_pending_picks(deadline)?;
-            if done() {
-                return Ok(());
-            }
-            if exited {
-                return Err(format!("{what} never happened: the app left"));
-            }
-            if Instant::now() >= deadline {
-                return Err(format!(
-                    "{what} never happened in {} ms",
-                    scaled.as_millis()
-                ));
-            }
-            let slice_deadline = deadline.min(Instant::now() + Duration::from_millis(50));
-            if self.0.pump_until(slice_deadline, PumpClock::Fixed)? == PumpStatus::Exited {
+        let result = (|| -> Result<(), String> {
+            loop {
+                let exited = self.0.catch_up_until(deadline)? == PumpStatus::Exited
+                    || self.answer_pending_picks(deadline)?;
                 if done() {
                     return Ok(());
                 }
-                return Err(format!("{what} never happened: the app left"));
+                if exited {
+                    return Err(format!("{what} never happened: the app left"));
+                }
+                if Instant::now() >= deadline {
+                    return Err(format!(
+                        "{what} never happened in {} ms",
+                        scaled.as_millis()
+                    ));
+                }
+                let slice_deadline = deadline.min(Instant::now() + Duration::from_millis(50));
+                if self.0.pump_until(slice_deadline, PumpClock::Fixed)? == PumpStatus::Exited {
+                    if done() {
+                        return Ok(());
+                    }
+                    return Err(format!("{what} never happened: the app left"));
+                }
             }
-        }
+        })();
+        result.map_err(|err| self.enrich_wait_error(err, app_start))
     }
 
     /// Like [`Headless::wait_outside`], but on a manual clock advances app
@@ -524,43 +618,47 @@ impl Headless {
         timeout: Duration,
         mut done: impl FnMut() -> bool,
     ) -> Result<(), String> {
+        let app_start = self.clock().now();
         let scaled = crate::isolated::scaled_duration(timeout);
         let deadline = Instant::now() + scaled;
         let clock_end = self
             .clock()
             .is_manual()
             .then(|| self.clock().now() + scaled);
-        loop {
-            let exited = self.0.catch_up_until(deadline)? == PumpStatus::Exited
-                || self.answer_pending_picks(deadline)?;
-            if done() {
-                return Ok(());
-            }
-            if exited {
-                return Err(format!("{what} never happened: the app left"));
-            }
-            if Instant::now() >= deadline {
-                return Err(format!(
-                    "{what} never happened in {} ms",
-                    scaled.as_millis()
-                ));
-            }
-            let clock_left = clock_end
-                .map(|end| end.saturating_duration_since(self.clock().now()))
-                .unwrap_or(Duration::ZERO);
-            let mode = if !clock_left.is_zero() {
-                PumpClock::Advance(clock_left)
-            } else {
-                PumpClock::Fixed
-            };
-            let slice_deadline = deadline.min(Instant::now() + Duration::from_millis(50));
-            if self.0.pump_until(slice_deadline, mode)? == PumpStatus::Exited {
+        let result = (|| -> Result<(), String> {
+            loop {
+                let exited = self.0.catch_up_until(deadline)? == PumpStatus::Exited
+                    || self.answer_pending_picks(deadline)?;
                 if done() {
                     return Ok(());
                 }
-                return Err(format!("{what} never happened: the app left"));
+                if exited {
+                    return Err(format!("{what} never happened: the app left"));
+                }
+                if Instant::now() >= deadline {
+                    return Err(format!(
+                        "{what} never happened in {} ms",
+                        scaled.as_millis()
+                    ));
+                }
+                let clock_left = clock_end
+                    .map(|end| end.saturating_duration_since(self.clock().now()))
+                    .unwrap_or(Duration::ZERO);
+                let mode = if !clock_left.is_zero() {
+                    PumpClock::Advance(clock_left)
+                } else {
+                    PumpClock::Fixed
+                };
+                let slice_deadline = deadline.min(Instant::now() + Duration::from_millis(50));
+                if self.0.pump_until(slice_deadline, mode)? == PumpStatus::Exited {
+                    if done() {
+                        return Ok(());
+                    }
+                    return Err(format!("{what} never happened: the app left"));
+                }
             }
-        }
+        })();
+        result.map_err(|err| self.enrich_wait_error(err, app_start))
     }
 
     /// Pumps work from other threads while leaving the manual clock fixed.
@@ -572,6 +670,7 @@ impl Headless {
         done: impl Fn(&Screen) -> bool,
     ) {
         assert!(self.clock().is_manual());
+        let app_start = self.clock().now();
         let deadline = std::time::Instant::now() + crate::isolated::scaled_duration(timeout);
         loop {
             self.catch_up();
@@ -581,7 +680,8 @@ impl Headless {
             let remaining = deadline.saturating_duration_since(std::time::Instant::now());
             assert!(
                 !remaining.is_zero(),
-                "{what} did not happen before the timeout"
+                "{what} did not happen before the timeout ({})",
+                self.wait_diagnostics(app_start)
             );
             self.engine().control().frame();
             self.next_batch(remaining.min(Duration::from_millis(50)));
