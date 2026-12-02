@@ -85,6 +85,9 @@ jobs:
       - name: Linux package installation and smoke tests
         if: matrix.platform == 'linux'
         env:
+          # Before its dependency release exists, a runtime pin is fetched from
+          # the tested mpv-runtime.yml artifact recorded in native-candidates.json.
+          GH_TOKEN: ${{ github.token }}
           CARGO_TARGET_DIR: ${{ github.workspace }}/target/desktop-cargo
           IPTV_CARGO_TIMINGS: '1'
         run: |
@@ -101,6 +104,9 @@ jobs:
       - name: Build, bundle and audit the macOS app
         if: matrix.platform == 'macos'
         env:
+          # Before its dependency release exists, a runtime pin is fetched from
+          # the tested mpv-runtime.yml artifact recorded in native-candidates.json.
+          GH_TOKEN: ${{ github.token }}
           CARGO_TARGET_DIR: ${{ github.workspace }}/target/desktop-cargo
           IPTV_CARGO_TIMINGS: '1'
         run: bash tools/package-macos.sh

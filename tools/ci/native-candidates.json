@@ -10,11 +10,11 @@
       "artifact_sha256": "d79654d08a2f58177cde84503c62050946cbe1ad046d78b767d3f7b826b32832"
     },
     "macos": {
-      "tag": "mpv-runtime-macos-a58e38daa58dbb5f38cb343c21c2477509e828af2ca218fb198af3ba13444120",
-      "run_id": 43637611239,
-      "source_commit": "b417a1e1b7fb03fa8213d28513e73ada7bbabbb7",
-      "artifact_id": 14131286617,
-      "artifact_sha256": "d9f607f9e842bb82ef2e9047f242680e875d373e71124fedfdbbe83a0d5be2a0"
+      "tag": "mpv-runtime-macos-c201713ca6431c100313870fce3047620c84773ad5aca4e8dd7f7a29fbddcdea",
+      "run_id": 46746575742,
+      "source_commit": "66d391f8579e8cd7d1c92de8df31dc46ab386d47",
+      "artifact_id": 15540817851,
+      "artifact_sha256": "05fd4bd5a2620ed3f6a2206ac8d62df41d057d5157428ff2e6b65e4e7ededd11"
     },
     "linux": {
       "tag": "mpv-runtime-linux-8bd2761d32a14451f45398048db01beee83c525dd6df946206faa61edda49fe7",

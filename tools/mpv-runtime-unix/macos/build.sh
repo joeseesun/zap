@@ -158,7 +158,7 @@ mkdir -p "$build/ffmpeg"
 # defines; mpv builds that file only with the cocoa feature, and cocoa needs
 # Swift. Build it with the CoreAudio sources instead (this working copy
 # only; the published source archive is the pinned upstream one, and this
-# script is the change).
+# script is the change). The same applies to VideoToolbox's OpenGL interop.
 /usr/bin/python3 - "$sources/mpv/meson.build" <<'PATCH'
 import sys
 path = sys.argv[1]
@@ -167,12 +167,26 @@ old = "'audio/out/ao_coreaudio_utils.c')"
 new = "'audio/out/ao_coreaudio_utils.c')\n    if not features['cocoa']\n        sources += files('osdep/utils-mac.c')\n    endif"
 if text.count(old) != 1:
     sys.exit("mpv's meson.build changed: cannot add osdep/utils-mac.c")
+text = text.replace(old, new)
+# VideoToolbox's OpenGL interop (hwdec_mac_gl.c: CGLTexImageIOSurface2D on
+# the render API's current CGL context) is likewise gated on cocoa, though
+# it needs only OpenGL, IOSurface and CoreVideo. With it, decoded frames stay
+# on the GPU instead of being copied back and uploaded again per frame.
+old = "    features['gl-cocoa'] or features['ios-gl'],\n    error_message: 'gl-cocoa nor ios-gl could be found!',"
+new = "    features['gl-cocoa'] or features['ios-gl'] or (darwin and plain_gl.allowed()),\n    error_message: 'gl-cocoa nor ios-gl could be found!',"
+if text.count(old) != 1:
+    sys.exit("mpv's meson.build changed: cannot enable videotoolbox-gl with plain-gl")
+text = text.replace(old, new)
+old = "if features['videotoolbox-gl']\n    sources += files('video/out/hwdec/hwdec_mac_gl.c')\n"
+new = old + "    dependencies += dependency('appleframeworks', modules: ['OpenGL', 'IOSurface', 'CoreVideo'])\n"
+if text.count(old) != 1:
+    sys.exit("mpv's meson.build changed: cannot link the videotoolbox-gl frameworks")
 open(path, "w").write(text.replace(old, new))
 PATCH
 meson_build mpv -Ddefault_library=shared -Dauto_features=disabled \
     "-Dc_link_args=['-Wl,-exported_symbol,_mpv_*', '-Wl,-dead_strip_dylibs', '-lc++', '-Wl,-undefined,error']" \
     -Dgpl=false -Dcplayer=false -Dlibmpv=true -Dbuild-date=false -Dgl=enabled -Dplain-gl=enabled \
-    -Dcoreaudio=enabled -Dcocoa=disabled -Dswift-build=disabled -Diconv=enabled \
+    -Dcoreaudio=enabled -Dcocoa=disabled -Dswift-build=disabled -Diconv=enabled -Dvideotoolbox-gl=enabled \
     -Dlibavdevice=enabled -Dzlib=enabled -Dlua=disabled -Djavascript=disabled -Dlibcurl=disabled
 cp "$build/mpv/config.h" "$output/logs/mpv-config.h"
 verify mpv "$output/logs/mpv-config.h"
