@@ -486,6 +486,9 @@ pub fn start(ui: &Ui, channel: usize) {
 /// toggle_pause; dedicated media keys use this same local/remote dispatch.
 pub(crate) fn set_paused(ui: Ui, paused: bool) {
     crate::playback::interruption::viewer_acted(ui.playback);
+    if crate::screens::casting::hold_paused(ui.cast, paused) {
+        return;
+    }
     if ui.cast.remote.get_untracked() {
         crate::screens::casting::set_paused(ui, paused);
     } else if !paused
@@ -506,7 +509,10 @@ pub fn toggle_pause(ui: Ui) {
         && crate::playback::on_demand::active(ui.playback)
         && ui.playback.player.main().finished.get_untracked()
         && ui.playback.player.main().accepts_native(None);
-    set_paused(ui, !replay && !ui.playback.paused.get_untracked());
+    set_paused(
+        ui,
+        !replay && !crate::screens::casting::paused_now(ui.cast, ui.playback),
+    );
 }
 
 /// Applies the guide's user-controlled playback block before any PIN check.

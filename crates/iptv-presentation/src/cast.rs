@@ -11,6 +11,9 @@ pub struct State {
     pub discovering: bool,
     pub local_pending: Option<u64>,
     pub stop_pending: Option<u64>,
+    /// The pause state the viewer last asked for while a handoff or remote
+    /// command was in flight: shown at once, applied once it settles.
+    pub paused_intent: Option<bool>,
     pub remote: bool,
     /// The network receiver a handoff in progress is connecting to.
     pub connecting: Option<String>,
@@ -26,6 +29,7 @@ impl Default for State {
             discovering: false,
             local_pending: None,
             stop_pending: None,
+            paused_intent: None,
             remote: false,
             connecting: None,
             pairing: None,

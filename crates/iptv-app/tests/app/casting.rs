@@ -37,6 +37,7 @@ struct FakeCast {
     pending_forget: Arc<Mutex<Option<tokio::sync::oneshot::Receiver<()>>>>,
     held_prepare: Arc<Mutex<Option<tokio::sync::oneshot::Receiver<()>>>>,
     held_discovery: Arc<Mutex<Option<tokio::sync::oneshot::Receiver<()>>>>,
+    held_load: Arc<Mutex<Option<tokio::sync::oneshot::Receiver<()>>>>,
 }
 
 impl FakeCast {
@@ -49,6 +50,10 @@ impl FakeCast {
     fn load_with_phase(&mut self, phase: &'static str) -> Task<'_, ()> {
         Box::pin(async move {
             self.events.lock().unwrap().push("load");
+            let held = self.held_load.lock().unwrap().take();
+            if let Some(held) = held {
+                let _ = held.await;
+            }
             iptv_runtime::boundary_delay::wait("cast", phase, None).await;
             self.load_error.map_or(Ok(()), Err)
         })
@@ -614,8 +619,10 @@ fn remote_controls_and_play_here_recover_one_connection_after_disconnect() {
     ready_controls(app);
     for event in ["pause", "play"] {
         step(app.press("id:play-bar-play-pause"));
+        // The next press may land while this command is outstanding: it
+        // waits for it rather than being lost.
         step(app.wait_outside(event, Duration::from_secs(10), || {
-            fake.events.lock().unwrap().contains(&event) && !iptv_app::cast_busy()
+            fake.events.lock().unwrap().contains(&event)
         }));
     }
     open_cast(app);
@@ -998,6 +1005,99 @@ fn a_global_stop_queued_during_pause_uses_its_own_cast_intent() {
     );
 }
 
+/// A Pause pressed while the receiver is still loading is the viewer's
+/// latest word: the receiver pauses once the handoff settles.
+#[test]
+fn pause_pressed_during_a_slow_handoff_reaches_the_receiver() {
+    let Some(home) = isolated!() else { return };
+    let fake = FakeCast::default();
+    // The receiver keeps loading until the test lets it finish.
+    let (release, held) = tokio::sync::oneshot::channel();
+    *fake.held_load.lock().unwrap() = Some(held);
+    let mut fixture = select_generated_tv(home, &fake);
+    let app = &mut fixture.app;
+    step(
+        app.wait_outside("the receiver is loading", Duration::from_secs(10), || {
+            fake.events.lock().unwrap().contains(&"load")
+        }),
+    );
+    step(app.press_remote(nsh_tv::RemoteKey::Pause));
+    assert!(iptv_app::cast_busy(), "the press landed during the handoff");
+    release.send(()).unwrap();
+    step(
+        app.wait_outside("the receiver pauses", Duration::from_secs(10), || {
+            fake.events.lock().unwrap().contains(&"pause")
+        }),
+    );
+    assert_eq!(*fake.events.lock().unwrap(), ["load", "allow", "pause"]);
+}
+
+/// Play/Pause pressed while the receiver still answers the previous one
+/// waits for that answer, then applies: the second press is not lost.
+#[test]
+fn play_pause_during_a_remote_command_applies_after_it() {
+    let Some(home) = isolated!() else { return };
+    let fake = FakeCast::default();
+    let mut fixture = select_generated_tv(home, &fake);
+    let app = &mut fixture.app;
+    ready_controls(app);
+    let reply = fake.hold_next_command();
+    step(app.press("id:play-bar-play-pause"));
+    step(
+        app.wait_outside("remote pause is pending", Duration::from_secs(10), || {
+            fake.events.lock().unwrap().contains(&"pause")
+        }),
+    );
+    step(app.press("id:play-bar-play-pause"));
+    reply.send(()).unwrap();
+    step(
+        app.wait_outside("the queued play", Duration::from_secs(10), || {
+            fake.events.lock().unwrap().contains(&"play")
+        }),
+    );
+    assert_eq!(
+        *fake.events.lock().unwrap(),
+        ["load", "allow", "pause", "play"]
+    );
+}
+
+/// A Pause pressed while playback returns to this device applies to the
+/// local player once it resumes.
+#[test]
+fn pause_pressed_while_playback_returns_here_applies_locally() {
+    let Some(home) = isolated!() else { return };
+    let fake = FakeCast::default();
+    let mut fixture = select_generated_tv(home, &fake);
+    let app = &mut fixture.app;
+    open_cast(app);
+    let reply = fake.hold_next_command();
+    step(app.press("id:chooser-items >> text:This device"));
+    step(
+        app.wait_outside("remote stop outstanding", Duration::from_secs(10), || {
+            fake.events
+                .lock()
+                .unwrap()
+                .contains(&"disconnected at stop")
+        }),
+    );
+    step(app.press_remote(nsh_tv::RemoteKey::Pause));
+    reply.send(()).unwrap();
+    step(
+        app.wait_outside("local playback resumes", Duration::from_secs(10), || {
+            iptv_app::player_has_source(0) && !iptv_app::cast_busy()
+        }),
+    );
+    show_controls_afresh(app);
+    assert_eq!(
+        app.screen()
+            .accessibility_state("id:play-bar-play-pause")
+            .unwrap()
+            .pressed,
+        Some(nsh_core::Checked::False),
+        "the local player resumed paused"
+    );
+}
+
 #[derive(Clone)]
 struct FakeNative {
     cast: FakeCast,
@@ -1350,7 +1450,7 @@ fn native_airplay_remote_controls_and_play_here_share_the_one_stream_handoff() {
             fixture
                 .app
                 .wait_outside(event, Duration::from_secs(10), || {
-                    fake.events.lock().unwrap().contains(&event) && !iptv_app::cast_busy()
+                    fake.events.lock().unwrap().contains(&event)
                 }),
         );
     }

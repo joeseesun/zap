@@ -523,7 +523,12 @@ fn button(ui: Ui, control: Control, size: f32) -> View {
         .test_id(control_id(control))
         .disabled(move || !shown(ui, control))
         .accessibility_state(move || AccessibilityState {
-            busy: matches!(control, Control::Cast | Control::AirPlay) && ui.cast.busy.get(),
+            busy: match control {
+                Control::Cast | Control::AirPlay => ui.cast.busy.get(),
+                // A press waiting for the handoff or the receiver.
+                Control::PlayPause => ui.cast.paused_intent.get().is_some(),
+                _ => false,
+            },
             selected: focused(ui, control),
             has_popup: control == Control::More,
             expanded: (control == Control::More).then(|| {
@@ -533,11 +538,13 @@ fn button(ui: Ui, control: Control, size: f32) -> View {
                 })
             }),
             pressed: match control {
-                Control::PlayPause => Some(if ui.playback.paused.get() {
-                    Checked::False
-                } else {
-                    Checked::True
-                }),
+                Control::PlayPause => {
+                    Some(if crate::screens::casting::paused(ui.cast, ui.playback) {
+                        Checked::False
+                    } else {
+                        Checked::True
+                    })
+                }
                 Control::Record => Some(if crate::screens::recordings_view::recording_active(ui) {
                     Checked::True
                 } else {
@@ -757,7 +764,7 @@ fn enabled(ui: Ui, control: Control) -> bool {
         }
         Control::PlayPause => crate::screens::casting::supports(
             ui,
-            if ui.playback.paused.get() {
+            if crate::screens::casting::paused(ui.cast, ui.playback) {
                 Command::Play
             } else {
                 Command::Pause
@@ -1093,7 +1100,11 @@ fn icon(ui: Ui, c: Control, window: Option<&nsh_core::element::desktop::WindowRe
         Control::Guide => Icon::Guide,
         Control::PreviousChannel => Icon::ChannelPrevious,
         Control::Rewind => Icon::Rewind,
-        Control::PlayPause if ui.playback.paused.get() || play_again(ui.playback) => Icon::Play,
+        Control::PlayPause
+            if crate::screens::casting::paused(ui.cast, ui.playback) || play_again(ui.playback) =>
+        {
+            Icon::Play
+        }
         Control::PlayPause => Icon::Pause,
         Control::Forward => Icon::Forward,
         Control::NextChannel => Icon::ChannelNext,
