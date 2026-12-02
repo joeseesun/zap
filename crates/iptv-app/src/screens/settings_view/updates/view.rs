@@ -914,38 +914,37 @@ fn notice(ui: Ui) -> View {
         .p(move || size.px(NOTICE_EDGE))
         .rounded(move || size.px(RADIUS_LARGE + NOTICE_EDGE))
         .bg(move || rgb(colors().edge))
-        .child(notice_card(ui, size).bg(move || rgb(colors().surface)))
-}
-
-fn notice_card(ui: Ui, size: Scale) -> View {
-    ui_kit::card(ui, size, 600.0)
-        .test_id("app-update-notice-surface")
-        .max_w(percentage(1.0))
-        .child(ui_kit::question(size, move || {
-            if pending_ready(ui.screens) {
-                tr("Update ready to install. Install now?")
-            } else {
-                tr("A new version of Patina is available. Update now?")
-            }
-        }))
         .child(
-            view()
-                .flex_row()
-                .gap(move || size.px(12.0))
-                .child(ui_kit::button(
-                    ui,
-                    size,
-                    move || tr("Yes"),
-                    move || update_ui(ui.screens).focus.get() == 0,
-                    move || accept_notice(ui),
-                ))
-                .child(ui_kit::button(
-                    ui,
-                    size,
-                    move || tr("No"),
-                    move || update_ui(ui.screens).focus.get() == 1,
-                    move || dismiss_notice(ui.screens),
-                )),
+            ui_kit::card(ui, size, 600.0)
+                .test_id("app-update-notice-surface")
+                .max_w(percentage(1.0))
+                .bg(move || rgb(colors().surface))
+                .child(ui_kit::question(size, move || {
+                    if pending_ready(ui.screens) {
+                        tr("Update ready to install. Install now?")
+                    } else {
+                        tr("A new version of Patina is available. Update now?")
+                    }
+                }))
+                .child(
+                    view()
+                        .flex_row()
+                        .gap(move || size.px(12.0))
+                        .child(ui_kit::button(
+                            ui,
+                            size,
+                            move || tr("Yes"),
+                            move || update_ui(ui.screens).focus.get() == 0,
+                            move || accept_notice(ui),
+                        ))
+                        .child(ui_kit::button(
+                            ui,
+                            size,
+                            move || tr("No"),
+                            move || update_ui(ui.screens).focus.get() == 1,
+                            move || dismiss_notice(ui.screens),
+                        )),
+                ),
         )
 }
 
