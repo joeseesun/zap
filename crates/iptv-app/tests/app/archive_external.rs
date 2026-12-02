@@ -289,7 +289,7 @@ fn both_archive_entries_fall_back_once_without_an_external_handler() {
         } else {
             step(app.press_key("enter"));
         }
-        step(app.wait_until("one internal archive open", WAIT, |_| {
+        step(app.wait_outside("one internal archive open", WAIT, || {
             iptv_app::player_opens(0) == before + 1 && sources.lock().unwrap().len() > published
         }));
         exact_archive(sources.lock().unwrap().last().unwrap(), at);
@@ -351,7 +351,7 @@ fn a_menu_archive_waits_for_parental_pin_and_cancel_opens_nothing() {
     step(app.wait_for("id:parental-layer >> text:Enter parental PIN"));
     pin(app);
     step(
-        app.wait_until("authorized captured archive published", WAIT, |_| {
+        app.wait_outside("authorized captured archive published", WAIT, || {
             iptv_app::player_opens(0) == before + 1 && !sources.lock().unwrap().is_empty()
         }),
     );
@@ -367,9 +367,11 @@ fn fullscreen_restart_keeps_the_playing_channel_outside_the_browse_group() {
     let app = &mut fixture.app;
     previous(app);
     step(app.press_key("enter"));
-    step(app.wait_until("first captured archive playing", WAIT, |_| {
-        !sources.lock().unwrap().is_empty()
-    }));
+    step(
+        app.wait_outside("first captured archive playing", WAIT, || {
+            !sources.lock().unwrap().is_empty()
+        }),
+    );
     if app.screen().matches("id:menu-panel").unwrap() {
         step(app.back());
     }
@@ -400,7 +402,7 @@ fn fullscreen_restart_keeps_the_playing_channel_outside_the_browse_group() {
         let published = sources.lock().unwrap().len();
         step(app.press("id:menu-panel >> text:Play from the beginning"));
         step(
-            app.wait_until("one restart of the captured playing channel", WAIT, |_| {
+            app.wait_outside("one restart of the captured playing channel", WAIT, || {
                 iptv_app::player_opens(0) == before + 1 && sources.lock().unwrap().len() > published
             }),
         );
@@ -543,7 +545,7 @@ fn fullscreen_same_group_restart_transfers_the_captured_player_once() {
     previous(app);
     step(app.press_key("enter"));
     step(
-        app.wait_until("internal archive prepared before transfer", WAIT, |_| {
+        app.wait_outside("internal archive prepared before transfer", WAIT, || {
             !sources.lock().unwrap().is_empty()
         }),
     );
@@ -563,7 +565,7 @@ fn fullscreen_same_group_restart_transfers_the_captured_player_once() {
         || player.count("admitted") == 1,
     );
     step(
-        app.wait_until("native source retired for the handoff", WAIT, |_| {
+        app.wait_outside("native source retired for the handoff", WAIT, || {
             !iptv_app::player_has_source(0)
         }),
     );

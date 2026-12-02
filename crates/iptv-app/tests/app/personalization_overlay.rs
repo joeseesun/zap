@@ -189,7 +189,7 @@ fn disabling_the_playing_playlist_keeps_the_overlay_and_player_surface() {
     step(app.press_key("enter"));
     step(app.run_for(Duration::from_millis(500)));
     step(
-        app.wait_until("the first playlist plays", Duration::from_secs(5), |_| {
+        app.wait_outside("the first playlist plays", Duration::from_secs(5), || {
             iptv_app::player_has_source(0)
         }),
     );

@@ -87,10 +87,10 @@ fn channel_selection_has_one_identified_player_acceptance() {
     fixture.app.press_key("enter").unwrap();
     fixture
         .app
-        .wait_until(
+        .wait_outside(
             "identified player acceptance",
             Duration::from_secs(10),
-            |_| !seen.lock().unwrap().is_empty(),
+            || !seen.lock().unwrap().is_empty(),
         )
         .unwrap();
     let at_us = journey.elapsed();

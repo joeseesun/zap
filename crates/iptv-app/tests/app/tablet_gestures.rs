@@ -497,7 +497,7 @@ fn tablet_drags_scroll_and_pan_without_playing_or_recording() {
     ));
     let chosen = tuned.clone();
     step(
-        app.wait_until("the tap tuned", Duration::from_secs(5), move |_| {
+        app.wait_outside("the tap tuned", Duration::from_secs(5), move || {
             chosen.lock().unwrap().last().map(String::as_str)
                 == Some("http://stream.example.test/5.m3u8")
         }),
@@ -594,7 +594,7 @@ fn tablet_long_press_menus_tune_nothing_until_the_focus_moves() {
     step(app.press_key("down"));
     let seen = tuned.clone();
     step(
-        app.wait_until("autoplay resumes", Duration::from_secs(5), move |_| {
+        app.wait_outside("autoplay resumes", Duration::from_secs(5), move || {
             seen.lock().unwrap().last().map(String::as_str)
                 == Some("http://stream.example.test/8.m3u8")
         }),
@@ -607,7 +607,7 @@ fn tablet_long_press_menus_tune_nothing_until_the_focus_moves() {
     step(app.press("id:menu-panel >> text:Play from the beginning"));
     let seen = tuned.clone();
     step(
-        app.wait_until("the replay plays", Duration::from_secs(5), move |_| {
+        app.wait_outside("the replay plays", Duration::from_secs(5), move || {
             let seen = seen.lock().unwrap();
             seen.len() > before
                 && seen

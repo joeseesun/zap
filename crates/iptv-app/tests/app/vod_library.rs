@@ -153,10 +153,10 @@ fn replay_ended_movie(
     assert_eq!(center_icon(app, drawings), play_icon, "EOF draws Play");
     let opens = iptv_app::player_opens(0);
     activate_center(app);
-    step(app.wait_until(
+    step(app.wait_outside(
         "the movie reopens from the bar",
         Duration::from_secs(5),
-        |_| {
+        || {
             let props = props.lock().unwrap();
             props.get("source").is_some_and(|source| {
                 crate::support::upstream_source(source)["url"] == upstream["url"]
@@ -858,7 +858,7 @@ fn recover(home: crate::isolated::Home, idiom: nsh_core::platform::Idiom) {
             "Play from beginning stays a restart after Retry"
         );
     } else {
-        step(app.wait_until("resume seek", Duration::from_secs(5), |_| {
+        step(app.wait_outside("resume seek", Duration::from_secs(5), || {
             props
                 .lock()
                 .unwrap()
@@ -998,10 +998,10 @@ fn discover(home: crate::isolated::Home, idiom: nsh_core::platform::Idiom) {
     }
     step(app.wait_for_gone("id:vod-screen", Duration::from_secs(5)));
     assert_eq!(player(&app), surface, "the same player surface plays it");
-    step(app.wait_until(
+    step(app.wait_outside(
         "selected VOD source published",
         Duration::from_secs(5),
-        |_| {
+        || {
             props
                 .lock()
                 .unwrap()
@@ -1026,7 +1026,7 @@ fn discover(home: crate::isolated::Home, idiom: nsh_core::platform::Idiom) {
             data: json!({"token":token,"seekId":0,"ms":0,"durationMs":120000,"seekable":true}),
         },
     );
-    step(app.wait_until("resume seek", Duration::from_secs(5), |_| {
+    step(app.wait_outside("resume seek", Duration::from_secs(5), || {
         props
             .lock()
             .unwrap()
@@ -1088,16 +1088,18 @@ fn discover(home: crate::isolated::Home, idiom: nsh_core::platform::Idiom) {
     } else {
         step(app.press_remote(nsh_tv::RemoteKey::Stop));
     }
-    step(app.wait_until("VOD stopped", Duration::from_secs(10), |_| {
-        !iptv_app::player_has_source(0)
-    }));
+    step(
+        app.wait_outside("VOD stopped", Duration::from_secs(10), || {
+            !iptv_app::player_has_source(0)
+        }),
+    );
     assert_eq!(
         player(&app),
         surface,
         "Stop/sleep never detaches the persistent player"
     );
     step(
-        app.wait_until("final VOD progress saved", Duration::from_secs(10), |_| {
+        app.wait_outside("final VOD progress saved", Duration::from_secs(10), || {
             crate::isolated::open_database(&path)
                 .and_then(|store| store.vod_progress(&keys[1]))
                 .is_ok_and(|point| point.position_ms == 67_000)
@@ -1585,10 +1587,10 @@ fn exercise_admission(
             }
             drop(store);
             held.release();
-            step(app.wait_until(
+            step(app.wait_outside(
                 "stale VOD authority rejected",
                 Duration::from_secs(5),
-                |_| {
+                || {
                     props
                         .lock()
                         .unwrap()
@@ -1614,10 +1616,10 @@ fn exercise_admission(
         held.release();
     }
     step(app.wait_for_gone("id:vod-screen", Duration::from_secs(5)));
-    step(app.wait_until(
+    step(app.wait_outside(
         "new episode source published",
         Duration::from_secs(5),
-        |_| {
+        || {
             props
                 .lock()
                 .unwrap()
@@ -1726,7 +1728,7 @@ fn exercise_admission(
         },
     );
     step(
-        app.wait_until("next episode", Duration::from_secs(10), |_| {
+        app.wait_outside("next episode", Duration::from_secs(10), || {
             props
                 .lock()
                 .unwrap()
@@ -1750,10 +1752,10 @@ fn exercise_admission(
         );
         app.settle();
     }
-    step(app.wait_until(
+    step(app.wait_outside(
         "tail progress saved before EOF",
         Duration::from_secs(5),
-        |_| {
+        || {
             crate::isolated::open_database(&path)
                 .and_then(|store| store.vod_progress(&series_key))
                 .is_ok_and(|point| point.position_ms == 119_000)
@@ -2374,7 +2376,7 @@ fn tv_remote_never_moves_onto_another_playlists_action() {
     // Reached again, the second playlist's Retry runs.
     step(app.press_key("enter"));
     step(
-        app.wait_until("second playlist retried", Duration::from_secs(10), |_| {
+        app.wait_outside("second playlist retried", Duration::from_secs(10), || {
             second.lock().unwrap().requests > asked
         }),
     );

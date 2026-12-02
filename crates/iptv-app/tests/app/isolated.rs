@@ -327,28 +327,14 @@ pub fn open_database(
 
 /// Waits until `done`, which reads state outside the screen (a database
 /// row, a mock server's requests), `timeout` at most; the app runs
-/// meanwhile. `Headless::wait_until` looks again only when the app sends a
-/// batch: when the awaited change comes after the app's last batch (an
-/// idle guide), it would wait out the whole timeout. This looks every
-/// 50 ms instead.
+/// meanwhile. Delegates to [`crate::headless::Headless::wait_outside`].
 pub fn wait_outside(
     app: &mut crate::headless::Headless,
     what: &str,
     timeout: std::time::Duration,
     done: impl Fn() -> bool,
 ) -> Result<(), String> {
-    let scaled = scaled_duration(timeout);
-    let deadline = std::time::Instant::now() + scaled;
-    while !done() {
-        if std::time::Instant::now() >= deadline {
-            return Err(format!(
-                "{what} never happened in {} ms",
-                scaled.as_millis()
-            ));
-        }
-        app.wait(std::time::Duration::from_millis(50))?;
-    }
-    Ok(())
+    app.wait_outside(what, timeout, done)
 }
 
 #[cfg(test)]
@@ -408,6 +394,363 @@ mod tests {
         assert!(
             elapsed >= Duration::from_millis(90),
             "expected scaled wait to take at least 90ms, took {elapsed:?}"
+        );
+    }
+
+    #[test]
+    fn wait_outside_sees_late_worker_reply_on_idle_screen_with_manual_clock_fixed() {
+        use std::sync::Arc;
+        use std::sync::atomic::{AtomicBool, Ordering};
+
+        fn here() {}
+        let Some(_home) = run(std::any::type_name_of_val(&here)) else {
+            return;
+        };
+        let mut config =
+            nsh_engine::EngineConfig::new(nsh_core::element::Root::of::<iptv_app::App>());
+        config.clock = nsh_core::time::Clock::manual(std::time::SystemTime::now());
+        let mut app = crate::headless::Headless::start(config).unwrap();
+        // Let the UI finish its initial startup render and go completely idle.
+        app.wait_for_gone("id:startup-splash", Duration::from_secs(10))
+            .unwrap();
+        app.settle();
+
+        let clock_before = app.clock().now();
+        let ready = Arc::new(AtomicBool::new(false));
+        let signal = ready.clone();
+        // Release a fake worker reply well after the UI's last batch.
+        let worker = std::thread::spawn(move || {
+            std::thread::sleep(Duration::from_millis(120));
+            signal.store(true, Ordering::SeqCst);
+        });
+
+        app.wait_outside("late fake worker reply", Duration::from_secs(2), || {
+            ready.load(Ordering::SeqCst)
+        })
+        .unwrap();
+        worker.join().unwrap();
+
+        assert_eq!(
+            app.clock().now(),
+            clock_before,
+            "wait_outside must hold a manual app clock fixed while waiting on real threads"
+        );
+    }
+
+    #[test]
+    fn wait_outside_helpers_handle_requested_frames_and_clock_budget() {
+        use nsh_core::prelude::*;
+        use std::sync::Arc;
+        use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+
+        static FRAME_HITS: AtomicUsize = AtomicUsize::new(0);
+        FRAME_HITS.store(0, Ordering::SeqCst);
+
+        #[component]
+        fn FrameApp() -> impl IntoElement {
+            let started = signal(false);
+            view()
+                .child(text(move || format!("started {}", started.get())))
+                .child(text("Arm").on_press(move || {
+                    started.set(true);
+                    spawn(async move {
+                        next_frame().await;
+                        FRAME_HITS.fetch_add(1, Ordering::SeqCst);
+                    });
+                }))
+        }
+
+        let mut config = nsh_engine::EngineConfig::new(nsh_core::element::Root::of::<FrameApp>());
+        config.clock = nsh_core::time::Clock::manual(std::time::SystemTime::UNIX_EPOCH);
+        let mut app = crate::headless::Headless::start(config).unwrap();
+        app.first_render().unwrap();
+
+        // Dispatch Arm directly so step settling does not consume the frame.
+        let arm_id = app.screen().id("Arm").unwrap();
+        app.engine().control().dispatch_event(
+            arm_id,
+            nsh_core::EventKind::Press,
+            nsh_core::EventPayload::None,
+        );
+        let before = app.clock().now();
+        app.wait_outside("requested frame", Duration::from_secs(2), || {
+            FRAME_HITS.load(Ordering::SeqCst) >= 1
+        })
+        .unwrap();
+        assert_eq!(
+            app.clock().now(),
+            before,
+            "wait_outside must run requested frames without advancing a manual clock"
+        );
+
+        // wait_outside_advancing advances at most its scaled app-time budget
+        // and then holds the clock fixed for the rest of its real-time budget.
+        let budget = Duration::from_millis(120);
+        let scaled = scaled_duration(budget);
+        let before_adv = app.clock().now();
+        let err = app
+            .wait_outside_advancing("advancing then fixed", budget, || false)
+            .unwrap_err();
+        assert!(err.contains("never happened"), "{err}");
+        let moved = app.clock().now().saturating_duration_since(before_adv);
+        assert!(
+            moved <= scaled,
+            "wait_outside_advancing moved app clock by {moved:?}, exceeding {scaled:?}"
+        );
+
+        // Once the app-time budget is used up, wait_outside_advancing keeps
+        // pumping in fixed-clock mode and still sees a late real-thread reply.
+        let ready = Arc::new(AtomicBool::new(false));
+        let signal = ready.clone();
+        let worker = std::thread::spawn(move || {
+            std::thread::sleep(Duration::from_millis(80));
+            signal.store(true, Ordering::SeqCst);
+        });
+        let before_late = app.clock().now();
+        let late_budget = Duration::from_millis(400);
+        app.wait_outside_advancing("late reply after app-time budget", late_budget, || {
+            ready.load(Ordering::SeqCst)
+        })
+        .unwrap();
+        let moved_late = app.clock().now().saturating_duration_since(before_late);
+        assert!(
+            moved_late <= scaled_duration(late_budget),
+            "wait_outside_advancing moved app clock by {moved_late:?}, exceeding {:?}",
+            scaled_duration(late_budget)
+        );
+        worker.join().unwrap();
+    }
+
+    #[test]
+    fn wait_outside_keeps_finite_animation_pending_until_explicit_advance() {
+        use nsh_core::prelude::*;
+        use std::sync::atomic::{AtomicBool, Ordering};
+
+        static ANIM_DONE: AtomicBool = AtomicBool::new(false);
+        ANIM_DONE.store(false, Ordering::SeqCst);
+
+        #[component]
+        fn AnimApp() -> impl IntoElement {
+            let progress = animated_value(0.0);
+            view()
+                .child(text("Go").on_press(move || {
+                    let end = progress.timing(1.0, 200.0, Easing::Linear);
+                    spawn(async move {
+                        let _ = end.await;
+                        ANIM_DONE.store(true, Ordering::SeqCst);
+                    });
+                }))
+                .child(view().w(px(10.0)).h(px(10.0)).bind_opacity(&progress))
+        }
+
+        let mut config = nsh_engine::EngineConfig::new(nsh_core::element::Root::of::<AnimApp>());
+        config.clock = nsh_core::time::Clock::manual(std::time::SystemTime::UNIX_EPOCH);
+        let mut app = crate::headless::Headless::start(config).unwrap();
+        app.first_render().unwrap();
+
+        let go_id = app.screen().id("Go").unwrap();
+        app.engine().control().dispatch_event(
+            go_id,
+            nsh_core::EventKind::Press,
+            nsh_core::EventPayload::None,
+        );
+
+        let before = app.clock().now();
+        let err = app
+            .wait_outside(
+                "finite animation at fixed clock",
+                Duration::from_millis(100),
+                || ANIM_DONE.load(Ordering::SeqCst),
+            )
+            .unwrap_err();
+        assert!(err.contains("never happened"), "{err}");
+        assert_eq!(
+            app.clock().now(),
+            before,
+            "wait_outside must not advance a manual clock for a finite native animation"
+        );
+        assert!(!ANIM_DONE.load(Ordering::SeqCst));
+
+        // Explicit advance finishes the animation, and wait_outside sees it.
+        app.run_for(Duration::from_millis(250)).unwrap();
+        app.wait_outside("animation finished", Duration::from_secs(1), || {
+            ANIM_DONE.load(Ordering::SeqCst)
+        })
+        .unwrap();
+
+        // In wait_outside_advancing, a newly started finite animation finishes
+        // as the wait advances app time.
+        ANIM_DONE.store(false, Ordering::SeqCst);
+        app.engine().control().dispatch_event(
+            go_id,
+            nsh_core::EventKind::Press,
+            nsh_core::EventPayload::None,
+        );
+        app.wait_outside_advancing("animation via advancing", Duration::from_secs(1), || {
+            ANIM_DONE.load(Ordering::SeqCst)
+        })
+        .unwrap();
+    }
+
+    #[test]
+    fn wait_outside_helpers_handle_late_and_failed_picks() {
+        use nsh_core::prelude::*;
+        use std::sync::atomic::{AtomicI32, Ordering};
+
+        static PICK_COUNT: AtomicI32 = AtomicI32::new(-1);
+
+        #[component]
+        fn PickApp() -> impl IntoElement {
+            view()
+                .child(text("Pick").on_press(move || {
+                    let answer = pick_files(nsh_core::picker::FilePickRequest::default());
+                    spawn(async move {
+                        let files = answer.await;
+                        PICK_COUNT.store(files.len() as i32, Ordering::SeqCst);
+                    });
+                }))
+                .child(text("LatePick").on_press(move || {
+                    spawn(async move {
+                        timer(Duration::from_millis(50)).await;
+                        let answer = pick_files(nsh_core::picker::FilePickRequest::default());
+                        let files = answer.await;
+                        PICK_COUNT.store(files.len() as i32, Ordering::SeqCst);
+                    });
+                }))
+        }
+
+        // 1) Late pick answered in wait_outside without advancing the manual clock.
+        PICK_COUNT.store(-1, Ordering::SeqCst);
+        let mut config = nsh_engine::EngineConfig::new(nsh_core::element::Root::of::<PickApp>());
+        config.clock = nsh_core::time::Clock::manual(std::time::SystemTime::UNIX_EPOCH);
+        let mut app = crate::headless::Headless::start(config).unwrap();
+        app.first_render().unwrap();
+        app.on_pick(|_| {
+            vec![nsh_core::picker::PickedFile::new(
+                "a.m3u",
+                "audio/x-mpegurl",
+                nsh_core::ImageData::new(b"#EXTM3U\n".to_vec()),
+            )]
+        });
+        let pick_id = app.screen().id("Pick").unwrap();
+        app.engine().control().dispatch_event(
+            pick_id,
+            nsh_core::EventKind::Press,
+            nsh_core::EventPayload::None,
+        );
+        let before = app.clock().now();
+        app.wait_outside("late pick fixed", Duration::from_secs(2), || {
+            PICK_COUNT.load(Ordering::SeqCst) == 1
+        })
+        .unwrap();
+        assert_eq!(
+            app.clock().now(),
+            before,
+            "answering a pick in wait_outside must not enter settle or move manual clock"
+        );
+
+        // 2) Failed/cancelled pick (empty files) delivered in wait_outside_advancing
+        //    after an app timer fires.
+        PICK_COUNT.store(-1, Ordering::SeqCst);
+        app.on_pick(|_| Vec::new());
+        let late_id = app.screen().id("LatePick").unwrap();
+        app.engine().control().dispatch_event(
+            late_id,
+            nsh_core::EventKind::Press,
+            nsh_core::EventPayload::None,
+        );
+        app.wait_outside_advancing("late cancelled pick", Duration::from_secs(2), || {
+            PICK_COUNT.load(Ordering::SeqCst) == 0
+        })
+        .unwrap();
+
+        // 3) If a pick was already consumed outside `on_pick`, wait_outside reports
+        //    the failed pick answer promptly instead of swallowing it.
+        app.on_pick(|_| Vec::new());
+        app.engine().control().dispatch_event(
+            pick_id,
+            nsh_core::EventKind::Press,
+            nsh_core::EventPayload::None,
+        );
+        app.catch_up_until(std::time::Instant::now() + Duration::from_secs(1))
+            .unwrap();
+        // Wait until the pick request reaches the screen, then answer it directly
+        // so `Picker` sees a mismatch when `wait_outside` tries to answer it.
+        let deadline = std::time::Instant::now() + Duration::from_secs(1);
+        while app.pending_pick().is_none() && std::time::Instant::now() < deadline {
+            app.pump_until(deadline, nsh_testing::PumpClock::Fixed)
+                .unwrap();
+        }
+        assert!(app.pending_pick().is_some());
+        app.dispatch_pick(Vec::new()).unwrap();
+        let err = app
+            .wait_outside("failed pick", Duration::from_secs(1), || false)
+            .unwrap_err();
+        assert!(err.contains("pending pick"), "{err}");
+    }
+
+    #[test]
+    fn wait_outside_helpers_return_promptly_when_app_exits_mid_wait() {
+        use nsh_core::prelude::*;
+
+        #[component]
+        fn ExitAppView() -> impl IntoElement {
+            view()
+                .child(text("ExitNow").on_press(move || {
+                    nsh_core::element::exit_app();
+                }))
+                .child(text("ExitLater").on_press(move || {
+                    spawn(async move {
+                        timer(Duration::from_millis(50)).await;
+                        nsh_core::element::exit_app();
+                    });
+                }))
+        }
+
+        // Fixed wait_outside returns promptly when app exits mid-wait.
+        let mut config =
+            nsh_engine::EngineConfig::new(nsh_core::element::Root::of::<ExitAppView>());
+        config.clock = nsh_core::time::Clock::manual(std::time::SystemTime::UNIX_EPOCH);
+        let mut app = crate::headless::Headless::start(config).unwrap();
+        app.first_render().unwrap();
+        let exit_id = app.screen().id("ExitNow").unwrap();
+        app.engine().control().dispatch_event(
+            exit_id,
+            nsh_core::EventKind::Press,
+            nsh_core::EventPayload::None,
+        );
+        let started = std::time::Instant::now();
+        let err = app
+            .wait_outside("never true", Duration::from_secs(5), || false)
+            .unwrap_err();
+        assert!(err.contains("the app left"), "{err}");
+        assert!(
+            started.elapsed() < Duration::from_secs(1),
+            "wait_outside spun after app exit: {:?}",
+            started.elapsed()
+        );
+
+        // Advancing wait_outside_advancing also returns promptly when app exits mid-wait.
+        let mut config =
+            nsh_engine::EngineConfig::new(nsh_core::element::Root::of::<ExitAppView>());
+        config.clock = nsh_core::time::Clock::manual(std::time::SystemTime::UNIX_EPOCH);
+        let mut app = crate::headless::Headless::start(config).unwrap();
+        app.first_render().unwrap();
+        let exit_later_id = app.screen().id("ExitLater").unwrap();
+        app.engine().control().dispatch_event(
+            exit_later_id,
+            nsh_core::EventKind::Press,
+            nsh_core::EventPayload::None,
+        );
+        let started = std::time::Instant::now();
+        let err = app
+            .wait_outside_advancing("never true", Duration::from_secs(5), || false)
+            .unwrap_err();
+        assert!(err.contains("the app left"), "{err}");
+        assert!(
+            started.elapsed() < Duration::from_secs(1),
+            "wait_outside_advancing spun after app exit: {:?}",
+            started.elapsed()
         );
     }
 }

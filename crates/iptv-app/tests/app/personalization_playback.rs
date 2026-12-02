@@ -36,10 +36,10 @@ fn a_clock_edit_with_reordered_rows_keeps_the_menu_focus_and_preview() {
     }));
     group(app, "News");
     step(app.run_for(Duration::from_millis(600)));
-    step(app.wait_until(
+    step(app.wait_outside(
         "Local A plays in the preview",
         Duration::from_secs(5),
-        |_| {
+        || {
             lifetime
                 .lock()
                 .unwrap()
@@ -118,10 +118,10 @@ fn guide_activates_a_live_channel_twice_and_wraps_rows_and_groups() {
 
     step(app.press_key("enter"));
     step(app.run_for(Duration::from_millis(500)));
-    step(app.wait_until(
+    step(app.wait_outside(
         "Local A plays in the preview",
         Duration::from_secs(5),
-        |_| iptv_app::player_has_source(0),
+        || iptv_app::player_has_source(0),
     ));
     assert!(preview(app));
     assert!(selected(app, &row("Local A")));
@@ -161,10 +161,10 @@ fn guide_activates_a_live_channel_twice_and_wraps_rows_and_groups() {
 
     step(app.press(&row("Local B")));
     step(app.run_for(Duration::from_millis(500)));
-    step(app.wait_until(
+    step(app.wait_outside(
         "Local B plays in the preview",
         Duration::from_secs(5),
-        |_| {
+        || {
             lifetime
                 .lock()
                 .unwrap()
@@ -318,10 +318,10 @@ fn cold_start_resumes_the_stored_channel_with_an_auto_hiding_banner() {
         "id:player-banner >> text:/Local A$/",
         Duration::from_secs(20),
     ));
-    step(app.wait_until(
+    step(app.wait_outside(
         "the resumed native source is published",
         Duration::from_secs(5),
-        |_| iptv_app::player_has_source(0) && iptv_app::player_opens(0) > before,
+        || iptv_app::player_has_source(0) && iptv_app::player_opens(0) > before,
     ));
     assert!(iptv_app::player_has_source(0));
     assert_eq!(

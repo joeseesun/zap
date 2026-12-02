@@ -240,10 +240,10 @@ fn choices(t: &mut T, database: &std::path::Path) {
     back_to_one(t);
     open_three(t);
     held.release();
-    let result = t.app.wait_until(
+    let result = t.app.wait_outside(
         "old guide choice committed",
         std::time::Duration::from_secs(10),
-        |_| {
+        || {
             crate::isolated::open_database(database).is_ok_and(|store| {
                 store.sources().is_ok_and(|sources| {
                     sources.first().is_some_and(|source| {

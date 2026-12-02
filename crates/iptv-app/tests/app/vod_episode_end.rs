@@ -75,10 +75,10 @@ fn source_url(props: &Props) -> Option<String> {
 
 fn plays(app: &mut Headless, props: &Props, episode: &str) {
     let suffix = format!("/series/generated-user/generated-pass/{episode}.mp4");
-    step(app.wait_until(
+    step(app.wait_outside(
         &format!("episode {episode} plays"),
         Duration::from_secs(10),
-        |_| source_url(props).is_some_and(|url| url.ends_with(&suffix)),
+        || source_url(props).is_some_and(|url| url.ends_with(&suffix)),
     ));
 }
 
@@ -268,10 +268,10 @@ fn revoking_a_series_grant_hides_existing_and_pending_details() {
 
     step(app.press(SERIES));
     unlock(&mut app);
-    step(app.wait_until(
+    step(app.wait_outside(
         "the provider is holding the details reply",
         Duration::from_secs(10),
-        |_| entered.load(Ordering::Acquire),
+        || entered.load(Ordering::Acquire),
     ));
     lock(&mut app, surface);
     release.send(()).unwrap();
@@ -317,7 +317,7 @@ fn end(run: &mut Run) {
 fn stopped(run: &mut Run, opens: u64) {
     step(
         run.app
-            .wait_until("playback stopped", Duration::from_secs(10), |_| {
+            .wait_outside("playback stopped", Duration::from_secs(10), || {
                 !iptv_app::player_has_source(0)
             }),
     );
@@ -330,10 +330,10 @@ fn stopped(run: &mut Run, opens: u64) {
 fn up_next(run: &mut Run) {
     let first = episode_key(&run.series, "101");
     let path = run.path.clone();
-    step(run.app.wait_until(
+    step(run.app.wait_outside(
         "the finished episode saved watched",
         Duration::from_secs(10),
-        |_| {
+        || {
             crate::isolated::open_database(&path)
                 .and_then(|store| store.vod_progress(&first))
                 .is_ok_and(|point| point.completed)
@@ -440,10 +440,10 @@ fn series_details_with_autoplay_play_the_next_episode_in_the_preview() {
         run.app
             .wait_for_gone("id:vod-screen", Duration::from_secs(5)),
     );
-    step(run.app.wait_until(
+    step(run.app.wait_outside(
         "the chosen episode opens again full screen",
         Duration::from_secs(10),
-        |_| iptv_app::player_opens(0) == opens + 3,
+        || iptv_app::player_opens(0) == opens + 3,
     ));
     plays(&mut run.app, &run.props, "201");
 }

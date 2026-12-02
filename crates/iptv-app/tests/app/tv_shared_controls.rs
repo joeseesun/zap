@@ -228,7 +228,7 @@ fn tv_guide_preview_and_shared_bar_keep_the_existing_player_and_route_dpad() {
     step(app.press_key("down"));
     step(app.press_key("enter"));
     step(
-        app.wait_until("B plays in preview", Duration::from_secs(5), |_| {
+        app.wait_outside_advancing("B plays in preview", Duration::from_secs(5), || {
             iptv_app::player_has_source(0)
         }),
     );
@@ -335,10 +335,10 @@ fn tv_guide_preview_and_shared_bar_keep_the_existing_player_and_route_dpad() {
     );
     step(app.press_key("f"));
     step(app.press_remote(nsh_tv::RemoteKey::Stop));
-    step(app.wait_until(
+    step(app.wait_outside(
         "stop clears preview playback",
         Duration::from_secs(3),
-        |_| !iptv_app::player_has_source(0),
+        || !iptv_app::player_has_source(0),
     ));
     assert!(!selected(app, "guide-preview"));
     step(app.press_key("m"));
@@ -413,7 +413,7 @@ fn the_rail_reaches_preview_on_desktop_and_tv_without_reopening_video() {
     step(app.press_key("down"));
     step(app.press_key("enter"));
     step(
-        app.wait_until("B plays in preview", Duration::from_secs(5), |_| {
+        app.wait_outside_advancing("B plays in preview", Duration::from_secs(5), || {
             iptv_app::player_has_source(0)
         }),
     );
@@ -490,10 +490,10 @@ fn numeric_channel_entry_commits_corrected_identity_and_invalid_input_does_not_z
     step(app.press_key("9"));
     step(app.press_key("backspace"));
     step(app.press_key("enter"));
-    step(app.wait_until(
+    step(app.wait_outside(
         "corrected numeric choice publishes Local B's identified source",
         Duration::from_secs(10),
-        |_| {
+        || {
             lifetime
                 .lock()
                 .unwrap()
@@ -564,7 +564,7 @@ fn live_play_bar_expires_and_back_dismisses_without_stopping() {
     step(app.press_key("down"));
     step(app.wait_for("id:player-banner"));
     step(
-        app.wait_until("the next channel starts", Duration::from_secs(5), |_| {
+        app.wait_outside_advancing("the next channel starts", Duration::from_secs(5), || {
             iptv_app::player_opens(0) == playing + 1
         }),
     );
@@ -669,7 +669,7 @@ fn touch_and_pointer_reach_the_menu_without_a_shortcut() {
     // The row's ▶ can show before the player is told to open Local B (a
     // slow runner): count from that open, not before it.
     step(
-        app.wait_until("Local B's stream opens", Duration::from_secs(5), |_| {
+        app.wait_outside("Local B's stream opens", Duration::from_secs(5), || {
             iptv_app::player_opens(0) > opens
         }),
     );
@@ -741,7 +741,7 @@ fn preview_autoplay_waits_for_the_stored_library_and_the_last_channel_resumes() 
         move |app| {
             record_players_into(app, recorder);
             step(
-                app.wait_until("the store writer gate", Duration::from_secs(10), |_| {
+                app.wait_outside("the store writer gate", Duration::from_secs(10), || {
                     STARTUP_READ.lock().unwrap().is_some()
                 }),
             );
@@ -766,7 +766,7 @@ fn preview_autoplay_waits_for_the_stored_library_and_the_last_channel_resumes() 
     step(
         fixture
             .app
-            .wait_until("the last channel resumes", Duration::from_secs(20), |_| {
+            .wait_outside("the last channel resumes", Duration::from_secs(20), || {
                 lifetime
                     .lock()
                     .unwrap()

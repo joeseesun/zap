@@ -134,7 +134,7 @@ fn a_touch_only_phone_has_no_keys_page() {
     device_signals::report(app, "phone", true, false);
     step(app.press_key("down"));
     step(
-        app.wait_until("autoplay tunes the next channel", WAIT, |_| {
+        app.wait_outside("autoplay tunes the next channel", WAIT, || {
             iptv_app::player_opens(0) > opens
         }),
     );

@@ -226,7 +226,7 @@ fn three_tiles(app: &mut Headless) {
     menu(app, 5, "Add screen");
     pick(app, 7);
     step(
-        app.wait_until("three tiles play", Duration::from_secs(5), |_| {
+        app.wait_outside("three tiles play", Duration::from_secs(5), || {
             (0..3).all(iptv_app::player_has_source)
         }),
     );
@@ -425,7 +425,7 @@ fn one_of_the_main_player_and_its_windows_is_heard_and_each_shows_it() {
         step(app.press("id:menu-panel >> text:Open in new window"));
     }
     step(
-        app.wait_until("both windows play", Duration::from_secs(5), |_| {
+        app.wait_outside("both windows play", Duration::from_secs(5), || {
             iptv_app::player_has_source(1) && iptv_app::player_has_source(2)
         }),
     );

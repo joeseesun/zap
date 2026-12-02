@@ -262,9 +262,7 @@ fn overlay(after_choosing: &str) -> Settings {
 /// went full screen (its banner) or the guide stayed (its menu opens).
 fn choose(app: &mut Headless) -> bool {
     step(app.press_key("enter"));
-    step(app.wait_until("the channel tunes", WAIT, |_| {
-        iptv_app::player_has_source(0)
-    }));
+    step(app.wait_outside("the channel tunes", WAIT, || iptv_app::player_has_source(0)));
     step(app.run_for(Duration::from_millis(500)));
     let full = app.screen().matches("id:player-banner").unwrap();
     if !full {

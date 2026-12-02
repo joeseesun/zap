@@ -321,7 +321,7 @@ fn pairing_cancel_keeps_local_playback_and_retry_preserves_leading_zeroes() {
     step(app.type_text(pin, "3"));
     step(app.submit(pin));
     step(
-        app.wait_until("paired handoff", Duration::from_secs(10), |_| {
+        app.wait_outside("paired handoff", Duration::from_secs(10), || {
             fake.events.lock().unwrap().contains(&"allow") && !iptv_app::player_has_source(0)
         }),
     );
@@ -334,7 +334,7 @@ fn pairing_cancel_keeps_local_playback_and_retry_preserves_leading_zeroes() {
     open_cast(app);
     step(app.press("id:chooser-items >> text:This device"));
     step(
-        app.wait_until("local playback resumed", Duration::from_secs(10), |_| {
+        app.wait_outside("local playback resumed", Duration::from_secs(10), || {
             iptv_app::player_has_source(0)
         }),
     );
@@ -388,7 +388,7 @@ fn a_first_airplay_cast_shows_the_firewall_commands_until_the_viewer_continues()
     step(app.wait_for(title));
     step(app.press("text:Continue"));
     step(
-        app.wait_until("cast after continuing", Duration::from_secs(10), |_| {
+        app.wait_outside("cast after continuing", Duration::from_secs(10), || {
             fake.events.lock().unwrap().contains(&"allow") && !iptv_app::player_has_source(0)
         }),
     );
@@ -396,16 +396,16 @@ fn a_first_airplay_cast_shows_the_firewall_commands_until_the_viewer_continues()
     open_cast(app);
     step(app.press("id:chooser-items >> text:This device"));
     step(
-        app.wait_until("local playback resumes", Duration::from_secs(10), |_| {
+        app.wait_outside("local playback resumes", Duration::from_secs(10), || {
             iptv_app::player_has_source(0)
         }),
     );
     open_cast(app);
     pick_generated_tv(app, true);
-    step(app.wait_until(
+    step(app.wait_outside(
         "the next cast connects at once",
         Duration::from_secs(10),
-        |_| !iptv_app::player_has_source(0),
+        || !iptv_app::player_has_source(0),
     ));
     assert!(!app.screen().matches(title).unwrap());
 }
@@ -427,7 +427,7 @@ fn stopping_playback_closes_a_firewall_notice_that_was_waiting_to_cast() {
     let mut fixture = select_generated_tv(home, &fake);
     let app = &mut fixture.app;
     step(
-        app.wait_until("first cast started", Duration::from_secs(10), |_| {
+        app.wait_outside("first cast started", Duration::from_secs(10), || {
             fake.events.lock().unwrap().contains(&"allow") && !iptv_app::player_has_source(0)
         }),
     );
@@ -462,7 +462,7 @@ fn a_changed_airplay_identity_requires_an_explicit_forget_and_new_selection() {
     step(app.wait_for("text:Forget pairing"));
     step(app.press("text:Forget pairing"));
     step(
-        app.wait_until("old pairing removed", Duration::from_secs(10), |_| {
+        app.wait_outside("old pairing removed", Duration::from_secs(10), || {
             !fake.changed_identity.load(Ordering::SeqCst)
         }),
     );
@@ -473,10 +473,10 @@ fn a_changed_airplay_identity_requires_an_explicit_forget_and_new_selection() {
     );
     open_cast(app);
     pick_generated_tv(app, true);
-    step(app.wait_until(
+    step(app.wait_outside(
         "new route selection started playback",
         Duration::from_secs(10),
-        |_| fake.events.lock().unwrap().contains(&"allow") && !iptv_app::player_has_source(0),
+        || fake.events.lock().unwrap().contains(&"allow") && !iptv_app::player_has_source(0),
     ));
 }
 
@@ -500,7 +500,7 @@ fn an_unreadable_airplay_pairing_can_be_reset_without_ending_local_playback() {
     step(app.wait_for("text:The saved AirPlay pairing is invalid."));
     step(app.press("text:Forget pairing"));
     step(
-        app.wait_until("invalid pairing removed", Duration::from_secs(10), |_| {
+        app.wait_outside("invalid pairing removed", Duration::from_secs(10), || {
             !fake.changed_identity.load(Ordering::SeqCst)
         }),
     );
@@ -553,7 +553,7 @@ fn casting_stop_is_honored_while_forgetting_another_receivers_pairing() {
     let mut fixture = select_generated_tv(home, &fake);
     let app = &mut fixture.app;
     step(
-        app.wait_until("first cast started", Duration::from_secs(10), |_| {
+        app.wait_outside("first cast started", Duration::from_secs(10), || {
             fake.events.lock().unwrap().contains(&"allow") && !iptv_app::player_has_source(0)
         }),
     );
@@ -563,14 +563,14 @@ fn casting_stop_is_honored_while_forgetting_another_receivers_pairing() {
     step(app.wait_for("text:Forget pairing"));
     step(app.press("text:Forget pairing"));
     step(
-        app.wait_until("forget is pending", Duration::from_secs(10), |_| {
+        app.wait_outside("forget is pending", Duration::from_secs(10), || {
             fake.events.lock().unwrap().contains(&"forget pending")
         }),
     );
     step(app.press_remote(nsh_tv::RemoteKey::Stop));
     release.send(()).unwrap();
     step(
-        app.wait_until("active receiver retired", Duration::from_secs(10), |_| {
+        app.wait_outside("active receiver retired", Duration::from_secs(10), || {
             fake.events
                 .lock()
                 .unwrap()
@@ -587,14 +587,14 @@ fn remote_controls_and_play_here_recover_one_connection_after_disconnect() {
     let mut fixture = select_generated_tv(home, &fake);
     let app = &mut fixture.app;
     step(
-        app.wait_until("handoff to TV", Duration::from_secs(10), |_| {
+        app.wait_outside("handoff to TV", Duration::from_secs(10), || {
             fake.events.lock().unwrap().contains(&"allow") && !iptv_app::player_has_source(0)
         }),
     );
     ready_controls(app);
     for event in ["pause", "play"] {
         step(app.press("id:play-bar-play-pause"));
-        step(app.wait_until(event, Duration::from_secs(10), |_| {
+        step(app.wait_outside(event, Duration::from_secs(10), || {
             fake.events.lock().unwrap().contains(&event)
         }));
     }
@@ -611,7 +611,7 @@ fn remote_controls_and_play_here_recover_one_connection_after_disconnect() {
     );
     step(app.press("id:chooser-items >> text:This device"));
     step(
-        app.wait_until("local playback resumes", Duration::from_secs(10), |_| {
+        app.wait_outside("local playback resumes", Duration::from_secs(10), || {
             iptv_app::player_has_source(0)
         }),
     );
@@ -641,7 +641,7 @@ fn play_here_restores_local_playback_and_reports_unconfirmed_stop() {
     step(app.press("id:chooser-items >> text:This device"));
     step(app.wait_for("text:Could not confirm that the TV stopped playback."));
     step(
-        app.wait_until("local playback resumes", Duration::from_secs(10), |_| {
+        app.wait_outside("local playback resumes", Duration::from_secs(10), || {
             iptv_app::player_has_source(0)
         }),
     );
@@ -666,10 +666,10 @@ fn an_unconfirmed_system_stop_reports_the_receiver_result_and_releases_the_cast(
     assert!(!iptv_app::player_has_source(0));
     assert_eq!(*fake.events.lock().unwrap(), ["load", "allow", "retire"]);
     step(app.press("id:chooser-items >> text:Play here"));
-    step(app.wait_until(
+    step(app.wait_outside(
         "reopen after unconfirmed system stop",
         Duration::from_secs(10),
-        |_| iptv_app::player_has_source(0),
+        || iptv_app::player_has_source(0),
     ));
 }
 
@@ -691,7 +691,7 @@ fn an_unconfirmed_system_stop_is_reported_while_forgetting_another_pairing() {
     step(app.wait_for("text:Forget pairing"));
     step(app.press("text:Forget pairing"));
     step(
-        app.wait_until("forget is pending", Duration::from_secs(10), |_| {
+        app.wait_outside("forget is pending", Duration::from_secs(10), || {
             fake.events.lock().unwrap().contains(&"forget pending")
         }),
     );
@@ -703,7 +703,7 @@ fn an_unconfirmed_system_stop_is_reported_while_forgetting_another_pairing() {
     assert!(!iptv_app::player_has_source(0));
     release.send(()).unwrap();
     step(
-        app.wait_until("pairing removed", Duration::from_secs(10), |_| {
+        app.wait_outside("pairing removed", Duration::from_secs(10), || {
             fake.events.lock().unwrap().contains(&"forgot pairing")
         }),
     );
@@ -743,7 +743,7 @@ fn play_pause_uses_the_receivers_confirmed_pause_state_at_handoff() {
     ready_controls(app);
     step(app.press("id:play-bar-play-pause"));
     step(
-        app.wait_until("play the paused receiver", Duration::from_secs(10), |_| {
+        app.wait_outside("play the paused receiver", Duration::from_secs(10), || {
             fake.events.lock().unwrap().contains(&"play")
         }),
     );
@@ -780,7 +780,7 @@ fn a_late_receiver_refusal_restores_local_playback() {
     step(
         fixture
             .app
-            .wait_until("restore local channel", Duration::from_secs(10), |_| {
+            .wait_outside("restore local channel", Duration::from_secs(10), || {
                 iptv_app::player_has_source(0)
             }),
     );
@@ -807,10 +807,10 @@ fn a_successful_status_resets_the_disconnect_budget() {
             .wait_for_within("text:Casting ended.", Duration::from_secs(35)),
     );
     step(fixture.app.press("id:chooser-items >> text:Play here"));
-    step(fixture.app.wait_until(
+    step(fixture.app.wait_outside(
         "reopen after receiver loss",
         Duration::from_secs(10),
-        |_| iptv_app::player_has_source(0),
+        || iptv_app::player_has_source(0),
     ));
     assert!(fake.states.lock().unwrap().is_empty());
     assert_eq!(*fake.events.lock().unwrap(), ["load", "allow", "retire"]);
@@ -830,10 +830,10 @@ fn a_stale_network_route_cannot_retire_the_current_playback_during_a_channel_cha
     assert!(!iptv_app::player_has_source(0));
     ready_controls(app);
     step(app.press("id:play-bar-play-pause"));
-    step(app.wait_until(
+    step(app.wait_outside(
         "the existing receiver is still controllable",
         Duration::from_secs(10),
-        |_| fake.events.lock().unwrap().contains(&"pause"),
+        || fake.events.lock().unwrap().contains(&"pause"),
     ));
 }
 
@@ -847,7 +847,7 @@ fn stop_during_a_failed_cast_channel_switch_keeps_local_playback_closed() {
     let reply = fake.hold_next_command();
     step(app.press("id:play-bar-next-channel"));
     step(
-        app.wait_until("retiring old cast", Duration::from_secs(10), |_| {
+        app.wait_outside("retiring old cast", Duration::from_secs(10), || {
             fake.events
                 .lock()
                 .unwrap()
@@ -877,7 +877,7 @@ fn play_here_keeps_its_chooser_open_while_a_remote_command_finishes() {
     let reply = fake.hold_next_command();
     step(app.press("id:play-bar-play-pause"));
     step(
-        app.wait_until("remote pause", Duration::from_secs(10), |_| {
+        app.wait_outside("remote pause", Duration::from_secs(10), || {
             fake.events.lock().unwrap().contains(&"pause")
         }),
     );
@@ -893,7 +893,7 @@ fn play_here_keeps_its_chooser_open_while_a_remote_command_finishes() {
         }),
     );
     step(
-        app.wait_until("local playback", Duration::from_secs(10), |_| {
+        app.wait_outside("local playback", Duration::from_secs(10), || {
             iptv_app::player_has_source(0)
         }),
     );
@@ -913,7 +913,7 @@ fn queued_play_here_resumes_locally_after_an_unconfirmed_system_stop() {
     let reply = fake.hold_next_command();
     step(app.press("id:play-bar-play-pause"));
     step(
-        app.wait_until("remote pause is pending", Duration::from_secs(10), |_| {
+        app.wait_outside("remote pause is pending", Duration::from_secs(10), || {
             fake.events.lock().unwrap().contains(&"pause")
         }),
     );
@@ -933,10 +933,10 @@ fn queued_play_here_resumes_locally_after_an_unconfirmed_system_stop() {
     );
 
     reply.send(()).unwrap();
-    step(app.wait_until(
+    step(app.wait_outside(
         "queued Play here reopens the local channel",
         Duration::from_secs(10),
-        |_| iptv_app::player_has_source(0),
+        || iptv_app::player_has_source(0),
     ));
     step(app.wait_for_gone(here, Duration::from_secs(3)));
     assert_eq!(
@@ -955,7 +955,7 @@ fn a_global_stop_queued_during_pause_uses_its_own_cast_intent() {
     let reply = fake.hold_next_command();
     step(app.press("id:play-bar-play-pause"));
     step(
-        app.wait_until("remote pause", Duration::from_secs(10), |_| {
+        app.wait_outside("remote pause", Duration::from_secs(10), || {
             fake.events.lock().unwrap().contains(&"pause")
         }),
     );
@@ -964,7 +964,7 @@ fn a_global_stop_queued_during_pause_uses_its_own_cast_intent() {
     step(app.press_remote(nsh_tv::RemoteKey::Stop));
     reply.send(()).unwrap();
     step(
-        app.wait_until("remote stopped", Duration::from_secs(10), |_| {
+        app.wait_outside("remote stopped", Duration::from_secs(10), || {
             fake.events
                 .lock()
                 .unwrap()
@@ -1067,7 +1067,7 @@ fn select_generated_airplay(
     step(
         fixture
             .app
-            .wait_until("native handoff admission", Duration::from_secs(10), |_| {
+            .wait_outside("native handoff admission", Duration::from_secs(10), || {
                 fake.events.lock().unwrap().contains(&"native admission")
             }),
     );
@@ -1178,7 +1178,7 @@ fn an_ipad_offers_airplay_as_its_only_destination_control() {
     press_airplay(app);
     assert!(!app.screen().matches("id:play-bar-cast").unwrap());
     step(
-        app.wait_until("AirPlay plays", Duration::from_secs(10), |_| {
+        app.wait_outside("AirPlay plays", Duration::from_secs(10), || {
             count(&fake, "native admission") == 1
         }),
     );
@@ -1244,14 +1244,14 @@ fn starting_airplay_retires_the_chromecast_session_under_the_one_stream_rule() {
     open_cast(app);
     pick_generated_tv(app, false);
     step(
-        app.wait_until("Chromecast plays", Duration::from_secs(10), |_| {
+        app.wait_outside("Chromecast plays", Duration::from_secs(10), || {
             count(&fake, "allow") == 1
         }),
     );
     assert!(!iptv_app::player_has_source(0));
     press_airplay(app);
     step(
-        app.wait_until("AirPlay plays", Duration::from_secs(10), |_| {
+        app.wait_outside("AirPlay plays", Duration::from_secs(10), || {
             count(&fake, "native admission") == 1
         }),
     );
@@ -1277,7 +1277,7 @@ fn choosing_a_chromecast_retires_the_airplay_session_under_the_one_stream_rule()
     open_cast(app);
     pick_generated_tv(app, false);
     step(
-        app.wait_until("Chromecast plays", Duration::from_secs(10), |_| {
+        app.wait_outside("Chromecast plays", Duration::from_secs(10), || {
             count(&fake, "allow") == 1
         }),
     );
@@ -1300,7 +1300,7 @@ fn choosing_local_before_native_preparation_finishes_never_loads_the_receiver() 
     step(
         fixture
             .app
-            .wait_until("native preparation", Duration::from_secs(10), |_| {
+            .wait_outside("native preparation", Duration::from_secs(10), || {
                 fake.events.lock().unwrap().contains(&"preparing")
             }),
     );
@@ -1320,16 +1320,20 @@ fn native_airplay_remote_controls_and_play_here_share_the_one_stream_handoff() {
     let (mut fixture, fake) = select_generated_airplay(home, false);
     for event in ["pause", "play"] {
         step(fixture.app.press("id:play-bar-play-pause"));
-        step(fixture.app.wait_until(event, Duration::from_secs(10), |_| {
-            fake.events.lock().unwrap().contains(&event)
-        }));
+        step(
+            fixture
+                .app
+                .wait_outside(event, Duration::from_secs(10), || {
+                    fake.events.lock().unwrap().contains(&event)
+                }),
+        );
     }
     open_cast(&mut fixture.app);
     step(fixture.app.press("id:chooser-items >> text:This device"));
-    step(fixture.app.wait_until(
+    step(fixture.app.wait_outside(
         "local playback after AirPlay",
         Duration::from_secs(10),
-        |_| iptv_app::player_has_source(0),
+        || iptv_app::player_has_source(0),
     ));
 }
 
@@ -1339,10 +1343,10 @@ fn native_picker_cancel_retires_the_pending_handoff_and_restores_local_playback(
     let (mut fixture, fake) = select_generated_airplay(home, true);
     step(fixture.app.wait_for("id:chooser-items >> text:Cancel"));
     step(fixture.app.press("id:chooser-items >> text:Cancel"));
-    step(fixture.app.wait_until(
+    step(fixture.app.wait_outside(
         "local playback after cancelled receiver approval",
         Duration::from_secs(10),
-        |_| iptv_app::player_has_source(0),
+        || iptv_app::player_has_source(0),
     ));
     assert!(
         fake.events
@@ -1362,7 +1366,7 @@ fn native_channel_change_retires_the_old_stream_and_stop_does_not_reopen_locally
     step(
         fixture
             .app
-            .wait_until("second native channel", Duration::from_secs(10), |_| {
+            .wait_outside("second native channel", Duration::from_secs(10), || {
                 fake.events
                     .lock()
                     .unwrap()
@@ -1377,7 +1381,7 @@ fn native_channel_change_retires_the_old_stream_and_stop_does_not_reopen_locally
     step(
         fixture
             .app
-            .wait_until("native stop", Duration::from_secs(10), |_| {
+            .wait_outside("native stop", Duration::from_secs(10), || {
                 count(&fake, "native retire") == 2
             }),
     );
@@ -1394,7 +1398,7 @@ fn the_picker_lists_receivers_while_the_scan_continues() {
     let app = &mut fixture.app;
     // The receiver was selectable from the first report, before the scan ended.
     assert!(fake.events.lock().unwrap().contains(&"scanning"));
-    step(app.wait_until("handoff", Duration::from_secs(10), |_| {
+    step(app.wait_outside("handoff", Duration::from_secs(10), || {
         fake.events.lock().unwrap().contains(&"allow")
     }));
     release.send(()).unwrap();
@@ -1408,7 +1412,7 @@ fn the_picker_marks_the_receiver_it_is_connecting_to() {
     *fake.held_prepare.lock().unwrap() = Some(held);
     let mut fixture = select_generated_tv(home, &fake);
     let app = &mut fixture.app;
-    step(app.wait_until("connecting", Duration::from_secs(10), |_| {
+    step(app.wait_outside("connecting", Duration::from_secs(10), || {
         fake.events.lock().unwrap().contains(&"connecting")
     }));
     // Reopening the picker while connecting marks the chosen receiver.
@@ -1424,7 +1428,7 @@ fn the_picker_marks_the_receiver_it_is_connecting_to() {
             .unwrap()
     );
     release.send(()).unwrap();
-    step(app.wait_until("handoff", Duration::from_secs(10), |_| {
+    step(app.wait_outside("handoff", Duration::from_secs(10), || {
         fake.events.lock().unwrap().contains(&"allow")
     }));
     open_cast(app);
@@ -1442,7 +1446,7 @@ fn picking_the_selected_named_receiver_returns_playback_to_this_device() {
     let fake = FakeCast::default();
     let mut fixture = select_generated_tv(home, &fake);
     let app = &mut fixture.app;
-    step(app.wait_until("handoff", Duration::from_secs(10), |_| {
+    step(app.wait_outside("handoff", Duration::from_secs(10), || {
         fake.events.lock().unwrap().contains(&"allow")
     }));
     *fake.discovered_name.lock().unwrap() = Some("Generated receiver renamed".to_owned());
@@ -1461,7 +1465,7 @@ fn picking_the_selected_named_receiver_returns_playback_to_this_device() {
     );
     step(app.press(receiver));
     step(
-        app.wait_until("local playback", Duration::from_secs(10), |_| {
+        app.wait_outside("local playback", Duration::from_secs(10), || {
             iptv_app::player_has_source(0)
         }),
     );
@@ -1503,7 +1507,7 @@ fn explicit_media_keys_are_idempotent_and_share_the_play_bar_transport() {
         1
     );
     step(app.press("id:play-bar-play-pause"));
-    step(app.wait_until("resumed", Duration::from_secs(10), |_| {
+    step(app.wait_outside("resumed", Duration::from_secs(10), || {
         fake.events.lock().unwrap().contains(&"play")
     }));
 }
@@ -1518,7 +1522,7 @@ fn stop_during_the_return_to_local_does_not_reopen_the_local_stream() {
     let reply = fake.hold_next_command();
     step(app.press("id:chooser-items >> text:This device"));
     step(
-        app.wait_until("remote stop outstanding", Duration::from_secs(10), |_| {
+        app.wait_outside("remote stop outstanding", Duration::from_secs(10), || {
             fake.events
                 .lock()
                 .unwrap()
@@ -1593,22 +1597,22 @@ fn native_cast_admits_the_gated_relay_before_ack_then_stops_the_owned_media() {
     ));
     let mut fixture = open_loopback_cast(home, &receiver);
     let app = &mut fixture.app;
-    step(app.wait_until(
+    step(app.wait_outside(
         "the receiver fetches the gated manifest",
         Duration::from_secs(10),
-        |_| receiver.events().contains(&Event::FetchedRelay) && !iptv_app::player_has_source(0),
+        || receiver.events().contains(&Event::FetchedRelay) && !iptv_app::player_has_source(0),
     ));
     ready_controls(app);
     step(app.press("id:play-bar-play-pause"));
-    step(app.wait_until(
+    step(app.wait_outside(
         "the receiver confirms pause",
         Duration::from_secs(10),
-        |_| receiver.events().contains(&Event::Paused),
+        || receiver.events().contains(&Event::Paused),
     ));
     open_cast(app);
     step(app.press("id:chooser-items >> text:This device"));
     step(
-        app.wait_until("local playback resumes", Duration::from_secs(10), |_| {
+        app.wait_outside("local playback resumes", Duration::from_secs(10), || {
             iptv_app::player_has_source(0)
         }),
     );
@@ -1782,10 +1786,10 @@ fn pick_in_apples_menu(app: &mut Headless) {
 /// The viewer chooses the receiver in Apple's menu, and AirPlay plays.
 fn choose_airplay_in_apples_menu(app: &mut Headless, fake: &FakeCast) {
     pick_in_apples_menu(app);
-    step(app.wait_until(
+    step(app.wait_outside(
         "the receiver admits AirPlay",
         Duration::from_secs(10),
-        |_| count(fake, "native admission") == 1,
+        || count(fake, "native admission") == 1,
     ));
     expect_airplay_control(app, true);
     assert!(!iptv_app::player_has_source(0));
@@ -1839,10 +1843,10 @@ fn choosing_this_device_in_apples_menu_restores_the_bar(home: crate::isolated::H
     airplay_event(app, "routes-open", serde_json::json!({}));
     airplay_event(app, "routes-closed", serde_json::json!({}));
     airplay_event(app, "local-selected", serde_json::json!({}));
-    step(app.wait_until(
+    step(app.wait_outside(
         "local playback after AirPlay",
         Duration::from_secs(10),
-        |_| iptv_app::player_has_source(0),
+        || iptv_app::player_has_source(0),
     ));
     expect_bar_restored(app, &before);
 }
@@ -1872,10 +1876,10 @@ fn a_dropped_airplay_route_offers_play_here_and_restores_the_bar(
         .push_back(Ok(RemoteState::Ended));
     step(app.wait_for("text:Casting ended."));
     step(app.press("id:chooser-items >> text:Play here"));
-    step(app.wait_until(
+    step(app.wait_outside(
         "local playback after AirPlay",
         Duration::from_secs(10),
-        |_| iptv_app::player_has_source(0),
+        || iptv_app::player_has_source(0),
     ));
     expect_bar_restored(app, &before);
 }
@@ -1905,7 +1909,7 @@ fn this_device_during_the_handoff_restores_the_bar(
         "preparing"
     };
     step(
-        app.wait_until("the handoff waits", Duration::from_secs(10), |_| {
+        app.wait_outside("the handoff waits", Duration::from_secs(10), || {
             fake.events.lock().unwrap().contains(&reached)
         }),
     );
@@ -1915,12 +1919,12 @@ fn this_device_during_the_handoff_restores_the_bar(
         gate.notify_one();
     }
     step(
-        app.wait_until("the handoff gives up", Duration::from_secs(10), |_| {
+        app.wait_outside("the handoff gives up", Duration::from_secs(10), || {
             fake.events.lock().unwrap().contains(&"native flush")
         }),
     );
     step(
-        app.wait_until("local playback", Duration::from_secs(10), |_| {
+        app.wait_outside("local playback", Duration::from_secs(10), || {
             iptv_app::player_has_source(0)
         }),
     );
@@ -1956,7 +1960,7 @@ fn stopping_airplay_from_the_bar_then_playing_restores_it(home: crate::isolated:
     choose_airplay_in_apples_menu(app, &fake);
     step(app.press_remote(nsh_tv::RemoteKey::Stop));
     step(
-        app.wait_until("AirPlay stopped", Duration::from_secs(10), |_| {
+        app.wait_outside("AirPlay stopped", Duration::from_secs(10), || {
             count(&fake, "native retire") == 1
         }),
     );
@@ -1966,7 +1970,7 @@ fn stopping_airplay_from_the_bar_then_playing_restores_it(home: crate::isolated:
     step(app.wait_for("id:channel-list >> text:/Local A/"));
     step(app.press("id:channel-list >> text:/Local A/"));
     step(
-        app.wait_until("local playback", Duration::from_secs(10), |_| {
+        app.wait_outside("local playback", Duration::from_secs(10), || {
             iptv_app::player_has_source(0)
         }),
     );
@@ -1989,7 +1993,7 @@ fn a_cast_that_ends_during_a_remote_command_offers_play_here_after_it() {
     let reply = fake.hold_next_command();
     step(app.press("id:play-bar-play-pause"));
     step(
-        app.wait_until("remote pause is pending", Duration::from_secs(10), |_| {
+        app.wait_outside("remote pause is pending", Duration::from_secs(10), || {
             fake.events.lock().unwrap().contains(&"pause")
         }),
     );
@@ -1998,16 +2002,16 @@ fn a_cast_that_ends_during_a_remote_command_offers_play_here_after_it() {
         .lock()
         .unwrap()
         .push_back(Ok(RemoteState::Ended));
-    step(app.wait_until(
+    step(app.wait_outside(
         "the monitor retires the cast",
         Duration::from_secs(10),
-        |_| fake.events.lock().unwrap().contains(&"retire"),
+        || fake.events.lock().unwrap().contains(&"retire"),
     ));
     reply.send(()).unwrap();
     step(app.wait_for("text:Casting ended."));
     step(app.press("id:chooser-items >> text:Play here"));
     step(
-        app.wait_until("local playback", Duration::from_secs(10), |_| {
+        app.wait_outside("local playback", Duration::from_secs(10), || {
             iptv_app::player_has_source(0)
         }),
     );
@@ -2078,7 +2082,7 @@ fn returning_here_restores_the_bar(home: crate::isolated::Home, via: Via) {
     );
     choose_this_device(app, via);
     step(
-        app.wait_until("local playback", Duration::from_secs(10), |_| {
+        app.wait_outside("local playback", Duration::from_secs(10), || {
             iptv_app::player_has_source(0)
         }),
     );
@@ -2113,7 +2117,7 @@ fn a_lost_receiver_offers_play_here(home: crate::isolated::Home, via: Via) {
     step(app.wait_for("text:Casting ended."));
     step(app.press("id:chooser-items >> text:Play here"));
     step(
-        app.wait_until("local playback", Duration::from_secs(10), |_| {
+        app.wait_outside("local playback", Duration::from_secs(10), || {
             iptv_app::player_has_source(0)
         }),
     );
@@ -2143,7 +2147,7 @@ fn stop_then_play_restores_the_bar(home: crate::isolated::Home, via: Via) {
     cast_via(app, &fake, via);
     step(app.press_remote(nsh_tv::RemoteKey::Stop));
     step(
-        app.wait_until("the cast stopped", Duration::from_secs(10), |_| {
+        app.wait_outside("the cast stopped", Duration::from_secs(10), || {
             count(&fake, "retire") + count(&fake, "native retire") == 1
         }),
     );
@@ -2152,7 +2156,7 @@ fn stop_then_play_restores_the_bar(home: crate::isolated::Home, via: Via) {
     step(app.wait_for("id:channel-list >> text:/Local A/"));
     step(app.press("id:channel-list >> text:/Local A/"));
     step(
-        app.wait_until("local playback", Duration::from_secs(10), |_| {
+        app.wait_outside("local playback", Duration::from_secs(10), || {
             iptv_app::player_has_source(0)
         }),
     );
@@ -2184,7 +2188,7 @@ fn casting_from_a_multiview_detour_ends_the_session(home: crate::isolated::Home,
     step(app.wait_for(row));
     step(app.press(row));
     step(
-        app.wait_until("two tiles play", Duration::from_secs(10), |_| {
+        app.wait_outside("two tiles play", Duration::from_secs(10), || {
             (0..2).all(iptv_app::player_has_source)
         }),
     );
@@ -2204,7 +2208,7 @@ fn casting_from_a_multiview_detour_ends_the_session(home: crate::isolated::Home,
     );
     cast_via(app, &fake, via);
     step(
-        app.wait_until("the other tile stopped", Duration::from_secs(10), |_| {
+        app.wait_outside("the other tile stopped", Duration::from_secs(10), || {
             !iptv_app::player_has_source(1)
         }),
     );
@@ -2373,7 +2377,7 @@ fn this_device_in_the_still_open_menu_restores_the_bar(home: crate::isolated::Ho
     );
     airplay_event(app, "local-selected", serde_json::json!({}));
     step(
-        app.wait_until("local playback", Duration::from_secs(10), |_| {
+        app.wait_outside("local playback", Duration::from_secs(10), || {
             iptv_app::player_has_source(0)
         }),
     );
@@ -2433,13 +2437,13 @@ fn a_new_window_plays_after_a_cast_returns(home: crate::isolated::Home, via: Via
     cast_via(app, &fake, via);
     choose_this_device(app, via);
     step(
-        app.wait_until("local playback", Duration::from_secs(10), |_| {
+        app.wait_outside("local playback", Duration::from_secs(10), || {
             iptv_app::player_has_source(0)
         }),
     );
     play_in_a_new_window(app, "/Local B$/");
     step(
-        app.wait_until("the new window plays", Duration::from_secs(10), |_| {
+        app.wait_outside("the new window plays", Duration::from_secs(10), || {
             iptv_app::player_has_source(1)
         }),
     );
@@ -2468,7 +2472,7 @@ fn a_new_window_plays_a_second_stream_at_the_default_streams_at_once() {
     let app = &mut fixture.app;
     play_in_a_new_window(app, "/Local B$/");
     step(
-        app.wait_until("the new window plays", Duration::from_secs(10), |_| {
+        app.wait_outside("the new window plays", Duration::from_secs(10), || {
             iptv_app::player_has_source(1)
         }),
     );
@@ -2488,7 +2492,7 @@ fn multiview_adds_a_second_tile_at_the_default_streams_at_once() {
     step(app.wait_for(row));
     step(app.press(row));
     step(
-        app.wait_until("two tiles play", Duration::from_secs(10), |_| {
+        app.wait_outside("two tiles play", Duration::from_secs(10), || {
             (0..2).all(iptv_app::player_has_source)
         }),
     );

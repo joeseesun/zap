@@ -940,3 +940,297 @@ fn ui_parameter_counter_handles_refs_paths_generics_and_tests() {
     ";
     assert_eq!(ui_parameter_functions(&shipped(source)), 3);
 }
+
+fn rust_tokens(source: &str) -> Vec<&str> {
+    let bytes = source.as_bytes();
+    let mut out = Vec::new();
+    let mut i = 0usize;
+    while i < bytes.len() {
+        let b = bytes[i];
+        if b.is_ascii_whitespace() {
+            i += 1;
+            continue;
+        }
+        // Line comment.
+        if b == b'/' && bytes.get(i + 1) == Some(&b'/') {
+            i += 2;
+            while i < bytes.len() && bytes[i] != b'\n' {
+                i += 1;
+            }
+            continue;
+        }
+        // Nested block comment.
+        if b == b'/' && bytes.get(i + 1) == Some(&b'*') {
+            i += 2;
+            let mut depth = 1usize;
+            while i + 1 < bytes.len() && depth > 0 {
+                if bytes[i] == b'/' && bytes[i + 1] == b'*' {
+                    depth += 1;
+                    i += 2;
+                } else if bytes[i] == b'*' && bytes[i + 1] == b'/' {
+                    depth -= 1;
+                    i += 2;
+                } else {
+                    i += 1;
+                }
+            }
+            continue;
+        }
+        // Raw string literal: r"...", r#"..."#, br"...", br#"..."#
+        let raw_start = if b == b'r' {
+            Some(i + 1)
+        } else if b == b'b' && bytes.get(i + 1) == Some(&b'r') {
+            Some(i + 2)
+        } else {
+            None
+        };
+        if let Some(mut j) = raw_start {
+            let mut hashes = 0usize;
+            while bytes.get(j) == Some(&b'#') {
+                hashes += 1;
+                j += 1;
+            }
+            if bytes.get(j) == Some(&b'"') {
+                j += 1;
+                while j < bytes.len() {
+                    if bytes[j] == b'"' {
+                        let mut k = j + 1;
+                        let mut matched = 0usize;
+                        while matched < hashes && bytes.get(k) == Some(&b'#') {
+                            matched += 1;
+                            k += 1;
+                        }
+                        if matched == hashes {
+                            j = k;
+                            break;
+                        }
+                    }
+                    j += 1;
+                }
+                out.push("\"\"");
+                i = j;
+                continue;
+            }
+        }
+        // Normal or byte string literal.
+        let str_start = if b == b'"' {
+            Some(i + 1)
+        } else if b == b'b' && bytes.get(i + 1) == Some(&b'"') {
+            Some(i + 2)
+        } else {
+            None
+        };
+        if let Some(mut j) = str_start {
+            while j < bytes.len() {
+                if bytes[j] == b'\\' {
+                    j += 2;
+                } else if bytes[j] == b'"' {
+                    j += 1;
+                    break;
+                } else {
+                    j += 1;
+                }
+            }
+            out.push("\"\"");
+            i = j;
+            continue;
+        }
+        // Character literal (not a lifetime like `'a`).
+        if b == b'\'' {
+            if bytes.get(i + 1) == Some(&b'\\') {
+                let mut j = i + 2;
+                while j < bytes.len() && bytes[j] != b'\'' {
+                    j += 1;
+                }
+                out.push("''");
+                i = (j + 1).min(bytes.len());
+                continue;
+            }
+            if let Some(ch) = source[i + 1..].chars().next() {
+                let end = i + 1 + ch.len_utf8();
+                if bytes.get(end) == Some(&b'\'') {
+                    out.push("''");
+                    i = end + 1;
+                    continue;
+                }
+            }
+        }
+        let ch = source[i..].chars().next().unwrap();
+        if is_word(ch) {
+            let start = i;
+            i += ch.len_utf8();
+            while i < bytes.len() {
+                let next = source[i..].chars().next().unwrap();
+                if is_word(next) {
+                    i += next.len_utf8();
+                } else {
+                    break;
+                }
+            }
+            out.push(&source[start..i]);
+        } else if source[i..].starts_with("::") {
+            out.push("::");
+            i += 2;
+        } else {
+            let len = ch.len_utf8();
+            out.push(&source[i..i + len]);
+            i += len;
+        }
+    }
+    out
+}
+
+fn unused_screen_wait_until_calls(source: &str) -> Vec<usize> {
+    let tokens = rust_tokens(source);
+    let mut hits = Vec::new();
+    let mut i = 0usize;
+    while i + 2 < tokens.len() {
+        if tokens[i] == "." && tokens[i + 1] == "wait_until" && tokens[i + 2] == "(" {
+            let mut j = i + 3;
+            let mut depth = 1usize;
+            let mut commas = 0usize;
+            let mut third_start = None;
+            let mut third_end = None;
+            while j < tokens.len() && depth > 0 {
+                match tokens[j] {
+                    "(" | "[" | "{" => depth += 1,
+                    ")" | "]" | "}" => {
+                        depth -= 1;
+                        if depth == 0 && third_start.is_some() {
+                            third_end = Some(j);
+                        }
+                    }
+                    "," if depth == 1 => {
+                        commas += 1;
+                        if commas == 2 {
+                            third_start = Some(j + 1);
+                        } else if commas == 3 && third_end.is_none() {
+                            third_end = Some(j);
+                        }
+                    }
+                    _ => {}
+                }
+                j += 1;
+            }
+            if let (Some(start), Some(end)) = (third_start, third_end) {
+                let arg = &tokens[start..end];
+                let mut k = 0usize;
+                if arg.get(k) == Some(&"move") {
+                    k += 1;
+                }
+                if arg.get(k) == Some(&"|") {
+                    let params_start = k + 1;
+                    let mut p = params_start;
+                    let mut angle_depth = 0usize;
+                    let mut group_depth = 0usize;
+                    let mut close_pipe = None;
+                    while p < arg.len() {
+                        match arg[p] {
+                            "<" => angle_depth += 1,
+                            ">" if angle_depth > 0 => angle_depth -= 1,
+                            "(" | "[" | "{" => group_depth += 1,
+                            ")" | "]" | "}" if group_depth > 0 => group_depth -= 1,
+                            "|" if angle_depth == 0 && group_depth == 0 => {
+                                close_pipe = Some(p);
+                                break;
+                            }
+                            _ => {}
+                        }
+                        p += 1;
+                    }
+                    if let Some(close) = close_pipe {
+                        let params = &arg[params_start..close];
+                        let body = &arg[close + 1..];
+                        let param_name = params
+                            .iter()
+                            .take_while(|&&tok| tok != ":" && tok != ",")
+                            .copied()
+                            .find(|&tok| {
+                                tok != "mut"
+                                    && tok != "ref"
+                                    && tok != "&"
+                                    && tok.chars().next().is_some_and(is_word)
+                            });
+                        if let Some(name) = param_name {
+                            let used = name != "_"
+                                && body.iter().enumerate().any(|(idx, &tok)| {
+                                    tok == name && (idx == 0 || body[idx - 1] != ".")
+                                });
+                            if !used {
+                                hits.push(i);
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        i += 1;
+    }
+    hits
+}
+
+/// `Headless::wait_until` only re-evaluates its predicate when the UI emits a
+/// batch; waiting on external state (fakes, store, native host) with an unused
+/// `Screen` parameter hangs on an idle screen. Use `Headless::wait_outside`.
+#[test]
+fn wait_until_never_ignores_screen() {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/app");
+    let mut files = Vec::new();
+    sources(&root, &mut files);
+    files.sort();
+    for file in files {
+        let name = file_name(&root, &file);
+        if name == "headless.rs" || name == "architecture.rs" {
+            continue;
+        }
+        let source = std::fs::read_to_string(&file).unwrap();
+        let hits = unused_screen_wait_until_calls(&source);
+        assert!(
+            hits.is_empty(),
+            "tests/app/{name} has {} `wait_until` call(s) ignoring `Screen`; use `wait_outside` for non-UI state",
+            hits.len()
+        );
+    }
+}
+
+#[test]
+fn unused_screen_wait_until_detector_catches_external_polls() {
+    let source = "
+        app.wait_until(\"screen\", WAIT, |s| s.matches(\"id:ok\").unwrap());
+        app.wait_until(\"fake\", Duration::from_secs(5), |_| ready());
+        fixture.app.wait_until(\"moved\", WAIT, move |_screen| flag.load());
+        app.wait_outside(\"ok\", WAIT, || ready());
+    ";
+    assert_eq!(unused_screen_wait_until_calls(source).len(), 2);
+}
+
+#[test]
+fn unused_screen_wait_until_detector_handles_named_and_underscore_usage() {
+    let source = "
+        app.wait_until(\"used underscore\", WAIT, |_screen| _screen.shows(\"ok\"));
+        app.wait_until(\"unused named\", WAIT, |screen| ready());
+        app.wait_until(\"field access only\", WAIT, |screen| other.screen());
+    ";
+    assert_eq!(unused_screen_wait_until_calls(source).len(), 2);
+}
+
+#[test]
+fn unused_screen_wait_until_detector_handles_typed_parameters() {
+    let source = "
+        app.wait_until(\"typed used\", WAIT, |screen: &Screen| screen.shows(\"ok\"));
+        app.wait_until(\"typed unused\", WAIT, |screen: &nsh_testing::Screen| ready());
+        app.wait_until(\"typed wildcard\", WAIT, |_: &Screen| ready());
+    ";
+    assert_eq!(unused_screen_wait_until_calls(source).len(), 2);
+}
+
+#[test]
+fn unused_screen_wait_until_detector_handles_comments_and_url_strings() {
+    let source = r#"
+        app.wait_until("http://example.test/a", WAIT, |screen| ready());
+        // app.wait_until("commented out", WAIT, |_| ready());
+        /* app.wait_until("block /* nested */ comment", WAIT, |_| ready()); */
+        app.wait_until("with inline comment", /* ignore */ WAIT, |s /* : &Screen */| s.shows("ok"));
+    "#;
+    assert_eq!(unused_screen_wait_until_calls(source).len(), 1);
+}

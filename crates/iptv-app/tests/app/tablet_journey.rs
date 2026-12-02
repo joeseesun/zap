@@ -902,7 +902,7 @@ fn calls_and_unplugged_headphones_pause_by_policy_and_never_restart_a_stop() {
     // A call, then the viewer stops: the call's end restarts nothing.
     audio(app, surface, "focusLossTransient");
     step(app.press_remote(nsh_tv::RemoteKey::Stop));
-    step(app.wait_until("stopped", WAIT, |_| !iptv_app::player_has_source(0)));
+    step(app.wait_outside("stopped", WAIT, || !iptv_app::player_has_source(0)));
     audio(app, surface, "focusGain");
     step(app.wait(Duration::from_secs(1)));
     assert!(!iptv_app::player_has_source(0), "a stop stays stopped");

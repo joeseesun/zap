@@ -184,7 +184,7 @@ fn source(lifetime: &Arc<Mutex<Lifetime>>) -> Option<String> {
 #[track_caller]
 fn plays(app: &mut crate::Headless, lifetime: &Arc<Mutex<Lifetime>>, url: &str, opens: u64) {
     step(
-        app.wait_until(&format!("{url} opens"), Duration::from_secs(10), |_| {
+        app.wait_outside_advancing(&format!("{url} opens"), Duration::from_secs(10), || {
             source(lifetime).as_deref() == Some(url) && iptv_app::player_opens(0) >= opens
         }),
     );
@@ -655,10 +655,10 @@ fn a_desktop_key_remapped_to_select_repeats_only_outside_the_guide_grid() {
     assert_eq!(iptv_app::keyboard_repeats("down"), Some(false));
 
     step(app.press_key("down"));
-    step(app.wait_until(
+    step(app.wait_outside_advancing(
         "the remapped key starts preview playback",
         Duration::from_secs(5),
-        |_| iptv_app::player_has_source(0),
+        || iptv_app::player_has_source(0),
     ));
     assert!(shows(app, "id:guide-preview"));
     step(app.press_key("down"));
@@ -1036,7 +1036,7 @@ fn a_press_belongs_to_its_owner_and_a_prompt_takes_its_keys() {
     // (Opens are not counted here: the headless player reports no state,
     // so a long wait lets the stall recovery retry the previous stream.)
     step(
-        app.wait_until("Local C plays", Duration::from_secs(10), |_| {
+        app.wait_outside("Local C plays", Duration::from_secs(10), || {
             source(&lifetime).as_deref() == Some("http://example.test/c")
         }),
     );
@@ -2060,9 +2060,11 @@ fn a_zap_during_a_group_step_stays_in_the_focused_group() {
     // Down, then at once a zap: Generated 01's list, not Generated 00's.
     step(app.remote_tap(RemoteKey::Down));
     step(app.remote_tap(RemoteKey::ChannelDown));
-    step(app.wait_until("a zap", Duration::from_secs(10), |_| {
-        source(&lifetime).is_some()
-    }));
+    step(
+        app.wait_outside_advancing("a zap", Duration::from_secs(10), || {
+            source(&lifetime).is_some()
+        }),
+    );
     let zapped = source(&lifetime).unwrap();
     assert!(zapped.starts_with("http://example.test/g1/"), "{zapped}");
 }

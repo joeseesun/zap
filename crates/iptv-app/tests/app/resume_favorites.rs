@@ -164,7 +164,7 @@ fn launch(home: &Home, setup: Setup) -> Headless {
 fn playing(app: &mut Headless, before: u64) {
     step(app.wait_for_within(BANNER, Duration::from_secs(20)));
     step(
-        app.wait_until("the resumed stream opens", Duration::from_secs(5), |_| {
+        app.wait_outside("the resumed stream opens", Duration::from_secs(5), || {
             iptv_app::player_has_source(0) && iptv_app::player_opens(0) > before
         }),
     );

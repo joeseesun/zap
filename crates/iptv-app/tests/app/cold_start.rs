@@ -208,7 +208,7 @@ fn cold_start(home: crate::isolated::Home, hold_preparation: bool) {
     };
     if hold_preparation {
         step(
-            app.wait_until("test root installed the preparation gate", IMPORT, |_| {
+            app.wait_outside("test root installed the preparation gate", IMPORT, || {
                 PREPARATION.lock().unwrap().is_some()
             }),
         );
@@ -236,7 +236,7 @@ fn cold_start(home: crate::isolated::Home, hold_preparation: bool) {
     assert!(!app.shows("text:Channel 1"), "the synthetic guide showed");
     step(app.wait_for_within("text:Test Channel Two", IMPORT));
     step(
-        app.wait_until("the last channel source is published", IMPORT, |_| {
+        app.wait_outside("the last channel source is published", IMPORT, || {
             iptv_app::player_has_source(0) && iptv_app::player_opens(0) > opens
         }),
     );

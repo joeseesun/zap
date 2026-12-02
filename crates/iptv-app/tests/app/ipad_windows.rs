@@ -367,9 +367,11 @@ fn ipad_guide_keeps_the_focused_channel_and_the_preview_in_every_window() {
     // Play B in the preview by a hardware keyboard, then focus C.
     step(app.press_key("down"));
     step(app.press_key("enter"));
-    step(app.wait_until("B plays in the preview", WAIT, |_| {
-        iptv_app::player_has_source(0)
-    }));
+    step(
+        app.wait_outside_advancing("B plays in the preview", WAIT, || {
+            iptv_app::player_has_source(0)
+        }),
+    );
     step(app.press_key("down"));
     assert!(channel_selected(app, "Local C"));
     let opens = iptv_app::player_opens(0);
@@ -530,7 +532,7 @@ fn ipad_full_screen_and_details_keep_progress_and_episode_in_every_window() {
     step(app.wait_for("text:Play"));
     step(app.press("text:Play"));
     step(app.wait_for_gone("id:vod-screen", WAIT));
-    step(app.wait_until("the movie's native source", WAIT, |_| {
+    step(app.wait_outside("the movie's native source", WAIT, || {
         !seen.lock().unwrap().life.sources.is_empty()
     }));
     let movie = sources(&seen);
@@ -892,7 +894,7 @@ fn ipad_another_app_beside_changes_nothing_and_a_reauthorized_return_reopens_onc
     let surface = player(app);
     step(app.press("id:guide-ui >> label:Local A"));
     let opened = seen.clone();
-    step(app.wait_until("the channel plays", WAIT, move |_| {
+    step(app.wait_outside("the channel plays", WAIT, move || {
         !opened.lock().unwrap().life.sources.is_empty()
     }));
     let playing = sources(&seen);
@@ -931,7 +933,7 @@ fn ipad_another_app_beside_changes_nothing_and_a_reauthorized_return_reopens_onc
     app.settle();
     step(app.set_environment("foreground", |e| e.lifecycle = Lifecycle::Active));
     reauthorize(app, surface, &seen);
-    step(app.wait_until("reopened once", WAIT, |_| {
+    step(app.wait_outside("reopened once", WAIT, || {
         iptv_app::player_opens(0) == opens + 1
     }));
     step(app.wait(Duration::from_millis(200)));
