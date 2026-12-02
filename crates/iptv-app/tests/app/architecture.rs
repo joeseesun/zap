@@ -1080,117 +1080,432 @@ fn rust_tokens(source: &str) -> Vec<&str> {
     out
 }
 
-fn unused_screen_wait_until_calls(source: &str) -> Vec<usize> {
-    let tokens = rust_tokens(source);
-    let mut hits = Vec::new();
-    let mut i = 0usize;
-    while i + 2 < tokens.len() {
-        if tokens[i] == "." && tokens[i + 1] == "wait_until" && tokens[i + 2] == "(" {
-            let mut j = i + 3;
-            let mut depth = 1usize;
-            let mut commas = 0usize;
-            let mut third_start = None;
-            let mut third_end = None;
-            while j < tokens.len() && depth > 0 {
-                match tokens[j] {
-                    "(" | "[" | "{" => depth += 1,
-                    ")" | "]" | "}" => {
-                        depth -= 1;
-                        if depth == 0 && third_start.is_some() {
-                            third_end = Some(j);
-                        }
+/// The `[start, end)` token span of each argument of the call whose `(` is
+/// at `open`. A closure's own `|a, b|` parameters split like arguments; the
+/// predicates this reads take one.
+fn call_arguments(tokens: &[&str], open: usize) -> Vec<(usize, usize)> {
+    let mut args = Vec::new();
+    let mut depth = 0usize;
+    let mut start = open + 1;
+    for (j, &token) in tokens.iter().enumerate().skip(open) {
+        match token {
+            "(" | "[" | "{" => depth += 1,
+            ")" | "]" | "}" => {
+                depth -= 1;
+                if depth == 0 {
+                    if start < j {
+                        args.push((start, j));
                     }
-                    "," if depth == 1 => {
-                        commas += 1;
-                        if commas == 2 {
-                            third_start = Some(j + 1);
-                        } else if commas == 3 && third_end.is_none() {
-                            third_end = Some(j);
+                    return args;
+                }
+            }
+            "," if depth == 1 => {
+                args.push((start, j));
+                start = j + 1;
+            }
+            _ => {}
+        }
+    }
+    args
+}
+
+/// The index of the token that closes the group opened at `open`.
+fn group_end(tokens: &[&str], open: usize) -> usize {
+    let mut depth = 0usize;
+    for (j, &token) in tokens.iter().enumerate().skip(open) {
+        match token {
+            "(" | "[" | "{" => depth += 1,
+            ")" | "]" | "}" => {
+                depth -= 1;
+                if depth == 0 {
+                    return j;
+                }
+            }
+            _ => {}
+        }
+    }
+    tokens.len()
+}
+
+/// Whether `body` reads `name` (not as a field: `x.name`).
+fn reads(body: &[&str], name: &str) -> bool {
+    name != "_"
+        && body
+            .iter()
+            .enumerate()
+            .any(|(idx, &tok)| tok == name && (idx == 0 || body[idx - 1] != "."))
+}
+
+/// For `arg`, a closure (`|s| …`, `move |s: &Screen| …`): its first
+/// parameter's name and its body. `None` when `arg` is no closure.
+fn closure_parts<'t, 'a>(arg: &'t [&'a str]) -> Option<(&'a str, &'t [&'a str])> {
+    let k = usize::from(arg.first() == Some(&"move"));
+    if arg.get(k) != Some(&"|") {
+        return None;
+    }
+    let params_start = k + 1;
+    let mut angle_depth = 0usize;
+    let mut group_depth = 0usize;
+    let mut close = None;
+    for (p, &token) in arg.iter().enumerate().skip(params_start) {
+        match token {
+            "<" => angle_depth += 1,
+            ">" if angle_depth > 0 => angle_depth -= 1,
+            "(" | "[" | "{" => group_depth += 1,
+            ")" | "]" | "}" if group_depth > 0 => group_depth -= 1,
+            "|" if angle_depth == 0 && group_depth == 0 => {
+                close = Some(p);
+                break;
+            }
+            _ => {}
+        }
+    }
+    let close = close?;
+    let name = arg[params_start..close]
+        .iter()
+        .take_while(|&&tok| tok != ":" && tok != ",")
+        .copied()
+        .find(|&tok| tok != "mut" && tok != "ref" && tok.chars().next().is_some_and(is_word))?;
+    Some((name, &arg[close + 1..]))
+}
+
+/// For `arg`, a closure: whether it never reads its parameter. `None` when
+/// `arg` is no closure.
+fn closure_ignores_parameter(arg: &[&str]) -> Option<bool> {
+    closure_parts(arg).map(|(name, body)| !reads(body, name))
+}
+
+/// The first closure in `tokens` (`|…|` or `move |…|` after an opening
+/// bracket, a comma, `=` or `;`, or at the start): its verdict, as
+/// [`closure_ignores_parameter`] gives it.
+fn first_closure_ignores_parameter(tokens: &[&str]) -> Option<bool> {
+    (0..tokens.len()).find_map(|i| {
+        let opens = i == 0 || matches!(tokens[i - 1], "(" | "{" | "[" | "," | "=" | ";");
+        let starts = tokens[i] == "move" && tokens.get(i + 1) == Some(&"|")
+            || tokens[i] == "|" && tokens.get(i + 1) != Some(&"|");
+        (opens && starts)
+            .then(|| closure_ignores_parameter(&tokens[i..]))
+            .flatten()
+    })
+}
+
+/// A `fn` item in a test source.
+struct FnItem<'a> {
+    name: &'a str,
+    /// Its parameters' names (`self` for a receiver).
+    params: Vec<&'a str>,
+    /// Its body's token span, braces excluded.
+    body: (usize, usize),
+}
+
+fn fn_items<'a>(tokens: &[&'a str]) -> Vec<FnItem<'a>> {
+    let mut items = Vec::new();
+    for i in 0..tokens.len().saturating_sub(2) {
+        if tokens[i] != "fn" || !tokens[i + 1].chars().next().is_some_and(is_word) {
+            continue;
+        }
+        let mut j = i + 2;
+        if tokens.get(j) == Some(&"<") {
+            // Generics; `->` inside (`F: Fn(&Screen) -> bool`) closes none.
+            let mut depth = 0usize;
+            while j < tokens.len() {
+                match tokens[j] {
+                    "<" => depth += 1,
+                    ">" if tokens[j - 1] != "-" => {
+                        depth -= 1;
+                        if depth == 0 {
+                            j += 1;
+                            break;
                         }
                     }
                     _ => {}
                 }
                 j += 1;
             }
-            if let (Some(start), Some(end)) = (third_start, third_end) {
-                let arg = &tokens[start..end];
-                let mut k = 0usize;
-                if arg.get(k) == Some(&"move") {
-                    k += 1;
-                }
-                if arg.get(k) == Some(&"|") {
-                    let params_start = k + 1;
-                    let mut p = params_start;
-                    let mut angle_depth = 0usize;
-                    let mut group_depth = 0usize;
-                    let mut close_pipe = None;
-                    while p < arg.len() {
-                        match arg[p] {
-                            "<" => angle_depth += 1,
-                            ">" if angle_depth > 0 => angle_depth -= 1,
-                            "(" | "[" | "{" => group_depth += 1,
-                            ")" | "]" | "}" if group_depth > 0 => group_depth -= 1,
-                            "|" if angle_depth == 0 && group_depth == 0 => {
-                                close_pipe = Some(p);
-                                break;
-                            }
-                            _ => {}
-                        }
-                        p += 1;
+        }
+        if tokens.get(j) != Some(&"(") {
+            continue;
+        }
+        let params = call_arguments(tokens, j)
+            .into_iter()
+            .map(|(start, end)| {
+                tokens[start..end]
+                    .iter()
+                    .copied()
+                    .take_while(|&tok| tok != ":")
+                    .find(|&tok| {
+                        tok != "mut" && tok != "ref" && tok.chars().next().is_some_and(is_word)
+                    })
+                    .unwrap_or("_")
+            })
+            .collect();
+        let mut k = group_end(tokens, j) + 1;
+        while k < tokens.len() && tokens[k] != "{" && tokens[k] != ";" {
+            k += 1;
+        }
+        if tokens.get(k) != Some(&"{") {
+            continue;
+        }
+        items.push(FnItem {
+            name: tokens[i + 1],
+            params,
+            body: (k + 1, group_end(tokens, k)),
+        });
+    }
+    items
+}
+
+/// What a predicate handed to a wait is, as far as the scan can tell.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Predicate {
+    /// It reads the screen it is given.
+    Reads,
+    /// It never reads the screen it is given.
+    Ignores,
+    /// It is the enclosing function's parameter at this index: the
+    /// function hands its callers' predicates on.
+    Forwards(usize),
+    /// Neither a closure nor a name the scan resolves.
+    Unknown,
+}
+
+/// A test source, tokenized, with its `fn` items.
+struct Scanned<'a> {
+    name: String,
+    tokens: Vec<&'a str>,
+    fns: Vec<FnItem<'a>>,
+}
+
+impl<'a> Scanned<'a> {
+    fn new(name: String, source: &'a str) -> Self {
+        let tokens = rust_tokens(source);
+        let fns = fn_items(&tokens);
+        Self { name, tokens, fns }
+    }
+
+    /// The innermost `fn` whose body holds token `at`.
+    fn enclosing(&self, at: usize) -> Option<&FnItem<'a>> {
+        self.fns
+            .iter()
+            .filter(|item| item.body.0 <= at && at < item.body.1)
+            .min_by_key(|item| item.body.1 - item.body.0)
+    }
+
+    /// The initializer span of the last `let <name> = …;` before `at` in
+    /// the function that holds `at`.
+    fn binding(&self, name: &str, at: usize) -> Option<(usize, usize)> {
+        let from = self.enclosing(at).map_or(0, |item| item.body.0);
+        let tokens = &self.tokens;
+        (from..at).rev().find_map(|i| {
+            let named = if tokens.get(i + 1) == Some(&"mut") {
+                i + 2
+            } else {
+                i + 1
+            };
+            (tokens[i] == "let"
+                && tokens.get(named) == Some(&name)
+                && tokens.get(named + 1) == Some(&"=")
+                && tokens.get(named + 2) != Some(&"="))
+            .then(|| {
+                let start = named + 2;
+                let mut depth = 0usize;
+                let mut end = start;
+                while end < tokens.len() {
+                    match tokens[end] {
+                        "(" | "[" | "{" => depth += 1,
+                        ")" | "]" | "}" => depth = depth.saturating_sub(1),
+                        ";" if depth == 0 => break,
+                        _ => {}
                     }
-                    if let Some(close) = close_pipe {
-                        let params = &arg[params_start..close];
-                        let body = &arg[close + 1..];
-                        let param_name = params
-                            .iter()
-                            .take_while(|&&tok| tok != ":" && tok != ",")
-                            .copied()
-                            .find(|&tok| {
-                                tok != "mut"
-                                    && tok != "ref"
-                                    && tok != "&"
-                                    && tok.chars().next().is_some_and(is_word)
-                            });
-                        if let Some(name) = param_name {
-                            let used = name != "_"
-                                && body.iter().enumerate().any(|(idx, &tok)| {
-                                    tok == name && (idx == 0 || body[idx - 1] != ".")
-                                });
-                            if !used {
-                                hits.push(i);
-                            }
+                    end += 1;
+                }
+                (start, end)
+            })
+        })
+    }
+}
+
+/// What the predicate at `span` of `file` is: a closure; a `let` closure in
+/// the same function; a `fn` taking the screen; a call of a `let` closure or
+/// `fn` that returns one (`open(true)`); or the enclosing function's
+/// parameter, handed on.
+fn predicate(files: &[Scanned<'_>], file: usize, span: (usize, usize)) -> Predicate {
+    let scanned = &files[file];
+    let arg = &scanned.tokens[span.0..span.1];
+    if let Some(ignores) = closure_ignores_parameter(arg) {
+        return if ignores {
+            Predicate::Ignores
+        } else {
+            Predicate::Reads
+        };
+    }
+    // A path (`a::b::name`), or a call of one (`name(true)`).
+    let mut n = 0;
+    while n < arg.len() && (arg[n] == "::" || arg[n].chars().next().is_some_and(is_word)) {
+        n += 1;
+    }
+    if n == 0 || arg[n - 1] == "::" {
+        return Predicate::Unknown;
+    }
+    let name = arg[n - 1];
+    let call = match arg.get(n) {
+        None => false,
+        Some(&"(") if group_end(arg, n) + 1 == arg.len() => true,
+        Some(_) => return Predicate::Unknown,
+    };
+    let verdict = |ignores: Option<bool>| match ignores {
+        Some(true) => Predicate::Ignores,
+        Some(false) => Predicate::Reads,
+        None => Predicate::Unknown,
+    };
+    if n == 1 {
+        if let Some((start, end)) = scanned.binding(name, span.0) {
+            let init = &scanned.tokens[start..end];
+            return if call {
+                verdict(
+                    closure_parts(init).and_then(|(_, body)| first_closure_ignores_parameter(body)),
+                )
+            } else {
+                verdict(closure_ignores_parameter(init))
+            };
+        }
+        if !call
+            && let Some(index) = scanned
+                .enclosing(span.0)
+                .and_then(|item| item.params.iter().position(|&param| param == name))
+        {
+            return Predicate::Forwards(index);
+        }
+    }
+    let item = files
+        .iter()
+        .enumerate()
+        .flat_map(|(at, scanned)| scanned.fns.iter().map(move |item| (at, item)))
+        .filter(|(_, item)| item.name == name)
+        .min_by_key(|&(at, _)| at != file);
+    let Some((at, item)) = item else {
+        return Predicate::Unknown;
+    };
+    let body = &files[at].tokens[item.body.0..item.body.1];
+    if call {
+        return verdict(first_closure_ignores_parameter(body));
+    }
+    match item.params.iter().find(|&&param| param != "self") {
+        Some(param) if reads(body, param) => Predicate::Reads,
+        Some(_) => Predicate::Ignores,
+        None => Predicate::Unknown,
+    }
+}
+
+/// The waits in `files` whose screen predicate never reads the screen
+/// (`Headless::wait_until` looks again only when a batch comes), and those
+/// whose predicate the scan cannot resolve; as `file: what` lines.
+///
+/// Followed: closures, `let` closures in the same function, `fn` items that
+/// take the screen, calls of a `let` closure or `fn` that returns a closure,
+/// and helpers that hand a predicate parameter on to `wait_until` (their
+/// callers' arguments are checked in turn). Not followed: predicates kept in
+/// struct fields or collections, or built by a call whose closure is not
+/// the first in its body; those report as unresolved.
+fn screen_ignoring_waits(files: &[Scanned<'_>]) -> (Vec<String>, Vec<String>) {
+    // Waits: (callee, index of the predicate among its arguments, whether
+    // it is called as a method, so `self` is no argument).
+    let mut waits: Vec<(String, usize, bool)> = vec![("wait_until".into(), 2, false)];
+    let mut ignoring = Vec::new();
+    let mut unknown = Vec::new();
+    let mut checked = 0;
+    while checked < waits.len() {
+        let (callee, index, method_self) = waits[checked].clone();
+        checked += 1;
+        for (file, scanned) in files.iter().enumerate() {
+            let tokens = &scanned.tokens;
+            for i in 1..tokens.len().saturating_sub(1) {
+                if tokens[i] != callee || tokens[i + 1] != "(" || tokens[i - 1] == "fn" {
+                    continue;
+                }
+                let as_method = tokens[i - 1] == ".";
+                // `Headless::wait_until` is a method of three arguments;
+                // other types' `wait_until`s take more.
+                let args = call_arguments(tokens, i + 1);
+                let index = if as_method && method_self {
+                    index - 1
+                } else {
+                    index
+                };
+                if callee == "wait_until" && (!as_method || args.len() != 3) {
+                    continue;
+                }
+                let Some(&span) = args.get(index) else {
+                    continue;
+                };
+                let line = format!("tests/app/{}: {callee}(…) predicate", scanned.name);
+                match predicate(files, file, span) {
+                    Predicate::Reads => {}
+                    Predicate::Ignores => ignoring.push(line),
+                    Predicate::Unknown => unknown.push(line),
+                    Predicate::Forwards(param) => {
+                        let item = scanned.enclosing(span.0).unwrap();
+                        let wait = (
+                            item.name.to_owned(),
+                            param,
+                            item.params.first() == Some(&"self"),
+                        );
+                        if !waits.contains(&wait) {
+                            waits.push(wait);
                         }
                     }
                 }
             }
         }
-        i += 1;
     }
-    hits
+    (ignoring, unknown)
 }
 
 /// `Headless::wait_until` only re-evaluates its predicate when the UI emits a
 /// batch; waiting on external state (fakes, store, native host) with an unused
 /// `Screen` parameter hangs on an idle screen. Use `Headless::wait_outside`.
+///
+/// Closures and named predicates are both followed ([`screen_ignoring_waits`]);
+/// a predicate the scan cannot resolve fails too, so a new form cannot hide
+/// one that ignores the screen.
 #[test]
 fn wait_until_never_ignores_screen() {
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/app");
-    let mut files = Vec::new();
-    sources(&root, &mut files);
-    files.sort();
-    for file in files {
-        let name = file_name(&root, &file);
-        if name == "headless.rs" || name == "architecture.rs" {
-            continue;
-        }
-        let source = std::fs::read_to_string(&file).unwrap();
-        let hits = unused_screen_wait_until_calls(&source);
-        assert!(
-            hits.is_empty(),
-            "tests/app/{name} has {} `wait_until` call(s) ignoring `Screen`; use `wait_outside` for non-UI state",
-            hits.len()
-        );
-    }
+    let mut paths = Vec::new();
+    sources(&root, &mut paths);
+    paths.sort();
+    let texts: Vec<(String, String)> = paths
+        .iter()
+        .map(|path| {
+            (
+                file_name(&root, path),
+                std::fs::read_to_string(path).unwrap(),
+            )
+        })
+        .filter(|(name, _)| name != "headless.rs" && name != "architecture.rs")
+        .collect();
+    let files: Vec<Scanned<'_>> = texts
+        .iter()
+        .map(|(name, text)| Scanned::new(name.clone(), text))
+        .collect();
+    let (ignoring, unknown) = screen_ignoring_waits(&files);
+    assert!(
+        ignoring.is_empty(),
+        "`wait_until` predicates ignoring `Screen`; use `wait_outside` for non-UI state:\n{}",
+        ignoring.join("\n")
+    );
+    assert!(
+        unknown.is_empty(),
+        "`wait_until` predicates the ratchet cannot follow; pass a closure, a `let` \
+         closure, or a `fn` taking the screen:\n{}",
+        unknown.join("\n")
+    );
+}
+
+fn screen_ignoring(source: &str) -> (usize, usize) {
+    let files = [Scanned::new("case.rs".into(), source)];
+    let (ignoring, unknown) = screen_ignoring_waits(&files);
+    (ignoring.len(), unknown.len())
 }
 
 #[test]
@@ -1201,7 +1516,7 @@ fn unused_screen_wait_until_detector_catches_external_polls() {
         fixture.app.wait_until(\"moved\", WAIT, move |_screen| flag.load());
         app.wait_outside(\"ok\", WAIT, || ready());
     ";
-    assert_eq!(unused_screen_wait_until_calls(source).len(), 2);
+    assert_eq!(screen_ignoring(source), (2, 0));
 }
 
 #[test]
@@ -1211,7 +1526,7 @@ fn unused_screen_wait_until_detector_handles_named_and_underscore_usage() {
         app.wait_until(\"unused named\", WAIT, |screen| ready());
         app.wait_until(\"field access only\", WAIT, |screen| other.screen());
     ";
-    assert_eq!(unused_screen_wait_until_calls(source).len(), 2);
+    assert_eq!(screen_ignoring(source), (2, 0));
 }
 
 #[test]
@@ -1221,7 +1536,7 @@ fn unused_screen_wait_until_detector_handles_typed_parameters() {
         app.wait_until(\"typed unused\", WAIT, |screen: &nsh_testing::Screen| ready());
         app.wait_until(\"typed wildcard\", WAIT, |_: &Screen| ready());
     ";
-    assert_eq!(unused_screen_wait_until_calls(source).len(), 2);
+    assert_eq!(screen_ignoring(source), (2, 0));
 }
 
 #[test]
@@ -1232,7 +1547,61 @@ fn unused_screen_wait_until_detector_handles_comments_and_url_strings() {
         /* app.wait_until("block /* nested */ comment", WAIT, |_| ready()); */
         app.wait_until("with inline comment", /* ignore */ WAIT, |s /* : &Screen */| s.shows("ok"));
     "#;
-    assert_eq!(unused_screen_wait_until_calls(source).len(), 1);
+    assert_eq!(screen_ignoring(source), (1, 0));
+}
+
+#[test]
+fn unused_screen_wait_until_detector_follows_named_predicates() {
+    // `personalization::loaded_stream` before it waited with `wait_outside`.
+    let source = r#"
+        pub fn loaded_stream(app: &mut Headless, opened: &Opened, url: &str) {
+            let authorized = |_: &nsh_testing::Screen| {
+                opened.lock().unwrap().last().is_some_and(|last| last == url)
+            };
+            step(app.wait_until("authorized synthetic stream", TIMEOUT, authorized));
+        }
+    "#;
+    assert_eq!(screen_ignoring(source), (1, 0));
+    let source = r#"
+        fn visible(screen: &Screen) -> bool { screen.shows("ok") }
+        fn idle(_screen: &Screen) -> bool { ready() }
+        fn shown(open: bool) -> impl Fn(&Screen) -> bool { move |s| s.shows("x") == open }
+        fn stored(at: usize) -> impl Fn(&Screen) -> bool { move |_| count() > at }
+        fn case(app: &mut Headless) {
+            let open = |open: bool| move |s: &Screen| s.shows("y") == open;
+            let gone = |_: usize| move |_s: &Screen| ready();
+            app.wait_until("a", WAIT, visible);
+            app.wait_until("b", WAIT, crate::here::idle);
+            app.wait_until("c", WAIT, shown(true));
+            app.wait_until("d", WAIT, stored(1));
+            app.wait_until("e", WAIT, open(true));
+            app.wait_until("f", WAIT, gone(2));
+        }
+    "#;
+    assert_eq!(screen_ignoring(source), (3, 0));
+}
+
+#[test]
+fn unused_screen_wait_until_detector_follows_helpers_and_reports_unknown_forms() {
+    let source = r#"
+        fn helper(app: &mut Headless, done: impl Fn(&Screen) -> bool) {
+            step(app.wait_until("helper", WAIT, done));
+        }
+        impl Rig {
+            fn wait(&mut self, what: &str, done: impl Fn(&Screen) -> bool) {
+                step(self.app.wait_until(what, WAIT, done));
+            }
+        }
+        fn case(app: &mut Headless, rig: &mut Rig) {
+            helper(app, |_| ready());
+            helper(app, |s| s.shows("ok"));
+            rig.wait("fake", |_| ready());
+            rig.wait("screen", |s| s.shows("ok"));
+            app.wait_until("kept", WAIT, predicates[0]);
+            player.wait_until(app, &server, "another type's", |_| ready());
+        }
+    "#;
+    assert_eq!(screen_ignoring(source), (2, 1));
 }
 
 /// Shrink-only cap on `wait_outside_advancing` call sites across `tests/app/`.
