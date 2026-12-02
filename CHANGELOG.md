@@ -149,6 +149,10 @@ is below 1.0, a minor release may change behavior.
 
 ### Fixed
 
+- On Android TV and with a remote, Patina's dialogs open with their main
+  button focused, so one OK presses it. Before, the first OK only moved
+  focus onto the buttons. A dialog whose main action deletes or removes
+  something focuses Cancel instead.
 - A player window's guide scrolled back to an older day no longer loses
   that day's programs when the main window's guide returns to now.
 - **Streams at once** shows in **Settings → Playlists** again. Since it

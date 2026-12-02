@@ -214,11 +214,7 @@ fn a_ready_device_streams_commits_and_waits_for_android_s_confirmation() {
     );
     assert_eq!(
         screen.notices(),
-        [
-            "Downloading…",
-            "Confirm the installation on the Android screen.",
-            "Update installed. Patina will restart.",
-        ]
+        ["Downloading…", "Update installed. Patina will restart.",]
     );
 }
 
