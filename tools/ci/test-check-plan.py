@@ -740,6 +740,99 @@ test result: FAILED. 1 passed; 4 failed; 0 ignored; 0 measured; 0 filtered out; 
             self.assertEqual(payload["error"], "missing tool")
             self.assertIn("missing tool", error_md.read_text(encoding="utf-8"))
 
+    def test_stream_command_handles_unicode_output_on_cp1252_stdout(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            # Emit UTF-8 glyphs that cp1252 cannot encode (◀, ▶) alongside a panic.
+            child_script = (
+                "import sys\n"
+                "sys.stdout.buffer.write("
+                "'test demo::unicode_case ... FAILED\\n"
+                "---- demo::unicode_case stdout ----\\n"
+                "thread \\'demo::unicode_case\\' panicked at tests/demo.rs:700:5:\\n"
+                "expected ◀ and ▶ on screen\\n'.encode('utf-8'))\n"
+                "sys.exit(101)\n"
+            )
+            collector = checks.FailureCollector()
+            raw = io.BytesIO()
+            cp1252_stdout = io.TextIOWrapper(raw, encoding="cp1252", errors="strict")
+            with redirect_stdout(cp1252_stdout):
+                status = checks.stream_command(
+                    [sys.executable, "-c", child_script],
+                    {"cwd": root},
+                    collector,
+                )
+            cp1252_stdout.flush()
+            self.assertEqual(status, 101)
+            self.assertEqual(
+                collector.failures(),
+                [{"test": "demo::unicode_case", "panic": "tests/demo.rs:700:5: expected ◀ and ▶ on screen"}],
+            )
+
+    def test_failure_collector_prefers_inner_child_panic_without_double_counting(self):
+        collector = checks.FailureCollector()
+        lines = [
+            "running 1 test",
+            "test boundary_delay::parent_wrapper ... FAILED",
+            "",
+            "failures:",
+            "",
+            "---- boundary_delay::parent_wrapper stdout ----",
+            "",
+            "thread 'boundary_delay::parent_wrapper' panicked at crates/iptv-app/tests/app/boundary_delay.rs:34:5:",
+            "child scenario boundary_delay::inner_child failed (exit status: 101):",
+            "stdout:",
+            "running 1 test",
+            "test boundary_delay::inner_child ... FAILED",
+            "",
+            "failures:",
+            "",
+            "---- boundary_delay::inner_child stdout ----",
+            "running 1 test",
+            "thread 'boundary_delay::inner_child' panicked at crates/iptv-app/tests/app/boundary_delay.rs:356:9:",
+            "expected file pick to wait for hold",
+            "test boundary_delay::inner_child ... FAILED",
+            "test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out",
+            "thread 'boundary_delay::inner_child' panicked at crates/iptv-app/tests/app/isolated.rs:226:5:",
+            "boundary_delay::inner_child failed in its own process",
+            "",
+            "failures:",
+            "    boundary_delay::inner_child",
+            "",
+            "test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out",
+            "",
+            "failures:",
+            "    boundary_delay::parent_wrapper",
+            "",
+            "test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out",
+            "",
+            "running 2 tests",
+            "test second_binary::other_fail ... FAILED",
+            "",
+            "failures:",
+            "",
+            "---- second_binary::other_fail stdout ----",
+            "thread 'second_binary::other_fail' panicked at crates/iptv-core/src/lib.rs:99:5:",
+            "second binary assertion failed",
+            "",
+            "failures:",
+            "    second_binary::other_fail",
+            "",
+            "test result: FAILED. 1 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out",
+        ]
+        for line in lines:
+            collector.feed(line + "\n")
+        self.assertEqual(collector.failures(), [
+            {
+                "test": "boundary_delay::parent_wrapper",
+                "panic": "crates/iptv-app/tests/app/boundary_delay.rs:356:9: expected file pick to wait for hold",
+            },
+            {
+                "test": "second_binary::other_fail",
+                "panic": "crates/iptv-core/src/lib.rs:99:5: second binary assertion failed",
+            },
+        ])
+
 
 if __name__ == "__main__":
     unittest.main()

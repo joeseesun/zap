@@ -262,22 +262,26 @@ fn file_pick_arrives_after_input_step_settles() {
     step(app.press("text:Playlist file"));
     step(app.wait_for("text:Choose a file…"));
 
-    // Press the picker button and let the input step settle.
+    // Hold the file_picks boundary hook deterministically so we never race a
+    // wall-clock timer against `app.press`'s settle window.
+    let hold = iptv_runtime::boundary_delay::hold_next("file_picks", "pick_files");
+
+    // Press the picker button and let the input step settle while held.
     step(app.press("text:Choose a file…"));
-    if std::env::var(iptv_runtime::boundary_delay::DELAY_MS_ENV)
-        .ok()
-        .and_then(|v| v.parse::<u64>().ok())
-        .is_some_and(|ms| ms > 0)
-    {
-        assert!(
-            app.picks().is_empty(),
-            "Picker.pickFiles must arrive after the input step settles when file_picks delay is armed"
-        );
-        assert!(
-            app.pending_pick().is_none(),
-            "no pending pick should be visible immediately after settle"
-        );
-    }
+    step(app.wait_outside(
+        "file_picks hook entered",
+        std::time::Duration::from_secs(5),
+        || hold.is_entered(),
+    ));
+    assert!(
+        app.picks().is_empty(),
+        "Picker.pickFiles must arrive after the input step settles when file_picks is held"
+    );
+    assert!(
+        app.pending_pick().is_none(),
+        "no pending pick should be visible immediately after settle"
+    );
+    hold.release();
 
     // The subsequent wait receives and answers the late pick.
     step(app.wait_for("text:synthetic.m3u"));
@@ -293,14 +297,11 @@ fn records_file_picks_hit_and_verifies_request_arrives_after_settle() {
     let dir = tempfile::tempdir().unwrap();
     let log_file = dir.path().join("file_picks.jsonl");
     let scenario = "boundary_delay::file_pick_arrives_after_input_step_settles";
-    let delay_ms =
-        crate::isolated::scaled_duration(std::time::Duration::from_millis(500)).as_millis() as u64;
-    let delay_str = delay_ms.to_string();
     let records = run_child_scenario(
         scenario,
         &log_file,
         &[
-            (iptv_runtime::boundary_delay::DELAY_MS_ENV, &delay_str),
+            (iptv_runtime::boundary_delay::DELAY_MS_ENV, "1"),
             (
                 iptv_runtime::boundary_delay::OPERATION_SELECTOR_ENV,
                 "file_picks",
@@ -317,7 +318,7 @@ fn records_file_picks_hit_and_verifies_request_arrives_after_settle() {
     assert_eq!(records[0]["operation"], "file_picks");
     assert_eq!(records[0]["phase"], "pick_files");
     assert_eq!(records[0]["occurrence"], 1);
-    assert_eq!(records[0]["delay_ms"], delay_ms);
+    assert_eq!(records[0]["delay_ms"], 1);
     assert_eq!(records[0]["outcome"], "completed");
 }
 

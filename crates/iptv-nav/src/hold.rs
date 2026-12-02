@@ -133,10 +133,18 @@ impl<S: Copy + PartialEq + Debug> HeldPresses<S> {
             }
             Phase::Repeat => match self.held {
                 Some((held, began)) if held == key => {
-                    if !self.detector.matches_press(key, source.map(|s| s.down_ms)) {
+                    let down_ms = source.map(|s| s.down_ms);
+                    if self.detector.matches_press(key, down_ms) {
+                        began
+                    } else if self.detector.is_newer_press(key, down_ms) {
+                        // Previous release was missed and a newer press arrived
+                        // only as a repeat: start a fresh hold and bump the
+                        // generation so any timer for the stale press is ignored.
+                        self.generation = self.generation.wrapping_add(1);
+                        self.start(key, context, has_long)
+                    } else {
                         return None;
                     }
-                    began
                 }
                 _ if self.displaced.contains(&key) => return None,
                 // A repeat whose press was never seen (focus arrived
@@ -457,5 +465,66 @@ mod tests {
         assert_ne!(h.generation(), gen2);
         assert_eq!(h.poll(Controls, 2_100), None);
         let _ = keys;
+    }
+
+    #[test]
+    fn mid_hold_repeat_and_missed_release_repeat_release_cleanly_through_held_presses() {
+        let mut h = HeldPresses::new(400);
+        let src = |down_ms, event_ms| Some(SourceTime { down_ms, event_ms });
+
+        // 1) Focus arrives mid-hold: first seen event is Repeat with real down_ms=1000,
+        //    event_ms=1500. Hold is timed from first seen event (1500), while matching
+        //    uses down_ms=1000 so subsequent repeats and Up release cleanly.
+        assert_eq!(
+            h.feed_timed(Controls, Ok, Phase::Repeat, 100, src(1_000, 1_500), true),
+            None
+        );
+        assert_eq!(h.held_key(), Some(Ok));
+        assert_eq!(
+            h.feed_timed(Controls, Ok, Phase::Repeat, 550, src(1_000, 1_950), true),
+            act(Ok, Press::Long, Controls)
+        );
+        let gen_before_up = h.generation();
+        assert_eq!(
+            h.feed_timed(Controls, Ok, Phase::Up, 600, src(1_000, 2_000), true),
+            None
+        );
+        assert_eq!(h.held_key(), None);
+        assert_eq!(h.long_deadline_ms(), None);
+        assert_ne!(h.generation(), gen_before_up);
+
+        // 2) Missed release: Down arrives at down_ms=5000, Up is lost, then a newer
+        //    press of the same key arrives only as a Repeat (down_ms=6000, event_ms=6500).
+        //    HeldPresses must replace the stale hold and bump generation, ignore stale
+        //    repeats from down_ms=5000, and release cleanly on down_ms=6000 Up.
+        assert_eq!(
+            h.feed_timed(Controls, Ok, Phase::Down, 2_000, src(5_000, 5_000), true),
+            None
+        );
+        let gen_old = h.generation();
+        assert_eq!(
+            h.feed_timed(Controls, Ok, Phase::Repeat, 2_100, src(6_000, 6_500), true),
+            None
+        );
+        assert_ne!(h.generation(), gen_old);
+        assert_eq!(h.held_key(), Some(Ok));
+        // Stale repeat and stale Up from down_ms=5000 are ignored.
+        assert_eq!(
+            h.feed_timed(Controls, Ok, Phase::Repeat, 2_150, src(5_000, 6_600), true),
+            None
+        );
+        assert_eq!(
+            h.feed_timed(Controls, Ok, Phase::Up, 2_160, src(5_000, 6_610), true),
+            None
+        );
+        assert_eq!(h.held_key(), Some(Ok));
+        // Release for the newer press (down_ms=6000, 100 ms after first seen) fires Short
+        // and clears held state.
+        assert_eq!(
+            h.feed_timed(Controls, Ok, Phase::Up, 2_200, src(6_000, 6_600), true),
+            act(Ok, Press::Short, Controls)
+        );
+        assert_eq!(h.held_key(), None);
+        assert_eq!(h.long_deadline_ms(), None);
     }
 }

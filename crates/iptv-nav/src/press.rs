@@ -46,8 +46,13 @@ struct Held {
     key: RemoteKey,
     /// App clock (`now_ms`) when this press was received; drives timer deadlines.
     since_ms: u64,
-    /// Source clock (`down_ms`) when this press began, if the source supplied one.
+    /// Source clock (`down_ms`) identifying this physical press, for matching
+    /// subsequent repeats and the matching release.
     source_down_ms: Option<u64>,
+    /// Source clock timestamp from which hold duration is measured (`down_ms`
+    /// on a normal press, or the first repeat's `event_ms` when focus arrives
+    /// mid-hold).
+    source_start_ms: Option<u64>,
     /// Waiting to tell short from long (the key has a long binding).
     deferred: bool,
     long_fired: bool,
@@ -108,6 +113,7 @@ impl PressDetector {
                     key,
                     since_ms: now_ms,
                     source_down_ms: source.map(|s| s.down_ms),
+                    source_start_ms: source.map(|s| s.down_ms),
                     deferred: has_long,
                     long_fired: false,
                 });
@@ -116,18 +122,40 @@ impl PressDetector {
             Phase::Repeat => {
                 let held = match self.held {
                     Some(h) if h.key == key => {
-                        if !down_matches(h.source_down_ms, source.map(|s| s.down_ms)) {
-                            return None;
+                        match (h.source_down_ms, source.map(|s| s.down_ms)) {
+                            (Some(held_down), Some(incoming_down)) if incoming_down < held_down => {
+                                return None;
+                            }
+                            (Some(held_down), Some(incoming_down)) if incoming_down > held_down => {
+                                // Previous release was missed and a newer press's
+                                // repeat arrived: replace the stale hold while
+                                // keeping the newer press's real `down_ms`.
+                                self.held = Some(Held {
+                                    key,
+                                    since_ms: now_ms,
+                                    source_down_ms: Some(incoming_down),
+                                    source_start_ms: source.map(|s| s.event_ms),
+                                    deferred: has_long,
+                                    long_fired: false,
+                                });
+                                return (!has_long).then_some((key, Press::Short));
+                            }
+                            _ => h,
                         }
-                        h
                     }
-                    // A repeat without its press (focus arrived mid-hold): start now.
+                    // A repeat without its press (focus arrived mid-hold): keep
+                    // the real `down_ms` for matching later repeats/release, and
+                    // time the hold from this first observed event.
                     _ => {
-                        let start_source = source.map(|s| SourceTime {
-                            down_ms: s.event_ms,
-                            event_ms: s.event_ms,
+                        self.held = Some(Held {
+                            key,
+                            since_ms: now_ms,
+                            source_down_ms: source.map(|s| s.down_ms),
+                            source_start_ms: source.map(|s| s.event_ms),
+                            deferred: has_long,
+                            long_fired: false,
                         });
-                        return self.feed_timed(key, Phase::Down, now_ms, start_source, has_long);
+                        return (!has_long).then_some((key, Press::Short));
                     }
                 };
                 if !held.deferred {
@@ -162,6 +190,18 @@ impl PressDetector {
     pub(crate) fn matches_press(&self, key: RemoteKey, source_down_ms: Option<u64>) -> bool {
         self.held
             .is_some_and(|h| h.key == key && down_matches(h.source_down_ms, source_down_ms))
+    }
+
+    /// Whether `source_down_ms` belongs to a newer press of the currently held
+    /// `key` (indicating the previous press's release was missed).
+    pub(crate) fn is_newer_press(&self, key: RemoteKey, source_down_ms: Option<u64>) -> bool {
+        self.held.is_some_and(|h| {
+            h.key == key
+                && matches!(
+                    (h.source_down_ms, source_down_ms),
+                    (Some(held_down), Some(incoming_down)) if incoming_down > held_down
+                )
+        })
     }
 
     /// Cancels the held press if it matches `key` (and `source_down_ms` when
@@ -214,8 +254,8 @@ fn down_matches(held: Option<u64>, incoming: Option<u64>) -> bool {
 }
 
 fn elapsed_ms(held: Held, now_ms: u64, source: Option<SourceTime>) -> u64 {
-    match (held.source_down_ms, source) {
-        (Some(down_ms), Some(src)) => src.event_ms.saturating_sub(down_ms),
+    match (held.source_start_ms, source) {
+        (Some(start_ms), Some(src)) => src.event_ms.saturating_sub(start_ms),
         _ => now_ms.saturating_sub(held.since_ms),
     }
 }
@@ -528,5 +568,143 @@ mod tests {
             ),
             Some((Ok, Press::Short))
         );
+    }
+
+    #[test]
+    fn mid_hold_repeat_keeps_real_down_time_for_matching_and_release() {
+        let mut d = PressDetector::default();
+        // Focus arrived mid-hold: physical down was at 1000 ms, first repeat seen at 1500 ms.
+        assert_eq!(
+            d.feed_timed(
+                Ok,
+                Phase::Repeat,
+                100,
+                Some(SourceTime {
+                    down_ms: 1_000,
+                    event_ms: 1_500,
+                }),
+                true,
+            ),
+            None
+        );
+        // Subsequent repeat 450 ms after first observed event carries the real down_ms=1000
+        // and commits Long once.
+        assert_eq!(
+            d.feed_timed(
+                Ok,
+                Phase::Repeat,
+                550,
+                Some(SourceTime {
+                    down_ms: 1_000,
+                    event_ms: 1_950,
+                }),
+                true,
+            ),
+            Some((Ok, Press::Long))
+        );
+        // Release with down_ms=1000 must match and clear the held state (not stay stuck).
+        assert_eq!(
+            d.feed_timed(
+                Ok,
+                Phase::Up,
+                600,
+                Some(SourceTime {
+                    down_ms: 1_000,
+                    event_ms: 2_000,
+                }),
+                true,
+            ),
+            None
+        );
+        assert_eq!(d.long_deadline_ms(), None);
+
+        // Early release 100 ms after a mid-hold repeat must fire Short (timed from first seen
+        // event, not physical down) and clear the held state.
+        assert_eq!(
+            d.feed_timed(
+                Ok,
+                Phase::Repeat,
+                1_000,
+                Some(SourceTime {
+                    down_ms: 3_000,
+                    event_ms: 3_500,
+                }),
+                true,
+            ),
+            None
+        );
+        assert_eq!(
+            d.feed_timed(
+                Ok,
+                Phase::Up,
+                1_100,
+                Some(SourceTime {
+                    down_ms: 3_000,
+                    event_ms: 3_600,
+                }),
+                true,
+            ),
+            Some((Ok, Press::Short))
+        );
+        assert_eq!(d.long_deadline_ms(), None);
+
+        // If a previous release was missed and a newer press arrives only as a
+        // repeat, the newer press replaces the stale hold; an older repeat is
+        // still ignored.
+        assert_eq!(
+            d.feed_timed(
+                Ok,
+                Phase::Down,
+                2_000,
+                Some(SourceTime {
+                    down_ms: 5_000,
+                    event_ms: 5_000,
+                }),
+                true,
+            ),
+            None
+        );
+        assert_eq!(
+            d.feed_timed(
+                Ok,
+                Phase::Repeat,
+                2_100,
+                Some(SourceTime {
+                    down_ms: 6_000,
+                    event_ms: 6_500,
+                }),
+                true,
+            ),
+            None
+        );
+        // Stale repeat from down_ms=5000 is ignored.
+        assert_eq!(
+            d.feed_timed(
+                Ok,
+                Phase::Repeat,
+                2_150,
+                Some(SourceTime {
+                    down_ms: 5_000,
+                    event_ms: 6_600,
+                }),
+                true,
+            ),
+            None
+        );
+        // Release for down_ms=6000 matches and clears the held state.
+        assert_eq!(
+            d.feed_timed(
+                Ok,
+                Phase::Up,
+                2_200,
+                Some(SourceTime {
+                    down_ms: 6_000,
+                    event_ms: 6_600,
+                }),
+                true,
+            ),
+            Some((Ok, Press::Short))
+        );
+        assert_eq!(d.long_deadline_ms(), None);
     }
 }
