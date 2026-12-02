@@ -1,9 +1,9 @@
 //! Frame-rate matching for live TV, run headless with Android's observer
 //! and player simulated (`playback/rate_match.rs`): the host's `display`
 //! report, the player's `size` and `pacing` reports, and the request the
-//! app sends back as the device observer's `displayMode` prop. The setting
-//! is not offered yet anywhere; `IPTV_TEST_RATE_MATCH` stands in for the
-//! offer, as Android TV's will.
+//! app sends back as the device observer's `displayMode` prop. The headless
+//! app runs as an Android build (`IPTV_TEST_PLATFORM`), so the setting is
+//! offered on a TV and hidden on a tablet, as on a device.
 //!
 //! Synthetic data only: the personalization playlist (M3U) and a generated
 //! display table.
@@ -93,12 +93,16 @@ struct Rig {
 /// The app on an Android TV whose display is `display(1)`, matching on,
 /// a 50p channel playing full screen and measured: the notice is due.
 fn start(here: &str) -> Option<Rig> {
+    start_on(here, "tv")
+}
+
+/// [start] on an Android device of form factor `form`.
+fn start_on(here: &str, form: &str) -> Option<Rig> {
     let home = crate::isolated::run_with_env(
         here,
         &[
             ("IPTV_TEST_DEVICE_SIGNALS", "1"),
             ("IPTV_TEST_PLATFORM", "android"),
-            ("IPTV_TEST_RATE_MATCH", "1"),
         ],
     )?;
     let mut settings = Settings::new();
@@ -129,7 +133,7 @@ fn start(here: &str) -> Option<Rig> {
     });
     let mut rig = Rig { fixture, props };
     let app = &mut rig.fixture.app;
-    crate::device_settings::report(app, "tv", false, true);
+    crate::device_settings::report(app, form, false, true);
     send(app, "device-signals", "display", display(1));
     // OK plays the channel in the preview, OK again goes full screen.
     step(app.press_key("enter"));
@@ -292,4 +296,17 @@ fn back_right_after_a_switch_reverts_it() {
     step(app.wait_for_gone(PROMPT, Duration::from_secs(1)));
     assert_eq!(requested(app, &props), Some(1));
     assert!(full_screen(app));
+}
+
+#[test]
+fn a_stored_setting_on_an_android_tablet_does_nothing() {
+    fn here() {}
+    let Some(mut rig) = start_on(std::any::type_name_of_val(&here), "tablet") else {
+        return;
+    };
+    let props = rig.props.clone();
+    let app = &mut rig.fixture.app;
+    step(app.run_for(Duration::from_secs(10)));
+    assert!(!app.screen().matches(NOTICE).unwrap());
+    assert_eq!(requested(app, &props), None, "never offered: never asked");
 }

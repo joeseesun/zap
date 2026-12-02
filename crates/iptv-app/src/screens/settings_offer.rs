@@ -172,7 +172,7 @@ const RETIRED: &[&str] = &[
 ///   value that arrives elsewhere (a backup) does nothing.
 fn by_device(device: Device, key: &str) -> Option<Offer> {
     let input = device.input();
-    if key == "playback.afr" {
+    if key == keys::AFR.as_str() {
         let android_tv = device.host.platform == iptv_core::capabilities::Platform::Android
             && device.form_factor() == FormFactor::Tv;
         return Some(if android_tv {

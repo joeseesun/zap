@@ -481,7 +481,9 @@ fn note(settings: &Settings, row: &Row) -> String {
         Row::Heading { .. } | Row::Playlist(_) => false,
     };
     match (status(settings, row), row) {
-        (Status::Active, Row::Setting(s)) if s.key == "playback.afr" && system_never_matches() => {
+        (Status::Active, Row::Setting(s))
+            if s.key == iptv_settings::keys::AFR.as_str() && system_never_matches() =>
+        {
             tr("Turned off in the TV's display settings").to_owned()
         }
         (Status::NotYet, _) => tr("Not available yet").to_owned(),

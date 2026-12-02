@@ -69,17 +69,14 @@ impl RateMatch {
 /// The file the remembered modes live in.
 const FILE: &str = "display_modes";
 
-/// Whether matching is enabled: offered on this device and switched on.
-/// In the headless scenarios `IPTV_TEST_RATE_MATCH` stands in for the offer
-/// while the setting is not offered anywhere.
+/// Whether matching is enabled: offered on this device (an Android TV's
+/// Advanced page) and switched on. A stored value elsewhere does nothing.
 fn enabled(app: SharedUi) -> bool {
     let on = crate::wiring::settings_wiring::read(app).bool(keys::AFR, &Target::Global);
-    #[cfg(feature = "test-support")]
-    if std::env::var_os("IPTV_TEST_RATE_MATCH").is_some() {
-        return on;
-    }
-    on && crate::screens::settings_offer::offer(crate::wiring::device::current(), "playback.afr")
-        != Offer::Hidden
+    on && crate::screens::settings_offer::offer(
+        crate::wiring::device::current(),
+        keys::AFR.as_str(),
+    ) != Offer::Hidden
 }
 
 /// The display as the policy reads it.
