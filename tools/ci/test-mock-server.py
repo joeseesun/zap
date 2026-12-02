@@ -1,9 +1,12 @@
 #!/usr/bin/env python3
-"""Checks the mock server's ending and looping live HLS channels.
+"""Checks the mock server's ending and looping live HLS channels and its
+progressive live MPEG-TS stream.
 
 The looping channel is followed over simulated time: its sliding playlist,
 media sequence numbers, the wrap back to the first generated segment and
 the timeline of the segments joined into one stream, as the app joins them.
+The progressive stream is followed the same way, through the connections
+it ends and the player reopens.
 """
 
 import http.client
@@ -312,9 +315,14 @@ class LoopingLive(unittest.TestCase):
 class Clock:
     def __init__(self):
         self.now = 1000.0
+        self.slept = 0.0
 
     def __call__(self):
         return self.now
+
+    def sleep(self, seconds):
+        self.now += seconds
+        self.slept += seconds
 
 
 class Served(unittest.TestCase):
@@ -330,15 +338,18 @@ class Served(unittest.TestCase):
             (channel / f"seg{n:03}.ts").write_bytes(segment(n))
         self.clock = Clock()
 
-    def serve(self, loop):
+    def serve(self, loop, item=10):
         root = str(self.root)
+        streams = mock.Loops(4, self.clock, self.clock.sleep)
 
         class Server(mock.Handler):
-            loops = mock.Loops(4, self.clock) if loop else None
+            loops = streams if loop else None
+            progressive = streams
 
             def log_message(self, *args):
                 pass
 
+        Server.item = item * TICKS
         server = http.server.ThreadingHTTPServer(
             ("127.0.0.1", 0), lambda *a, **k: Server(*a, directory=root, **k))
         threading.Thread(target=server.serve_forever, daemon=True).start()
@@ -346,12 +357,13 @@ class Served(unittest.TestCase):
         self.addCleanup(server.shutdown)
         return server.server_address[1]
 
-    def get(self, port, path):
+    def get(self, port, path, headers=False):
         connection = http.client.HTTPConnection("127.0.0.1", port, timeout=10)
         self.addCleanup(connection.close)
         connection.request("GET", path)
         response = connection.getresponse()
-        return response.status, response.getheader("Content-Type"), response.read()
+        result = response.status, response.getheader("Content-Type"), response.read()
+        return result + (response.headers,) if headers else result
 
     def test_ending_variant_is_the_generated_playlist(self):
         port = self.serve(loop=False)
@@ -375,6 +387,53 @@ class Served(unittest.TestCase):
         self.assertEqual(data, mock.shift_ts(segment(0), 601 * 6 * TICKS, {VIDEO: 601 * 6 % 16, AUDIO: 601 * 3 % 16, PAT: 601 * 3 % 16}))
         self.assertEqual(self.get(port, "/ch0/live-1804.ts")[0], 404)
         self.assertEqual(self.get(port, "/archive/ch0/index.m3u8?utc=1")[2].decode(), manifest(3))
+        self.assertEqual(self.get(port, "/ch0/seg002.ts")[2], segment(2))
+
+    def test_progressive_stream_ends_and_reopens_at_the_live_edge(self):
+        port = self.serve(loop=False, item=5)
+        loop = mock.Loop(manifest(3), lambda name: (self.root / "ch0" / name).read_bytes(), window=4)
+        # The server's clock starts with the window published (`preroll`):
+        # segments 0..3 have ended, so a stream opens on segment 3.
+        status, kind, body, headers = self.get(port, "/progressive/ch0.ts", headers=True)
+        self.assertEqual((status, kind), (200, "video/mp2t"))
+        self.assertIsNone(headers.get("Content-Length"), "a live stream has no length")
+        # Five seconds from the open: segments 4 and 5 end within them, 6 after.
+        self.assertEqual(body, b"".join(loop.segment(n, 10**9) for n in (3, 4, 5)))
+        self.assertAlmostEqual(self.clock.slept, 4.0, msg="each segment is sent when its time comes")
+        # The player reopens at once: the next connection continues with
+        # segment 6, which it waits for, with nothing repeated or skipped.
+        body = self.get(port, "/progressive/ch0.ts")[2]
+        self.assertEqual(body, b"".join(loop.segment(n, 10**9) for n in (6, 7)))
+        # An hour later, one timeline on: the newest segment then is 1803
+        # (the generated segment 0 in its 601st repeat) or a later one.
+        self.clock.now += 3600
+        newest = loop.published(round((self.clock.now - 1000.0) * TICKS) + loop.preroll()) - 1
+        self.assertGreaterEqual(newest, 1803)
+        body = self.get(port, "/progressive/ch0.ts")[2]
+        self.assertTrue(body.startswith(loop.segment(newest, 10**9)))
+        self.assertEqual(loop.segment(1803, 10**9),
+                         mock.shift_ts(segment(0), 601 * 6 * TICKS, {VIDEO: 601 * 6 % 16, AUDIO: 601 * 3 % 16, PAT: 601 * 3 % 16}))
+
+    def test_each_client_continues_its_own_stream(self):
+        loops = mock.Loops(4, self.clock, self.clock.sleep)
+        loop = loops.get(str(self.root / "ch0"))
+
+        def read(client):
+            stream = mock.Progressive(loops, loop, 3 * TICKS, ("ch0", client))
+            data = stream.read()
+            return data
+
+        first_a = read("a")  # segments 3 and 4
+        read("b")  # 4 and 5: b's open came later
+        self.assertEqual(first_a, loop.segment(3, 10**9) + loop.segment(4, 10**9))
+        # a reconnects at once: it continues with 5, whatever b was sent.
+        self.assertTrue(read("a").startswith(loop.segment(5, 10**9)))
+
+    def test_progressive_stream_needs_a_generated_channel(self):
+        port = self.serve(loop=True)
+        self.assertEqual(self.get(port, "/progressive/missing.ts")[0], 404)
+        self.assertEqual(self.get(port, "/progressive/../ch0.ts")[0], 200)
+        # The HLS paths are unchanged beside it.
         self.assertEqual(self.get(port, "/ch0/seg002.ts")[2], segment(2))
 
 

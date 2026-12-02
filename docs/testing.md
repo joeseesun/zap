@@ -7,7 +7,8 @@ automated lanes.
 ## Contents
 
 - [Synthetic data and fixtures](#synthetic-data-and-fixtures):
-  [ending or looping live](#fixture-streams-ending-or-looping-live)
+  [ending or looping live](#fixture-streams-ending-or-looping-live),
+  [cadence fixtures](#cadence-fixtures)
 - [Disposable Android validation](#disposable-android-validation):
   [emulator](#running-the-emulator),
   [casting](#android-casting-platform-test),
@@ -22,7 +23,8 @@ automated lanes.
   [results](#recording-results)
 - [Reproducible performance journeys](#reproducible-performance-journeys):
   [workloads](#workloads-and-endpoints), [CI policy](#report-and-ci-policy),
-  [Android and TV](#android-evidence-and-opt-in-physical-tv-runs)
+  [Android and TV](#android-evidence-and-opt-in-physical-tv-runs),
+  [frame cadence](#frame-cadence-on-android)
 - [Open device checks](#open-device-checks)
 
 ## Synthetic data and fixtures
@@ -56,6 +58,87 @@ rising `live-<sequence>.ts` per 2 s segment, with no reconnect. Catch-up
 Timestamps wrap at 2^33 ticks of 90 kHz (about 26.5 hours of server uptime),
 as MPEG-TS allows, so a multi-day soak sees that wrap once a day.
 `tools/ci/test-mock-server.py` checks both variants.
+
+Either way, `/progressive/<channel>.ts` (for example `/progressive/ch0.ts`)
+serves a channel as live progressive MPEG-TS, as many providers serve live
+channels: one response without a length or a playlist, so nothing declares
+the frame rate. It starts with the newest segment of the looping timeline,
+sends each next one as its time comes and ends after `--item-seconds`
+(default 30). A request right after that end continues with the next
+segment, with nothing repeated or skipped. A later request starts at the
+live edge. That exercises the Android player's two-item live bridge, which
+opens the second connection while the first one's buffer plays. The H.264
+streams still carry the encoder's timing in their VUI, which Media3 does not
+read. Today each end freezes the picture for about 15 s
+([#569](https://github.com/teng-lin/patina-iptv/issues/569)): for long,
+clean runs (pacing, soak), use the looping HLS channels.
+
+### Cadence fixtures
+
+`tools/make-hls-fixtures.sh --cadence` makes the frame-rate fixtures in
+`fixtures/hls/cadence/<name>/` (about 300 MB, 3 minutes to encode) and
+`fixtures/hls/cadence/playlist.m3u`, which names each one as HLS
+(`/cadence/<name>/index.m3u8`) and as progressive MPEG-TS
+(`/progressive/cadence/<name>.ts`). The default output is unchanged.
+
+| Name | Pictures/s | Colour description |
+| --- | --- | --- |
+| `1080p25` | 25 frames | BT.709 |
+| `1080p29.97` | 30000/1001 frames | BT.709 |
+| `1080p50` | 50 frames | none |
+| `1080p59.94` | 60000/1001 frames | BT.709 |
+| `1080i25` | 50 fields (25 frames, top field first) | none |
+| `1080i29.97` | 60000/1001 fields | none |
+
+Like most live streams, three of them carry no colour description. Each one is 4096
+pictures long (fields when interlaced). With `--loop` its counter wraps from
+4095 to 0 with one cell changing and its timestamps run on. Only the flash
+rhythm restarts at the wrap: 4096 is no multiple of the flash period. Each
+picture shows:
+
+- a frame counter: a strip across the middle of the screen with a white
+  and a black reference cell, then the picture's number (0 to 4095) as a
+  12-bit Gray code, most significant bit first. One cell changes from one
+  picture to the next, so a camera frame caught between two pictures still
+  reads as one of them;
+- a full-screen white flash for about 0.1 s every 4 s (every 100 pictures at
+  25, 120 at 29.97, 200 at 50 and 240 at 59.94), with a 1 kHz beep that
+  starts with it, over a quiet 200 Hz tone that keeps HDMI audio awake;
+- its name and the picture number as text (if ffmpeg has `drawtext`).
+
+`tools/frame-counter.py` draws them (`graph`) and reads them back (`read`).
+It needs only `python3` and `ffmpeg`:
+
+```sh
+python3 tools/frame-counter.py read clip.mp4 --crop 1500:120:210:480 --slowdown 8 --display-hz 59.94 --av
+```
+
+`--crop` is the strip's rectangle in the footage (`W:H:X:Y`, from the white
+cell's left edge to the last cell's right edge; find it on one frame with
+`ffmpeg -i clip.mp4 -frames:v 1 frame.png`). Film the screen squarely, with
+the strip level. Without `--crop` it reads a full-frame recording or render.
+`--slowdown` is for slow-motion files whose timestamps run slower than real
+time: 8 for 240 fps stored at 30 fps. `--fields` reads an interlaced file
+(a fixture itself, not footage of a screen) field by field. The report gives:
+
+- the pictures shown, as counter steps: 1 means the next picture, 2 means
+  one skipped;
+- gaps, the pictures never shown;
+- repeats, the pictures held at least 1.5 times the median hold;
+- the hold histogram (in refreshes with `--display-hz`);
+- a pattern: `every picture`, `every 2nd picture` or `irregular`.
+
+`--av` adds the flash and beep onsets, the sound's offset from the picture
+and any dark span of 50 ms or more (a blackout). The footage must sample the
+screen at least twice per picture: 240 fps for a 60 Hz panel.
+`tools/ci/test-frame-counter.py` renders a 59.94p fixture and checks that the
+whole render reads as every picture. It decimates the render 2:1 with ffmpeg,
+as a 29.97 Hz display shows 59.94p, and checks that the result reads as
+exactly every second picture.
+
+The camera self-test on a TV needs slow-motion phone footage. 29.97p at
+29.97 Hz must read every picture with no repeats or gaps, and 59.94p at
+29.97 Hz exactly every second picture.
 
 ## Disposable Android validation
 
@@ -538,10 +621,14 @@ invalid without its actual App native-render journey.
 
 A player `ready` event means ready state; `size` means reported dimensions.
 Android sends `size` from both `onVideoSizeChanged` and `onRenderedFirstFrame`;
-the shared size event cannot distinguish these callbacks. Neither event carries
-its originating source token. The parser requires `first-render` for the native
-segment and rejects acceptance/ready/size proxies as missing evidence. Android
-must retain a callback's originating identity before it can support this metric.
+the shared size event cannot distinguish these callbacks. Android also sends
+`firstRender` {token} from Media3's first-frame callback. That event carries the
+token of the stream it opened and drops a frame rendered before that open. The
+app logs it once per open (`iptv player <surface> firstRender: <token>`), and the
+Android smoke expects it after every source change. Like the desktop event, it
+marks the renderer's output, not the display's presentation. The parser requires
+`first-render` for the native segment and rejects acceptance/ready/size proxies
+as missing evidence.
 
 ### Report and CI policy
 
@@ -616,6 +703,43 @@ Physical TV measurement is opt-in and separate from emulator validation:
 5. Retain medians/tails and invalid sample counts, frame/memory traces and thermal
    context before proposing a device budget. A budget is accepted only with its
    endpoint and hardware confirmed.
+
+### Frame cadence on Android
+
+`tools/perf-android-cadence.sh SERIAL [--seconds N] [--package ID]` measures
+how the video that is playing reaches the screen. It needs an explicit device
+serial, like `tools/perf-android.sh`, and defaults to the validation app
+(`com.hantekllc.iptvrs.validation`). It sends no keys and changes nothing.
+Start a cadence fixture first. Serve it from this machine on a port the device
+can reach, for a TV on the LAN:
+
+```sh
+python3 tools/mock-server.py --loop 53317 fixtures/hls &
+# build with IPTV_RS_DEV_PLAYLIST=http://<lan address>:53317/cadence/playlist.m3u
+tools/perf-android-cadence.sh "$serial" --seconds 120
+```
+
+For N seconds (default 60) it polls `dumpsys SurfaceFlinger --latency` on
+the app's video layer, the BLAST layer of the player's `SurfaceView` (the
+oldest one, surface 0's, when multiview shows several). One shell on the device
+polls about twice a second. Each poll holds the last 128 frames, so
+consecutive polls overlap. It reports:
+
+| Line | Source |
+| --- | --- |
+| `display` | the active mode at the start and the end (`dumpsys display`, `mActiveSfDisplayMode`) |
+| `queued` | frames queued to the layer per second. It comes from the surface frame numbers that the codec's `no present fence for frame N` warnings name, when they span 10 s or more. Otherwise it is presented plus dropped. Android 14's `dumpsys SurfaceFlinger` gives no per-layer frame number. The pacing build's own counters, below, are the direct source |
+| `presented` | frames presented per second during the polling, counted only where consecutive polls overlapped, and that coverage. The polling's start and end come from two log marks read on SurfaceFlinger's monotonic clock. A result counts as presented evidence only at 95% coverage or more; below that, the report warns |
+| `presented gaps` | the intervals between presented frames, in refreshes: all `1` when every refresh shows a new frame, `2` and `3` when 25p judders on 60 Hz |
+| `longest wait` | the longest covered time without a new frame: a stall shows here |
+| `no present fence` | the codec's `CCodecBufferChannel` warnings for the app's process: frames queued that the compositor dropped. With several video layers (multiview) they cannot be told apart, so `queued` is then unknown |
+| `PatinaVideo` | the pacing build's counters: each numeric `key=value` field of its `PatinaVideo` log lines, first and last value, and the rate of each that rises |
+
+The raw evidence (polls, layer dumps, logcat and display dumps) stays under
+`target/cadence/<time>/`, and `python3 tools/performance/android-cadence.py DIR`
+reads it again. `tools/ci/test-android-cadence.py` checks that reading.
+Queue counters inside the app are supporting evidence only. Use the frame
+counter above for frame identity.
 
 ## Open device checks
 

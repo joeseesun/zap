@@ -37,7 +37,10 @@
 //! - events `firstRender` {token} and `pictureLost` {token}: evidence that the
 //!   current source drew a frame or released its picture. AVPlay can reopen
 //!   with the same token after releasing the plane on hide. Rebuffering can
-//!   leave an existing picture on the plane.
+//!   leave an existing picture on the plane. Each open's first
+//!   `firstRender` is logged (`iptv player <surface> firstRender: <token>`,
+//!   the token its `open:` line names); Android sends it with the token of
+//!   the stream it opened.
 //! - picture in picture (surface 0): prop `pip` {auto, enter, window},
 //!   events `pip` {supported, tv, active} and `pipAction` {action}
 //!   (`pip.rs`; Android's host; the desktops' players read `window`).
@@ -401,6 +404,12 @@ fn on_event(ui: Ui, surface: usize, event: PlayerEvent) {
             if token == stream.token.get_untracked() {
                 if surface == 0 {
                     crate::kit::startup::mark("video rendered");
+                }
+                // Once per open: the Android smoke expects this line after
+                // every source change (`tools/ci/android-smoke.sh`).
+                if stream.render_logged.get_untracked() != token {
+                    stream.render_logged.set(token);
+                    log::info!("iptv player {surface} {}: {token}", kind.wire());
                 }
                 if crate::host::video_under_page() {
                     stream.rendered.set(Some(token));

@@ -281,6 +281,7 @@ class PlayerContractTest {
                 PlayerEvent.Error("ERROR_CODE_IO_NETWORK_CONNECTION_FAILED"),
                 PlayerEvent.Position(4000L),
                 PlayerEvent.Timeline(37L, 9L, 12345L, 120000L, true),
+                PlayerEvent.FirstRender(37L),
                 tracks,
                 PlayerEvent.Tracks(emptyList(), emptyList(), emptyList(), "auto", null, "off"),
                 PlayerEvent.Format(25f, 2),
