@@ -33,6 +33,11 @@ PERFORMANCE_HARNESSES = {"app", "native_player"}
 # other check. Together they run exactly the full plan. Listed in plan order.
 PARTS = ("app", "core")
 APP_HARNESSES = ("app", "native_player")
+# libtest runs one test per core by default, so the 3-core macOS runner ran only
+# 3 of the harness's 6 scenario processes (IPTV_RS_TEST_JOBS) at once. The
+# scenarios mostly wait on the app, not the CPU: on an M5 the suite took 672 s
+# at 3 threads and 369 s at 6, using about 300 CPU-seconds either way.
+MACOS_APP_TEST_THREADS = 6
 # Measured on master and PRs (2026-11-24): core 10.0-14.1 min, app 9.6-10.3 min.
 # The four lints below average about 40 s on the core part.
 APP_STACK_LINTS = ("runtime-wasm", "app-wasm", "web-adapters-wasm", "tizen-nsh-wasm")
@@ -170,7 +175,8 @@ def plan(root=ROOT, release=False, tier="full", host="linux", test_threads=None,
             *([step(f"{host}-app-tests", "cargo", "test", "--locked", "--features", COVERAGE_FEATURES,
                     *package_args(workspace_crates(root)),
                     *[argument for name in APP_HARNESSES for argument in ("--test", name)],
-                    "--timings", "--", "--format=pretty")]
+                    "--timings", "--", "--format=pretty",
+                    *(("--test-threads", str(MACOS_APP_TEST_THREADS)) if host == "macos" else ()))]
               if host == "windows" or app_tests else []),
             *app_build_steps,
         ]

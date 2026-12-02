@@ -424,7 +424,9 @@ class Plan(unittest.TestCase):
         self.assertEqual([step for step in selected if step["name"] != "macos-app-tests"], native)
         windows = {step["name"]: step["argv"] for step in checks.plan(tier="native", host="windows")}
         # One test executable per harness, already compiled by every full tier: no new link.
-        self.assertEqual(selected[2]["argv"], windows["windows-app-tests"])
+        # Only the thread count differs: as many tests at once as the harness runs scenarios.
+        self.assertEqual(selected[2]["argv"], [*windows["windows-app-tests"], "--test-threads", "6"])
+        self.assertEqual(checks.MACOS_APP_TEST_THREADS, 6)
         self.assertEqual(checks.plan(tier="native", host="macos", app_tests=True, skip_app_build=True), selected[:-1])
         for options in ({"tier": "native", "host": "windows"}, {"tier": "native", "host": "linux"},
                         {"tier": "pr", "host": "macos"}, {"tier": "full", "host": "macos"}):
