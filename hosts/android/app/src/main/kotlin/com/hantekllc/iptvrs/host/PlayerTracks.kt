@@ -46,7 +46,10 @@ internal object PlayerTracks {
         var textSelected: String? = null
         tracks.groups.forEachIndexed { g, group ->
             for (t in 0 until group.length) {
-                if (!group.isTrackSupported(t)) continue
+                // A track that plays is listed even if Media3 rates it beyond
+                // the device (it still picks one when nothing better exists;
+                // since 1.11 that includes an unrecognised profile or level).
+                if (!group.isTrackSupported(t) && !group.isTrackSelected(t)) continue
                 val f = group.getTrackFormat(t)
                 val id = "$g:$t"
                 when (group.type) {

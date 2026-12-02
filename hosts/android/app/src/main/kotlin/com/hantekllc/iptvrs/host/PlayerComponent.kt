@@ -25,6 +25,7 @@ import androidx.media3.common.util.Util
 import androidx.media3.datasource.DefaultHttpDataSource
 import androidx.media3.datasource.HttpDataSource
 import androidx.media3.exoplayer.DecoderReuseEvaluation
+import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.analytics.AnalyticsListener
@@ -135,6 +136,12 @@ class PlayerComponent(
          * the app, which backs off.
          */
         private const val QUICK_REOPEN_EVERY_MS = 30_000L
+
+        /** Buffered before a stream starts to play ([loadControl]). */
+        private const val START_BUFFER_MS = 2_500
+
+        /** Buffered before a stream that stalled plays on ([loadControl]). */
+        private const val START_BUFFER_AFTER_STALL_MS = 5_000
     }
 
     /** What [foreground] reopens. */
@@ -226,10 +233,10 @@ class PlayerComponent(
                 override fun buildAudioSink(
                     context: Context,
                     enableFloatOutput: Boolean,
-                    enableAudioTrackPlaybackParams: Boolean,
+                    enableAudioOutputPlaybackParams: Boolean,
                 ): AudioSink? {
                     val base =
-                        super.buildAudioSink(context, enableFloatOutput, enableAudioTrackPlaybackParams)
+                        super.buildAudioSink(context, enableFloatOutput, enableAudioOutputPlaybackParams)
                             ?: return null
                     return DelayedAudioSink(base).also {
                         it.delayUs = audioDelayUs
@@ -239,6 +246,16 @@ class PlayerComponent(
             }
         return ExoPlayer
             .Builder(context, renderers)
+            .setLoadControl(loadControl())
+            // Nothing plays in the background ([background] stops the
+            // player), so a wake lock would only duplicate the screen's.
+            .setWakeMode(C.WAKE_MODE_NONE)
+            // The app owns stall checks and retries; Media3's own stuck-player
+            // errors (since 1.9) would end a stalled stream on their own clock.
+            .setStuckBufferingDetectionTimeoutMs(Int.MAX_VALUE)
+            .setStuckPlayingDetectionTimeoutMs(Int.MAX_VALUE)
+            .setStuckPlayingNotEndingTimeoutMs(Int.MAX_VALUE)
+            .setStuckSuppressedDetectionTimeoutMs(Int.MAX_VALUE)
             .setMediaSourceFactory(
                 DefaultMediaSourceFactory(context)
                     .setDataSourceFactory(http)
@@ -259,6 +276,22 @@ class PlayerComponent(
                 p.addAnalyticsListener(formats)
             }
     }
+
+    /**
+     * Media3's buffers, with the start thresholds it had before 1.6 (2.5 s
+     * to start, 5 s after a stall; now 1 s and 2 s). A live progressive
+     * stream arrives in real time and has no live offset, so what is
+     * buffered when it starts is all it ever keeps to ride out a hiccup.
+     */
+    private fun loadControl() =
+        DefaultLoadControl
+            .Builder()
+            .setBufferDurationsMs(
+                DefaultLoadControl.DEFAULT_MIN_BUFFER_MS,
+                DefaultLoadControl.DEFAULT_MAX_BUFFER_MS,
+                START_BUFFER_MS,
+                START_BUFFER_AFTER_STALL_MS,
+            ).build()
 
     /** The viewer's choices on the stream's current tracks. */
     private fun applyChoice() {
