@@ -49,6 +49,7 @@ pub const WIRED: &[&str] = &[
     "catchup.rewind_step",
     "catchup.timebar_step",
     "search.show_history",
+    "playback.afr",
 ];
 
 /// The commands the app runs (`settings_view::run`).
@@ -85,7 +86,7 @@ fn on_keys_page(key: &str) -> bool {
 }
 
 /// Not offered: device-level features of TV boxes (start with the device,
-/// frame-rate switching, decoders, audio passthrough, multicast relay,
+/// frame-rate switching's other options, decoders, audio passthrough, multicast relay,
 /// voice input, self-update, usage statistics). Also `general.about`,
 /// which the About page shows on its own, and the double-Back confirmation
 /// before leaving (`general.confirm_exit` and its window), retired in #277.
@@ -109,7 +110,8 @@ const NOT_OFFERED: &[&str] = &[
     "playback.tunneling",
     "playback.amlogic_workaround",
     "playback.passthrough",
-    "playback.afr",
+    // `playback.afr` is offered on Android TV only (`by_device`); its
+    // refresh-rate, resolution and 50/60-only options are not.
     "playback.afr_refresh_rate",
     "playback.afr_resolution",
     "playback.afr_50_60_only",
@@ -165,8 +167,20 @@ const RETIRED: &[&str] = &[
 /// - `player.info_on_switch`: it applies to zapping with keys, which a
 ///   phone or a tablet has only with a keyboard or a D-pad connected. A
 ///   connected iPad keyboard brings the row back immediately.
+/// - `playback.afr` (match the content's frame rate): an Android TV's only,
+///   on the Advanced page. Only its host switches display modes; a stored
+///   value that arrives elsewhere (a backup) does nothing.
 fn by_device(device: Device, key: &str) -> Option<Offer> {
     let input = device.input();
+    if key == "playback.afr" {
+        let android_tv = device.host.platform == iptv_core::capabilities::Platform::Android
+            && device.form_factor() == FormFactor::Tv;
+        return Some(if android_tv {
+            Offer::Advanced
+        } else {
+            Offer::Hidden
+        });
+    }
     // Advanced settings: on the Advanced page (#281).
     if matches!(
         key,
@@ -448,7 +462,17 @@ mod tests {
             assert_eq!(offer("epg.update_now"), Offer::Hidden);
             assert_eq!(offer("epg.manage_sources"), Offer::Active);
             assert_eq!(offer("epg.add_source"), Offer::Hidden);
-            assert_eq!(offer("playback.afr"), Offer::Hidden);
+            // Frame-rate matching: an Android TV's only (below).
+            if device.host.platform != iptv_core::capabilities::Platform::Android {
+                assert_eq!(offer("playback.afr"), Offer::Hidden);
+            }
+            for key in [
+                "playback.afr_refresh_rate",
+                "playback.afr_resolution",
+                "playback.afr_50_60_only",
+            ] {
+                assert_eq!(offer(key), Offer::Hidden, "{key}");
+            }
             assert_eq!(offer("parental.live_enabled"), Offer::Active);
             assert_eq!(offer("parental.change_pin"), Offer::Active);
             assert_eq!(offer("history.keep_days"), Offer::Hidden);
@@ -547,6 +571,45 @@ mod tests {
         let mut attached = ipad;
         attached.host.input.keyboard = true;
         assert_eq!(offer(attached, "player.info_on_switch"), Offer::Active);
+    }
+
+    /// Matching the content's frame rate: on the Advanced page of an
+    /// Android TV, hidden on every other device and platform.
+    #[test]
+    fn frame_rate_matching_is_an_android_tv_advanced_setting() {
+        use iptv_core::capabilities::{Host, Platform};
+        for platform in [
+            Platform::Android,
+            Platform::Linux,
+            Platform::Macos,
+            Platform::Windows,
+            Platform::Ipad,
+            Platform::Unknown,
+        ] {
+            for form_factor in [
+                FormFactor::Phone,
+                FormFactor::Tablet,
+                FormFactor::Tv,
+                FormFactor::Desktop,
+            ] {
+                for window in [Class::Compact, Class::Medium, Class::Expanded] {
+                    let device = Device {
+                        host: Host {
+                            form_factor,
+                            ..Host::of(platform)
+                        },
+                        window,
+                    };
+                    let expected = if platform == Platform::Android && form_factor == FormFactor::Tv
+                    {
+                        Offer::Advanced
+                    } else {
+                        Offer::Hidden
+                    };
+                    assert_eq!(offer(device, "playback.afr"), expected, "{device:?}");
+                }
+            }
+        }
     }
 
     /// #280: the keyboard or remote settings exist while there are keys;

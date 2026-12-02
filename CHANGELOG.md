@@ -16,6 +16,20 @@ is below 1.0, a minor release may change behavior.
 - On Android, the info card shows the display's refresh rate beside the
   stream's frame rate, for example "59.94 fps · display 29.97 Hz", so you can
   see when the two do not match.
+- Android TV: **Match the content's frame rate** (Settings → Advanced, off by
+  default) switches the TV's refresh rate to suit the live channel's frame
+  rate (50 or 59.94 frames a second, for example), so motion is smooth on a
+  TV left at another rate instead of juddering or dropping frames. The switch comes after a few
+  seconds on a channel, never while you flick through channels, and a notice
+  says it is coming: the screen goes black for a moment while the TV changes
+  rate, and Back cancels it. A 4K TV that cannot show that rate in 4K
+  without losing its picture mode (Dolby Vision, for example) switches to
+  1080p for channels of 1080p or less. The first time a rate is used on a
+  TV, Patina asks whether to keep it and goes back to the previous one if
+  you do not answer. The rate stays through pauses, the guide and channels
+  at the same rate, and the TV's own rate returns when you leave live TV or
+  turn the setting off. If the TV's **Match content frame rate** setting is **Never**,
+  Patina does not switch.
 
 ### Changed
 
