@@ -40,6 +40,10 @@ is below 1.0, a minor release may change behavior.
 
 ### Fixed
 
+- Play/Pause works while casting is connecting or the TV is still answering
+  an earlier press. Before, such a press was ignored. Now the button shows
+  your choice at once, and Patina applies it when the TV is ready, or to this
+  device if playback comes back here.
 - On Android, a quick remote tap whose release arrives late under load is no
   longer misread as a long press. Press duration now uses the system's key
   event timestamps, and cancelled presses or window focus loss clear any

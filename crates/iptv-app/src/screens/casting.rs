@@ -19,6 +19,8 @@ use std::time::Duration;
 pub(crate) struct CastUi {
     pub(crate) state: Signal<State>,
     pub(crate) busy: Memo<bool>,
+    /// The viewer's Play or Pause waiting for the cast to settle.
+    pub(crate) paused_intent: Memo<Option<bool>>,
     pub(crate) controls: Memo<Controls>,
     pub(crate) picker_open: Memo<bool>,
     pub(crate) discovering: Memo<bool>,
@@ -56,6 +58,7 @@ impl CastUi {
         Self {
             state,
             busy,
+            paused_intent: computed(move || state.with(|state| state.paused_intent)),
             controls: computed(move || state.with(|state| state.controls)),
             picker_open: computed(move || state.with(|state| state.picker_open)),
             discovering: computed(move || state.with(|state| state.discovering)),
@@ -508,6 +511,32 @@ fn monitor(ui: Ui, ticket: u64) {
         });
     });
 }
+/// The pause state Play/Pause shows: the viewer's latest Play or Pause
+/// while a handoff or remote command is in flight, else the player's own.
+pub(crate) fn paused(cast: CastUi, playback: crate::PlaybackUi) -> bool {
+    cast.paused_intent
+        .get()
+        .unwrap_or_else(|| playback.paused.get())
+}
+/// [`paused`] for an input handler.
+pub(crate) fn paused_now(cast: CastUi, playback: crate::PlaybackUi) -> bool {
+    cast.state
+        .with_untracked(|state| state.paused_intent)
+        .unwrap_or_else(|| playback.paused.get_untracked())
+}
+/// While a handoff or remote command is in flight, keeps the viewer's Play
+/// or Pause for when it settles (in [`finish_pending_stop`]) instead of
+/// losing it. Returns whether the press waits for that: a remote one does,
+/// while this device's player, until a handoff takes it, also pauses or
+/// plays now.
+pub(crate) fn hold_paused(cast: CastUi, paused: bool) -> bool {
+    if !cast.busy.get_untracked() {
+        return false;
+    }
+    cast.state
+        .update(|state| state.paused_intent = Some(paused));
+    cast.remote.get_untracked()
+}
 pub(crate) fn set_paused(ui: Ui, paused: bool) {
     let command = if paused {
         Command::Pause
@@ -526,7 +555,13 @@ pub(crate) fn stop(ui: Ui) {
     control(ui, Command::Stop, false);
 }
 fn control(ui: Ui, command: Command, resume_local: bool) {
+    let paused = match command {
+        Command::Pause => Some(true),
+        Command::Play => Some(false),
+        _ => None,
+    };
     if ui.cast.busy.get_untracked() {
+        // Play and Pause wait in `hold_paused` instead.
         if command == Command::Stop && !resume_local {
             runtime().cancel_stream_resolution(StreamPurpose::Cast);
             ui.cast
@@ -538,10 +573,21 @@ fn control(ui: Ui, command: Command, resume_local: bool) {
     let Some((_, key)) = runtime().cast_target() else {
         return;
     };
-    ui.cast.state.update(|state| state.busy = true);
+    ui.cast.state.update(|state| {
+        state.busy = true;
+        if paused.is_some() {
+            state.paused_intent = paused;
+        }
+    });
     crate::wiring::tasks::spawn_in_app(async move {
         let result = runtime().cast_command(command).await;
-        ui.cast.state.update(|state| state.busy = false);
+        ui.cast.state.update(|state| {
+            state.busy = false;
+            // Answered, or reported: only a later, different press is left.
+            if paused.is_some() && state.paused_intent == paused {
+                state.paused_intent = None;
+            }
+        });
         match result {
             Ok(()) | Err(Error::StopUnconfirmed) if command == Command::Stop => {
                 // The monitor may already have reported this result and cleared the cast.
@@ -618,6 +664,18 @@ pub(crate) fn finish_pending_stop(ui: Ui) {
         #[cfg(feature = "test-support")]
         let _prep_hint = iptv_runtime::Runtime::source_preparation_hint(0, "cast_return");
         ui.play(channel, Playback::Live);
+    }
+    // Once nothing is in flight (a queued Stop or Play here may be now),
+    // the viewer's latest Play or Pause goes to whichever player then plays:
+    // the receiver, or this device's after a return or a failed handoff.
+    // After a Stop nothing plays to apply it to.
+    if !ui.cast.busy.get_untracked()
+        && let Some(paused) = ui.cast.state.with_untracked(|state| state.paused_intent)
+    {
+        ui.cast.state.update(|state| state.paused_intent = None);
+        if ui.playback.playing.get_untracked().is_some() {
+            crate::playback::player::set_paused(ui, paused);
+        }
     }
 }
 pub(crate) fn volume(ui: Ui, command: Command) -> bool {
