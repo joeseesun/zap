@@ -80,6 +80,35 @@ class ChangedFileMapping(unittest.TestCase):
         ])
         self.assertEqual(len(pairs), len(set(pairs)))
 
+    def test_iptv_net_vod_library_and_import_paths_map_to_expected_seams(self):
+        net_pairs = sweep.map_changed_files(["crates/iptv-net/src/public_resolver.rs"])
+        self.assertIn(("foundation_repair", "dns"), net_pairs)
+        self.assertIn(("phone_windows", "dns"), net_pairs)
+        self.assertIn(("stalker_cancel", "dns"), net_pairs)
+        self.assertIn(("cold_start_slow_provider", "source_preparation"), net_pairs)
+
+        dns_delay_pairs = sweep.map_changed_files(["crates/iptv-net/src/dns_delay.rs"])
+        self.assertIn(("boundary_delay", "dns"), dns_delay_pairs)
+        self.assertIn(("foundation_repair", "dns"), dns_delay_pairs)
+
+        vod_pairs = sweep.map_changed_files([
+            "crates/iptv-runtime/src/vod.rs",
+            "crates/iptv-app/tests/app/vod_library.rs",
+        ])
+        self.assertIn(("vod_library", "store_results"), vod_pairs)
+        self.assertIn(("vod_library", "source_preparation"), vod_pairs)
+        self.assertIn("vod_library", sweep.NIGHTLY_SWEEP_TARGETS["store_results"])
+
+        for path in (
+            "crates/iptv-runtime/src/data/progress.rs",
+            "crates/iptv-runtime/src/import_state.rs",
+            "crates/iptv-import/src/catalog.rs",
+        ):
+            with self.subTest(path=path):
+                pairs = sweep.map_changed_files([path])
+                self.assertIn(("cold_start", "import_publication"), pairs)
+                self.assertIn(("library_refresh", "import_publication"), pairs)
+
     def test_all_configured_modules_and_rule_paths_exist_in_repo(self):
         for op, modules in sweep.NIGHTLY_SWEEP_TARGETS.items():
             for module in modules:

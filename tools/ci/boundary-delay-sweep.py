@@ -69,6 +69,7 @@ NIGHTLY_SWEEP_TARGETS: dict[str, tuple[str, ...]] = {
         "library_refresh",
         "foundation_repair",
         "backup_restore",
+        "vod_library",
     ),
     "file_picks": (
         "backup_restore",
@@ -198,7 +199,16 @@ CHANGED_FILE_RULES: tuple[MappingRule, ...] = (
             "library_refresh",
             "foundation_repair",
             "backup_restore",
+            "vod_library",
         ),
+        operations=("store_results", "source_preparation"),
+    ),
+    MappingRule(
+        prefixes=(
+            "crates/iptv-runtime/src/vod.rs",
+            "crates/iptv-runtime/src/vod/",
+        ),
+        modules=("vod_library",),
         operations=("store_results", "source_preparation"),
     ),
     MappingRule(
@@ -221,10 +231,18 @@ CHANGED_FILE_RULES: tuple[MappingRule, ...] = (
     ),
     MappingRule(
         prefixes=(
+            "crates/iptv-import/src/",
             "crates/iptv-runtime/src/imports.rs",
             "crates/iptv-runtime/src/imports/",
+            "crates/iptv-runtime/src/import_state.rs",
+            "crates/iptv-runtime/src/data/progress.rs",
+            "crates/iptv-runtime/src/data/refresh_scheduler.rs",
+            "crates/iptv-runtime/src/data/combined.rs",
+            "crates/iptv-runtime/src/data/admission.rs",
+            "crates/iptv-runtime/src/data/library.rs",
             "crates/iptv-runtime/src/publish.rs",
             "crates/iptv-runtime/src/publish/",
+            "crates/iptv-runtime/src/guides.rs",
             "crates/iptv-runtime/src/guide_checks.rs",
             "crates/iptv-runtime/src/guide_checks/",
             "crates/iptv-runtime/src/guide_repair.rs",
@@ -243,14 +261,22 @@ CHANGED_FILE_RULES: tuple[MappingRule, ...] = (
         operations=("import_publication", "source_preparation"),
     ),
     MappingRule(
+        prefixes=("crates/iptv-net/src/dns_delay.rs",),
+        modules=("boundary_delay",),
+        operations=("dns",),
+    ),
+    MappingRule(
         prefixes=(
+            "crates/iptv-net/src/",
             "crates/iptv-runtime/src/network.rs",
             "crates/iptv-runtime/src/native/network.rs",
         ),
         modules=(
+            "foundation_repair",
+            "phone_windows",
+            "stalker_cancel",
             "cold_start_slow_provider",
             "guide_check_recovery",
-            "stalker_cancel",
         ),
         operations=("dns", "source_preparation"),
     ),
