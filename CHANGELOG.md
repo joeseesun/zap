@@ -44,10 +44,10 @@ is below 1.0, a minor release may change behavior.
   longer misread as a long press. Press duration now uses the system's key
   event timestamps, and cancelled presses or window focus loss clear any
   pending hold without triggering a tap.
-- On Android, a remote tap is also no longer taken for a long press when the
-  device is too busy to pass on the key's release until after the long-press
-  time. Patina now waits for the remote to start repeating the held key
-  before acting on a hold. With a remote that never repeats keys, letting go
+- On Android, a remote tap is also no longer taken for a long press when a
+  busy device passes on the key's release up to 0.6 seconds after the
+  long-press time. Patina now recognizes a hold when the remote starts
+  repeating the held key. With a remote that never repeats keys, letting go
   after the long-press time still counts as a hold, and a key kept down acts
   0.6 seconds after the long-press time.
 - The "A new version of Patina is available" question is easy to see. It

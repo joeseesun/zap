@@ -10,8 +10,9 @@
 //!
 //! When the press carries the platform's own timestamps ([`SourceTime`],
 //! Android), the hold is decided by the key's first auto-repeat past the
-//! threshold, measured on the source clock: a held key auto-repeats and a
-//! tap whose release is merely late in arriving never does. The timer then
+//! threshold, measured on the source clock: a held key auto-repeats, while
+//! a tap whose release the platform already saw but delivers late does not.
+//! The timer then
 //! waits [`NO_REPEAT_HOLD_FALLBACK_MS`] longer, for remotes that never
 //! repeat. Without source timestamps the timer fires at the threshold.
 //!
@@ -29,8 +30,12 @@ pub const DEFAULT_LONG_PRESS_MS: u64 = 400;
 /// release is classified by its own `event_ms - down_ms`, however late it
 /// arrives. The app clock cannot tell a key still held from a tap whose
 /// release is still on its way: on Android the release can be stalled
-/// upstream of the app (the input dispatcher, a busy device), where nothing
-/// the app does can drain it before the timer fires. The timer is then only
+/// between the input dispatcher and the app (a busy device), where nothing
+/// the app does can drain it before the timer fires. The dispatcher, which
+/// makes the repeats, has seen that release and sends no repeat after it;
+/// a release stalled before the dispatcher (the remote's link, the input
+/// reader) still lets repeats through and reads as a hold. The timer is
+/// then only
 /// a fallback for remotes that never auto-repeat (some HDMI-CEC and
 /// Bluetooth remotes), and it waits this much past the threshold so a tap's
 /// late release can still arrive and count as a tap.

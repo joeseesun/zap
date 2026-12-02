@@ -516,10 +516,17 @@ fn key_event(
         crate::playback::browse_playback::activity(ui);
         crate::guide::lists::claim_row(ui.guide);
     }
-    // Menu has no hold: held, its repeats would close and reopen what its
-    // press opened (a menu, the play bar).
+    // Menu has no hold by default: held, its repeats would close and reopen
+    // what its press opened (a menu, the play bar). A Menu press waiting to
+    // tell short from long (a long binding of the user's) takes its repeats:
+    // a waiting press never acts on a repeat as a tap, and with source
+    // timestamps its first repeat is what decides the hold (the timer is
+    // only the late fallback). Once decided, its repeats go again.
     if key == RemoteKey::Menu && phase == Phase::Repeat {
-        return;
+        let presses = &nav.borrow().presses;
+        if presses.held_key() != Some(key) || presses.long_deadline_ms().is_none() {
+            return;
+        }
     }
     // A fresh Back: whatever an earlier one left armed is gone, before a
     // prompt below takes the key (its Back must not be swallowed).

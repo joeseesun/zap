@@ -2118,10 +2118,14 @@ fn source_timestamps_and_cancellation_prevent_late_taps_from_becoming_holds() {
         step(app.wait_for_gone("id:play-bar-layer", Duration::from_secs(2)));
     }
 
-    // 2. Timer racing a queued 1 ms release right at the 400 ms boundary.
+    // 2. The fallback timer racing a queued 1 ms release right at its
+    //    boundary (with source timestamps, the threshold plus
+    //    `iptv_nav::NO_REPEAT_HOLD_FALLBACK_MS`).
     focus_multiview(app);
     step(app.remote_phase_timed(RemoteKey::Ok, KeyPhase::Down, 2_000, 2_000));
-    step(app.wait(Duration::from_millis(399)));
+    step(app.wait(Duration::from_millis(
+        400 + iptv_nav::NO_REPEAT_HOLD_FALLBACK_MS - 1,
+    )));
     step(app.queue_remote_phase_timed(RemoteKey::Ok, KeyPhase::Up, 2_000, 2_001));
     step(app.wait(Duration::from_millis(50)));
     assert_eq!(logged("iptv multiview: open"), multiview_opens_before + 2);
@@ -2226,8 +2230,10 @@ fn a_timed_hold_waits_for_a_repeat_and_a_late_tap_stays_a_tap() {
     assert!(!shows(app, "id:play-bar-layer"));
 
     // 1. A 1 ms tap whose release arrives 450 ms after its press, with no
-    //    repeat between: the timer due at 400 ms decides nothing, and the
-    //    release is the tap (OK opens the play bar).
+    //    repeat between: the app's clock passes the threshold (where an
+    //    untimed press's timer is due, step 4) and every timer due by then
+    //    runs, yet nothing decides the press; the release is the tap (OK
+    //    opens the play bar).
     let before = ok_decisions();
     step(app.remote_phase_timed(RemoteKey::Ok, KeyPhase::Down, 10_000, 10_000));
     step(app.wait(Duration::from_millis(450)));
@@ -2296,6 +2302,50 @@ fn a_timed_hold_waits_for_a_repeat_and_a_late_tap_stays_a_tap() {
     step(app.remote_phase(RemoteKey::Ok, KeyPhase::Up));
     assert_eq!(ok_decisions(), (before.0, before.1 + 1, before.2));
     close_play_bar(app);
+}
+
+/// #457: Menu's repeats are dropped (they would toggle what its press
+/// opened), except while a press with the user's long binding waits: with
+/// source timestamps its first repeat decides the hold, not the late
+/// fallback timer, and a tap still opens the play bar.
+#[test]
+fn a_custom_long_menu_is_decided_by_its_first_repeat() {
+    let Some(home) = tv_isolated!() else { return };
+    let (mut fixture, lifetime, _) = tv(home, |settings| {
+        settings
+            .set(
+                keys::KEY_OVERRIDES.as_str(),
+                Value::KeyBindings(vec![KeyBinding::new(
+                    Some("player"),
+                    "menu",
+                    PressKind::Long,
+                    "show_channels",
+                )]),
+            )
+            .unwrap();
+    });
+    let app = &mut fixture.app;
+    first_channel_fullscreen(app, &lifetime);
+    let timer_longs = logged("iptv long press by timer:");
+    let channels = "key=menu phase=Repeat ctx=Player action=Some(ShowChannels)";
+
+    step(app.remote_phase_timed(RemoteKey::Menu, KeyPhase::Down, 1_000, 1_000));
+    step(app.run_for(Duration::from_millis(400)));
+    assert!(!list_open(app));
+    step(app.remote_phase_timed(RemoteKey::Menu, KeyPhase::Repeat, 1_000, 1_400));
+    assert_eq!(logged(channels), 1, "the first repeat is the hold");
+    assert!(list_open(app), "the list over the video");
+    let mut held = 400;
+    while held < 400 + iptv_nav::NO_REPEAT_HOLD_FALLBACK_MS + 100 {
+        step(app.run_for(Duration::from_millis(50)));
+        held += 50;
+        step(app.remote_phase_timed(RemoteKey::Menu, KeyPhase::Repeat, 1_000, 1_000 + held));
+    }
+    step(app.remote_phase_timed(RemoteKey::Menu, KeyPhase::Up, 1_000, 1_000 + held));
+    assert_eq!(logged(channels), 1);
+    assert_eq!(logged("iptv long press by timer:"), timer_longs);
+    assert!(list_open(app), "later repeats do not toggle the list");
+    assert!(!shows(app, "id:play-bar-layer"));
 }
 
 /// #457: auto-repeat near a user-configured non-default long-press threshold
