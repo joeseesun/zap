@@ -2069,6 +2069,11 @@ fn a_zap_during_a_group_step_stays_in_the_focused_group() {
     assert!(zapped.starts_with("http://example.test/g1/"), "{zapped}");
 }
 
+/// Past the hold timer of a press with source timestamps at the default
+/// threshold: the repeat-less fallback (`iptv_nav::NO_REPEAT_HOLD_FALLBACK_MS`).
+const PAST_TIMED_FALLBACK: Duration =
+    Duration::from_millis(400 + iptv_nav::NO_REPEAT_HOLD_FALLBACK_MS + 50);
+
 /// #457: source timestamps, timer/release races, cancellation, surface change,
 /// and focus loss on Android remote key phases.
 #[test]
@@ -2129,10 +2134,11 @@ fn source_timestamps_and_cancellation_prevent_late_taps_from_becoming_holds() {
         step(app.wait_for_gone("id:play-bar-layer", Duration::from_secs(2)));
     }
 
-    // 3. A real non-repeating hold fires before release via the timer.
+    // 3. A real non-repeating hold fires before release via the fallback
+    //    timer (a press with source timestamps waits for a repeat first).
     assert!(!shows(app, "id:play-bar-layer"));
     step(app.remote_phase_timed(RemoteKey::Ok, KeyPhase::Down, 3_000, 3_000));
-    step(app.wait(Duration::from_millis(450)));
+    step(app.wait(PAST_TIMED_FALLBACK));
     assert!(
         shows(app, "id:play-bar-layer"),
         "real non-repeating hold must fire before release"
@@ -2147,7 +2153,7 @@ fn source_timestamps_and_cancellation_prevent_late_taps_from_becoming_holds() {
     step(app.remote_phase_timed(RemoteKey::Ok, KeyPhase::Down, 4_000, 4_000));
     step(app.wait(Duration::from_millis(100)));
     step(app.remote_cancel(RemoteKey::Ok, 4_000, 4_100));
-    step(app.wait(Duration::from_millis(450)));
+    step(app.wait(PAST_TIMED_FALLBACK));
     assert!(
         !shows(app, "id:play-bar-layer"),
         "cancelled release must not synthesize a tap or fire a hold"
@@ -2168,7 +2174,7 @@ fn source_timestamps_and_cancellation_prevent_late_taps_from_becoming_holds() {
     step(app.remote_tap(RemoteKey::Menu));
     step(app.wait_for("id:play-bar-layer"));
     let timer_longs_mid = logged("iptv long press by timer:");
-    step(app.wait(Duration::from_millis(450)));
+    step(app.wait(PAST_TIMED_FALLBACK));
     assert_eq!(
         logged("iptv long press by timer:"),
         timer_longs_mid,
@@ -2182,11 +2188,114 @@ fn source_timestamps_and_cancellation_prevent_late_taps_from_becoming_holds() {
     step(app.remote_phase_timed(RemoteKey::Ok, KeyPhase::Down, 7_000, 7_000));
     step(app.wait(Duration::from_millis(100)));
     step(app.remote_blur());
-    step(app.wait(Duration::from_millis(450)));
+    step(app.wait(PAST_TIMED_FALLBACK));
     assert!(
         !shows(app, "id:play-bar-layer"),
         "focus loss must cancel a pending hold without synthesizing a tap"
     );
+}
+
+/// How OK presses on the video and its controls were decided so far:
+/// releases that acted (taps), holds the timer decided, holds an
+/// auto-repeat decided.
+fn ok_decisions() -> (usize, usize, usize) {
+    (
+        logged("iptv key=ok phase=Up"),
+        logged("iptv long press by timer:"),
+        logged("iptv key=ok phase=Repeat ctx=Player action=Some(ShowControls)"),
+    )
+}
+
+/// Closes the play bar a press opened, back to the video alone.
+fn close_play_bar(app: &mut crate::headless::Headless) {
+    step(app.back());
+    step(app.wait_for_gone("id:play-bar-layer", Duration::from_secs(2)));
+}
+
+/// #457: with source timestamps a hold is decided by the first auto-repeat;
+/// the hold timer is a later fallback for remotes that never repeat. Each
+/// release here is delivered only after the app's clock passed the
+/// threshold and every timer due by then ran (the release stalled upstream
+/// of the app), so nothing can drain it before the timer.
+#[test]
+fn a_timed_hold_waits_for_a_repeat_and_a_late_tap_stays_a_tap() {
+    let Some(home) = tv_isolated!() else { return };
+    let (mut fixture, lifetime, _) = tv(home, |_| {});
+    let app = &mut fixture.app;
+    first_channel_fullscreen(app, &lifetime);
+    assert!(!shows(app, "id:play-bar-layer"));
+
+    // 1. A 1 ms tap whose release arrives 450 ms after its press, with no
+    //    repeat between: the timer due at 400 ms decides nothing, and the
+    //    release is the tap (OK opens the play bar).
+    let before = ok_decisions();
+    step(app.remote_phase_timed(RemoteKey::Ok, KeyPhase::Down, 10_000, 10_000));
+    step(app.wait(Duration::from_millis(450)));
+    assert!(
+        !shows(app, "id:play-bar-layer"),
+        "the hold timer must not decide a timed press at the threshold"
+    );
+    assert_eq!(ok_decisions(), before);
+    step(app.remote_phase_timed(RemoteKey::Ok, KeyPhase::Up, 10_000, 10_001));
+    assert!(shows(app, "id:play-bar-layer"), "the late release is a tap");
+    assert_eq!(ok_decisions(), (before.0 + 1, before.1, before.2));
+    step(app.wait(PAST_TIMED_FALLBACK));
+    assert_eq!(ok_decisions(), (before.0 + 1, before.1, before.2));
+    close_play_bar(app);
+
+    // 2. A real hold: its first repeat at the threshold decides it, once;
+    //    the repeats after it, the fallback timer and the release add
+    //    nothing.
+    let before = ok_decisions();
+    step(app.remote_phase_timed(RemoteKey::Ok, KeyPhase::Down, 20_000, 20_000));
+    step(app.run_for(Duration::from_millis(400)));
+    assert!(!shows(app, "id:play-bar-layer"));
+    step(app.remote_phase_timed(RemoteKey::Ok, KeyPhase::Repeat, 20_000, 20_400));
+    assert!(
+        shows(app, "id:play-bar-layer"),
+        "the first repeat is the hold"
+    );
+    assert_eq!(ok_decisions(), (before.0, before.1, before.2 + 1));
+    let mut held = 400;
+    while held < 400 + iptv_nav::NO_REPEAT_HOLD_FALLBACK_MS + 100 {
+        step(app.run_for(Duration::from_millis(50)));
+        held += 50;
+        step(app.remote_phase_timed(RemoteKey::Ok, KeyPhase::Repeat, 20_000, 20_000 + held));
+    }
+    step(app.remote_phase_timed(RemoteKey::Ok, KeyPhase::Up, 20_000, 20_000 + held));
+    assert_eq!(ok_decisions(), (before.0, before.1, before.2 + 1));
+    assert!(shows(app, "id:play-bar-layer"));
+    close_play_bar(app);
+
+    // 3. A remote that never repeats: no hold at the threshold, the
+    //    fallback timer decides it while the key is still down.
+    let before = ok_decisions();
+    step(app.remote_phase_timed(RemoteKey::Ok, KeyPhase::Down, 30_000, 30_000));
+    step(app.wait(Duration::from_millis(450)));
+    assert!(!shows(app, "id:play-bar-layer"));
+    assert_eq!(ok_decisions(), before);
+    step(app.wait(PAST_TIMED_FALLBACK - Duration::from_millis(450)));
+    assert!(
+        shows(app, "id:play-bar-layer"),
+        "the fallback decides the hold"
+    );
+    assert_eq!(ok_decisions(), (before.0, before.1 + 1, before.2));
+    step(app.remote_phase_timed(RemoteKey::Ok, KeyPhase::Up, 30_000, 31_200));
+    assert_eq!(ok_decisions(), (before.0, before.1 + 1, before.2));
+    close_play_bar(app);
+
+    // 4. Without source timestamps nothing changed: the timer decides the
+    //    hold at the threshold, and the late release does nothing more.
+    let before = ok_decisions();
+    step(app.remote_phase(RemoteKey::Ok, KeyPhase::Down));
+    step(app.wait(Duration::from_millis(399)));
+    assert!(!shows(app, "id:play-bar-layer"));
+    step(app.wait(Duration::from_millis(51)));
+    assert!(shows(app, "id:play-bar-layer"), "untimed: timer at 400 ms");
+    assert_eq!(ok_decisions(), (before.0, before.1 + 1, before.2));
+    step(app.remote_phase(RemoteKey::Ok, KeyPhase::Up));
+    assert_eq!(ok_decisions(), (before.0, before.1 + 1, before.2));
+    close_play_bar(app);
 }
 
 /// #457: auto-repeat near a user-configured non-default long-press threshold
@@ -2221,4 +2330,33 @@ fn repeat_near_non_default_long_press_threshold_uses_source_timestamps() {
     // Later release does nothing extra.
     step(app.remote_phase_timed(RemoteKey::Ok, KeyPhase::Up, 1_000, 1_700));
     assert!(shows(app, "id:play-bar-layer"));
+    close_play_bar(app);
+
+    // A 1 ms tap released after the app's clock passed the configured
+    // threshold, with no repeat: a tap, not a hold.
+    let before = ok_decisions();
+    step(app.remote_phase_timed(RemoteKey::Ok, KeyPhase::Down, 5_000, 5_000));
+    step(app.wait(Duration::from_millis(650)));
+    assert!(!shows(app, "id:play-bar-layer"));
+    assert_eq!(ok_decisions(), before);
+    step(app.remote_phase_timed(RemoteKey::Ok, KeyPhase::Up, 5_000, 5_001));
+    assert!(shows(app, "id:play-bar-layer"), "the late release is a tap");
+    assert_eq!(ok_decisions(), (before.0 + 1, before.1, before.2));
+    close_play_bar(app);
+
+    // No repeats: the fallback timer, the fallback delay past the
+    // configured threshold.
+    let fallback = 600 + iptv_nav::NO_REPEAT_HOLD_FALLBACK_MS;
+    let before = ok_decisions();
+    step(app.remote_phase_timed(RemoteKey::Ok, KeyPhase::Down, 9_000, 9_000));
+    step(app.wait(Duration::from_millis(fallback - 10)));
+    assert!(!shows(app, "id:play-bar-layer"));
+    step(app.wait(Duration::from_millis(60)));
+    assert!(
+        shows(app, "id:play-bar-layer"),
+        "the fallback decides the hold"
+    );
+    assert_eq!(ok_decisions(), (before.0, before.1 + 1, before.2));
+    step(app.remote_phase_timed(RemoteKey::Ok, KeyPhase::Up, 9_000, 9_000 + fallback + 100));
+    assert_eq!(ok_decisions(), (before.0, before.1 + 1, before.2));
 }

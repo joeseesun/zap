@@ -8,12 +8,40 @@
 //! and `Short` on an earlier release, so the
 //! short action never fires before or alongside the long one.
 //!
+//! When the press carries the platform's own timestamps ([`SourceTime`],
+//! Android), the hold is decided by the key's first auto-repeat past the
+//! threshold, measured on the source clock: a held key auto-repeats and a
+//! tap whose release is merely late in arriving never does. The timer then
+//! waits [`NO_REPEAT_HOLD_FALLBACK_MS`] longer, for remotes that never
+//! repeat. Without source timestamps the timer fires at the threshold.
+//!
 //! [`poll`]: PressDetector::poll
 
 use crate::RemoteKey;
 
 /// Android's default long-press timeout (`ViewConfiguration`), in ms.
 pub const DEFAULT_LONG_PRESS_MS: u64 = 400;
+
+/// How much longer than the threshold the timer waits before it decides a
+/// hold for a press with source timestamps, in ms (#457).
+///
+/// With source timestamps the first auto-repeat decides a hold, and a
+/// release is classified by its own `event_ms - down_ms`, however late it
+/// arrives. The app clock cannot tell a key still held from a tap whose
+/// release is still on its way: on Android the release can be stalled
+/// upstream of the app (the input dispatcher, a busy device), where nothing
+/// the app does can drain it before the timer fires. The timer is then only
+/// a fallback for remotes that never auto-repeat (some HDMI-CEC and
+/// Bluetooth remotes), and it waits this much past the threshold so a tap's
+/// late release can still arrive and count as a tap.
+///
+/// 600 ms puts the fallback at 1 s with the default 400 ms threshold. It is
+/// more than the delivery stalls logged in #457 (the release arriving
+/// 400-470 ms after the press), while a repeat-less remote held down still
+/// acts within about a second; released after the threshold, such a press is
+/// a hold at once ([`PressDetector::feed_timed`] measures it on the source
+/// clock).
+pub const NO_REPEAT_HOLD_FALLBACK_MS: u64 = 600;
 
 /// A key event's phase as the platform reports it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -221,19 +249,44 @@ impl PressDetector {
         self.held = None;
     }
 
-    /// Timer fallback: call periodically (or once at `since + threshold`)
-    /// while a key is held; fires `Long` for remotes that never auto-repeat.
+    /// Timer fallback: call periodically (or once at
+    /// [`long_deadline_ms`](Self::long_deadline_ms)) while a key is held;
+    /// fires `Long` for remotes that never auto-repeat.
     pub fn poll(&mut self, now_ms: u64) -> Option<(RemoteKey, Press)> {
         let held = self.held?;
-        self.long_if_elapsed(now_ms.saturating_sub(held.since_ms))
+        let waited = now_ms.saturating_sub(held.since_ms);
+        // Compared as `waited - grace >= threshold`, so a threshold near
+        // `u64::MAX` cannot overflow.
+        let grace = self.timer_grace_ms(held);
+        if waited < grace {
+            return None;
+        }
+        self.long_if_elapsed(waited - grace)
     }
 
-    /// When the held key (if deferred and undecided) becomes long.
+    /// When the held key (if deferred and undecided) becomes long by the
+    /// timer: the threshold after it was received, or, for a press with
+    /// source timestamps, [`NO_REPEAT_HOLD_FALLBACK_MS`] later still.
     /// Returns `None` if that deadline exceeds the `u64` timestamp range.
     pub fn long_deadline_ms(&self) -> Option<u64> {
         self.held
             .filter(|h| h.deferred && !h.long_fired)
-            .and_then(|h| h.since_ms.checked_add(self.threshold_ms))
+            .and_then(|h| {
+                h.since_ms
+                    .checked_add(self.threshold_ms)?
+                    .checked_add(self.timer_grace_ms(h))
+            })
+    }
+
+    /// How long the timer waits past the threshold for `held`: a press with
+    /// source timestamps is decided by its auto-repeats or its release, and
+    /// the timer is only the fallback for remotes that never repeat.
+    fn timer_grace_ms(&self, held: Held) -> u64 {
+        if held.source_start_ms.is_some() {
+            NO_REPEAT_HOLD_FALLBACK_MS
+        } else {
+            0
+        }
     }
 
     fn long_if_elapsed(&mut self, elapsed: u64) -> Option<(RemoteKey, Press)> {
@@ -426,8 +479,12 @@ mod tests {
             ),
             None
         );
-        // App clock drives the timer deadline, separate from source clock.
-        assert_eq!(d.long_deadline_ms(), Some(1_400));
+        // App clock drives the timer deadline, separate from source clock;
+        // with source timestamps the timer is the repeat-less fallback.
+        assert_eq!(
+            d.long_deadline_ms(),
+            Some(1_400 + NO_REPEAT_HOLD_FALLBACK_MS)
+        );
         // Up arrives 406 ms late on the app clock, but source timestamps are 1 ms apart.
         assert_eq!(
             d.feed_timed(
@@ -706,5 +763,149 @@ mod tests {
             Some((Ok, Press::Short))
         );
         assert_eq!(d.long_deadline_ms(), None);
+    }
+
+    fn src(down_ms: u64, event_ms: u64) -> Option<SourceTime> {
+        Some(SourceTime { down_ms, event_ms })
+    }
+
+    /// #457: the timer is due on the app clock before a 1 ms tap's release
+    /// arrives, and no repeat came: the release still decides, as a tap.
+    #[test]
+    fn a_timed_tap_whose_release_arrives_after_the_threshold_without_a_repeat_is_short() {
+        for threshold in [DEFAULT_LONG_PRESS_MS, 600] {
+            let mut d = PressDetector::new(threshold);
+            assert_eq!(
+                d.feed_timed(Ok, Phase::Down, 1_000, src(500, 500), true),
+                None
+            );
+            // The app's clock passes the threshold with the release still upstream.
+            assert_eq!(d.poll(1_000 + threshold), None, "{threshold}");
+            assert_eq!(d.poll(1_000 + threshold + 100), None, "{threshold}");
+            assert_eq!(
+                d.feed_timed(Ok, Phase::Up, 1_000 + threshold + 100, src(500, 501), true),
+                Some((Ok, Press::Short)),
+                "{threshold}"
+            );
+            assert_eq!(d.long_deadline_ms(), None);
+            assert_eq!(d.poll(10_000), None);
+        }
+    }
+
+    /// #457: with source timestamps the first auto-repeat at the threshold
+    /// decides the hold, once, well before the fallback timer.
+    #[test]
+    fn a_timed_hold_is_long_on_its_first_repeat_at_the_threshold_once() {
+        for threshold in [DEFAULT_LONG_PRESS_MS, 600] {
+            let mut d = PressDetector::new(threshold);
+            assert_eq!(
+                d.feed_timed(Ok, Phase::Down, 1_000, src(500, 500), true),
+                None
+            );
+            assert_eq!(d.poll(1_000 + threshold), None, "{threshold}");
+            // Delivered 30 ms late on the app clock; on time on the source's.
+            assert_eq!(
+                d.feed_timed(
+                    Ok,
+                    Phase::Repeat,
+                    1_030 + threshold,
+                    src(500, 500 + threshold),
+                    true
+                ),
+                Some((Ok, Press::Long)),
+                "{threshold}"
+            );
+            assert_eq!(d.long_deadline_ms(), None);
+            for (at, event) in [(1_080, 550), (1_130, 600)] {
+                assert_eq!(
+                    d.feed_timed(
+                        Ok,
+                        Phase::Repeat,
+                        at + threshold,
+                        src(500, event + threshold),
+                        true
+                    ),
+                    None
+                );
+            }
+            assert_eq!(d.poll(1_000 + threshold + NO_REPEAT_HOLD_FALLBACK_MS), None);
+            assert_eq!(
+                d.feed_timed(Ok, Phase::Up, 3_000, src(500, 2_000), true),
+                None
+            );
+        }
+    }
+
+    /// #457: a timed press from a remote that never repeats is long by the
+    /// fallback timer while held, or on a release after the threshold.
+    #[test]
+    fn a_timed_hold_without_repeats_is_long_by_the_fallback_or_on_release() {
+        for threshold in [DEFAULT_LONG_PRESS_MS, 600] {
+            let fallback = 1_000 + threshold + NO_REPEAT_HOLD_FALLBACK_MS;
+            let mut d = PressDetector::new(threshold);
+            assert_eq!(
+                d.feed_timed(Ok, Phase::Down, 1_000, src(500, 500), true),
+                None
+            );
+            assert_eq!(d.long_deadline_ms(), Some(fallback));
+            assert_eq!(d.poll(fallback - 1), None, "{threshold}");
+            assert_eq!(d.poll(fallback), Some((Ok, Press::Long)), "{threshold}");
+            assert_eq!(d.poll(fallback + 100), None);
+            assert_eq!(
+                d.feed_timed(Ok, Phase::Up, fallback + 200, src(500, 2_500), true),
+                None
+            );
+
+            // Released past the threshold, before the fallback: long on release.
+            assert_eq!(
+                d.feed_timed(Ok, Phase::Down, 5_000, src(4_000, 4_000), true),
+                None
+            );
+            assert_eq!(
+                d.feed_timed(
+                    Ok,
+                    Phase::Up,
+                    5_000 + threshold + 50,
+                    src(4_000, 4_000 + threshold + 50),
+                    true
+                ),
+                Some((Ok, Press::Long)),
+                "{threshold}"
+            );
+            assert_eq!(d.poll(10_000), None);
+        }
+    }
+
+    /// Without source timestamps (desktop, Tizen, iOS) the timer fires at the
+    /// threshold, as before #457.
+    #[test]
+    fn an_untimed_press_keeps_the_timer_at_the_threshold() {
+        for threshold in [DEFAULT_LONG_PRESS_MS, 600] {
+            let mut d = PressDetector::new(threshold);
+            assert_eq!(d.feed(Ok, Phase::Down, 1_000, true), None);
+            assert_eq!(d.long_deadline_ms(), Some(1_000 + threshold));
+            assert_eq!(d.poll(999 + threshold), None);
+            assert_eq!(d.poll(1_000 + threshold), Some((Ok, Press::Long)));
+            assert_eq!(d.feed(Ok, Phase::Up, 1_001 + threshold, true), None);
+            // A late release without timestamps is long on the app clock.
+            assert_eq!(d.feed(Ok, Phase::Down, 5_000, true), None);
+            assert_eq!(
+                d.feed(Ok, Phase::Up, 5_000 + threshold, true),
+                Some((Ok, Press::Long))
+            );
+        }
+    }
+
+    #[test]
+    fn a_timed_fallback_deadline_handles_the_timestamp_limit() {
+        let mut d = PressDetector::new(u64::MAX - NO_REPEAT_HOLD_FALLBACK_MS + 1);
+        assert_eq!(d.feed_timed(Ok, Phase::Down, 0, src(0, 0), true), None);
+        assert_eq!(d.long_deadline_ms(), None);
+        assert_eq!(d.poll(u64::MAX), None);
+        let mut d = PressDetector::new(u64::MAX - NO_REPEAT_HOLD_FALLBACK_MS);
+        assert_eq!(d.feed_timed(Ok, Phase::Down, 0, src(0, 0), true), None);
+        assert_eq!(d.long_deadline_ms(), Some(u64::MAX));
+        assert_eq!(d.poll(u64::MAX - 1), None);
+        assert_eq!(d.poll(u64::MAX), Some((Ok, Press::Long)));
     }
 }

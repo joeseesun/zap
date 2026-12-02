@@ -666,11 +666,16 @@ fn key_event(
     if untracked(|| ui.chrome.stats.try_get()).is_none() {
         return;
     }
-    // IR remotes never auto-repeat: decide long press on a timer too. Before
-    // committing Long, round-trip through the platform's main thread (Android's
-    // UI thread) so any release, cancel, or focus-loss reset queued upstream is
-    // processed first. If the press was resolved, cancelled, or replaced, the
-    // generation check drops the stale timer.
+    // IR remotes never auto-repeat: decide long press on a timer too. A press
+    // with source timestamps (Android) is decided by its first auto-repeat
+    // past the threshold or by its release's own duration; its timer is only
+    // the fallback for remotes that never repeat, due
+    // `iptv_nav::NO_REPEAT_HOLD_FALLBACK_MS` after the threshold, so a tap
+    // whose release is stalled upstream of the app stays a tap (#457).
+    // Before committing Long, round-trip through the platform's main thread
+    // (Android's UI thread) so any release, cancel, or focus-loss reset
+    // already queued there is processed first. If the press was resolved,
+    // cancelled, or replaced, the generation check drops the stale timer.
     if let Some((wait_ms, generation)) = deadline {
         let nav = nav.clone();
         let owner = Owner::current();
