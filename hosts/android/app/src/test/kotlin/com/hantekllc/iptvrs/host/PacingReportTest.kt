@@ -194,4 +194,22 @@ class PacingReportTest {
         assertNull(window.measured)
         assertFalse(window.clean)
     }
+
+    /** On API 34+ the codec's frame-rendered callbacks are `presented`; without them it is absent. */
+    @Test fun presentedComesFromTheCodecCallbacksWhenCounted() {
+        assertNull(
+            "not counted",
+            open(7L, playing).let {
+                play(6)
+                report.tick(playing)!!.presented
+            },
+        )
+        val counted = FramePacing(stock = false, countPresented = true) { 33_366_700L }
+        val withCallbacks = PacingReport(counted) { now }
+        withCallbacks.open(7L, playing)
+        counted.onPositionReset()
+        now += 5_000L
+        repeat(150) { counted.onPresented() }
+        assertEquals(30.0, withCallbacks.tick(playing)!!.presented!!, 0.001)
+    }
 }

@@ -26,10 +26,11 @@ internal class FramePacing(
     companion object {
         /**
          * The codec's frame-rendered callbacks are the `presented` counter
-         * (API 34+). Off until Phase 0b's Q10 shows they match what reaches
-         * the screen.
+         * (API 34+): Phase 0b's Q10 found them within 0.03 frames/s of what
+         * SurfaceFlinger presented, a mode that does not really switch
+         * included.
          */
-        const val PRESENTED_FROM_CODEC = false
+        const val PRESENTED_FROM_CODEC = true
     }
 
     /** What the counters held at one moment; counts since the player was built. */
