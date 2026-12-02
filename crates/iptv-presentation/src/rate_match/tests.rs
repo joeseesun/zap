@@ -467,6 +467,12 @@ impl Rig {
         self.m.set_display(Some(self.display.clone()), self.now);
     }
 
+    /// The viewer answers the prompt on screen.
+    fn answer(&mut self, answer: Answer) {
+        let serial = self.m.prompt().expect("a prompt").serial;
+        self.m.answer(serial, answer, self.now);
+    }
+
     fn requested(&self) -> Option<u32> {
         self.m.request().mode
     }
@@ -673,7 +679,7 @@ fn a_trial_kept_is_remembered() {
     let prompt = r.m.prompt().unwrap();
     assert_eq!(prompt.ends_at, r.now + TRIAL_MS);
     assert_eq!(prompt.hz, 50.0);
-    r.m.answer(Answer::Keep, r.now);
+    r.answer(Answer::Keep);
     assert_eq!(r.m.prompt(), None);
     assert!(r.m.memory().accepted(key(50.0)));
     assert!(r.m.lasting(), "a direct, identified TV keeps it");
@@ -759,11 +765,50 @@ fn stored_modes_need_the_same_hdr_types() {
 }
 
 #[test]
+fn an_answer_for_another_request_answers_nothing() {
+    let mut r = Rig::uniform();
+    r.switch_to_50(1);
+    r.apply();
+    let stale = r.m.prompt().unwrap().serial;
+    // Unanswered: reverted. The next trial of the channel (#a fresh dwell)
+    // asks again under another request.
+    r.wait(TRIAL_MS);
+    r.apply();
+    r.wait(DWELL_MS);
+    r.apply();
+    let prompt = r.m.prompt().expect("a trial again");
+    assert_ne!(prompt.serial, stale);
+    // A late answer to the first prompt keeps nothing.
+    r.m.answer(stale, Answer::Keep, r.now);
+    assert!(r.m.prompt().is_some(), "still asking");
+    assert!(!r.m.memory().accepted(key(50.0)));
+    r.answer(Answer::Keep);
+    assert!(r.m.memory().accepted(key(50.0)));
+}
+
+#[test]
+fn a_late_answer_from_the_host_settles_no_newer_request() {
+    let mut r = Rig::uniform();
+    r.switch_to_50(1);
+    let first = r.m.request().serial;
+    // Back before the host answered: a revert, a newer request.
+    assert!(r.m.back(r.now));
+    assert_ne!(r.m.request().serial, first);
+    let reverting = r.requested();
+    // The host's answer to the first request arrives late.
+    r.m.acknowledged(first, Ack::Applied, Some(6), r.now);
+    assert_eq!(r.requested(), reverting, "still reverting");
+    assert_eq!(r.m.prompt(), None, "no trial for the old request");
+    r.m.acknowledged(first, Ack::Rejected, Some(6), r.now);
+    assert_eq!(r.requested(), reverting, "nor failed by it");
+}
+
+#[test]
 fn a_trial_reverted_suppresses_its_target_for_good() {
     let mut r = Rig::uniform();
     r.switch_to_50(1);
     r.apply();
-    r.m.answer(Answer::Revert, r.now);
+    r.answer(Answer::Revert);
     assert_eq!(
         r.requested(),
         Some(4),
@@ -801,20 +846,23 @@ fn a_timed_out_trial_reverts_and_is_a_trial_again() {
     assert_eq!(r.requested(), Some(4), "the prior mode");
     r.apply();
     assert_eq!(r.requested(), None);
-    // Not again on this channel.
-    r.wait(120_000);
-    assert_eq!(r.requested(), None);
-    // The next 50p channel: a trial again; unanswered twice: unusable.
-    r.switch_to_50(2);
+    // The same channel asks again after a fresh dwell, as a trial again.
+    r.wait(DWELL_MS - 1);
+    assert_eq!(r.requested(), None, "not before the dwell");
+    r.wait(1);
+    assert_eq!(r.requested(), Some(6), "asked again");
     r.apply();
-    assert!(r.m.prompt().is_some());
+    assert!(r.m.prompt().is_some(), "a trial again");
+    // Unanswered twice: unusable, and never asked for again.
     r.wait(30_000);
     r.apply();
     assert!(r.m.memory().unusable(key(50.0)));
+    r.wait(120_000);
+    assert_eq!(r.requested(), None, "an unusable mode is not asked for");
     r.play(3, "fifty-three");
     r.pacing(3, Some(50.0), Hdr::Sdr);
     r.wait(60_000);
-    assert_eq!(r.requested(), None, "an unusable mode is not asked for");
+    assert_eq!(r.requested(), None, "on no channel");
 }
 
 #[test]
@@ -837,6 +885,51 @@ fn a_trial_stays_armed_across_zaps_and_reverts_when_found_unanswered_on_return()
     r.scene(FULL);
     assert_eq!(r.m.prompt(), None);
     assert_eq!(r.requested(), Some(4), "found unanswered: reverted");
+}
+
+#[test]
+fn a_trial_found_unanswered_on_return_asks_again_after_a_fresh_dwell() {
+    let mut r = Rig::uniform();
+    r.switch_to_50(1);
+    r.apply();
+    r.scene(Scene {
+        foreground: false,
+        ..FULL
+    });
+    r.wait(60_000);
+    // Back: the stream reopened under another token; the trial was found
+    // unanswered and reverted.
+    r.scene(FULL);
+    r.play(2, "fifty-1");
+    r.pacing(2, Some(50.0), Hdr::Sdr);
+    assert_eq!(r.requested(), Some(4), "reverted");
+    r.apply();
+    assert_eq!(r.requested(), None);
+    // The same channel: asked again after a fresh dwell, as a trial.
+    r.wait(DWELL_MS - NOTICE_MS - 1);
+    assert!(!r.m.notice());
+    r.wait(1);
+    assert!(r.m.notice(), "the notice again");
+    r.wait(NOTICE_MS);
+    assert_eq!(r.requested(), Some(6), "50 Hz again");
+    r.apply();
+    assert!(r.m.prompt().is_some(), "a trial again");
+}
+
+#[test]
+fn a_settled_target_does_not_hold_back_another_target_of_the_same_source() {
+    let mut r = Rig::uniform();
+    r.switch_to_50(1);
+    r.apply();
+    // Revert: 50 Hz is not asked for again on this source (nor anywhere).
+    r.answer(Answer::Revert);
+    r.apply();
+    r.wait(60_000);
+    assert_eq!(r.requested(), None);
+    // The same open now carries 59.94p: that target is asked for.
+    r.pacing(1, Some(HZ_5994), Hdr::Sdr);
+    r.wait(RATE_HOLD);
+    assert_eq!(r.requested(), Some(7), "59.94 Hz on the same source");
 }
 
 #[test]
@@ -872,7 +965,7 @@ fn back_right_after_a_switch_reverts_it() {
     let mut r = Rig::uniform();
     r.switch_to_50(1);
     r.apply();
-    r.m.answer(Answer::Keep, r.now);
+    r.answer(Answer::Keep);
     r.wait(BACK_MS);
     assert!(!r.m.back(r.now));
     assert_eq!(r.requested(), Some(6));
@@ -883,7 +976,7 @@ fn same_target_zaps_pauses_and_the_guide_keep_the_mode() {
     let mut r = Rig::uniform();
     r.switch_to_50(1);
     r.apply();
-    r.m.answer(Answer::Keep, r.now);
+    r.answer(Answer::Keep);
     let serial = r.m.request().serial;
     // A 25p channel: 50 Hz shows it; a 50p one: the same target.
     r.play(2, "twenty-five");
@@ -915,7 +1008,7 @@ fn another_target_is_switched_to_after_its_dwell() {
     let mut r = Rig::uniform();
     r.switch_to_50(1);
     r.apply();
-    r.m.answer(Answer::Keep, r.now);
+    r.answer(Answer::Keep);
     r.play(2, "sixty");
     r.pacing(2, Some(HZ_5994), Hdr::Sdr);
     r.wait(DWELL_MS - 1);
@@ -955,7 +1048,7 @@ fn the_non_live_source_and_no_source_release() {
     let mut r = Rig::uniform();
     r.switch_to_50(1);
     r.apply();
-    r.m.answer(Answer::Keep, r.now);
+    r.answer(Answer::Keep);
     r.m.set_source(
         Some(Source {
             token: 2,
@@ -984,7 +1077,7 @@ fn the_non_live_source_and_no_source_release() {
     let mut r = Rig::uniform();
     r.switch_to_50(1);
     r.apply();
-    r.m.answer(Answer::Keep, r.now);
+    r.answer(Answer::Keep);
     r.m.set_source(None, r.now);
     r.wait(5_000);
     r.play(2, "fifty");
@@ -1044,7 +1137,7 @@ fn a_revert_that_misses_clears_the_request() {
     let mut r = Rig::uniform();
     r.switch_to_50(1);
     r.apply();
-    r.m.answer(Answer::Revert, r.now);
+    r.answer(Answer::Revert);
     assert_eq!(r.requested(), Some(4));
     r.wait(5_000);
     assert_eq!(r.requested(), None);
@@ -1095,7 +1188,7 @@ fn a_held_mode_lacking_the_new_streams_hdr_is_released() {
     let mut r = Rig::uniform();
     r.switch_to_50(1);
     r.apply();
-    r.m.answer(Answer::Keep, r.now);
+    r.answer(Answer::Keep);
     r.play(2, "fifty-hdr");
     r.pacing(2, Some(50.0), Hdr::Hlg);
     assert_eq!(r.requested(), Some(6), "50 Hz shows HLG");
@@ -1116,7 +1209,7 @@ fn the_self_check() {
     let mut r = Rig::uniform();
     r.switch_to_50(1);
     r.apply();
-    r.m.answer(Answer::Keep, r.now);
+    r.answer(Answer::Keep);
     r.wait(9_000);
     r.window(1, Some(50.0), Hdr::Sdr, true, 30.0, Some(30.0));
     assert_eq!(r.m.phase(), Phase::Confirming, "too early: not counted");
@@ -1131,7 +1224,7 @@ fn the_self_check() {
     let mut r = Rig::uniform();
     r.switch_to_50(1);
     r.apply();
-    r.m.answer(Answer::Keep, r.now);
+    r.answer(Answer::Keep);
     r.wait(10_000);
     r.window(1, Some(50.0), Hdr::Sdr, true, 50.0, Some(25.0));
     assert_eq!(r.requested(), Some(6), "one short window is a dip");
@@ -1150,7 +1243,7 @@ fn the_self_check() {
     r.window(1, Some(50.0), Hdr::Sdr, true, 29.97, Some(20.0));
     r.wait(DWELL_MS);
     r.apply();
-    r.m.answer(Answer::Keep, r.now);
+    r.answer(Answer::Keep);
     r.wait(10_000);
     r.window(1, Some(50.0), Hdr::Sdr, true, 50.0, Some(33.0));
     assert_eq!(r.requested(), Some(6), "kept");
@@ -1165,7 +1258,7 @@ fn the_self_check() {
     r.wait(DWELL_MS);
     assert_eq!(r.requested(), Some(5));
     r.apply();
-    r.m.answer(Answer::Keep, r.now);
+    r.answer(Answer::Keep);
     r.wait(10_000);
     r.window(1, Some(HZ_5994), Hdr::Sdr, true, 59.94, Some(54.0));
     assert_eq!(r.m.phase(), Phase::Matched, "54 ≥ 0.9 × 59.94");
@@ -1185,7 +1278,7 @@ fn a_mode_reported_applied_but_not_shown_is_reverted() {
     let serial = r.m.request().serial;
     r.m.acknowledged(serial, Ack::Applied, Some(7), r.now);
     assert_eq!(r.m.phase(), Phase::Trial, "the report says applied");
-    r.m.answer(Answer::Keep, r.now);
+    r.answer(Answer::Keep);
     r.wait(10_000);
     r.window(1, Some(HZ_5994), Hdr::Sdr, true, 59.94, Some(29.97));
     r.wait(5_000);
@@ -1209,7 +1302,7 @@ fn without_a_presented_count_the_self_check_is_inconclusive() {
     let mut r = Rig::uniform();
     r.switch_to_50(1);
     r.apply();
-    r.m.answer(Answer::Keep, r.now);
+    r.answer(Answer::Keep);
     r.wait(10_000);
     r.window(1, Some(50.0), Hdr::Sdr, true, 25.0, None);
     assert_eq!(r.requested(), Some(6), "kept");
@@ -1345,7 +1438,7 @@ fn back_in_the_app_the_kept_target_is_asked_for_at_once() {
     let mut r = Rig::uniform();
     r.switch_to_50(1);
     r.apply();
-    r.m.answer(Answer::Keep, r.now);
+    r.answer(Answer::Keep);
     // Away; a catch-up meanwhile released it.
     r.scene(Scene {
         foreground: false,
@@ -1358,7 +1451,59 @@ fn back_in_the_app_the_kept_target_is_asked_for_at_once() {
     r.scene(FULL);
     r.play(2, "fifty");
     r.pacing(2, Some(50.0), Hdr::Sdr);
+    // Not before the host's fresh report of the system's consent.
+    assert_eq!(r.requested(), None, "the consent is read again first");
+    r.m.set_display(Some(r.display.clone()), r.now);
     assert_eq!(r.requested(), Some(6), "no dwell, no notice");
+}
+
+#[test]
+fn back_in_the_app_with_no_new_report_the_old_one_stands_after_a_moment() {
+    let mut r = Rig::uniform();
+    r.switch_to_50(1);
+    r.apply();
+    r.answer(Answer::Keep);
+    r.scene(Scene {
+        foreground: false,
+        ..FULL
+    });
+    r.m.set_source(None, r.now);
+    r.wait(20_000);
+    r.apply();
+    r.scene(FULL);
+    r.play(2, "fifty");
+    r.pacing(2, Some(50.0), Hdr::Sdr);
+    r.wait(CONSENT_MS - 1);
+    assert_eq!(r.requested(), None);
+    r.wait(1);
+    assert_eq!(r.requested(), Some(6), "unchanged: asked for at once");
+}
+
+#[test]
+fn back_in_the_app_after_the_system_said_never_nothing_is_asked_for() {
+    let mut r = Rig::uniform();
+    r.switch_to_50(1);
+    r.apply();
+    r.answer(Answer::Keep);
+    r.scene(Scene {
+        foreground: false,
+        ..FULL
+    });
+    r.m.set_source(None, r.now);
+    r.wait(20_000);
+    r.apply();
+    // Back from the system's settings, where Never was chosen: the
+    // focus report comes a moment after the app is in front again.
+    r.scene(FULL);
+    r.play(2, "fifty");
+    r.pacing(2, Some(50.0), Hdr::Sdr);
+    r.wait(200);
+    assert_eq!(r.requested(), None, "not on the old consent");
+    let mut never = r.display.clone();
+    never.preference = Preference::Never;
+    r.m.set_display(Some(never), r.now);
+    r.wait(60_000);
+    assert_eq!(r.requested(), None);
 }
 
 #[test]
@@ -1366,7 +1511,7 @@ fn another_display_setup_drops_remembered_modes_and_ends_a_trial() {
     let mut r = Rig::uniform();
     r.switch_to_50(1);
     r.apply();
-    r.m.answer(Answer::Keep, r.now);
+    r.answer(Answer::Keep);
     assert!(r.m.memory().accepted(key(50.0)));
     // The switch's own hotplug: the modes vanish and come back.
     r.switch_to_50(2);
@@ -1449,8 +1594,8 @@ fn keep_after_the_countdown_is_too_late() {
     let mut r = Rig::uniform();
     r.switch_to_50(1);
     r.apply();
-    let ends = r.m.prompt().unwrap().ends_at;
-    r.m.answer(Answer::Keep, ends);
+    let prompt = r.m.prompt().unwrap();
+    r.m.answer(prompt.serial, Answer::Keep, prompt.ends_at);
     assert!(!r.m.memory().accepted(key(50.0)));
     assert_eq!(r.requested(), Some(4));
 }
@@ -1471,7 +1616,7 @@ fn another_sink_counts_at_once() {
     let mut r = Rig::uniform();
     r.switch_to_50(1);
     r.apply();
-    r.m.answer(Answer::Keep, r.now);
+    r.answer(Answer::Keep);
     r.wait(HOTPLUG);
     r.m.set_display(None, r.now);
     assert!(r.m.memory().is_empty());
@@ -1530,7 +1675,7 @@ fn back_after_keep_still_reverts_within_ten_seconds() {
     let mut r = Rig::uniform();
     r.switch_to_50(1);
     r.apply();
-    r.m.answer(Answer::Keep, r.now);
+    r.answer(Answer::Keep);
     assert!(r.m.back(r.now + 1));
     assert_eq!(r.requested(), Some(4));
 }
@@ -1541,7 +1686,7 @@ fn a_gap_breaks_a_run_of_short_windows() {
     let mut r = Rig::uniform();
     r.switch_to_50(1);
     r.apply();
-    r.m.answer(Answer::Keep, r.now);
+    r.answer(Answer::Keep);
     r.wait(10_000);
     r.window(1, Some(50.0), Hdr::Sdr, true, 50.0, Some(25.0));
     r.wait(5_000);

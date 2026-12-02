@@ -29,6 +29,12 @@ pub const NO_SOURCE_MS: u64 = 10_000;
 /// Display events this soon after a request are taken for the switch's
 /// own hotplug: they neither drop remembered modes nor end a trial (ms).
 pub const HOTPLUG_MS: u64 = 5_000;
+/// Back in the app, how long the display report before it stands for the
+/// system's consent, unless the host reports again sooner (ms). The host
+/// reads the preference again when the window regains the focus and
+/// reports it only if it changed: a Never set meanwhile arrives in this
+/// time, before the kept mode is asked for again.
+pub const CONSENT_MS: u64 = 1_000;
 /// The self-check fails below this share of the expected rate.
 const CHECK_SHARE: f64 = 0.9;
 
@@ -104,6 +110,9 @@ pub struct Request {
 /// The trial prompt, while one is shown.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Prompt {
+    /// The request it asks about: an answer names it, and an answer for
+    /// another request (a late press, a stale callback) is no answer.
+    pub serial: u64,
     /// When an unanswered prompt reverts (the matcher's clock).
     pub ends_at: u64,
     /// The mode's refresh rate (Hz) and height (lines), to name it.
@@ -254,8 +263,9 @@ struct Session {
     dwell_from: Option<u64>,
     /// When the notice started, and for which mode.
     notice: Option<(u64, u32)>,
-    /// Nothing more is requested for this source.
-    settled: bool,
+    /// The targets nothing more is requested for on this source (a
+    /// revert, a failure); another target of the same source still is.
+    settled: BTreeSet<Rate>,
     last_clean: Option<Window>,
 }
 
@@ -354,6 +364,9 @@ pub struct Matcher {
     /// The last target kept, and whether the app just came back.
     last_accepted: Option<Rate>,
     returning: bool,
+    /// When the app came back, until the display facts are fresh again
+    /// (a report since, or [`CONSENT_MS`]).
+    returned_at: Option<u64>,
     notes: Vec<Note>,
 }
 
@@ -385,6 +398,7 @@ impl Matcher {
             failed: BTreeSet::new(),
             last_accepted: None,
             returning: false,
+            returned_at: None,
             notes: Vec::new(),
         }
     }
@@ -411,6 +425,7 @@ impl Matcher {
                 trial: Some(ends_at),
                 ..
             } => Some(Prompt {
+                serial: self.request.serial,
                 ends_at: *ends_at,
                 hz: switch.mode.hz,
                 lines: switch.mode.height,
@@ -464,7 +479,7 @@ impl Matcher {
             return Phase::Notifying;
         }
         match self.wanted() {
-            Some(_) if !session.settled => Phase::Dwelling,
+            Some((_, target)) if !session.settled.contains(&target) => Phase::Dwelling,
             _ if self.session_failed(session) => Phase::Failed,
             _ if matches!(self.hold, Hold::Active { .. }) => Phase::Matched,
             _ => Phase::Measuring,
@@ -513,7 +528,12 @@ impl Matcher {
 
     /// The display as the host reports it now.
     pub fn set_display(&mut self, display: Option<Display>, now: u64) {
+        // A report after a return: the consent is fresh, changed or not.
+        let fresh = self.returned_at.take().is_some();
         if display == self.display {
+            if fresh {
+                self.advance(now);
+            }
             return;
         }
         self.display = display;
@@ -547,12 +567,12 @@ impl Matcher {
                 }
                 // A reopened stream of the same channel keeps its dwell.
                 // A reopened stream of the same channel (a reconnect) keeps
-                // its dwell, and stays settled if it was.
+                // its dwell, and what was settled for it.
                 let (dwell, settled) = self
                     .session
                     .as_ref()
                     .filter(|s| s.channel == source.channel && s.live == source.live)
-                    .map_or((0, false), |s| (s.dwell(now), s.settled));
+                    .map_or((0, BTreeSet::new()), |s| (s.dwell(now), s.settled.clone()));
                 let eligible = self.dwelling_scene();
                 self.session = Some(Session {
                     token: source.token,
@@ -595,6 +615,7 @@ impl Matcher {
         }
         if back {
             self.returning = true;
+            self.returned_at = Some(now);
             // A trial found unanswered on return reverts.
             if self.prompt().is_some() {
                 self.unanswered(now);
@@ -675,8 +696,8 @@ impl Matcher {
         if self.notice()
             && let Some(session) = &mut self.session
         {
+            // Canceled for the channel: `wanted` asks for nothing more.
             session.notice = None;
-            session.settled = true;
             self.canceled.insert(session.channel.clone());
             self.notes.push(Note::Canceled);
             self.advance(now);
@@ -695,10 +716,15 @@ impl Matcher {
         recent
     }
 
-    /// The viewer answered the trial prompt.
-    pub fn answer(&mut self, answer: Answer, now: u64) {
-        // An answer after the countdown is the countdown's.
-        if self.prompt().is_none_or(|p| now >= p.ends_at) {
+    /// The viewer answered the trial prompt for request `serial`
+    /// ([`Prompt::serial`]).
+    pub fn answer(&mut self, serial: u64, answer: Answer, now: u64) {
+        // An answer after the countdown is the countdown's; one for
+        // another request answers nothing.
+        if self
+            .prompt()
+            .is_none_or(|p| now >= p.ends_at || p.serial != serial)
+        {
             self.advance(now);
             return;
         }
@@ -740,6 +766,11 @@ impl Matcher {
         if self.quiet_until > 0 {
             at.push(self.quiet_until);
         }
+        if self.returning
+            && let Some(back) = self.returned_at
+        {
+            at.push(back + CONSENT_MS);
+        }
         match &self.hold {
             Hold::Requesting { since, .. } | Hold::Reverting { since, .. } => {
                 at.push(since + STEP_MS);
@@ -751,8 +782,9 @@ impl Matcher {
             _ => {}
         }
         if let Some(session) = &self.session
-            && !session.settled
-            && self.wanted().is_some()
+            && self
+                .wanted()
+                .is_some_and(|(_, target)| !session.settled.contains(&target))
         {
             if !self.may_start() {
                 // A change of the scene or the speed moves it on.
@@ -773,6 +805,12 @@ impl Matcher {
     }
 
     pub fn tick(&mut self, now: u64) {
+        if self
+            .returned_at
+            .is_some_and(|back| now >= back + CONSENT_MS)
+        {
+            self.returned_at = None;
+        }
         if self.quiet_until > 0 && now >= self.quiet_until {
             self.quiet_until = 0;
             self.check_setup(now);
@@ -946,14 +984,18 @@ impl Matcher {
         let Some(session) = self.session.as_mut() else {
             return;
         };
-        // Back in the app, the first decision on a measured stream: the
-        // target kept last is asked for at once.
+        // Back in the app, the first decision on a measured stream with the
+        // consent read again: the target kept last is asked for at once.
+        if self.returning && self.returned_at.is_some() {
+            session.notice = None;
+            return;
+        }
         let returning =
             self.returning && may_start && session.measured.is_some() && session.hdr.is_some();
         if returning {
             self.returning = false;
         }
-        let Some((mode, target)) = wanted.filter(|_| !session.settled) else {
+        let Some((mode, target)) = wanted.filter(|(_, t)| !session.settled.contains(t)) else {
             session.notice = None;
             return;
         };
@@ -1087,7 +1129,7 @@ impl Matcher {
                 why: Failure::SelfCheck,
             });
             self.revert(Revert::SelfCheck, now);
-            self.settle(switch_token);
+            self.settle(switch_token, target);
         }
     }
 
@@ -1172,17 +1214,26 @@ impl Matcher {
         }
     }
 
-    /// The trial prompt went unanswered.
+    /// The trial prompt went unanswered: reverted, and the source's
+    /// dwell starts again, so the same channel asks again after a fresh
+    /// dwell, as a trial again, until the mode is unusable (only an
+    /// explicit revert stops it for good).
     fn unanswered(&mut self, now: u64) {
         let Hold::Active { switch, .. } = &self.hold else {
             return;
         };
-        let token = switch.token;
         if let Some(key) = switch.mode.key() {
             self.memory.unanswered(key);
         }
         self.revert(Revert::Unanswered, now);
-        self.settle(token);
+        // The source on now, whichever opened it: on a return the stream
+        // may have reopened under another token.
+        let eligible = self.dwelling_scene();
+        if let Some(session) = self.session.as_mut() {
+            session.dwell = 0;
+            session.dwell_from = eligible.then_some(now);
+            session.notice = None;
+        }
     }
 
     /// Back after a switch, or Revert in the prompt: no more automatic
@@ -1200,7 +1251,7 @@ impl Matcher {
             self.last_accepted = None;
         }
         self.revert(Revert::Explicit, now);
-        self.settle(switch.token);
+        self.settle(switch.token, switch.target);
     }
 
     /// One switch back to where the window was.
@@ -1233,14 +1284,15 @@ impl Matcher {
         self.failed.insert(switch.target);
         self.notes.push(Note::Failed { why });
         self.release();
-        self.settle(switch.token);
+        self.settle(switch.token, switch.target);
     }
 
-    /// Nothing more is requested for source `token` (the one a switch was
-    /// for: a later channel is not held back by it).
-    fn settle(&mut self, token: u64) {
+    /// Nothing more is requested for `target` on source `token` (the one
+    /// a switch was for): a later channel, or another target of the same
+    /// source (its measured rate changed), is not held back by it.
+    fn settle(&mut self, token: u64, target: Rate) {
         if let Some(session) = self.session.as_mut().filter(|s| s.token == token) {
-            session.settled = true;
+            session.settled.insert(target);
             session.notice = None;
         }
     }

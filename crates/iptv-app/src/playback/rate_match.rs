@@ -419,8 +419,13 @@ pub(crate) fn back_from_prompt(app: SharedUi, playback: PlaybackUi) {
     answer(app, playback.rate_match, Answer::Revert);
 }
 
+/// The viewer's answer to the prompt on screen: bound to its request, so
+/// it answers nothing once another prompt replaced it.
 fn answer(app: SharedUi, rm: RateMatch, answer: Answer) {
-    update(app, rm, |m, now| m.answer(answer, now));
+    let Some(serial) = rm.prompt.with_untracked(|p| p.map(|p| p.serial)) else {
+        return;
+    };
+    update(app, rm, |m, now| m.answer(serial, answer, now));
 }
 
 /// The notice before a switch, and the trial prompt over everything on the

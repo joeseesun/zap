@@ -41,8 +41,8 @@ mod memory;
 pub mod rate;
 
 pub use matcher::{
-    Ack, Answer, BACK_MS, Check, DWELL_MS, Failure, Matcher, NOTICE_MS, Note, Pacing, Phase,
-    Prompt, Request, Revert, Scene, Source, TRIAL_MS,
+    Ack, Answer, BACK_MS, CONSENT_MS, Check, DWELL_MS, Failure, Matcher, NOTICE_MS, Note, Pacing,
+    Phase, Prompt, Request, Revert, Scene, Source, TRIAL_MS,
 };
 pub use memory::{Memory, UNANSWERED_LIMIT};
 pub use rate::{Choice, Connection, Display, Hdr, Mode, ModeKey, Preference, Rate, SetupMode, Why};

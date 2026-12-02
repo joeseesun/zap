@@ -339,3 +339,26 @@ fn a_screen_reader_follows_the_prompts_focus() {
     step(app.run_for(Duration::from_millis(100)));
     assert!(reader_focus(app, &keep), "on Keep after a move");
 }
+
+#[test]
+fn multiview_starts_no_switch() {
+    fn here() {}
+    let Some(mut rig) = start(std::any::type_name_of_val(&here)) else {
+        return;
+    };
+    let props = rig.props.clone();
+    let app = &mut rig.fixture.app;
+    // Multiview from full-screen video before the dwell ends.
+    // The control strip (M), then its Multiview.
+    step(app.press_key("m"));
+    step(app.wait_for("text:Multiview"));
+    step(app.press("text:Multiview"));
+    step(app.wait_for("id:multiview-picker"));
+    step(app.run_for(Duration::from_secs(30)));
+    assert!(!app.screen().matches(NOTICE).unwrap(), "no notice");
+    assert_eq!(
+        requested(app, &props),
+        None,
+        "nothing asked for in multiview"
+    );
+}
