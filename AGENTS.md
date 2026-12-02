@@ -56,6 +56,15 @@
 - **Changelog is user-facing only.** `CHANGELOG.md` records only user-facing
   changes and fixes. Refactors, tests, CI, tooling and documentation get no
   entry.
+- **Test stability.** In `crates/iptv-app/tests/app/`, wait on non-UI state
+  (fakes, store, native host) with `Headless::wait_outside` rather than
+  `wait_until(..., |_| ...)`, and prefer fixed-clock waits over
+  `wait_outside_advancing` (advance known timers explicitly). Never wait on
+  text or controls already mounted before the action—wait for the previous
+  state/spinner to leave or for a unique post-transition identity or count.
+  For any flake fix reproducible by `IPTV_TEST_BOUNDARY_DELAY_MS`, verify
+  fail-before and pass-after under the same delay. No retries, `#[ignore]`,
+  or blind timeout bumps to mask races (`#496`).
 - **Check before finishing:** `cargo test -p iptv-core -p iptv-presentation`, the wasm
   builds of both crates, `cargo build -p iptv-app`, and for Android changes a run on
   `tab36` and/or `tv36`.
