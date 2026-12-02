@@ -97,8 +97,8 @@ fn pin(t: &mut T, digits: &str) {
 /// made, and the screen ignores presses until it is ("Loading…").
 fn previewed(t: &mut T) {
     t.press("text:Preview guide changes");
-    t.gone("id:guide-repair-screen >> text:Loading…", 10);
-    t.wait("text:Apply guide changes", 10);
+    t.gone_fixed("id:guide-repair-screen >> text:Loading…", 10);
+    t.wait_fixed("text:Apply guide changes", 10);
 }
 
 fn lock(t: &mut T, player: NodeId) {
@@ -119,16 +119,16 @@ fn settings_unlocked(t: &mut T, unlock: bool) {
     let settings = "id:navigation-rail >> label:Settings";
     if !t.shows(settings) {
         t.app.open_guide_groups().unwrap();
-        t.wait(settings, 5);
+        t.wait_fixed(settings, 5);
     }
     t.press(settings);
-    t.wait("id:parental-layer >> text:Enter parental PIN", 20);
+    t.wait_fixed("id:parental-layer >> text:Enter parental PIN", 20);
     if unlock {
         pin(t, "2468");
-        t.wait("id:settings-screen", 5);
+        t.wait_fixed("id:settings-screen", 5);
     } else {
         t.press("id:parental-cancel");
-        t.gone("id:parental-layer >> text:Enter parental PIN", 5);
+        t.gone_fixed("id:parental-layer >> text:Enter parental PIN", 5);
         assert!(!t.shows("id:settings-screen"), "cancelled: still closed");
     }
 }
@@ -270,24 +270,27 @@ fn repair_journey(home: crate::isolated::Home, protected: bool) {
             }
         }
     });
-    t.wait("text:/Synthetic Viewer/", 10);
+    // Initial catalog load renders behind the startup splash on a fixed clock;
+    // the first input step below still advances through the 1.5 s splash timer
+    // via `Headless::ready_for_input`.
+    t.wait_fixed("text:/Synthetic Viewer/", 10);
     if protected {
         t.app.open_guide_groups().unwrap();
         t.key("left");
         t.key("left");
         t.press("text:Settings >> nth=0");
-        t.wait("id:settings-screen", 5);
+        t.wait_fixed("id:settings-screen", 5);
         t.press("text:Parental control >> nth=0");
         t.press("text:Set the PIN");
-        t.wait("id:parental-layer >> text:Choose a new PIN", 20);
+        t.wait_fixed("id:parental-layer >> text:Choose a new PIN", 20);
         pin(&mut t, "2468");
-        t.wait("id:parental-layer >> text:Confirm new PIN", 20);
+        t.wait_fixed("id:parental-layer >> text:Confirm new PIN", 20);
         pin(&mut t, "2468");
-        t.wait("id:parental-layer >> text:Save your recovery code", 20);
+        t.wait_fixed("id:parental-layer >> text:Save your recovery code", 20);
         t.press("id:parental-layer >> text:I saved the code");
-        t.wait("id:settings-screen", 5);
+        t.wait_fixed("id:settings-screen", 5);
         t.press("id:settings-screen >> text:Close");
-        t.gone("id:settings-screen", 5);
+        t.gone_fixed("id:settings-screen", 5);
     }
     if protected {
         // The playlists are in the protected settings: the PIN is asked
@@ -302,8 +305,8 @@ fn repair_journey(home: crate::isolated::Home, protected: bool) {
     t.ok("settings closed", closed);
     // Settings close on the combined guide, which lists the viewer's
     // channel too; play it once the switch shows the viewer alone.
-    t.gone("id:guide-row >> text:Synthetic Amber", 10);
-    t.wait("id:guide-row >> text:Synthetic Viewer", 10);
+    t.gone_fixed("id:guide-row >> text:Synthetic Amber", 10);
+    t.wait_fixed("id:guide-row >> text:Synthetic Viewer", 10);
     t.press("id:guide-row >> text:Synthetic Viewer");
     crate::cov_data::until(
         &mut t.app,
@@ -352,33 +355,33 @@ fn repair_journey(home: crate::isolated::Home, protected: bool) {
     let opened = t.app.open_playlist_actions("Synthetic inspection");
     t.ok("Synthetic inspection's actions", opened);
     t.press("text:Guide data");
-    t.wait("text:Guide data · Synthetic inspection", 5);
+    t.wait_fixed("text:Guide data · Synthetic inspection", 5);
     // The settings' grant covers the update made there.
     t.press("text:Update the guide now");
-    t.wait("text:Guide updated", 15);
+    t.wait_fixed("text:Guide updated", 15);
     assert!(!t.shows("id:parental-layer >> text:Enter parental PIN"));
     t.press("text:Inspect guide coverage");
-    t.wait("id:guide-inspection-screen", 5);
-    t.wait("text:Synthetic Amber", 10);
+    t.wait_fixed("id:guide-inspection-screen", 5);
+    t.wait_fixed("text:Synthetic Amber", 10);
     t.press("text:Synthetic Amber >> nth=0");
-    t.wait("text:Synthetic Amber East", 10);
+    t.wait_fixed("text:Synthetic Amber East", 10);
     t.press("text:Synthetic Amber East");
-    t.wait("text:/Synthetic Unmatched Program/", 10);
+    t.wait_fixed("text:/Synthetic Unmatched Program/", 10);
     t.press("text:Add this guide choice");
-    t.wait("id:guide-repair-screen", 5);
+    t.wait_fixed("id:guide-repair-screen", 5);
     t.press("text:Keep selecting channels");
-    t.gone("id:guide-repair-screen", 5);
+    t.gone_fixed("id:guide-repair-screen", 5);
     t.key("backspace");
     t.key("backspace");
     t.press("text:Synthetic Birch >> nth=0");
-    t.gone("id:guide-inspection-screen >> text:Loading…", 10);
+    t.gone_fixed("id:guide-inspection-screen >> text:Loading…", 10);
     t.press("text:Reuse inspected guide");
-    t.gone("id:guide-inspection-screen >> text:Loading…", 10);
-    t.wait("text:Synthetic Birch East", 10);
+    t.gone_fixed("id:guide-inspection-screen >> text:Loading…", 10);
+    t.wait_fixed("text:Synthetic Birch East", 10);
     t.press("text:Synthetic Birch East");
-    t.wait("text:/Synthetic Birch Program/", 10);
+    t.wait_fixed("text:/Synthetic Birch Program/", 10);
     t.press("text:Add this guide choice");
-    t.wait("id:guide-repair-screen", 5);
+    t.wait_fixed("id:guide-repair-screen", 5);
     previewed(&mut t);
     assert_playback_unchanged(&t, &observed, player, &ancestry, command_count, opens);
     assert!(
@@ -403,16 +406,16 @@ fn repair_journey(home: crate::isolated::Home, protected: bool) {
         // grant after the immutable plan has already been produced.
         lock(&mut t, player);
         t.press("text:Apply guide changes");
-        t.wait("id:parental-layer >> text:Enter parental PIN", 20);
+        t.wait_fixed("id:parental-layer >> text:Enter parental PIN", 20);
         t.press("id:parental-cancel");
         assert_eq!(durable(), before);
         // Re-preview is still read-only and available while locked.
         previewed(&mut t);
         assert!(!t.shows("id:parental-layer >> text:Enter parental PIN"));
         t.press("text:Apply guide changes");
-        t.wait("id:parental-layer >> text:Enter parental PIN", 20);
+        t.wait_fixed("id:parental-layer >> text:Enter parental PIN", 20);
         pin(&mut t, "2469");
-        t.wait(
+        t.wait_fixed(
             "id:parental-layer >> text:Incorrect PIN or recovery code",
             20,
         );
@@ -421,7 +424,7 @@ fn repair_journey(home: crate::isolated::Home, protected: bool) {
     } else {
         t.press("text:Apply guide changes");
     }
-    t.wait("text:Guide choices saved; verification pending", 10);
+    t.wait_fixed("text:Guide choices saved; verification pending", 10);
     crate::cov_data::until(
         &mut t.app,
         "configured staged repair refresh",
@@ -439,7 +442,7 @@ fn repair_journey(home: crate::isolated::Home, protected: bool) {
         },
     );
     t.press("text:Verify guide changes");
-    t.wait("text:Guide coverage verified", 10);
+    t.wait_fixed("text:Guide coverage verified", 10);
     assert_playback_unchanged(&t, &observed, player, &ancestry, command_count, opens);
     let store = crate::isolated::open_database(directory.join("iptv.sqlite")).unwrap();
     assert_eq!(store.epg_overrides(sources[1]).unwrap().len(), 2);
@@ -450,22 +453,22 @@ fn repair_journey(home: crate::isolated::Home, protected: bool) {
         // just-applied screen's retained outcome or authorization.
         t.key("backspace");
         t.press("text:Recent guide repairs");
-        t.wait("text:/^History · /", 10);
+        t.wait_fixed("text:/^History · /", 10);
         t.press("text:/^History · /");
-        t.wait("text:Undo guide changes", 10);
+        t.wait_fixed("text:Undo guide changes", 10);
         let before = durable();
         assert_eq!(before.0.len(), 2);
         assert_eq!(before.1.len(), 1);
         assert!(!before.1[0].undone);
         lock(&mut t, player);
         t.press("text:Undo guide changes");
-        t.wait("id:parental-layer >> text:Enter parental PIN", 20);
+        t.wait_fixed("id:parental-layer >> text:Enter parental PIN", 20);
         t.press("id:parental-cancel");
         assert_eq!(durable(), before);
         t.press("text:Undo guide changes");
-        t.wait("id:parental-layer >> text:Enter parental PIN", 20);
+        t.wait_fixed("id:parental-layer >> text:Enter parental PIN", 20);
         pin(&mut t, "2469");
-        t.wait(
+        t.wait_fixed(
             "id:parental-layer >> text:Incorrect PIN or recovery code",
             20,
         );
@@ -474,7 +477,7 @@ fn repair_journey(home: crate::isolated::Home, protected: bool) {
     } else {
         t.press("text:Undo guide changes");
     }
-    t.wait("text:Guide changes undone", 10);
+    t.wait_fixed("text:Guide changes undone", 10);
     assert_playback_unchanged(&t, &observed, player, &ancestry, command_count, opens);
     assert!(
         crate::isolated::open_database(directory.join("iptv.sqlite"))

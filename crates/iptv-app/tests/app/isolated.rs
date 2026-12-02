@@ -865,6 +865,143 @@ mod tests {
     }
 
     #[test]
+    fn fixed_clock_screen_waits_observe_worker_updates_frames_picks_and_exit_without_advancing_clock()
+     {
+        use nsh_core::prelude::*;
+
+        #[component]
+        fn FixedScreenApp() -> impl IntoElement {
+            let worker_ready = signal(false);
+            let frame_ready = signal(false);
+            let picked = signal(String::new());
+            view()
+                .child(text("WorkerSignal").on_press(move || {
+                    worker_ready.set(true);
+                }))
+                .child(text(move || {
+                    if worker_ready.get() {
+                        "WorkerReady"
+                    } else {
+                        "WorkerPending"
+                    }
+                }))
+                .child(text("ArmFrame").on_press(move || {
+                    spawn(async move {
+                        next_frame().await;
+                        frame_ready.set(true);
+                    });
+                }))
+                .child(text(move || {
+                    if frame_ready.get() {
+                        "FrameReady"
+                    } else {
+                        "FramePending"
+                    }
+                }))
+                .child(text("Pick").on_press(move || {
+                    let answer = pick_files(nsh_core::picker::FilePickRequest::default());
+                    spawn(async move {
+                        let files = answer.await;
+                        let name = files
+                            .first()
+                            .map(|f| f.name.clone())
+                            .unwrap_or_else(|| "none".into());
+                        picked.set(name);
+                    });
+                }))
+                .child(text(move || format!("Picked:{}", picked.get())))
+                .child(text("ExitNow").on_press(move || {
+                    nsh_core::element::exit_app();
+                }))
+        }
+
+        let mut config =
+            nsh_engine::EngineConfig::new(nsh_core::element::Root::of::<FixedScreenApp>());
+        config.clock = nsh_core::time::Clock::manual(std::time::SystemTime::UNIX_EPOCH);
+        let mut app = crate::headless::Headless::start(config).unwrap();
+        app.first_render().unwrap();
+
+        // 1) Worker-driven screen update observed while holding the manual clock fixed.
+        let before = app.clock().now();
+        let control = app.engine().control();
+        let worker_id = app.screen().id("WorkerSignal").unwrap();
+        let worker = std::thread::spawn(move || {
+            std::thread::sleep(Duration::from_millis(80));
+            control.dispatch_event(
+                worker_id,
+                nsh_core::EventKind::Press,
+                nsh_core::EventPayload::None,
+            );
+        });
+        app.wait_until_fixed_clock("worker screen update", Duration::from_secs(2), |screen| {
+            screen.shows("WorkerReady")
+        });
+        app.wait_for_gone_fixed_clock("text:WorkerPending", Duration::from_secs(2))
+            .unwrap();
+        worker.join().unwrap();
+        assert_eq!(
+            app.clock().now(),
+            before,
+            "fixed-clock screen wait must not advance a manual clock for worker updates"
+        );
+
+        // 2) Requested frame runs and updates screen while holding the manual clock fixed.
+        let arm_id = app.screen().id("ArmFrame").unwrap();
+        app.engine().control().dispatch_event(
+            arm_id,
+            nsh_core::EventKind::Press,
+            nsh_core::EventPayload::None,
+        );
+        app.wait_for_fixed_clock("text:FrameReady").unwrap();
+        assert_eq!(
+            app.clock().now(),
+            before,
+            "wait_for_fixed_clock must run requested frames without advancing a manual clock"
+        );
+
+        // 3) Late file pick is answered and its screen update observed with clock fixed.
+        app.on_pick(|_| {
+            vec![nsh_core::picker::PickedFile::new(
+                "a.m3u",
+                "audio/x-mpegurl",
+                nsh_core::ImageData::new(b"#EXTM3U\n".to_vec()),
+            )]
+        });
+        let pick_id = app.screen().id("Pick").unwrap();
+        app.engine().control().dispatch_event(
+            pick_id,
+            nsh_core::EventKind::Press,
+            nsh_core::EventPayload::None,
+        );
+        app.wait_for_fixed_clock("text:Picked:a.m3u").unwrap();
+        assert_eq!(
+            app.clock().now(),
+            before,
+            "answering a pick in wait_for_fixed_clock must not advance a manual clock"
+        );
+
+        // 4) App exit mid-wait is reported immediately with diagnostics instead of spinning.
+        let exit_id = app.screen().id("ExitNow").unwrap();
+        app.engine().control().dispatch_event(
+            exit_id,
+            nsh_core::EventKind::Press,
+            nsh_core::EventPayload::None,
+        );
+        let started = std::time::Instant::now();
+        let err = app
+            .wait_for_within_fixed_clock("text:NeverShown", Duration::from_secs(5))
+            .unwrap_err();
+        assert!(err.contains("the app left"), "{err}");
+        assert!(err.contains("clock=manual"), "{err}");
+        assert!(err.contains("app_time_moved=0 ms"), "{err}");
+        assert!(
+            started.elapsed() < Duration::from_secs(1),
+            "fixed-clock screen wait spun after app exit: {:?}",
+            started.elapsed()
+        );
+    }
+
+    #[test]
     fn stall_tracker_and_monitor_track_largest_monotonic_gap() {
         let t0 = Instant::now();
         let mut tracker = StallTracker::new(t0);
