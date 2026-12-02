@@ -18,6 +18,11 @@ is below 1.0, a minor release may change behavior.
   added on a device that cannot open the file again is shown as a saved copy:
   its refresh reads that copy, and **Locate file…** (or **Replace file…**)
   picks the file again, keeping its favorites and settings.
+- On Android, a playlist file you pick is read again on refresh too, and a
+  playlist's quick menu in Settings offers **Change file…** next to
+  **Refresh now**. Patina gives back its access to files no playlist uses
+  any more, such as those of a library a restored backup replaced. A TV
+  without a file picker no longer offers a playlist file it cannot open.
 - Moving up and down the groups column in the TV Guide keeps up with the
   keys: the guide shows a group's channels once you stop on it, as the
   player's channel list does. In both, the list now waits for quick

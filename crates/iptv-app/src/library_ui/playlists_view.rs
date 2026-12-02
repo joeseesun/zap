@@ -84,6 +84,7 @@ pub fn open(ui: Ui) {
         return;
     }
     let mut screen = Screen::new(load(), ui.app.library.shown.get_untracked());
+    screen.set_files(crate::library_ui::backup::picks_files());
     if ui.app.library.all.get_untracked() {
         screen.focus_all();
     }
@@ -96,7 +97,9 @@ pub fn open(ui: Ui) {
 }
 
 pub(crate) fn choose_for_management(screens: crate::ScreensUi) {
-    screens.playlists.set(Some(Screen::settings_picker(load())));
+    let mut screen = Screen::settings_picker(load());
+    screen.set_files(crate::library_ui::backup::picks_files());
+    screens.playlists.set(Some(screen));
 }
 
 /// Opens a playlist task from Settings or a guide heading.
@@ -104,7 +107,8 @@ pub fn open_only(screens: crate::ScreensUi, id: SourceId, only: Only) {
     if is_open(screens) || crate::library_ui::wizard_view::is_open(screens) {
         return;
     }
-    if let Some(screen) = Screen::only(load(), id, only) {
+    if let Some(mut screen) = Screen::only(load(), id, only) {
+        screen.set_files(crate::library_ui::backup::picks_files());
         log::info!("iptv playlists: {only:?} of {}", id.0);
         screens.playlists.set(Some(screen));
     }

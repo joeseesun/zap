@@ -75,6 +75,26 @@ internal object PlaylistDocuments {
         releaseGrant(context, Uri.parse(origin))
     }
 
+    /**
+     * Every document the app holds a persisted read grant for, one URI per
+     * line (URIs never hold a line break), so Rust can give back the ones no
+     * playlist uses. Only playlist picks persist grants in this app.
+     */
+    @JvmStatic fun held(): String {
+        val context = application ?: return ""
+        return try {
+            heldUris(
+                context.contentResolver.persistedUriPermissions
+                    .filter { it.isReadPermission }
+                    .map { it.uri.toString() },
+            )
+        } catch (_: Exception) {
+            ""
+        }
+    }
+
+    fun heldUris(uris: List<String>): String = uris.filter(::document).joinToString("\n")
+
     /** Whether the app already holds a persisted read grant for [uri]. */
     fun holdsReadGrant(
         resolver: ContentResolver,

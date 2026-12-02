@@ -317,6 +317,7 @@ pub(super) fn start_library(owner: &std::rc::Rc<crate::Runtime>, recovering: boo
                 if recovering {
                     owner.emit(crate::RuntimeEvent::StoreStartupRecovered);
                 }
+                crate::picked_files::release_stale(&owner);
             }
             match startup {
                 Ok((_, true, _)) => start_combined(&owner),

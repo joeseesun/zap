@@ -130,6 +130,21 @@ pub(crate) fn pickers() -> Pickers {
         .map_or_else(initial_pickers, |pickers| pickers.get())
 }
 
+/// Whether this device can pick a playlist file at all (#561): Android
+/// only with a real document picker (a TV may have none; reactive once its
+/// host reports), every other host through its own file dialog. Without
+/// one the wizard offers no file type and playlists no file action.
+pub(crate) fn picks_files() -> bool {
+    #[cfg(feature = "test-support")]
+    if let Some(pickers) = *PICKERS_FOR_TEST
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+    {
+        return pickers.open;
+    }
+    !crate::host::ANDROID || pickers().open
+}
+
 /// Asks the host again which pickers resolve (Settings opening): one may
 /// have been installed, enabled or removed since.
 pub(crate) fn probe_pickers() {
@@ -336,6 +351,12 @@ pub(crate) fn service_layer(ui: crate::Ui) -> impl nsh_core::prelude::IntoElemen
             ui.screens.wizard.update(|open| {
                 if let Some(open) = open {
                     open.wizard.set_restore(restore);
+                    open.wizard.set_files(found.open);
+                }
+            });
+            ui.screens.playlists.update(|screen| {
+                if let Some(screen) = screen {
+                    screen.set_files(found.open);
                 }
             });
             crate::wiring::navigation::set_restore_available(
