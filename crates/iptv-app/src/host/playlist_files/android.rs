@@ -73,6 +73,18 @@ impl Documents for Saf {
         })
     }
 
+    fn held(&self) -> Vec<String> {
+        call(|env, class| {
+            let held = env
+                .call_static_method(class, "held", "()Ljava/lang/String;", &[])?
+                .l()?;
+            let held: String = env.get_string(&held.into())?.into();
+            Ok(held)
+        })
+        .map(|held| held_origins(&held))
+        .unwrap_or_default()
+    }
+
     fn release(&self, origin: &str) {
         let _ = call(|env, class| {
             let origin = env.new_string(origin)?;
@@ -107,6 +119,14 @@ fn open(origin: &str) -> Result<File, DocumentError> {
     })
 }
 
+/// `PlaylistDocuments.held`'s answer: one document URI per line.
+fn held_origins(held: &str) -> Vec<String> {
+    held.lines()
+        .filter(|line| !line.is_empty())
+        .map(str::to_owned)
+        .collect()
+}
+
 /// What `PlaylistDocuments.open` answered: a descriptor, or why there is none.
 fn descriptor(answer: i32) -> Result<RawFd, DocumentError> {
     match answer {
@@ -132,4 +152,18 @@ fn call<T>(work: impl FnOnce(&mut jni::JNIEnv, &JClass) -> jni::errors::Result<T
         let _ = env.exception_clear();
     }
     result.ok()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::held_origins;
+
+    #[test]
+    fn held_grants_arrive_one_per_line() {
+        assert!(held_origins("").is_empty());
+        assert_eq!(
+            held_origins("content://p/document/1\ncontent://p/document/2"),
+            ["content://p/document/1", "content://p/document/2"]
+        );
+    }
 }

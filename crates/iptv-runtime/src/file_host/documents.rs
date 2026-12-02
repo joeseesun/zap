@@ -54,4 +54,12 @@ pub trait Documents: Send + Sync {
     /// Gives back any lasting access held for `origin` (Android's
     /// persisted read grant), once no playlist uses it. Best effort.
     fn release(&self, origin: &str);
+
+    /// Every origin the host holds lasting access to (Android's persisted
+    /// read grants), so access no stored playlist uses can be given back:
+    /// after a restore replaced the library, or a pick that was never
+    /// saved. Blocking. Hosts that hold nothing answer none.
+    fn held(&self) -> Vec<String> {
+        Vec::new()
+    }
 }

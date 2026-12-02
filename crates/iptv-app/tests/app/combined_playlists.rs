@@ -1377,6 +1377,8 @@ fn playlist_reorder_from_settings_and_guide_restores_expansion_and_visibility() 
             "Rename",
             "Delete",
             "Refresh now",
+            // Beta is a saved copy of a file (#561).
+            "Locate file…",
             "Hide",
             "Automatic refresh: Off",
             "Refresh on startup: No",

@@ -779,3 +779,71 @@ fn a_picked_file_refresh_reads_the_file_again() {
     open_actions(&mut app, "list");
     step(app.wait_for("text:Change file…"));
 }
+
+/// A file playlist's quick menu (a long press on its Settings row) offers
+/// its file next to Refresh now, as its full actions do (#561).
+#[test]
+fn a_file_playlists_quick_menu_offers_its_file() {
+    let Some(home) = isolated!() else { return };
+    let file = home.path().join("list.m3u");
+    let body = playlist("http://stream.example.test", None, &[("p1", "Picked One")]);
+    std::fs::write(&file, body).unwrap();
+    let mut app = start();
+    step(app.on_pick_paths(vec![file]));
+    step(app.wait_for("id:wizard-welcome"));
+    step(app.press("id:wizard-welcome-add"));
+    add(&mut app, "list.m3u");
+    step(app.wait_for("text:Picked One"));
+    rail(&mut app, "Playlists");
+    step(app.long_press("id:settings-content >> role:checkbox[/^list · /]"));
+    step(app.wait_for("id:playlist-menu-panel >> text:Refresh now"));
+    step(app.wait_for("id:playlist-menu-panel >> text:Change file…"));
+}
+
+/// A device without a document picker (a TV's framework stubs) offers no
+/// file action that would open nothing: no file type in the wizard, and
+/// no Locate or Replace for a saved copy, in either menu (#561).
+#[test]
+fn a_device_without_a_file_picker_offers_no_file() {
+    let Some(_home) = isolated!() else { return };
+    let body = playlist("http://stream.example.test", None, &[("p1", "Picked One")]);
+    let mut app = start();
+    app.on_pick(move |_| {
+        vec![PickedFile::new(
+            "list.m3u",
+            "audio/x-mpegurl",
+            ImageData::new(body.clone().into_bytes()),
+        )]
+    });
+    step(app.wait_for("id:wizard-welcome"));
+    step(app.press("id:wizard-welcome-add"));
+    add(&mut app, "list.m3u");
+    step(app.wait_for("text:Picked One"));
+    drop(app);
+
+    iptv_app::set_pickers_for_test(iptv_app::Pickers::NONE);
+    let mut app = start();
+    step(app.wait_for_within("text:Picked One", IMPORT));
+    let file_actions = ["Locate file…", "Replace file…", "Change file…"];
+    rail(&mut app, "Playlists");
+    step(app.long_press("id:settings-content >> role:checkbox[/^list · /]"));
+    step(app.wait_for("id:playlist-menu-panel >> text:Refresh now"));
+    for action in file_actions {
+        assert!(
+            !app.shows(&format!("text:{action}")),
+            "quick menu: {action}"
+        );
+    }
+    step(app.back());
+    step(app.open_playlist_actions("list"));
+    step(app.wait_for("id:playlist-actions-list >> text:Refresh now"));
+    for action in file_actions {
+        assert!(!app.shows(&format!("text:{action}")), "actions: {action}");
+    }
+    to_guide(&mut app);
+    rail(&mut app, "Playlists");
+    step(app.press("id:settings-content >> text:Add a playlist"));
+    step(app.press("id:wizard-source-type"));
+    step(app.wait_for("text:Xtream Codes login"));
+    assert!(!app.shows("text:Playlist file"), "no file type");
+}

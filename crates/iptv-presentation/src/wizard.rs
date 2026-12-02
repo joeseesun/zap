@@ -428,6 +428,9 @@ pub struct Wizard {
     kind: PlaylistKind,
     values: FormValues,
     restore_available: bool,
+    /// Whether this device can pick a playlist file (#561); without a
+    /// document picker the type list offers no file.
+    files_available: bool,
     welcome_focus: Target,
     optional_expanded: bool,
     /// The form's focus, kept while the type list or processing is shown.
@@ -462,6 +465,42 @@ impl Wizard {
         }
     }
 
+    /// The device gained or lost its document picker. Without one a
+    /// chosen file type gives way to the link it would be shared as.
+    pub fn set_files(&mut self, available: bool) {
+        self.files_available = available;
+        if available || self.kind != PlaylistKind::M3uFile {
+            return;
+        }
+        match self.step {
+            Step::ChooseType {
+                focus: Target::Kind(PlaylistKind::M3uFile),
+            } => {
+                self.step = Step::ChooseType {
+                    focus: Target::Kind(PlaylistKind::M3uUrl),
+                };
+            }
+            Step::ChooseType { .. } | Step::Form | Step::Empty => {}
+            // An add under way or just finished keeps its type.
+            _ => return,
+        }
+        self.kind = PlaylistKind::M3uUrl;
+        self.errors.clear();
+        self.failure = None;
+        self.file_origin = None;
+        if matches!(self.form_focus, Target::Field(_)) {
+            self.form_focus = Target::SourceType;
+        }
+    }
+
+    /// The types this device can add, in type-list order.
+    pub fn kinds(&self) -> impl Iterator<Item = PlaylistKind> + Clone + use<> {
+        let files = self.files_available;
+        PlaylistKind::ALL
+            .into_iter()
+            .filter(move |kind| files || *kind != PlaylistKind::M3uFile)
+    }
+
     /// From settings: start on the M3U link form.
     pub fn add_playlist() -> Self {
         Self::new(Origin::Settings, Step::Form)
@@ -474,6 +513,7 @@ impl Wizard {
             kind: PlaylistKind::M3uUrl,
             values: FormValues::default(),
             restore_available: false,
+            files_available: true,
             welcome_focus: Target::AddPlaylist,
             optional_expanded: false,
             form_focus: Target::SourceType,
@@ -616,10 +656,7 @@ impl Wizard {
     fn on_choose_type(&mut self, focus: Target, event: WizardEvent) -> Option<WizardEffect> {
         let target = match event {
             WizardEvent::Up | WizardEvent::Down => {
-                let mut targets = PlaylistKind::ALL
-                    .map(Target::Kind)
-                    .into_iter()
-                    .chain([Target::Back]);
+                let mut targets = self.kinds().map(Target::Kind).chain([Target::Back]);
                 let at = targets.clone().position(|target| target == focus)?;
                 let next = if event == WizardEvent::Up {
                     at.saturating_sub(1)
@@ -637,7 +674,7 @@ impl Wizard {
             _ => return None,
         };
         match target {
-            Target::Kind(kind) => self.choose(kind),
+            Target::Kind(kind) if self.kinds().any(|offered| offered == kind) => self.choose(kind),
             Target::Back => self.step = Step::Form,
             _ => {}
         }
@@ -1029,6 +1066,37 @@ mod tests {
         assert_eq!(w.focus(), Some(Target::RestoreBackup));
         assert_eq!(w.handle(E::Tap(Target::AddPlaylist)), None);
         assert_eq!(w.focus(), Some(Target::SourceType));
+    }
+
+    #[test]
+    fn a_device_without_a_file_picker_offers_no_file_type() {
+        let mut w = Wizard::add_playlist();
+        w.set_files(false);
+        assert!(!w.kinds().any(|kind| kind == PlaylistKind::M3uFile));
+        w.handle(E::Tap(Target::SourceType));
+        w.handle(E::Down);
+        assert_eq!(
+            w.focus(),
+            Some(Target::Kind(PlaylistKind::Xtream)),
+            "the list skips the file type"
+        );
+        w.handle(E::Tap(Target::Kind(PlaylistKind::M3uFile)));
+        assert_eq!(w.kind(), PlaylistKind::M3uUrl, "a file cannot be chosen");
+        w.set_files(true);
+        assert_eq!(w.kinds().count(), PlaylistKind::ALL.len());
+    }
+
+    #[test]
+    fn a_file_type_whose_picker_goes_away_gives_way_to_a_link() {
+        let mut w = Wizard::add_playlist();
+        w.handle(E::Tap(Target::SourceType));
+        w.handle(E::Tap(Target::Kind(PlaylistKind::M3uFile)));
+        assert_eq!(w.kind(), PlaylistKind::M3uFile);
+        w.set_files(false);
+        assert_eq!(w.kind(), PlaylistKind::M3uUrl);
+        assert_eq!(w.focus(), Some(Target::SourceType));
+        w.handle(E::Tap(Target::SourceType));
+        assert_eq!(w.focus(), Some(Target::Kind(PlaylistKind::M3uUrl)));
     }
 
     #[test]

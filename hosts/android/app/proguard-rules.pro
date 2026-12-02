@@ -57,6 +57,7 @@
 -keepclassmembers,allowoptimization class com.hantekllc.iptvrs.host.PlaylistDocuments {
     static int open(java.lang.String);
     static void release(java.lang.String);
+    static java.lang.String held();
 }
 
 -keepclassmembers,allowoptimization class com.hantekllc.iptvrs.host.UpdateHost {

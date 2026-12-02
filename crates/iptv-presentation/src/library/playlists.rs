@@ -209,6 +209,9 @@ pub struct Screen {
     notice: Option<Notice>,
     details: Option<Form>,
     origin: Origin,
+    /// Whether this device can pick a playlist file (#561): a TV without a
+    /// document picker cannot, and offers no file action.
+    files: bool,
 }
 
 impl Screen {
@@ -226,7 +229,15 @@ impl Screen {
             notice: None,
             details: None,
             origin: Origin::Library,
+            files: true,
         }
+    }
+
+    /// The device gained or lost its document picker: file actions follow,
+    /// and the focus leaves one that is gone.
+    pub fn set_files(&mut self, available: bool) {
+        self.files = available;
+        self.keep_act_focus();
     }
 
     /// Settings chooses a source for management and returns there when editing ends.
@@ -366,8 +377,14 @@ impl Screen {
             ]);
             return acts;
         }
+        // A file's own action, where this device can pick one: link a
+        // saved copy, or change a linked file.
+        let choose_file = row.from_file && self.files;
         if let Some(Only::Actions { manual_order }) = self.opened_for() {
             let mut acts = vec![Act::Rename, Act::Delete, Act::Refresh];
+            if choose_file {
+                acts.push(Act::ChooseFile);
+            }
             if row.policy.enabled {
                 acts.push(Act::Hide);
             }
@@ -387,7 +404,7 @@ impl Screen {
         // A saved copy's refresh reads the copy again, not the user's file
         // (#551): locating that file comes first.
         let saved_copy = row.from_file && !row.linked;
-        if saved_copy {
+        if saved_copy && choose_file {
             acts.push(Act::ChooseFile);
         }
         acts.extend([Act::Refresh, Act::Rename]);
@@ -402,7 +419,7 @@ impl Screen {
         // A file has no link to change: its file is picked again instead.
         if !row.from_file {
             acts.push(Act::Details);
-        } else if !saved_copy {
+        } else if !saved_copy && choose_file {
             acts.push(Act::ChooseFile);
         }
         if row.kind != SourceKind::Stalker {
@@ -437,13 +454,19 @@ impl Screen {
                 self.editing = None;
                 self.details = None;
             }
-            Layer::Actions { id, focus } if !self.acts(id).contains(&focus) => {
-                self.layer = Layer::Actions {
-                    id,
-                    focus: self.acts(id).first().copied().unwrap_or(Act::Rename),
-                };
-            }
-            _ => {}
+            _ => self.keep_act_focus(),
+        }
+    }
+
+    /// An action that went away takes the focus to the first one left.
+    fn keep_act_focus(&mut self) {
+        if let Layer::Actions { id, focus } = self.layer
+            && !self.acts(id).contains(&focus)
+        {
+            self.layer = Layer::Actions {
+                id,
+                focus: self.acts(id).first().copied().unwrap_or(Act::Rename),
+            };
         }
     }
 
@@ -1113,6 +1136,74 @@ mod tests {
         );
         assert_eq!(s.act(B, Act::ChooseFile), Some(Effect::ChooseFile(B)));
         assert_eq!(s.act(C, Act::ChooseFile), None, "a link has no file");
+    }
+
+    #[test]
+    fn the_quick_menu_offers_a_files_action_next_to_refresh() {
+        let mut rows = rows();
+        rows[0].from_file = true;
+        rows[0].linked = true;
+        rows[1].from_file = true;
+        for id in [A, B] {
+            let s = Screen::only(
+                rows.clone(),
+                id,
+                Only::Actions {
+                    manual_order: false,
+                },
+            )
+            .unwrap();
+            let acts = s.acts(id);
+            let refresh = acts.iter().position(|act| *act == Act::Refresh).unwrap();
+            assert_eq!(acts.get(refresh + 1), Some(&Act::ChooseFile), "{acts:?}");
+        }
+        let s = Screen::only(
+            rows,
+            C,
+            Only::Actions {
+                manual_order: false,
+            },
+        )
+        .unwrap();
+        assert!(!s.acts(C).contains(&Act::ChooseFile), "a link has no file");
+    }
+
+    #[test]
+    fn a_device_without_a_file_picker_offers_no_file_action() {
+        let mut rows = rows();
+        rows[0].from_file = true;
+        rows[0].linked = true;
+        rows[1].from_file = true;
+        let mut s = Screen::new(rows.clone(), Some(B));
+        assert!(s.open_actions(B, Act::ChooseFile));
+        s.set_files(false);
+        for id in [A, B] {
+            let acts = s.acts(id);
+            assert!(!acts.contains(&Act::ChooseFile), "{acts:?}");
+            assert!(acts.contains(&Act::Refresh), "{acts:?}");
+            assert!(!acts.contains(&Act::Details), "a file still has no link");
+        }
+        assert_eq!(
+            s.layer(),
+            Layer::Actions {
+                id: B,
+                focus: s.acts(B)[0]
+            },
+            "the focus leaves the action that went away"
+        );
+        assert_eq!(s.act(B, Act::ChooseFile), None);
+        let mut quick = Screen::only(
+            rows,
+            A,
+            Only::Actions {
+                manual_order: false,
+            },
+        )
+        .unwrap();
+        quick.set_files(false);
+        assert!(!quick.acts(A).contains(&Act::ChooseFile));
+        quick.set_files(true);
+        assert!(quick.acts(A).contains(&Act::ChooseFile));
     }
 
     #[test]
