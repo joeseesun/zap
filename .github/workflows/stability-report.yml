@@ -1,0 +1,52 @@
+name: Weekly CI stability report
+on:
+  schedule:
+    - cron: '15 7 * * 1'
+  workflow_dispatch:
+    inputs:
+      days:
+        description: Lookback window in days (1-30)
+        type: number
+        default: 7
+      dry_run:
+        description: Print the report without posting a comment to #496
+        type: boolean
+        default: true
+permissions: {}
+concurrency:
+  group: weekly-stability-report
+  cancel-in-progress: false
+jobs:
+  report:
+    if: github.repository == 'teng-lin/patina-iptv'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      actions: read
+      checks: read
+      issues: write
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          # Run the reporter from the trusted default branch; never execute run artifacts.
+          ref: master
+          persist-credentials: false
+      - name: Generate weekly CI stability report
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EVENT_NAME: ${{ github.event_name }}
+          REPORT_DAYS: ${{ inputs.days || 7 }}
+          DRY_RUN: ${{ inputs.dry_run }}
+        run: |
+          if ! [[ "$REPORT_DAYS" =~ ^[0-9]+$ ]] || [ "$REPORT_DAYS" -lt 1 ] || [ "$REPORT_DAYS" -gt 30 ]; then
+            echo "days must be an integer between 1 and 30 (got: $REPORT_DAYS)" >&2
+            exit 2
+          fi
+          args=(--days "$REPORT_DAYS" --issue 496)
+          if [ "$EVENT_NAME" = schedule ] || [ "$DRY_RUN" = false ]; then
+            args+=(--post)
+          else
+            args+=(--dry-run)
+          fi
+          python3 tools/ci/stability-report.py "${args[@]}"
