@@ -617,6 +617,11 @@ impl Matcher {
         if back {
             self.returning = true;
             self.returned_at = Some(now);
+            // A step under way starts again: the window's request applies
+            // again only now.
+            if let Hold::Requesting { since, .. } | Hold::Reverting { since, .. } = &mut self.hold {
+                *since = now;
+            }
             // A trial found unanswered on return reverts.
             if self.prompt().is_some() {
                 self.unanswered(now);
@@ -682,16 +687,14 @@ impl Matcher {
             // window's vote did not bring it back): looked for again, once
             // more, then failed and released, as a request is. Its rollback
             // stays where it was; no new trial.
-            (
-                Ack::Pending,
-                Hold::Active {
-                    switch,
-                    trial: None,
-                    ..
-                },
-            ) if active != Some(switch.mode.id) => {
+            (Ack::Pending, Hold::Active { switch, trial, .. })
+                if active != Some(switch.mode.id) =>
+            {
+                // A trial whose mode was lost is asked about again once it
+                // is back (its prompt closes meanwhile: Keep cannot keep a
+                // mode not shown); a kept mode is not.
                 let switch = Switch {
-                    trial: false,
+                    trial: trial.is_some(),
                     ..switch.clone()
                 };
                 // The host's reading is the newer one: the display facts
@@ -802,7 +805,11 @@ impl Matcher {
             at.push(back + CONSENT_MS);
         }
         match &self.hold {
-            Hold::Requesting { since, .. } | Hold::Reverting { since, .. } => {
+            // Away from the app the window shows the system's mode: a step
+            // waits for the return.
+            Hold::Requesting { since, .. } | Hold::Reverting { since, .. }
+                if self.scene.foreground =>
+            {
                 at.push(since + STEP_MS);
             }
             // Away from the app the prompt waits for the return.
@@ -957,7 +964,7 @@ impl Matcher {
                     };
                     // The stream may have changed while it was asked for.
                     self.recheck_hdr();
-                } else if now >= since + STEP_MS {
+                } else if now >= since + STEP_MS && self.scene.foreground {
                     if reasserted {
                         self.fail(&switch, Failure::NotActive);
                     } else {
@@ -1000,7 +1007,7 @@ impl Matcher {
                         }
                         None => self.clear_request(),
                     }
-                } else if now >= since + STEP_MS {
+                } else if now >= since + STEP_MS && self.scene.foreground {
                     // Missed: the request is cleared, the trial ends.
                     self.clear_request();
                 }
@@ -1270,9 +1277,12 @@ impl Matcher {
         if now < self.quiet_until {
             return;
         }
-        if let (Hold::Active { switch, .. }, Some(display)) = (&self.hold, &self.display)
+        if let (Hold::Active { switch, .. } | Hold::Requesting { switch, .. }, Some(display)) =
+            (&self.hold, &self.display)
             && display.mode(switch.mode.id).is_none()
         {
+            // Released, not failed: the rate may well be shown under the
+            // new id, and is asked for again.
             self.release();
         }
     }

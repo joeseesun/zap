@@ -1816,6 +1816,68 @@ fn a_held_id_gone_when_the_hotplug_settles_is_released() {
     assert_eq!(r.requested(), None, "released");
 }
 
+/// A trial whose mode the TV stops showing closes its prompt: Keep cannot
+/// keep a mode not shown, and it is asked about again once it is back.
+#[test]
+fn a_trial_whose_mode_is_lost_asks_again_once_it_is_back() {
+    let mut r = Rig::uniform();
+    r.switch_to_50(1);
+    r.apply();
+    let serial = r.m.request().serial;
+    assert!(r.m.prompt().is_some());
+    r.wait(6_000);
+    r.m.acknowledged(serial, Ack::Pending, Some(8), r.now);
+    assert_eq!(r.m.prompt(), None, "no prompt for a mode not shown");
+    r.m.answer(serial, Answer::Keep, r.now);
+    assert!(!r.m.memory().accepted(key(50.0)));
+    r.display.active = r.display.mode(6).unwrap().clone();
+    r.m.set_display(Some(r.display.clone()), r.now);
+    assert!(r.m.prompt().is_some(), "asked again");
+}
+
+/// Away from the app, a step under way waits: the window shows the
+/// system's mode, and its request applies again only on the return.
+#[test]
+fn a_recovery_step_waits_while_away() {
+    let mut r = Rig::uniform();
+    r.switch_to_50(1);
+    r.apply();
+    r.answer(Answer::Keep);
+    r.wait(BACK_MS);
+    let serial = r.m.request().serial;
+    r.m.acknowledged(serial, Ack::Pending, Some(4), r.now);
+    r.wait(matcher::STEP_MS);
+    r.scene(Scene {
+        foreground: false,
+        ..FULL
+    });
+    r.wait(60_000);
+    assert_eq!(r.requested(), Some(6), "not failed while away");
+    r.scene(FULL);
+    r.wait(2_000);
+    r.display.active = r.display.mode(6).unwrap().clone();
+    r.m.set_display(Some(r.display.clone()), r.now);
+    assert_eq!(r.requested(), Some(6));
+    assert_eq!(r.m.phase(), Phase::Confirming, "back, and checked again");
+    assert_eq!(r.m.prompt(), None, "kept: no trial");
+}
+
+/// A request whose id a reconnect replaced is released, not failed: the
+/// rate is asked for again under the new id.
+#[test]
+fn a_request_whose_id_was_replaced_is_asked_for_again() {
+    let mut r = Rig::uniform();
+    r.switch_to_50(1);
+    for mode in &mut r.display.modes {
+        mode.id += 100;
+    }
+    r.display.active = r.display.mode(104).unwrap().clone();
+    r.m.set_display(Some(r.display.clone()), r.now);
+    r.wait(matcher::HOTPLUG_MS);
+    r.wait(DWELL_MS);
+    assert_eq!(r.requested(), Some(106), "50 Hz under its new id");
+}
+
 /// A revert goes back to the mode held before only while the display
 /// still shows the stream in it.
 #[test]

@@ -171,7 +171,7 @@ internal class DisplayModeHost(
         }
         // The system's Never comes first: whatever the mode, nothing is
         // asked of the window, and nothing is failed.
-        if (tv && active != null && modeId != null && screen.systemSaysNever()) {
+        if (tv && modeId != null && screen.systemSaysNever()) {
             timer.cancel(poll)
             // Held back: the window's request would switch regardless of
             // the setting. `pending`, not `rejected`: the app learns the

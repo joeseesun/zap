@@ -144,6 +144,16 @@ class DisplayModeHostTest {
         assertEquals("the earlier vote goes too", listOf(m5994, 0), screen.preferred)
     }
 
+    @Test fun neverHoldsBackEvenWithoutADisplay() {
+        val h = host()
+        h.request(m5994, 1)
+        screen.never = true
+        screen.active = null
+        h.request(m50, 2)
+        assertEquals(DisplayModeState.PENDING, reports.last().state)
+        assertEquals(listOf(m5994, 0), screen.preferred)
+    }
+
     @Test fun aHeldModeIsDroppedWhenTheSystemTurnedNeverMeanwhile() {
         val h = host()
         h.request(m5994, 1)
