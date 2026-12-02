@@ -1776,6 +1776,46 @@ fn a_request_held_back_for_never_fails_nothing() {
     assert_eq!(r.requested(), Some(6), "asked again, not failed");
 }
 
+/// The host's `pending` for a kept mode can come before the display
+/// facts: the mode is not confirmed again from the older facts.
+#[test]
+fn a_pending_report_before_the_facts_starts_the_recovery() {
+    let mut r = Rig::uniform();
+    r.switch_to_50(1);
+    r.apply();
+    r.answer(Answer::Keep);
+    r.wait(BACK_MS);
+    let serial = r.m.request().serial;
+    // The facts still say 50 Hz; the host says 29.97.
+    r.m.acknowledged(serial, Ack::Pending, Some(4), r.now);
+    assert_eq!(
+        r.m.phase(),
+        Phase::Requesting,
+        "not confirmed from old facts"
+    );
+    r.wait(2 * matcher::STEP_MS);
+    assert_eq!(r.requested(), None, "failed and released");
+}
+
+/// After a switch's own hotplug settles, a held mode whose id the new
+/// table does not list is released, even with the same capabilities.
+#[test]
+fn a_held_id_gone_when_the_hotplug_settles_is_released() {
+    let mut r = Rig::uniform();
+    r.switch_to_50(1);
+    r.apply();
+    r.answer(Answer::Keep);
+    // Within the hotplug window: the table comes back with new ids.
+    for mode in &mut r.display.modes {
+        mode.id += 100;
+    }
+    r.display.active = r.display.mode(106).unwrap().clone();
+    r.m.set_display(Some(r.display.clone()), r.now);
+    assert_eq!(r.requested(), Some(6), "not yet: the hotplug settles");
+    r.wait(matcher::HOTPLUG_MS);
+    assert_eq!(r.requested(), None, "released");
+}
+
 /// A revert goes back to the mode held before only while the display
 /// still shows the stream in it.
 #[test]

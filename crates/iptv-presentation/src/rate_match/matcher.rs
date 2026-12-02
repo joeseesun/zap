@@ -538,14 +538,7 @@ impl Matcher {
         }
         self.display = display;
         self.check_setup(now);
-        // A held mode whose id the display no longer lists (ids are given
-        // out again when the table is rebuilt) cannot be shown: released.
-        if let (Hold::Active { switch, .. }, Some(display)) = (&self.hold, &self.display)
-            && display.mode(switch.mode.id).is_none()
-            && now >= self.quiet_until
-        {
-            self.release();
-        }
+        self.check_held_listed(now);
         if matches!(self.hold, Hold::None)
             && let Some(display) = &self.display
         {
@@ -701,6 +694,13 @@ impl Matcher {
                     trial: false,
                     ..switch.clone()
                 };
+                // The host's reading is the newer one: the display facts
+                // may not have caught up yet.
+                if let (Some(active), Some(display)) = (active, &mut self.display)
+                    && let Some(mode) = display.mode(active).cloned()
+                {
+                    display.active = mode;
+                }
                 self.hold = Hold::Requesting {
                     switch,
                     since: now,
@@ -850,6 +850,7 @@ impl Matcher {
         if self.quiet_until > 0 && now >= self.quiet_until {
             self.quiet_until = 0;
             self.check_setup(now);
+            self.check_held_listed(now);
         }
         self.advance(now);
     }
@@ -1259,6 +1260,20 @@ impl Matcher {
                 self.memory.modes = setup.1.clone();
                 self.setup = Some(setup);
             }
+        }
+    }
+
+    /// A held mode whose id the display no longer lists (ids are given out
+    /// again when the table is rebuilt) cannot be shown: released. Not
+    /// while a switch's own hotplug settles; checked again when it ends.
+    fn check_held_listed(&mut self, now: u64) {
+        if now < self.quiet_until {
+            return;
+        }
+        if let (Hold::Active { switch, .. }, Some(display)) = (&self.hold, &self.display)
+            && display.mode(switch.mode.id).is_none()
+        {
+            self.release();
         }
     }
 

@@ -135,6 +135,15 @@ class DisplayModeHostTest {
         assertEquals(DeviceEvent.DisplayMode(2, DisplayModeState.APPLIED, m2997), reports.last())
     }
 
+    @Test fun neverComesBeforeAnUnlistedModesRefusal() {
+        val h = host()
+        h.request(m5994, 1)
+        screen.never = true
+        h.request(99, 2)
+        assertEquals(DeviceEvent.DisplayMode(2, DisplayModeState.PENDING, m2997), reports.last())
+        assertEquals("the earlier vote goes too", listOf(m5994, 0), screen.preferred)
+    }
+
     @Test fun aHeldModeIsDroppedWhenTheSystemTurnedNeverMeanwhile() {
         val h = host()
         h.request(m5994, 1)

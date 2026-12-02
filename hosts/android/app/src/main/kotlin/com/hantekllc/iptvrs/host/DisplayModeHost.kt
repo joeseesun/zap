@@ -169,6 +169,20 @@ internal class DisplayModeHost(
             if (request != null) listener?.invoke(DeviceEvent.DisplayMode(request, DisplayModeState.APPLIED, active))
             return
         }
+        // The system's Never comes first: whatever the mode, nothing is
+        // asked of the window, and nothing is failed.
+        if (tv && active != null && modeId != null && screen.systemSaysNever()) {
+            timer.cancel(poll)
+            // Held back: the window's request would switch regardless of
+            // the setting. `pending`, not `rejected`: the app learns the
+            // setting from the `display` fact, then releases (a refusal
+            // would mark the rate failed).
+            if (held != null) screen.prefer(0)
+            held = null
+            log(request, "mode ${screen.describe(modeId)} held back: the system's setting is Never")
+            if (request != null) listener?.invoke(DeviceEvent.DisplayMode(request, DisplayModeState.PENDING, active))
+            return
+        }
         val refusal =
             when {
                 !tv -> "not a TV"
@@ -182,17 +196,6 @@ internal class DisplayModeHost(
             return
         }
         timer.cancel(poll)
-        if (screen.systemSaysNever()) {
-            // Held back: the window's request would switch regardless of
-            // the setting. `pending`, not `rejected`: the mode is fine, and
-            // the app learns the setting from the `display` fact, then
-            // releases (a refusal would mark the rate failed).
-            if (held != null) screen.prefer(0)
-            held = null
-            log(request, "mode ${screen.describe(modeId)} held back: the system's setting is Never")
-            if (request != null) listener?.invoke(DeviceEvent.DisplayMode(request, DisplayModeState.PENDING, active))
-            return
-        }
         // Set again even when the window already asks for it: a re-assert.
         screen.prefer(modeId)
         // Stopped, the system's own mode shows: nothing can be verified.
