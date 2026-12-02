@@ -1650,7 +1650,7 @@ fn wait_outside_advancing_count_only_shrinks() {
 /// Shrink-only cap on `thread::sleep` calls across `tests/app/` (excluding
 /// harness internals `isolated.rs` and `support.rs`). Prefer deterministic
 /// waits (`wait_outside`, `wait_for*`, manual-clock `run_for`) or latches.
-const TEST_THREAD_SLEEP_LIMIT: usize = 27;
+const TEST_THREAD_SLEEP_LIMIT: usize = 26;
 
 fn count_thread_sleeps(source: &str) -> usize {
     let tokens = rust_tokens(source);
@@ -1688,6 +1688,127 @@ fn test_thread_sleep_count_only_shrinks() {
         "tests/app has {total} `thread::sleep` call(s); expected \
          {TEST_THREAD_SLEEP_LIMIT} (use `wait_outside`/`run_for` or lower the limit)"
     );
+}
+
+/// Loops in `tests/app/` that move the app clock until something holds:
+/// each pass runs `run_for`/`fast_forward`, and the loop ends on a
+/// condition (`while` testing a call or a negation, or a `break`/`return`
+/// in its body). On a manual clock such a wait moves app time as fast as the
+/// loop spins, so every app timer (toasts, the play bar's auto-hide,
+/// refresh scheduling) fires mid-scenario. Wait with `wait_outside` (the
+/// clock fixed) and advance a known timer explicitly instead.
+///
+/// Shrink-only; the two left are `rate_match`'s waits for the player's
+/// source token. Loops that move the clock a fixed number of times
+/// (`for _ in 0..3 { run_for(…) }`, `while held < ms`) are not counted:
+/// they pass a known amount of time rather than wait.
+const CLOCK_MOVING_WAIT_LOOP_LIMIT: usize = 2;
+
+/// The `while`/`loop`/`for` loops in `source` that wait by moving the clock
+/// ([`CLOCK_MOVING_WAIT_LOOP_LIMIT`]).
+fn clock_moving_wait_loops(source: &str) -> usize {
+    let tokens = rust_tokens(source);
+    let mut count = 0usize;
+    for (i, &token) in tokens.iter().enumerate() {
+        if !matches!(token, "while" | "loop" | "for") || (i > 0 && tokens[i - 1] == ".") {
+            continue;
+        }
+        // The body: the first `{` at the loop's own depth.
+        let mut open = i + 1;
+        let mut depth = 0usize;
+        while open < tokens.len() {
+            match tokens[open] {
+                "{" if depth == 0 => break,
+                "(" | "[" | "{" => depth += 1,
+                ")" | "]" | "}" => depth = depth.saturating_sub(1),
+                ";" if depth == 0 => break,
+                _ => {}
+            }
+            open += 1;
+        }
+        if tokens.get(open) != Some(&"{") {
+            continue;
+        }
+        let head = &tokens[i + 1..open];
+        let body = &tokens[open + 1..group_end(&tokens, open)];
+        let moves_clock = body.windows(3).any(|window| {
+            window[0] == "." && matches!(window[1], "run_for" | "fast_forward") && window[2] == "("
+        });
+        let conditional = match token {
+            "while" => head.contains(&"(") || head.contains(&"!"),
+            _ => false,
+        } || body.contains(&"break")
+            || body.contains(&"return");
+        if moves_clock && conditional {
+            count += 1;
+        }
+    }
+    count
+}
+
+#[test]
+fn clock_moving_wait_loops_only_shrink() {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/app");
+    let mut files = Vec::new();
+    sources(&root, &mut files);
+    files.sort();
+    let mut found = Vec::new();
+    for file in files {
+        let name = file_name(&root, &file);
+        if matches!(
+            name.as_str(),
+            "headless.rs" | "isolated.rs" | "architecture.rs"
+        ) {
+            continue;
+        }
+        let count = clock_moving_wait_loops(&std::fs::read_to_string(&file).unwrap());
+        if count > 0 {
+            found.push(format!("tests/app/{name}: {count}"));
+        }
+    }
+    let total: usize = found
+        .iter()
+        .map(|line| line.rsplit(' ').next().unwrap().parse::<usize>().unwrap())
+        .sum();
+    assert_eq!(
+        total,
+        CLOCK_MOVING_WAIT_LOOP_LIMIT,
+        "tests/app has {total} loop(s) that wait by moving the app clock; expected \
+         {CLOCK_MOVING_WAIT_LOOP_LIMIT} (wait with `wait_outside`, advance known timers \
+         explicitly, or lower the limit):\n{}",
+        found.join("\n")
+    );
+}
+
+#[test]
+fn clock_moving_wait_loop_detector_catches_waits_not_fixed_passes() {
+    let source = "
+        fn until(app: &mut Headless, done: impl Fn(&Headless) -> bool) {
+            while !done(app) {
+                step(app.run_for(Duration::from_millis(100)));
+            }
+        }
+        fn token(&mut self) -> u64 {
+            for _ in 0..100 {
+                if let Some(token) = self.token() { return token; }
+                step(self.app.run_for(Duration::from_millis(100)));
+            }
+            panic!();
+        }
+        fn hold(app: &mut Headless) {
+            loop {
+                step(app.fast_forward(Duration::from_secs(1)));
+                if ready() { break; }
+            }
+        }
+        fn passes(app: &mut Headless) {
+            for _ in 0..3 { step(app.run_for(Duration::from_millis(50))); }
+            let mut held = 0;
+            while held < 500 { step(app.run_for(Duration::from_millis(50))); held += 50; }
+            while !ready() { step(app.wait_outside(\"ready\", WAIT, || ready())); }
+        }
+    ";
+    assert_eq!(clock_moving_wait_loops(source), 3);
 }
 
 fn imported_nsh_headless_names(tokens: &[&str]) -> (BTreeSet<String>, BTreeSet<String>) {

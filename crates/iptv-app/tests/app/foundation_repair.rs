@@ -308,12 +308,12 @@ fn repair_journey(home: crate::isolated::Home, protected: bool) {
     t.gone_fixed("id:guide-row >> text:Synthetic Amber", 10);
     t.wait_fixed("id:guide-row >> text:Synthetic Viewer", 10);
     t.press("id:guide-row >> text:Synthetic Viewer");
-    crate::cov_data::until(
-        &mut t.app,
+    let active = t.app.wait_outside(
         "generated viewer stream active",
         std::time::Duration::from_secs(10),
-        |_| iptv_app::player_has_source(0),
+        || iptv_app::player_has_source(0),
     );
+    t.ok("generated viewer stream active", active);
     let nodes = t.app.screen().layout_nodes();
     let player = nodes
         .iter()
@@ -425,11 +425,16 @@ fn repair_journey(home: crate::isolated::Home, protected: bool) {
         t.press("text:Apply guide changes");
     }
     t.wait_fixed("text:Guide choices saved; verification pending", 10);
-    crate::cov_data::until(
-        &mut t.app,
+    // The runtime checks edited guide sources once the edits settle
+    // (`iptv_runtime`'s `GUIDE_EDIT_SETTLE`, two seconds of app time); that
+    // check is an import, whose result waits behind its progress frames.
+    let settled = t.app.run_for(std::time::Duration::from_secs(2));
+    t.ok("guide edits settled", settled);
+    let refreshed = t.app.wait_outside_paced(
         "configured staged repair refresh",
         std::time::Duration::from_secs(15),
-        |_| {
+        crate::cov_data::PROGRESS_FRAME,
+        || {
             let store = crate::isolated::open_database(directory.join("iptv.sqlite")).unwrap();
             store
                 .load_epg(
@@ -441,6 +446,7 @@ fn repair_journey(home: crate::isolated::Home, protected: bool) {
                 .any(|(_, reference)| reference.epg_id == "amber.east")
         },
     );
+    t.ok("configured staged repair refresh", refreshed);
     t.press("text:Verify guide changes");
     t.wait_fixed("text:Guide coverage verified", 10);
     assert_playback_unchanged(&t, &observed, player, &ancestry, command_count, opens);

@@ -681,6 +681,73 @@ impl Headless {
         result.map_err(|err| self.enrich_wait_error(err, app_start))
     }
 
+    /// Like [`Headless::wait_outside`], for state that waits behind a known
+    /// app timer which may come round more than once: an import's progress
+    /// loop sleeps `period` of app time between reports
+    /// (`cov_data::PROGRESS_FRAME`) before it hands over its result.
+    ///
+    /// Looks with the clock fixed for `period` of real time; only when that
+    /// look ends without `done` does a manual clock move by `period`. App
+    /// time therefore never runs ahead of real time, so the scenario's other
+    /// timers (toasts, the play bar's auto-hide) fire no sooner than they
+    /// would for a user. Scaled `timeout` of real time at most.
+    pub fn wait_outside_paced(
+        &mut self,
+        what: &str,
+        timeout: Duration,
+        period: Duration,
+        mut done: impl FnMut() -> bool,
+    ) -> Result<(), String> {
+        self.paced(timeout, period, |app, look| {
+            app.wait_outside(what, look, &mut done)
+        })
+    }
+
+    /// [`Headless::wait_outside_paced`] for a predicate that also reads the
+    /// screen.
+    pub fn wait_until_paced(
+        &mut self,
+        what: &str,
+        timeout: Duration,
+        period: Duration,
+        done: impl Fn(&Screen) -> bool,
+    ) -> Result<(), String> {
+        self.paced(timeout, period, |app, look| {
+            app.try_wait_until_fixed_clock(what, look, &done)
+        })
+    }
+
+    /// Runs fixed-clock `look`s of `period` until one succeeds, moving a
+    /// manual clock by `period` after each that timed out; scaled `timeout`
+    /// of real time at most. Any other failure ends the wait.
+    fn paced(
+        &mut self,
+        timeout: Duration,
+        period: Duration,
+        mut look: impl FnMut(&mut Self, Duration) -> Result<(), String>,
+    ) -> Result<(), String> {
+        let scaled = crate::isolated::scaled_duration(timeout);
+        let deadline = Instant::now() + scaled;
+        loop {
+            let left = deadline.saturating_duration_since(Instant::now());
+            match look(self, period.min(left)) {
+                Ok(()) => return Ok(()),
+                Err(err) if !err.contains(" never happened in ") => return Err(err),
+                Err(err) if Instant::now() >= deadline => {
+                    return Err(format!(
+                        "{err}; paced by {} ms for {} ms in all",
+                        period.as_millis(),
+                        scaled.as_millis()
+                    ));
+                }
+                Err(_) => {}
+            }
+            if self.clock().is_manual() {
+                self.run_for(period)?;
+            }
+        }
+    }
+
     /// Like [`Headless::wait_outside`], but on a manual clock advances app
     /// time one display frame per look (up to scaled `timeout`), then pumps
     /// with the clock fixed for the rest of its real-time budget so app timers
@@ -715,6 +782,10 @@ impl Headless {
                         scaled.as_millis()
                     ));
                 }
+                // The clock shows every move asked for so far: NSH withdraws
+                // one that missed its slice's deadline (or finishes it within
+                // the slice, else fails the run), so none is still queued to
+                // land later, under a fixed-clock step.
                 let clock_left = clock_end
                     .map(|end| end.saturating_duration_since(self.clock().now()))
                     .unwrap_or(Duration::ZERO);
