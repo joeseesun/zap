@@ -37,6 +37,7 @@ struct FakeCast {
     pending_forget: Arc<Mutex<Option<tokio::sync::oneshot::Receiver<()>>>>,
     held_prepare: Arc<Mutex<Option<tokio::sync::oneshot::Receiver<()>>>>,
     held_discovery: Arc<Mutex<Option<tokio::sync::oneshot::Receiver<()>>>>,
+    held_load: Arc<Mutex<Option<tokio::sync::oneshot::Receiver<()>>>>,
 }
 
 impl FakeCast {
@@ -49,6 +50,10 @@ impl FakeCast {
     fn load_with_phase(&mut self, phase: &'static str) -> Task<'_, ()> {
         Box::pin(async move {
             self.events.lock().unwrap().push("load");
+            let held = self.held_load.lock().unwrap().take();
+            if let Some(held) = held {
+                let _ = held.await;
+            }
             iptv_runtime::boundary_delay::wait("cast", phase, None).await;
             self.load_error.map_or(Ok(()), Err)
         })
@@ -1004,21 +1009,11 @@ fn a_global_stop_queued_during_pause_uses_its_own_cast_intent() {
 /// latest word: the receiver pauses once the handoff settles.
 #[test]
 fn pause_pressed_during_a_slow_handoff_reaches_the_receiver() {
-    fn here() {}
-    let Some(home) = crate::isolated::run_with_env(
-        std::any::type_name_of_val(&here),
-        &[
-            (iptv_runtime::boundary_delay::DELAY_MS_ENV, "4000"),
-            (iptv_runtime::boundary_delay::OPERATION_SELECTOR_ENV, "cast"),
-            (
-                iptv_runtime::boundary_delay::PHASE_SELECTOR_ENV,
-                "network.load",
-            ),
-        ],
-    ) else {
-        return;
-    };
+    let Some(home) = isolated!() else { return };
     let fake = FakeCast::default();
+    // The receiver keeps loading until the test lets it finish.
+    let (release, held) = tokio::sync::oneshot::channel();
+    *fake.held_load.lock().unwrap() = Some(held);
     let mut fixture = select_generated_tv(home, &fake);
     let app = &mut fixture.app;
     step(
@@ -1026,11 +1021,11 @@ fn pause_pressed_during_a_slow_handoff_reaches_the_receiver() {
             fake.events.lock().unwrap().contains(&"load")
         }),
     );
-    assert!(iptv_app::cast_busy(), "the handoff has not settled yet");
     step(app.press_remote(nsh_tv::RemoteKey::Pause));
     assert!(iptv_app::cast_busy(), "the press landed during the handoff");
+    release.send(()).unwrap();
     step(
-        app.wait_outside("the receiver pauses", Duration::from_secs(15), || {
+        app.wait_outside("the receiver pauses", Duration::from_secs(10), || {
             fake.events.lock().unwrap().contains(&"pause")
         }),
     );
