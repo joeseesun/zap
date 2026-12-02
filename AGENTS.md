@@ -59,3 +59,20 @@
 - **Check before finishing:** `cargo test -p iptv-core -p iptv-presentation`, the wasm
   builds of both crates, `cargo build -p iptv-app`, and for Android changes a run on
   `tab36` and/or `tv36`.
+- **Check before opening a pull request or marking it ready.** These cheap checks
+  catch most failures CI reports for the change itself; each one otherwise fails
+  in several lanes at once. Run all of them, from the repository root:
+  - `python3 tools/ci/check-plan.py format`
+  - `cargo clippy --locked --workspace --all-targets --features iptv-runtime/test-support,iptv-app/test-support -- -D warnings`
+  - `RUSTDOCFLAGS="-D warnings" cargo doc --locked --workspace --no-deps`
+  - `cargo test --locked -p iptv-app --features test-support --test app -- architecture:: catalog_lint::`
+    (the source-scanning ratchets: UI parameter counts, shell statics,
+    user-visible text outside the catalog)
+
+  When the change touches `tools/` or `.github/`, also run `bash tools/ci/lint.sh`
+  and the matching `python3 tools/ci/test-*.py` helper tests. When it touches
+  `hosts/tizen-nsh` or a dependency, also run
+  `cargo clippy --locked --manifest-path hosts/tizen-nsh/Cargo.toml --target wasm32-unknown-unknown -- -D warnings`.
+  Clippy here sees only this host's `cfg(target_os)` code, so a change to
+  another platform's code still needs that platform's CI lane. `tools/check.sh`
+  runs the complete plan.
