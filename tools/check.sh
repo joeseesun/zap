@@ -91,6 +91,7 @@ python3 tools/ci/test-frame-counter.py
 python3 tools/ci/test-android-cadence.py
 python3 tools/ci/test-validation-workflow.py
 python3 tools/ci/test-nightly-alert.py
+python3 tools/ci/test-stability-report.py
 python3 tools/ci/test-dependency-candidate.py
 python3 tools/ci/test-candidate-handoff.py
 fi
