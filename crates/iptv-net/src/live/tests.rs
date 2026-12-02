@@ -1266,3 +1266,213 @@ async fn a_failed_hls_request_is_retried_at_the_segment_it_needed() {
     server.abort();
     input.shutdown().await;
 }
+
+/// #569: when a progressive live MPEG-TS server ends its HTTP response (even
+/// mid-packet), the shared live input reopens the provider response and keeps
+/// the player's local connection alive on clean 188-byte packet boundaries.
+#[tokio::test]
+async fn a_progressive_ts_stream_reopens_when_the_provider_ends_a_response() {
+    let listener = tokio::net::TcpListener::bind((Ipv4Addr::LOCALHOST, 0))
+        .await
+        .unwrap();
+    let url = format!("http://{}/live.ts", listener.local_addr().unwrap());
+    let requests = Arc::new(AtomicUsize::new(0));
+    let seen = requests.clone();
+    let server = tokio::spawn(async move {
+        loop {
+            let (mut socket, _) = listener.accept().await.unwrap();
+            let seen = seen.clone();
+            tokio::spawn(async move {
+                let mut head = Vec::new();
+                while !head.ends_with(b"\r\n\r\n") {
+                    head.push(socket.read_u8().await?);
+                }
+                let attempt = seen.fetch_add(1, Ordering::SeqCst);
+                socket
+                    .write_all(
+                        b"HTTP/1.0 200 OK\r\nContent-Type: video/mp2t\r\nConnection: close\r\n\r\n",
+                    )
+                    .await?;
+                if attempt == 0 {
+                    // Send valid TS packets plus a torn trailing half-packet, then close.
+                    let body = [packet(1).repeat(8), packet(9)[..94].to_vec()].concat();
+                    socket.write_all(&body).await?;
+                } else {
+                    let body = packet(2).repeat(8);
+                    let mut interval = tokio::time::interval(Duration::from_millis(20));
+                    loop {
+                        interval.tick().await;
+                        if socket.write_all(&body).await.is_err() {
+                            break;
+                        }
+                    }
+                }
+                Ok::<(), io::Error>(())
+            });
+        }
+    });
+
+    let input = LiveInput::start(&url, &[], policy()).await.unwrap();
+    // Connect a local HTTP player to the live input's URL and verify the single
+    // connection receives media from both provider responses without closing.
+    let client = recording::client().unwrap();
+    let mut response = client.get(input.url()).send().await.unwrap();
+    assert_eq!(response.status(), 200);
+    let mut received = Vec::new();
+    let mut markers = Vec::new();
+    tokio::time::timeout(Duration::from_secs(6), async {
+        while !markers.contains(&2) {
+            let chunk = response
+                .chunk()
+                .await
+                .unwrap()
+                .expect("player connection must stay open across progressive rollover");
+            received.extend_from_slice(&chunk);
+            while received.len() >= 188 {
+                let pkt: Vec<u8> = received.drain(..188).collect();
+                assert_eq!(pkt[0], 0x47, "packet alignment must survive torn EOF");
+                if pkt[1] == 0x1f && pkt[2] == 0xff {
+                    continue; // ignore null keepalive packets
+                }
+                if markers.last() != Some(&pkt[4]) {
+                    markers.push(pkt[4]);
+                }
+            }
+        }
+    })
+    .await
+    .expect("second progressive response must arrive on the same player connection");
+
+    assert!(markers.contains(&2), "{markers:?}");
+    assert!(
+        !markers.contains(&9),
+        "torn trailing packet must be discarded: {markers:?}"
+    );
+    assert!(input.is_running());
+    assert!(requests.load(Ordering::SeqCst) >= 2);
+    drop(response);
+    server.abort();
+    input.shutdown().await;
+}
+
+/// #569: after a sustained progressive TS response (>= RETRY_DELAY), the live
+/// input reopens immediately without sleeping RETRY_DELAY.
+#[tokio::test]
+async fn a_progressive_ts_stream_reopens_without_delay_after_a_sustained_response() {
+    crate::test_log::install();
+    let listener = tokio::net::TcpListener::bind((Ipv4Addr::LOCALHOST, 0))
+        .await
+        .unwrap();
+    let url = format!("http://{}/live.ts", listener.local_addr().unwrap());
+    let requests = Arc::new(AtomicUsize::new(0));
+    let closed_at: Arc<Mutex<Option<Instant>>> = Arc::default();
+    let reopened_at: Arc<Mutex<Option<Instant>>> = Arc::default();
+    let seen = requests.clone();
+    let closed = closed_at.clone();
+    let reopened = reopened_at.clone();
+    let server = tokio::spawn(async move {
+        loop {
+            let (mut socket, _) = listener.accept().await.unwrap();
+            let seen = seen.clone();
+            let closed = closed.clone();
+            let reopened = reopened.clone();
+            tokio::spawn(async move {
+                let mut head = Vec::new();
+                while !head.ends_with(b"\r\n\r\n") {
+                    head.push(socket.read_u8().await?);
+                }
+                let attempt = seen.fetch_add(1, Ordering::SeqCst);
+                if attempt == 1 {
+                    *reopened.lock().unwrap() = Some(Instant::now());
+                }
+                socket
+                    .write_all(
+                        b"HTTP/1.0 200 OK\r\nContent-Type: video/mp2t\r\nConnection: close\r\n\r\n",
+                    )
+                    .await?;
+                if attempt == 0 {
+                    socket.write_all(&packet(1).repeat(4)).await?;
+                    tokio::time::sleep(RETRY_DELAY + Duration::from_millis(50)).await;
+                    socket.write_all(&packet(1).repeat(4)).await?;
+                    *closed.lock().unwrap() = Some(Instant::now());
+                } else {
+                    let body = packet(2).repeat(4);
+                    let mut interval = tokio::time::interval(Duration::from_millis(20));
+                    loop {
+                        interval.tick().await;
+                        if socket.write_all(&body).await.is_err() {
+                            break;
+                        }
+                    }
+                }
+                Ok::<(), io::Error>(())
+            });
+        }
+    });
+
+    let input = LiveInput::start(&url, &[], policy()).await.unwrap();
+    let mut reader = input.subscribe();
+    tokio::time::timeout(Duration::from_secs(6), async {
+        loop {
+            let bytes = reader.next().await.expect("input stays alive");
+            if bytes.chunks(188).any(|pkt| pkt[4] == 2) {
+                break;
+            }
+        }
+    })
+    .await
+    .expect("second progressive response must arrive");
+
+    let closed_at = closed_at.lock().unwrap().expect("first response closed");
+    let reopened_at = reopened_at.lock().unwrap().expect("second request arrived");
+    let gap = reopened_at.saturating_duration_since(closed_at);
+    assert!(
+        gap < Duration::from_millis(750),
+        "expected immediate reopen after sustained response, waited {gap:?}"
+    );
+    let port = reqwest::Url::parse(input.url()).unwrap().port().unwrap();
+    let expected = format!("iptv live input {port}: the provider ended the response; reopening");
+    assert!(
+        crate::test_log::find(log::Level::Info, &expected).is_some(),
+        "expected log line starting with {expected:?}"
+    );
+    drop(reader);
+    server.abort();
+    input.shutdown().await;
+}
+
+#[tokio::test]
+async fn a_progressive_ts_stream_that_fails_on_first_open_ends_without_retrying() {
+    let listener = tokio::net::TcpListener::bind((Ipv4Addr::LOCALHOST, 0))
+        .await
+        .unwrap();
+    let url = format!("http://{}/live.ts", listener.local_addr().unwrap());
+    let requests = Arc::new(AtomicUsize::new(0));
+    let seen = requests.clone();
+    let server = tokio::spawn(async move {
+        loop {
+            let (mut socket, _) = listener.accept().await.unwrap();
+            let seen = seen.clone();
+            tokio::spawn(async move {
+                let mut head = Vec::new();
+                while !head.ends_with(b"\r\n\r\n") {
+                    head.push(socket.read_u8().await?);
+                }
+                seen.fetch_add(1, Ordering::SeqCst);
+                socket
+                    .write_all(
+                        b"HTTP/1.1 500 Internal Server Error\r\nContent-Length: 0\r\nConnection: close\r\n\r\n",
+                    )
+                    .await?;
+                Ok::<(), io::Error>(())
+            });
+        }
+    });
+
+    assert_eq!(
+        LiveInput::start(&url, &[], policy()).await.err(),
+        Some(Failure::Network)
+    );
+    assert_eq!(requests.load(Ordering::SeqCst), 1);
+    server.abort();
+}

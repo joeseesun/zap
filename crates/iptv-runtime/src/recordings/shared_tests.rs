@@ -13,6 +13,7 @@ struct Fixture {
     active: Arc<AtomicUsize>,
     peak: Arc<AtomicUsize>,
     generation: Arc<AtomicUsize>,
+    fail_next: Arc<AtomicBool>,
     held: Arc<AtomicBool>,
     task: tokio::task::JoinHandle<()>,
 }
@@ -45,10 +46,12 @@ impl Fixture {
         let active = Arc::new(AtomicUsize::new(0));
         let peak = Arc::new(AtomicUsize::new(0));
         let generation = Arc::new(AtomicUsize::new(0));
+        let fail_next = Arc::new(AtomicBool::new(false));
         let seen = requests.clone();
         let count = active.clone();
         let high = peak.clone();
         let current = generation.clone();
+        let reject_next = fail_next.clone();
         let task = tokio::spawn(async move {
             let mut tasks = tokio::task::JoinSet::new();
             loop {
@@ -56,7 +59,7 @@ impl Fixture {
                     Some(_) = tasks.join_next(), if !tasks.is_empty() => {},
                     connection = listener.accept() => {
                         let (mut socket, _) = connection.unwrap();
-                        let seen = seen.clone(); let count = count.clone(); let high = high.clone(); let current = current.clone(); let paused = paused.clone();
+                        let seen = seen.clone(); let count = count.clone(); let high = high.clone(); let current = current.clone(); let paused = paused.clone(); let reject_next = reject_next.clone();
                         tasks.spawn(async move {
                             let mut request = Vec::new();
                             while !request.ends_with(b"\r\n\r\n") { request.push(socket.read_u8().await?); }
@@ -66,6 +69,10 @@ impl Fixture {
                             impl Drop for Active { fn drop(&mut self) { self.0.fetch_sub(1, Ordering::SeqCst); } }
                             let _active = Active(count);
                             let incarnation = current.load(Ordering::SeqCst);
+                            if reject_next.load(Ordering::SeqCst) {
+                                socket.write_all(b"HTTP/1.1 200 OK\r\nContent-Type: video/mp2t\r\nContent-Length: 6\r\nConnection: close\r\n\r\n\0\0\0\0\0\0").await?;
+                                return Ok::<(), std::io::Error>(());
+                            }
                             if master && !request.starts_with(b"GET /replacement.ts ") {
                                 socket.write_all(format!("HTTP/1.1 200 OK\r\nContent-Type: application/vnd.apple.mpegurl\r\nContent-Length: {}\r\n\r\n", MASTER.len()).as_bytes()).await?;
                                 socket.write_all(MASTER).await?;
@@ -98,6 +105,7 @@ impl Fixture {
             active,
             peak,
             generation,
+            fail_next,
             held,
             task,
         }
@@ -367,18 +375,49 @@ async fn shared_transport_failure_retains_partial_media_and_frees_playback_retry
     let first = open(&owner, &request).await;
     let playback = player(&first).await;
     let id = record_now(&owner, request.clone()).await;
+    // End the first response and make the live input's reopen fail terminally so
+    // the shared input ends and the recording finalizes as Partial.
+    fixture.fail_next.store(true, Ordering::SeqCst);
     fixture.generation.fetch_add(1, Ordering::SeqCst);
     let job = until(&owner, id, |job| !job.status.active()).await;
     assert_eq!(job.status, Status::Partial);
     assert!(job.bytes >= 188);
     assert_eq!(job.bytes % 188, 0);
+    fixture.fail_next.store(false, Ordering::SeqCst);
     let second = open(&owner, &request).await;
     assert_ne!(first.url, second.url);
     let next = player(&second).await;
-    assert_eq!(fixture.requests.load(Ordering::SeqCst), 2);
+    assert_eq!(fixture.requests.load(Ordering::SeqCst), 3);
     assert_eq!(fixture.peak.load(Ordering::SeqCst), 1);
     drop(playback);
     drop(next);
+    owner.release_viewing(0);
+    assert!(owner.drain_services());
+}
+
+#[tokio::test]
+async fn shared_progressive_ts_rollover_keeps_playback_and_recording_alive() {
+    let fixture = Fixture::start().await;
+    let dir = tempfile::tempdir().unwrap();
+    let owner = owner(dir.path());
+    let request = seed(&owner, &fixture.url).await;
+    let first = open(&owner, &request).await;
+    let playback = player(&first).await;
+    let id = record_now(&owner, request.clone()).await;
+    let before = until(&owner, id, |job| job.bytes >= 188).await.bytes;
+    // Server ends the progressive HTTP response; the shared live input reopens
+    // in place so both playback and the active recording continue smoothly.
+    fixture.generation.fetch_add(1, Ordering::SeqCst);
+    let after = until(&owner, id, |job| {
+        fixture.requests.load(Ordering::SeqCst) >= 2 && job.bytes > before
+    })
+    .await;
+    assert_eq!(after.status, Status::Recording);
+    assert_eq!(fixture.peak.load(Ordering::SeqCst), 1);
+    owner.stop_recording(id).await.unwrap();
+    let stopped = until(&owner, id, |job| !job.status.active()).await;
+    assert_eq!(stopped.status, Status::Completed);
+    drop(playback);
     owner.release_viewing(0);
     assert!(owner.drain_services());
 }

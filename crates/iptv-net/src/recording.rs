@@ -24,6 +24,10 @@ impl CaptureState {
     pub(crate) fn resumes_hls(&self) -> bool {
         self.continuing_hls && self.next_hls_sequence.is_some() && !self.hls_ended
     }
+    /// Whether an HLS playlist declared itself complete (`#EXT-X-ENDLIST`).
+    pub(crate) fn hls_ended(&self) -> bool {
+        self.hls_ended
+    }
     /// Resume after the segment that was cut short, rather than sending its
     /// beginning a second time.
     pub(crate) fn skip_segment(&mut self) {

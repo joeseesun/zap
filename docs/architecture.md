@@ -719,12 +719,15 @@ A player connection waiting for media receives an MPEG-TS null packet (PID
 0x1FFF) every 5 seconds, so the native relay's and the player's 15-second read
 timeouts never mistake a late provider segment for a dead connection; the
 ingestor's own stall allowance (one target duration plus 30 seconds) decides
-when a provider has stopped. When a provider request fails after a live HLS
-input's first segment passed its checks, the ingestor retries about once a
-second for up to 30 seconds after its last media, resuming at the segment it
-needed next (or after one cut short, whose whole packets were already sent),
-while players play what they hold. A first segment that fails, a playlist
-marked complete, or a direct TS stream still ends the input as before.
+when a provider has stopped. When a provider request fails or ends after a live
+input's first segment (or a progressive TS stream's first packets) passed its
+checks, the ingestor retries for up to 30 seconds after its last media, while
+players play what they hold: live HLS resumes about once a second at the segment
+it needed next (or after one cut short, whose whole packets were already sent),
+and a progressive TS stream reopens immediately after a sustained response or
+about once a second otherwise, discarding any torn trailing packet. A first
+segment that fails or an HLS playlist marked complete still ends the input at
+once.
 
 A late capture starts at the current cursor, with at most 512 KiB of exact TS
 pre-roll from the most recently received PAT start. That interval is used only
