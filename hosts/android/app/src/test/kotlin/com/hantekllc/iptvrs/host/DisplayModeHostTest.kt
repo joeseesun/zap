@@ -16,6 +16,9 @@ class DisplayModeHostTest {
         override var displayId: Int? = 0
         var active: Int? = 1
         var modes = setOf(1, 2, 3, 4)
+        var never = false
+
+        override fun systemSaysNever(): Boolean = never
 
         /** Every preference the window was given, in order. */
         val preferred = mutableListOf<Int>()
@@ -120,6 +123,40 @@ class DisplayModeHostTest {
         host().request(0, 1)
         assertEquals(listOf(DeviceEvent.DisplayMode(1, DisplayModeState.REJECTED, m2997)), reports)
         assertTrue(screen.preferred.isEmpty())
+    }
+
+    @Test fun theSystemsNeverRefusesARequestButNotAClear() {
+        val h = host()
+        screen.never = true
+        h.request(m5994, 1)
+        assertEquals(listOf(DeviceEvent.DisplayMode(1, DisplayModeState.REJECTED, m2997)), reports)
+        assertTrue(screen.preferred.isEmpty())
+        h.request(null, 2)
+        assertEquals(DeviceEvent.DisplayMode(2, DisplayModeState.APPLIED, m2997), reports.last())
+    }
+
+    @Test fun aHeldModeIsDroppedWhenTheSystemTurnedNeverMeanwhile() {
+        val h = host()
+        h.request(m5994, 1)
+        screen.active = m5994
+        advance(DisplayModeHost.POLL_MS)
+        // Home, the system's settings: Never.
+        h.started(false)
+        screen.never = true
+        screen.active = m2997
+        h.started(true)
+        assertEquals("the window asks for none", listOf(m5994, 0), screen.preferred)
+        assertEquals(DeviceEvent.DisplayMode(1, DisplayModeState.REJECTED, m2997), reports.last())
+        assertTrue(timer.tasks.isEmpty())
+    }
+
+    @Test fun focusFindsNeverToo() {
+        val h = host()
+        h.request(m5994, 1)
+        screen.never = true
+        h.focused()
+        assertEquals(listOf(m5994, 0), screen.preferred)
+        assertEquals(DisplayModeState.REJECTED, reports.last().state)
     }
 
     @Test fun noDisplayIsARejection() {

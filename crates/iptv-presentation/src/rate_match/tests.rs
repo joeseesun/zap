@@ -1654,19 +1654,97 @@ fn stored_modes_need_the_same_mode_list() {
     assert!(m.memory().accepted(key(50.0)));
 }
 
-/// A reconnect of the same channel after an unanswered trial asks nothing.
+/// A reconnect of the same channel after an unanswered trial asks again
+/// after a fresh dwell, as a trial again.
 #[test]
-fn a_reconnect_keeps_the_channel_settled() {
+fn a_reconnect_after_an_unanswered_trial_asks_again_after_a_fresh_dwell() {
     let mut r = Rig::uniform();
     r.switch_to_50(1);
     r.apply();
     r.wait(TRIAL_MS);
     r.apply();
     assert_eq!(r.requested(), None);
-    r.play(2, "fifty");
+    // The same channel reopens under another token.
+    r.play(2, "fifty-1");
     r.pacing(2, Some(50.0), Hdr::Sdr);
-    r.wait(60_000);
-    assert_eq!(r.requested(), None);
+    r.wait(DWELL_MS - 1);
+    assert_eq!(r.requested(), None, "not before a fresh dwell");
+    r.wait(1);
+    assert_eq!(r.requested(), Some(6));
+    r.apply();
+    assert!(r.m.prompt().is_some(), "a trial again");
+}
+
+/// Back in the app with the dwell almost done: the consent wait holds the
+/// session's deadlines back instead of leaving one in the past.
+#[test]
+fn the_consent_wait_leaves_no_deadline_in_the_past() {
+    let mut r = Rig::uniform();
+    r.play(1, "fifty");
+    r.pacing(1, Some(50.0), Hdr::Sdr);
+    r.wait(DWELL_MS - NOTICE_MS - 100);
+    assert!(!r.m.notice());
+    r.scene(Scene {
+        foreground: false,
+        ..FULL
+    });
+    r.wait(30_000);
+    r.scene(FULL);
+    // `wait` fails on a deadline in the past or one a tick leaves as it was.
+    r.wait(CONSENT_MS + DWELL_MS);
+    assert_eq!(r.requested(), Some(6));
+}
+
+/// Back in the app while the window's kept vote is coming back: the mode
+/// held is not asked for again, so Back cannot revert it to itself.
+#[test]
+fn the_held_mode_is_not_asked_for_again_on_return() {
+    let mut r = Rig::uniform();
+    r.switch_to_50(1);
+    r.apply();
+    r.answer(Answer::Keep);
+    r.wait(BACK_MS);
+    let serial = r.m.request().serial;
+    r.scene(Scene {
+        foreground: false,
+        ..FULL
+    });
+    // Home: the system shows its own mode.
+    r.display.active = r.display.mode(4).unwrap().clone();
+    r.m.set_display(Some(r.display.clone()), r.now);
+    r.wait(20_000);
+    r.scene(FULL);
+    r.m.set_display(Some(r.display.clone()), r.now);
+    r.wait(CONSENT_MS + DWELL_MS);
+    assert_eq!(r.m.request().serial, serial, "no new request");
+    assert_eq!(r.requested(), Some(6));
+    // The vote comes back by itself.
+    r.display.active = r.display.mode(6).unwrap().clone();
+    r.m.set_display(Some(r.display.clone()), r.now);
+    assert!(!r.m.back(r.now), "Back has nothing to revert");
+    assert_eq!(r.requested(), Some(6));
+}
+
+/// The table changes the held mode's HDR types: it is checked again, and
+/// released when it no longer shows the stream.
+#[test]
+fn a_held_mode_that_loses_the_streams_hdr_type_is_released() {
+    let mut r = Rig::uniform();
+    r.play(1, "fifty-hdr");
+    r.pacing(1, Some(50.0), Hdr::Hdr10);
+    r.wait(DWELL_MS);
+    assert_eq!(r.requested(), Some(6));
+    r.apply();
+    r.answer(Answer::Keep);
+    r.wait(matcher::HOTPLUG_MS + 1);
+    for mode in &mut r.display.modes {
+        if mode.id == 6 {
+            mode.hdr = Some(vec![Hdr::Hlg]);
+        }
+    }
+    r.display.active = r.display.mode(6).unwrap().clone();
+    r.m.set_display(Some(r.display.clone()), r.now);
+    assert_eq!(r.requested(), None, "released");
 }
 
 /// Back within 10 s of the switch reverts it, Keep or not.

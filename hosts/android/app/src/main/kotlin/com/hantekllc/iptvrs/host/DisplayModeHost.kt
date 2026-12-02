@@ -1,6 +1,7 @@
 package com.hantekllc.iptvrs.host
 
 import android.app.Activity
+import android.hardware.display.DisplayManager
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
@@ -31,7 +32,11 @@ import java.util.Locale
  *   pending: the policy's deadline decides, not the host;
  * - `rejected`: refused at once, nothing changed: not a TV (mode requests
  *   are refused on phones and tablets whatever the app asks), no display,
- *   or a mode the display does not list. An earlier request stays held.
+ *   a mode the display does not list, or the system's "match content
+ *   frame rate" setting at Never (the window's request would switch
+ *   anyway, so the host enforces it too). An earlier request stays held.
+ *   A request held when the setting turns Never is cleared on the return
+ *   (or the focus) that finds it so, and answered `rejected`.
  *
  * Each request is answered once per state change; a repeated or older
  * request id is no request (props can be sent again). A mode once applied
@@ -74,6 +79,9 @@ internal class DisplayModeHost(
 
         /** A mode for the log: `1920x1080@59.94`. */
         fun describe(modeId: Int?): String = modeId?.toString() ?: "none"
+
+        /** The system's "match content frame rate" setting is Never (Android 12+). */
+        fun systemSaysNever(): Boolean = false
     }
 
     /** Main-thread scheduling; a fake in tests. */
@@ -163,6 +171,7 @@ internal class DisplayModeHost(
                 !tv -> "not a TV"
                 active == null -> "no display"
                 modeId !in screen.supportedModes() -> "mode $modeId not listed"
+                screen.systemSaysNever() -> "the system's setting is Never"
                 else -> null
             }
         if (refusal != null || modeId == null) {
@@ -248,7 +257,24 @@ internal class DisplayModeHost(
     }
 
     /** The window regained the focus (back from the system's settings, a dialog). */
-    fun focused() = verify()
+    fun focused() {
+        if (!dropIfNever()) verify()
+    }
+
+    /**
+     * The system's setting turned Never while a mode was held: the window
+     * asks for none any more, and the request is answered `rejected`.
+     */
+    private fun dropIfNever(): Boolean {
+        val h = held ?: return false
+        if (destroyed || !screen.systemSaysNever()) return false
+        timer.cancel(poll)
+        screen.prefer(0)
+        held = null
+        log(h.request, "mode ${screen.describe(h.modeId)} dropped: the system's setting is Never")
+        h.request?.let { listener?.invoke(DeviceEvent.DisplayMode(it, DisplayModeState.REJECTED, screen.activeMode())) }
+        return true
+    }
 
     /**
      * Activity `onStart` / `onStop`. Stopped, the system shows its own
@@ -262,6 +288,7 @@ internal class DisplayModeHost(
             timer.cancel(poll)
             return
         }
+        if (dropIfNever()) return
         val h = held ?: return
         val now = clock()
         settleUntil = now + SETTLE_MS
@@ -382,6 +409,12 @@ private class ActivityScreen(
         attributes.preferredDisplayModeId = modeId
         // Given again even when unchanged: a re-assert reaches the window manager.
         window.attributes = attributes
+    }
+
+    override fun systemSaysNever(): Boolean {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) return false
+        val manager = activity.getSystemService(DisplayManager::class.java) ?: return false
+        return manager.matchContentFrameRateUserPreference == DisplayManager.MATCH_CONTENT_FRAMERATE_NEVER
     }
 
     override fun describe(modeId: Int?): String {

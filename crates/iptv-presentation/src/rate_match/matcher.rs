@@ -781,10 +781,16 @@ impl Matcher {
             } if self.scene.foreground => at.push(*ends),
             _ => {}
         }
+        // While the consent is read again nothing else of the session can
+        // happen: its deadlines wait.
+        let consent_pending = self.returning && self.returned_at.is_some();
+        let held =
+            |id: u32| matches!(&self.hold, Hold::Active { switch, .. } if switch.mode.id == id);
         if let Some(session) = &self.session
+            && !consent_pending
             && self
                 .wanted()
-                .is_some_and(|(_, target)| !session.settled.contains(&target))
+                .is_some_and(|(mode, target)| !session.settled.contains(&target) && !held(mode.id))
         {
             if !self.may_start() {
                 // A change of the scene or the speed moves it on.
@@ -1007,8 +1013,16 @@ impl Matcher {
             session.notice = None;
             return;
         }
-        // Back in the app: the target kept last is asked for at once.
-        if returning && last_accepted == Some(target) {
+        // Already held (the window's vote is coming back after a return):
+        // nothing to ask for.
+        if matches!(&self.hold, Hold::Active { switch, .. } if switch.mode.id == mode.id) {
+            session.notice = None;
+            return;
+        }
+        // Back in the app: the target kept last is asked for at once, if
+        // this very mode was kept on this setup and the rate is not new.
+        let kept_here = mode.key().is_some_and(|key| self.memory.accepted(key));
+        if returning && last_accepted == Some(target) && kept_here && !session.rate_changed {
             self.start(mode, target, now);
             return;
         }
@@ -1187,6 +1201,26 @@ impl Matcher {
                         | Hold::Reverting { .. }
                 ) {
                     self.release();
+                }
+                // A held mode as the new table has it: gone, or with other
+                // HDR types the stream may need.
+                let current = match &self.hold {
+                    Hold::Active { switch, .. } => Some(
+                        self.display
+                            .as_ref()
+                            .and_then(|d| d.mode(switch.mode.id).cloned()),
+                    ),
+                    _ => None,
+                };
+                match current {
+                    Some(None) => self.release(),
+                    Some(Some(mode)) => {
+                        if let Hold::Active { switch, .. } = &mut self.hold {
+                            switch.mode = mode;
+                        }
+                        self.recheck_hdr();
+                    }
+                    None => {}
                 }
             }
             Some(_) => {}

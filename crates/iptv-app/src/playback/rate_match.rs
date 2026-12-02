@@ -422,7 +422,17 @@ pub(crate) fn back_from_prompt(app: SharedUi, playback: PlaybackUi) {
 /// The viewer's answer to the prompt on screen: bound to its request, so
 /// it answers nothing once another prompt replaced it.
 fn answer(app: SharedUi, rm: RateMatch, answer: Answer) {
-    let Some(serial) = rm.prompt.with_untracked(|p| p.map(|p| p.serial)) else {
+    answer_to(
+        app,
+        rm,
+        rm.prompt.with_untracked(|p| p.map(|p| p.serial)),
+        answer,
+    );
+}
+
+/// `answer` to the prompt of request `serial` (`None`: no prompt).
+fn answer_to(app: SharedUi, rm: RateMatch, serial: Option<u64>, answer: Answer) {
+    let Some(serial) = serial else {
         return;
     };
     update(app, rm, |m, now| m.answer(serial, answer, now));
@@ -483,6 +493,9 @@ pub(crate) fn layer(ui: Ui) -> impl IntoElement {
         .child(when(
             move || rm.prompt.with(Option::is_some),
             move || {
+                // The buttons answer the prompt they were made for: a
+                // press arriving after it was replaced answers nothing.
+                let serial = rm.prompt.with_untracked(|p| p.map(|p| p.serial));
                 // Modal: a tap beside the card reaches nothing under it.
                 view()
                     .absolute()
@@ -504,7 +517,7 @@ pub(crate) fn layer(ui: Ui) -> impl IntoElement {
                                             size,
                                             tr("Revert"),
                                             move || rm.focus.get() == 0,
-                                            move || answer(app, rm, Answer::Revert),
+                                            move || answer_to(app, rm, serial, Answer::Revert),
                                         )
                                         .element_ref(&buttons[0]),
                                     )
@@ -514,7 +527,7 @@ pub(crate) fn layer(ui: Ui) -> impl IntoElement {
                                             size,
                                             tr("Keep mode"),
                                             move || rm.focus.get() == 1,
-                                            move || answer(app, rm, Answer::Keep),
+                                            move || answer_to(app, rm, serial, Answer::Keep),
                                         )
                                         .element_ref(&buttons[1]),
                                     ),
