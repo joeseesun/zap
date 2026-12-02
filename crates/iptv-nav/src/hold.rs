@@ -13,7 +13,7 @@
 
 use std::fmt::Debug;
 
-use crate::{Context, Phase, Press, PressDetector, RemoteKey};
+use crate::{Context, Phase, Press, PressDetector, RemoteKey, SourceTime};
 
 /// What a key event amounts to, on surfaces of type `S`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -43,6 +43,9 @@ pub struct HeldPresses<S = Context> {
     /// they were held: their repeats start nothing until their release or
     /// a fresh press.
     displaced: Vec<RemoteKey>,
+    /// Incremented whenever the active press changes, resolves, or is cancelled,
+    /// so timers armed for an earlier press cannot fire against a later one.
+    generation: u64,
 }
 
 impl<S: Copy + PartialEq + Debug> HeldPresses<S> {
@@ -51,11 +54,18 @@ impl<S: Copy + PartialEq + Debug> HeldPresses<S> {
             detector: PressDetector::new(threshold_ms),
             held: None,
             displaced: Vec::new(),
+            generation: 0,
         }
     }
 
     pub fn threshold_ms(&self) -> u64 {
         self.detector.threshold_ms()
+    }
+
+    /// Monotonic token for the current press state: changes whenever a new
+    /// press starts, resolves, or is cancelled.
+    pub fn generation(&self) -> u64 {
+        self.generation
     }
 
     /// When the waiting press becomes long ([`PressDetector::long_deadline_ms`]).
@@ -69,13 +79,29 @@ impl<S: Copy + PartialEq + Debug> HeldPresses<S> {
     }
 
     /// Forgets whatever is held: no tap, hold or timer follows from it
-    /// (a prompt took the keys). A displaced key stays displaced.
+    /// (a prompt took the keys, or the window lost focus). A displaced key
+    /// stays displaced.
     pub fn cancel(&mut self) {
-        self.detector = PressDetector::new(self.detector.threshold_ms());
+        self.detector.cancel();
         self.held = None;
+        self.generation = self.generation.wrapping_add(1);
     }
 
-    /// Feeds one key event at `now_ms` on surface `context`; `has_long`:
+    /// Cancels a matching held press (e.g. Android `FLAG_CANCELED`) without
+    /// synthesizing a tap or hold, and invalidates its timer. Returns whether
+    /// the active press was cancelled.
+    pub fn cancel_key(&mut self, key: RemoteKey, source_down_ms: Option<u64>) -> bool {
+        self.displaced.retain(|k| *k != key);
+        if self.detector.cancel_key(key, source_down_ms) {
+            self.held = None;
+            self.generation = self.generation.wrapping_add(1);
+            true
+        } else {
+            false
+        }
+    }
+
+    /// Feeds one key event at app time `now_ms` on surface `context`; `has_long`:
     /// `key` has a long binding there.
     pub fn feed(
         &mut self,
@@ -85,21 +111,48 @@ impl<S: Copy + PartialEq + Debug> HeldPresses<S> {
         now_ms: u64,
         has_long: bool,
     ) -> Option<Decision<S>> {
+        self.feed_timed(context, key, phase, now_ms, None, has_long)
+    }
+
+    /// Feeds one key event at app time `now_ms` with optional monotonic
+    /// `source` timestamps on surface `context`.
+    pub fn feed_timed(
+        &mut self,
+        context: S,
+        key: RemoteKey,
+        phase: Phase,
+        now_ms: u64,
+        source: Option<SourceTime>,
+        has_long: bool,
+    ) -> Option<Decision<S>> {
         let began = match phase {
             Phase::Down => {
                 self.displaced.retain(|k| *k != key);
+                self.generation = self.generation.wrapping_add(1);
                 self.start(key, context, has_long)
             }
             Phase::Repeat => match self.held {
-                Some((held, began)) if held == key => began,
+                Some((held, began)) if held == key => {
+                    if !self.detector.matches_press(key, source.map(|s| s.down_ms)) {
+                        return None;
+                    }
+                    began
+                }
                 _ if self.displaced.contains(&key) => return None,
                 // A repeat whose press was never seen (focus arrived
                 // mid-hold) starts a hold, as the detector does.
-                _ => self.start(key, context, has_long),
+                _ => {
+                    self.generation = self.generation.wrapping_add(1);
+                    self.start(key, context, has_long)
+                }
             },
             Phase::Up => match self.held {
-                Some((held, began)) if held == key => {
+                Some((held, began))
+                    if held == key
+                        && self.detector.matches_press(key, source.map(|s| s.down_ms)) =>
+                {
                     self.held = None;
+                    self.generation = self.generation.wrapping_add(1);
                     began
                 }
                 _ => {
@@ -108,13 +161,16 @@ impl<S: Copy + PartialEq + Debug> HeldPresses<S> {
                 }
             },
         };
-        let (key, press) = self.detector.feed(key, phase, now_ms, has_long)?;
+        let (key, press) = self
+            .detector
+            .feed_timed(key, phase, now_ms, source, has_long)?;
         Some(decide(key, press, began, context))
     }
 
     /// The long-press timer ([`PressDetector::poll`]), on surface `context`.
     pub fn poll(&mut self, context: S, now_ms: u64) -> Option<Decision<S>> {
         let (key, press) = self.detector.poll(now_ms)?;
+        self.generation = self.generation.wrapping_add(1);
         let began = self.held.and_then(|(_, began)| began);
         Some(decide(key, press, began, context))
     }
@@ -368,5 +424,38 @@ mod tests {
                 now: (Controls, Owner::Strip),
             })
         );
+    }
+
+    #[test]
+    fn timed_cancel_and_generation_invalidate_pending_timers() {
+        let keys = Keymap::defaults();
+        let mut h = HeldPresses::new(400);
+        let src = |down_ms, event_ms| Some(SourceTime { down_ms, event_ms });
+
+        assert_eq!(
+            h.feed_timed(Controls, Ok, Phase::Down, 1_000, src(500, 500), true),
+            None
+        );
+        let gen1 = h.generation();
+        assert!(h.cancel_key(Ok, Some(500)));
+        assert_ne!(h.generation(), gen1);
+        assert_eq!(h.held_key(), None);
+        assert_eq!(h.long_deadline_ms(), None);
+        assert_eq!(h.poll(Controls, 1_500), None);
+
+        // Fresh press of the same key after cancel: 1 ms tap arriving late is Short.
+        assert_eq!(
+            h.feed_timed(Controls, Ok, Phase::Down, 1_600, src(1_100, 1_100), true),
+            None
+        );
+        let gen2 = h.generation();
+        assert_ne!(gen2, gen1);
+        assert_eq!(
+            h.feed_timed(Controls, Ok, Phase::Up, 2_050, src(1_100, 1_101), true),
+            act(Ok, Press::Short, Controls)
+        );
+        assert_ne!(h.generation(), gen2);
+        assert_eq!(h.poll(Controls, 2_100), None);
+        let _ = keys;
     }
 }
