@@ -8,7 +8,7 @@ query string, so the app can play "archived" programs. Every request is
 logged with its full query to stdout, so catch-up URL construction can be
 checked against what the app actually sent.
 
-Usage: tools/mock-server.py [--loop] [--window SEGMENTS] [port] [directory]
+Usage: tools/mock-server.py [--loop] [--window SEGMENTS] [--item-seconds S] [port] [directory]
 The Android emulator reaches the host at http://10.0.2.2:<port>/. Playlists
 (*.m3u) name that address; they are served with it replaced by the host
 the request came to, so the desktop app (127.0.0.1) plays them too.
@@ -23,6 +23,17 @@ segments into one transport stream, so each repeat is served with its
 timestamps (PTS, DTS, PCR) moved on by the media's length and its
 continuity counters carried on: the joined stream has one timeline and no
 discontinuity at the wrap. Catch-up (/archive/) stays the ending VOD.
+
+Either way /progressive/<channel>.ts (for example /progressive/ch0.ts or
+/progressive/cadence/1080p50.ts) serves the channel <channel>/index.m3u8 as
+a live progressive MPEG-TS stream, as many providers serve live channels:
+one HTTP response without a length and without any playlist, so nothing
+declares the frame rate. It starts with the newest segment of the same
+endless timeline as --loop, sends each further segment as its time comes,
+and ends after about --item-seconds (default 30), as providers close a
+live connection every minute or so. A request right after that end
+continues with the next segment (no repeat, no gap); a later one starts at
+the live edge. That exercises the Android player's two-item live bridge.
 """
 
 import argparse
@@ -43,6 +54,7 @@ TICKS = 90_000  # MPEG-TS timestamps count a 90 kHz clock.
 WRAP = 1 << 33  # PTS, DTS and the PCR base are 33-bit counters.
 SEGMENT = re.compile(r"seg[0-9]+\.ts")
 LIVE_SEGMENT = re.compile(r"live-(0|[1-9][0-9]*)\.ts")
+PROGRESSIVE = re.compile(r"/progressive/(.+)\.ts")
 # PES stream IDs whose header has no PTS/DTS fields (ISO/IEC 13818-1 2.4.3.7).
 NO_TIMESTAMPS = {0xBC, 0xBE, 0xBF, 0xF0, 0xF1, 0xF2, 0xF8, 0xFF}
 
@@ -299,12 +311,17 @@ class Loops:
     """The looping channels under a directory, each loaded on first use and
     reloaded when its playlist is regenerated. All share one clock."""
 
-    def __init__(self, window, clock=time.monotonic):
+    def __init__(self, window, clock=time.monotonic, sleep=time.sleep):
         self.window = window
         self.clock = clock
+        self.sleep = sleep
         self.started = clock()
         self.lock = threading.Lock()
         self.loaded = {}
+        # Per channel directory and client host, the segment after the last
+        # one a progressive response ended with, and when it ended
+        # (`Progressive`).
+        self.closed = {}
 
     def get(self, directory):
         manifest = os.path.join(directory, "index.m3u8")
@@ -338,8 +355,59 @@ class Loops:
         return round((self.clock() - self.started) * TICKS) + loop.preroll()
 
 
+class Progressive(io.RawIOBase):
+    """One connection to a channel served as progressive live MPEG-TS: the
+    newest published segment at once, then each next one when its time
+    comes, until the segments published within `item` ticks of the open
+    have been sent (then it ends, as a provider closes the connection).
+
+    A connection that opens within one segment of the end of the same
+    client's last response to the channel (the player reconnecting at once)
+    continues with the segment after that response's last instead, so the
+    joined stream neither repeats nor skips anything. `channel` names the
+    channel and the client."""
+
+    def __init__(self, loops, loop, item, channel):
+        super().__init__()
+        self.loops = loops
+        self.loop = loop
+        self.channel = channel
+        opened = loops.elapsed(loop)
+        self.seq = loop.published(opened) - 1
+        with loops.lock:
+            following, closed = loops.closed.get(channel, (None, None))
+        if following is not None and following > self.seq and opened - closed <= loop.target * TICKS:
+            self.seq = following
+        self.deadline = opened + item
+        self.pending = memoryview(b"")
+
+    def readable(self):
+        return True
+
+    def readinto(self, buffer):
+        while not self.pending:
+            if self.closed:
+                return 0
+            if self.loop.end(self.seq) > self.deadline:
+                with self.loops.lock:
+                    self.loops.closed[self.channel] = (self.seq, self.loops.elapsed(self.loop))
+                return 0
+            wait = self.loop.end(self.seq) - self.loops.elapsed(self.loop)
+            if wait > 0:
+                self.loops.sleep(wait / TICKS)
+                continue
+            self.pending = memoryview(self.loop.segment(self.seq, self.loops.elapsed(self.loop)))
+            self.seq += 1
+        size = min(len(buffer), len(self.pending))
+        buffer[:size] = self.pending[:size]
+        self.pending = self.pending[size:]
+        return size
+
+
 class Handler(http.server.SimpleHTTPRequestHandler):
     loops = None  # Loops when serving with --loop
+    progressive = None  # Loops for /progressive/ (the same as loops with --loop)
+    item = 30 * TICKS  # how long a /progressive/ response lasts
 
     def translate_path(self, path):
         parsed = urllib.parse.urlsplit(path)
@@ -349,6 +417,9 @@ class Handler(http.server.SimpleHTTPRequestHandler):
         return super().translate_path(p)
 
     def send_head(self):
+        match = PROGRESSIVE.fullmatch(urllib.parse.urlsplit(self.path).path)
+        if match and self.progressive:
+            return self.stream(match.group(1))
         path = self.translate_path(self.path)
         archive = urllib.parse.urlsplit(self.path).path.startswith("/archive/")
         if self.loops and not archive:
@@ -381,6 +452,30 @@ class Handler(http.server.SimpleHTTPRequestHandler):
             return None
         return self.body(data, "video/mp2t")
 
+    def stream(self, channel):
+        """A channel as progressive live MPEG-TS (an error was sent when
+        None): no length, so the response ends when the connection does."""
+        directory = self.translate_path(f"/{channel}/")
+        directory = directory.rstrip("/")
+        loop = self.progressive.get(directory)
+        if loop is None:
+            self.send_error(404, "no generated channel there")
+            return None
+        self.send_response(200)
+        self.send_header("Content-Type", "video/mp2t")
+        self.send_header("Cache-Control", "no-store")
+        self.send_header("Connection", "close")
+        self.end_headers()
+        self.close_connection = True
+        return Progressive(self.progressive, loop, self.item, (directory, self.client_address[0]))
+
+    def copyfile(self, source, outputfile):
+        try:
+            super().copyfile(source, outputfile)
+        except (BrokenPipeError, ConnectionResetError):
+            # The player closed a live stream: nothing to report.
+            pass
+
     def body(self, data, content_type, cache=False):
         self.send_response(200)
         self.send_header("Content-Type", content_type)
@@ -405,22 +500,30 @@ def main():
                         help="serve each channel as an endless live stream")
     parser.add_argument("--window", type=int, default=30,
                         help="segments in a looping live playlist (default 30)")
+    parser.add_argument("--item-seconds", type=float, default=30,
+                        help="how long a /progressive/ response lasts before it ends (default 30)")
     parser.add_argument("port", nargs="?", type=int, default=8089)
     parser.add_argument("directory", nargs="?", default=os.path.join(root, "fixtures", "hls"))
     args = parser.parse_args()
     if args.window < 1:
         parser.error("--window needs at least one segment")
+    if args.item_seconds <= 0:
+        parser.error("--item-seconds must be positive")
     directory = args.directory
+    streams = Loops(args.window)
 
     class Server(Handler):
-        loops = Loops(args.window) if args.loop else None
+        loops = streams if args.loop else None
+        progressive = streams
+        item = round(args.item_seconds * TICKS)
 
     def handler(*a, **kwargs):
         return Server(*a, directory=directory, **kwargs)
 
     server = http.server.ThreadingHTTPServer(("0.0.0.0", args.port), handler)
     mode = f"looping live, {args.window}-segment window" if args.loop else "ending VOD"
-    print(f"mock server on :{args.port} serving {directory} ({mode}; /archive/* -> /*)", flush=True)
+    print(f"mock server on :{args.port} serving {directory} ({mode}; /archive/* -> /*; "
+          f"/progressive/<channel>.ts: live MPEG-TS ending every {args.item_seconds:g} s)", flush=True)
     server.serve_forever()
 
 
