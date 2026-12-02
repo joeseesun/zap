@@ -49,11 +49,27 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw 'Source preparation tests failed.' }
           python tools/mpv-runtime/test_package.py
           if ($LASTEXITCODE -ne 0) { throw 'Runtime packaging tests failed.' }
+      - name: Measure Windows PowerShell startup and runner load
+        shell: pwsh
+        run: |
+          $sw = [System.Diagnostics.Stopwatch]::StartNew()
+          & powershell.exe -NoProfile -Command exit
+          $sw.Stop()
+          $psExit = $LASTEXITCODE
+          $os = Get-CimInstance Win32_OperatingSystem -ErrorAction SilentlyContinue
+          $cpuLoad = (Get-CimInstance Win32_Processor -ErrorAction SilentlyContinue | Measure-Object -Property LoadPercentage -Average).Average
+          $totalMb = if ($os) { [math]::Round($os.TotalVisibleMemorySize / 1024) } else { 'unknown' }
+          $freeMb = if ($os) { [math]::Round($os.FreePhysicalMemory / 1024) } else { 'unknown' }
+          $cpuText = if ($null -ne $cpuLoad) { "$([math]::Round($cpuLoad, 1))%" } else { 'unknown' }
+          Write-Host ("powershell.exe cold start: {0} ms (exit {1}); CPUs: {2}; CPU load: {3}; memory free/total: {4}/{5} MiB" -f $sw.ElapsedMilliseconds, $psExit, [Environment]::ProcessorCount, $cpuText, $freeMb, $totalMb)
       - name: Test and build Windows app
         shell: pwsh
         env:
           IPTV_TEST_WAIT_SCALE: '2'
+          IPTV_RS_TEST_TIMINGS: ${{ runner.temp }}\patina-app-timings
+          IPTV_CI_FAILURE_SUMMARY: ${{ runner.temp }}\patina-failure-summary.json
         run: |
+          New-Item -ItemType Directory -Force -Path $env:IPTV_RS_TEST_TIMINGS | Out-Null
           ./tools/build-windows.ps1 -Check -Tier "${{ inputs.tier }}"
           python tools/ci/check-windows-icon.py target/debug/iptv-app.exe
           if ($LASTEXITCODE -ne 0) { throw 'Windows executable icon check failed.' }
@@ -61,6 +77,22 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw 'Generated runner lock is stale.' }
           python tools/ci/test-package-lock.py
           if ($LASTEXITCODE -ne 0) { throw 'Runner lock regression tests failed.' }
+      - name: App scenario timings
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: app-scenario-timings-windows-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/patina-app-timings/*.txt
+          if-no-files-found: ignore
+          retention-days: 7
+      - name: Failure summary
+        if: failure()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: failure-summary-windows-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/patina-failure-summary.json
+          if-no-files-found: ignore
+          retention-days: 7
       - name: Rust compilation and linking timings
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         if: always()

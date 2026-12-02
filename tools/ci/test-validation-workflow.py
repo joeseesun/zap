@@ -105,6 +105,34 @@ class Workflows(unittest.TestCase):
         self.assertIn("format('windows-run-{0}', github.run_id)", text)
         self.assertIn("cancel-in-progress: ${{ github.event_name == 'pull_request' }}", text)
 
+    def test_windows_evidence_and_attempt_scoped_timings_and_failure_summaries(self):
+        windows = (ROOT / ".github/workflows/windows.yml").read_text()
+        ci = (ROOT / ".github/workflows/ci.yml").read_text()
+        packages = (ROOT / ".github/workflows/package-check.yml").read_text()
+        # Windows logs a cold PowerShell start and runner load before running tests.
+        self.assertLess(windows.index("powershell.exe -NoProfile -Command exit"),
+                        windows.index("./tools/build-windows.ps1 -Check"))
+        self.assertIn("Win32_OperatingSystem", windows)
+        self.assertIn("Win32_Processor", windows)
+        # Windows collects and uploads attempt-scoped app scenario timings.
+        self.assertIn("IPTV_RS_TEST_TIMINGS: ${{ runner.temp }}\\patina-app-timings", windows)
+        self.assertIn("New-Item -ItemType Directory -Force -Path $env:IPTV_RS_TEST_TIMINGS", windows)
+        self.assertIn("name: app-scenario-timings-windows-${{ github.run_attempt }}", windows)
+        # Existing timing uploads are also attempt-scoped.
+        self.assertIn("name: app-scenario-timings-${{ runner.os == 'macOS' && 'macos' || 'linux' }}-${{ github.run_attempt }}", ci)
+        self.assertIn("name: app-scenario-timings-macos-${{ github.run_attempt }}", packages)
+        # Every host/Windows/package check-plan runner wires IPTV_CI_FAILURE_SUMMARY and uploads an attempt-scoped artifact.
+        self.assertIn("IPTV_CI_FAILURE_SUMMARY: ${{ runner.temp }}\\patina-failure-summary.json", windows)
+        self.assertIn("name: failure-summary-windows-${{ github.run_attempt }}", windows)
+        self.assertIn("IPTV_CI_FAILURE_SUMMARY: ${{ runner.temp }}/patina-failure-summary.json", ci)
+        self.assertIn(
+            "name: failure-summary-${{ matrix.os }}${{ matrix.part && format('-{0}', matrix.part) || '' }}"
+            "${{ matrix.macos-part && format('-{0}', matrix.macos-part) || '' }}-${{ github.run_attempt }}",
+            ci,
+        )
+        self.assertIn("IPTV_CI_FAILURE_SUMMARY: ${{ runner.temp }}/patina-failure-summary.json", packages)
+        self.assertIn("name: failure-summary-macos-package-${{ github.run_attempt }}", packages)
+
     def test_aggregate_waits_for_every_lane_and_current_protection_mirrors_it(self):
         plan = module("validation-plan")
         text = (ROOT / ".github/workflows/validation.yml").read_text()

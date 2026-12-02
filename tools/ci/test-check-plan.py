@@ -546,5 +546,200 @@ print("synthetic coverage output")
                 self.assertEqual(measured, [["llvm-cov", "--locked", "--no-report", *arguments]])
 
 
+class FailureSummary(unittest.TestCase):
+    def test_is_test_step_identifies_cargo_test_and_wasm_test_commands(self):
+        self.assertTrue(checks.is_test_step(["cargo", "test", "--locked"]))
+        self.assertTrue(checks.is_test_step([sys.executable, "tools/ci/run-xvfb.py", "cargo", "test", "--locked"]))
+        self.assertTrue(checks.is_test_step(["node", "tools/wasm-test.mjs", "--cargo"]))
+        self.assertFalse(checks.is_test_step(["cargo", "clippy", "--locked"]))
+        self.assertFalse(checks.is_test_step(["cargo", "build", "--locked"]))
+        self.assertFalse(checks.is_test_step(["cargo", "doc", "--locked"]))
+
+    def test_collector_captures_unit_test_and_isolated_scenario_first_panics(self):
+        output = """
+running 4 tests
+test unit::passing ... ok
+test unit::with_tid ... FAILED
+test casting::isolated_scenario ... FAILED
+test unit::no_panic ... FAILED
+test crates/iptv-core/src/lib.rs - synthetic_doc (line 10) ... FAILED
+
+failures:
+
+---- unit::with_tid stdout ----
+thread 'unit::with_tid' (12345) panicked at crates/iptv-core/src/lib.rs:42:9:
+assertion `left == right` failed
+  left: 1
+ right: 2
+
+---- casting::isolated_scenario stdout ----
+running 1 test
+test casting::isolated_scenario ... FAILED
+
+failures:
+
+---- casting::isolated_scenario stdout ----
+
+thread 'casting::isolated_scenario' (54321) panicked at crates/iptv-app/tests/app/casting.rs:123:9:
+local playback never happened within 20s
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    casting::isolated_scenario
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 20.05s
+
+thread 'casting::isolated_scenario' (11111) panicked at crates/iptv-app/tests/app/isolated.rs:206:5:
+casting::isolated_scenario failed in its own process (exit status: 101); its output is above
+
+---- crates/iptv-core/src/lib.rs - synthetic_doc (line 10) stdout ----
+thread 'main' panicked at 'old single-line panic', crates/iptv-core/src/lib.rs:14:5
+
+failures:
+    unit::with_tid
+    casting::isolated_scenario
+    unit::no_panic
+    crates/iptv-core/src/lib.rs - synthetic_doc (line 10)
+
+test result: FAILED. 1 passed; 4 failed; 0 ignored; 0 measured; 0 filtered out; finished in 20.10s
+"""
+        collector = checks.FailureCollector()
+        for line in output.splitlines(keepends=True):
+            collector.feed(line)
+        self.assertEqual(collector.failures(), [
+            {
+                "test": "unit::with_tid",
+                "panic": "crates/iptv-core/src/lib.rs:42:9: assertion `left == right` failed",
+            },
+            {
+                "test": "casting::isolated_scenario",
+                "panic": "crates/iptv-app/tests/app/casting.rs:123:9: local playback never happened within 20s",
+            },
+            {
+                "test": "unit::no_panic",
+                "panic": None,
+            },
+            {
+                "test": "crates/iptv-core/src/lib.rs - synthetic_doc (line 10)",
+                "panic": "'old single-line panic', crates/iptv-core/src/lib.rs:14:5",
+            },
+        ])
+
+    def test_streamed_cargo_test_failure_writes_json_and_step_summary(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            script_body = (
+                "import sys\n"
+                "print('test synthetic::first_fail ... FAILED')\n"
+                "print('---- synthetic::first_fail stdout ----')\n"
+                "print(\"thread 'synthetic::first_fail' (99) panicked at crates/iptv-app/tests/app/synthetic.rs:77:5:\")\n"
+                "print('synthetic assertion failed')\n"
+                "print('failures:')\n"
+                "print('    synthetic::first_fail')\n"
+                "sys.exit(101)\n"
+            )
+            failure_json = root / "out/failure-summary.json"
+            step_md = root / "out/step-summary.md"
+            steps = [checks.step("workspace-tests", sys.executable, "-c", script_body, "cargo", "test")]
+            stdout, stderr = io.StringIO(), io.StringIO()
+            env = dict(os.environ, GITHUB_STEP_SUMMARY=str(step_md))
+            with patch.dict(os.environ, env, clear=True), redirect_stdout(stdout), redirect_stderr(stderr):
+                status = checks.run(steps, root=root, failure_summary=failure_json)
+            self.assertEqual(status, 101)
+            self.assertIn("test synthetic::first_fail ... FAILED", stdout.getvalue())
+            self.assertIn("workspace-tests failed (exit 101)", stderr.getvalue())
+            payload = json.loads(failure_json.read_text(encoding="utf-8"))
+            self.assertEqual(payload, {
+                "schema_version": 1,
+                "status": "failed",
+                "step": "workspace-tests",
+                "exit_code": 101,
+                "failures": [{
+                    "test": "synthetic::first_fail",
+                    "panic": "crates/iptv-app/tests/app/synthetic.rs:77:5: synthetic assertion failed",
+                }],
+            })
+            markdown = step_md.read_text(encoding="utf-8")
+            self.assertIn("### Check failure: `workspace-tests` (exit 101)", markdown)
+            self.assertIn("`synthetic::first_fail`", markdown)
+            self.assertIn("crates/iptv-app/tests/app/synthetic.rs:77:5: synthetic assertion failed", markdown)
+
+    def test_record_harnesses_captures_failures_for_summary(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            harnesses_out = root / "harnesses.json"
+            failure_json = root / "failure.json"
+            step_md = root / "summary.md"
+            stream = "\n".join([
+                "test synthetic::harness_fail ... FAILED",
+                "---- synthetic::harness_fail stdout ----",
+                "thread 'synthetic::harness_fail' (42) panicked at crates/iptv-app/tests/app/synthetic.rs:12:5:",
+                "harness panic detail",
+            ])
+            script = [sys.executable, "-c", f"import sys; print({stream!r}); sys.exit(101)", "--"]
+            steps = [checks.step("app-tests", *script)]
+            with patch.dict(os.environ, {"GITHUB_STEP_SUMMARY": str(step_md)}, clear=True):
+                with redirect_stdout(io.StringIO()), redirect_stderr(io.StringIO()):
+                    status = checks.run(steps, root=root, harness_output=harnesses_out, failure_summary=failure_json)
+            self.assertEqual(status, 101)
+            self.assertFalse(harnesses_out.exists())
+            payload = json.loads(failure_json.read_text(encoding="utf-8"))
+            self.assertEqual(payload["step"], "app-tests")
+            self.assertEqual(payload["failures"], [{
+                "test": "synthetic::harness_fail",
+                "panic": "crates/iptv-app/tests/app/synthetic.rs:12:5: harness panic detail",
+            }])
+            self.assertIn("`synthetic::harness_fail`", step_md.read_text(encoding="utf-8"))
+
+    def test_passing_run_writes_no_failure_summary(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            failure_json = root / "failure.json"
+            step_md = root / "summary.md"
+            runner = Mock(return_value=subprocess.CompletedProcess([], 0))
+            with patch.dict(os.environ, {"GITHUB_STEP_SUMMARY": str(step_md)}, clear=True):
+                with redirect_stdout(io.StringIO()):
+                    status = checks.run([checks.step("workspace-clippy", "cargo", "clippy")],
+                                        root=root, runner=runner, failure_summary=failure_json)
+            self.assertEqual(status, 0)
+            self.assertFalse(failure_json.exists())
+            self.assertFalse(step_md.exists())
+
+    def test_non_test_failure_and_start_error_still_record_failed_step(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            failure_json = root / "failure.json"
+            step_md = root / "summary.md"
+            runner = Mock(return_value=subprocess.CompletedProcess([], 101))
+            with patch.dict(os.environ, {"GITHUB_STEP_SUMMARY": str(step_md)}, clear=True):
+                with redirect_stdout(io.StringIO()), redirect_stderr(io.StringIO()):
+                    status = checks.run([checks.step("workspace-clippy", "cargo", "clippy")],
+                                        root=root, runner=runner, failure_summary=failure_json)
+            self.assertEqual(status, 101)
+            payload = json.loads(failure_json.read_text(encoding="utf-8"))
+            self.assertEqual(payload, {
+                "schema_version": 1,
+                "status": "failed",
+                "step": "workspace-clippy",
+                "exit_code": 101,
+                "failures": [],
+            })
+            self.assertIn("### Check failure: `workspace-clippy` (exit 101)", step_md.read_text(encoding="utf-8"))
+
+            error_json = root / "error.json"
+            error_md = root / "error.md"
+            runner = Mock(side_effect=FileNotFoundError("missing tool"))
+            with patch.dict(os.environ, {"GITHUB_STEP_SUMMARY": str(error_md)}, clear=True):
+                with redirect_stdout(io.StringIO()), redirect_stderr(io.StringIO()):
+                    status = checks.run([checks.step("app-build", "cargo", "build")],
+                                        root=root, runner=runner, failure_summary=error_json)
+            self.assertEqual(status, 127)
+            payload = json.loads(error_json.read_text(encoding="utf-8"))
+            self.assertEqual(payload["exit_code"], 127)
+            self.assertEqual(payload["error"], "missing tool")
+            self.assertIn("missing tool", error_md.read_text(encoding="utf-8"))
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -279,13 +279,137 @@ def coverage_args(root=ROOT):
     return ["--tests", "--features", COVERAGE_FEATURES, *package_args(workspace_crates(root))]
 
 
-def record_harnesses(argv, options, output, root):
+FAILED_TEST_LINE = re.compile(r"^test (.+?) \.\.\. FAILED$")
+STDOUT_HEADER = re.compile(r"^---- (.+?) stdout ----$")
+PANIC_LINE = re.compile(r"^thread '([^']+)'(?: \(\d+\))? panicked at (.+)$")
+
+
+def is_test_step(argv):
+    return (
+        any(argv[index:index + 2] == ["cargo", "test"] for index in range(len(argv) - 1))
+        or "tools/wasm-test.mjs" in argv
+    )
+
+
+class FailureCollector:
+    """Extract failing test names and first panic lines from streamed libtest output."""
+
+    def __init__(self):
+        self._order = []
+        self._panics = {}
+        self._current_test = None
+        self._pending_panic_location = None
+        self._in_failures_list = False
+
+    def _record_test(self, name):
+        if name not in self._panics:
+            self._order.append(name)
+            self._panics[name] = None
+
+    def _set_panic(self, name, panic):
+        self._record_test(name)
+        if self._panics[name] is None:
+            self._panics[name] = panic
+
+    def feed(self, raw_line):
+        line = raw_line.rstrip("\r\n")
+        if self._pending_panic_location is not None:
+            test_name, location = self._pending_panic_location
+            self._pending_panic_location = None
+            detail = line.strip()
+            if detail:
+                self._set_panic(test_name, f"{location} {detail}")
+                return
+            self._set_panic(test_name, location.rstrip(":"))
+
+        if match := FAILED_TEST_LINE.match(line):
+            self._record_test(match.group(1))
+            self._in_failures_list = False
+            return
+
+        if match := STDOUT_HEADER.match(line):
+            self._current_test = match.group(1)
+            self._record_test(self._current_test)
+            self._in_failures_list = False
+            return
+
+        if line == "failures:":
+            self._in_failures_list = True
+            return
+
+        if self._in_failures_list:
+            if line.startswith("    ") and line.strip():
+                self._record_test(line.strip())
+                return
+            if line.strip():
+                self._in_failures_list = False
+
+        if match := PANIC_LINE.match(line):
+            target = self._current_test or match.group(1)
+            location = match.group(2).strip()
+            if location.endswith(":"):
+                self._pending_panic_location = (target, location)
+            else:
+                self._set_panic(target, location)
+
+    def failures(self):
+        if self._pending_panic_location is not None:
+            test_name, location = self._pending_panic_location
+            self._pending_panic_location = None
+            self._set_panic(test_name, location.rstrip(":"))
+        return [{"test": name, "panic": self._panics[name]} for name in self._order]
+
+
+def _single_line(text, limit=300):
+    cleaned = " ".join(text.split())
+    if len(cleaned) > limit:
+        return cleaned[:limit - 3] + "..."
+    return cleaned
+
+
+def format_failure_markdown(summary, max_items=50):
+    lines = [f"### Check failure: `{summary['step']}` (exit {summary['exit_code']})"]
+    if summary.get("error"):
+        lines.append(f"- {_single_line(summary['error'])}")
+    failures = summary.get("failures", [])
+    if failures:
+        lines.append("")
+        for item in failures[:max_items]:
+            test = item["test"].replace("`", "'")
+            if item.get("panic"):
+                panic = _single_line(item["panic"]).replace("`", "'")
+                lines.append(f"- `{test}` — `{panic}`")
+            else:
+                lines.append(f"- `{test}`")
+        if len(failures) > max_items:
+            lines.append(f"- ... and {len(failures) - max_items} more")
+    return "\n".join(lines) + "\n"
+
+
+def write_failure_summary(summary, failure_summary=None, step_summary=None):
+    if failure_summary is not None:
+        path = Path(failure_summary)
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(json.dumps(summary, indent=2) + "\n", encoding="utf-8")
+    summary_path = step_summary
+    if summary_path is None:
+        env_path = os.environ.get("GITHUB_STEP_SUMMARY")
+        summary_path = Path(env_path) if env_path else None
+    if summary_path is not None:
+        path = Path(summary_path)
+        path.parent.mkdir(parents=True, exist_ok=True)
+        with path.open("a", encoding="utf-8") as handle:
+            handle.write(format_failure_markdown(summary))
+
+
+def record_harnesses(argv, options, output, root, collector=None):
     """Keep the workspace test output and record the exact Cargo executables."""
     separator = argv.index("--")
     argv = [*argv[:separator], "--message-format=json-render-diagnostics", *argv[separator:]]
     harnesses = {}
     with subprocess.Popen(argv, cwd=options["cwd"], env=options.get("env"),
-                          stdout=subprocess.PIPE, text=True) as process:
+                          stdout=subprocess.PIPE, text=True,
+                          encoding="utf-8", errors="replace") as process:
         for line in process.stdout:
             try:
                 message = json.loads(line) if line.startswith("{") else {}
@@ -304,6 +428,8 @@ def record_harnesses(argv, options, output, root):
                     harnesses[name] = executable
             elif reason not in ("build-finished", "build-script-executed", "compiler-message"):
                 print(line, end="", flush=True)
+                if collector is not None:
+                    collector.feed(line)
         status = process.wait()
     if status == 0:
         if harnesses.keys() != PERFORMANCE_HARNESSES:
@@ -312,7 +438,18 @@ def record_harnesses(argv, options, output, root):
     return status
 
 
-def run(steps, root=ROOT, runner=subprocess.run, harness_output=None):
+def stream_command(argv, options, collector):
+    """Stream a test command live while collecting failing tests and panics."""
+    with subprocess.Popen(argv, cwd=options["cwd"], env=options.get("env"),
+                          stdout=subprocess.PIPE, text=True,
+                          encoding="utf-8", errors="replace") as process:
+        for line in process.stdout:
+            print(line, end="", flush=True)
+            collector.feed(line)
+        return process.wait()
+
+
+def run(steps, root=ROOT, runner=subprocess.run, harness_output=None, failure_summary=None, step_summary=None):
     for check in steps:
         print(f"==> {check['name']}", flush=True)
         # This is a display string only; execution always uses the argv array.
@@ -324,16 +461,31 @@ def run(steps, root=ROOT, runner=subprocess.run, harness_output=None):
         # Restore the selected runtime for Cargo without changing our environment.
         if sys.platform == "darwin" and (directory := os.environ.get("IPTV_RS_MPV_LIB_DIR")):
             options["env"] = dict(options.get("env", os.environ), DYLD_LIBRARY_PATH=directory)
+        collector = FailureCollector()
         try:
             if harness_output and check["name"] in HARNESS_STEPS:
-                status = record_harnesses(check["argv"], options, harness_output, root)
+                status = record_harnesses(check["argv"], options, harness_output, root, collector=collector)
+            elif runner is subprocess.run and is_test_step(check["argv"]):
+                status = stream_command(check["argv"], options, collector)
             else:
                 status = runner(check["argv"], **options).returncode
         except (OSError, ValueError) as error:
             print(f"could not start {check['name']}: {error}", file=sys.stderr)
+            write_failure_summary(
+                {"schema_version": 1, "status": "failed", "step": check["name"],
+                 "exit_code": 127, "error": str(error), "failures": []},
+                failure_summary=failure_summary,
+                step_summary=step_summary,
+            )
             return 127
         if status:
             print(f"{check['name']} failed (exit {status})", file=sys.stderr)
+            write_failure_summary(
+                {"schema_version": 1, "status": "failed", "step": check["name"],
+                 "exit_code": status, "failures": collector.failures()},
+                failure_summary=failure_summary,
+                step_summary=step_summary,
+            )
             return status
     return 0
 
@@ -348,6 +500,9 @@ def main(argv=None):
     running.add_argument("--release", action="store_true", help="build the normal app in release mode")
     running.add_argument("--harness-output", type=Path, default=os.environ.get("IPTV_CI_HARNESSES") or None,
                          help="record workspace test executables for performance journeys")
+    running.add_argument("--failure-summary", type=Path,
+                         default=os.environ.get("IPTV_CI_FAILURE_SUMMARY") or None,
+                         help="write a JSON failure summary when a check fails")
     for action in (listing, running):
         action.add_argument("--skip-app-build", action="store_true", help="reuse the app build already verified by packaging")
         action.add_argument("--test-threads", type=int, default=os.environ.get("IPTV_CI_TEST_THREADS") or None,
@@ -374,7 +529,8 @@ def main(argv=None):
     elif options.action == "coverage-args":
         print(" ".join(coverage_args()))
     elif options.action == "format":
-        return run(format_plan())
+        failure_summary = Path(path) if (path := os.environ.get("IPTV_CI_FAILURE_SUMMARY")) else None
+        return run(format_plan(), failure_summary=failure_summary)
     elif options.action == "run":
         if options.harness_output and (options.tier == "native" or options.part == "core"):
             parser.error("this plan does not build the performance harnesses")
@@ -384,7 +540,7 @@ def main(argv=None):
             parser.error("--app-tests selects the macOS native tier's application harnesses")
         return run(plan(release=options.release, tier=options.tier, host=options.host, test_threads=options.test_threads,
                         skip_app_build=options.skip_app_build, part=options.part, app_tests=options.app_tests),
-                   harness_output=options.harness_output)
+                   harness_output=options.harness_output, failure_summary=options.failure_summary)
     else:
         if options.part and options.tier == "native":
             parser.error("plan parts split the pr and full tiers only")

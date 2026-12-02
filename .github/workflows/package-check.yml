@@ -141,6 +141,7 @@ jobs:
           IPTV_REQUIRE_PLAYER_TESTS: '1'
           IPTV_TEST_WAIT_SCALE: '2'
           IPTV_RS_MPV_LIB_DIR: ${{ github.workspace }}/target/mpv-runtime-macos/lib
+          IPTV_CI_FAILURE_SUMMARY: ${{ runner.temp }}/patina-failure-summary.json
         run: |
           command -v ffmpeg >/dev/null || brew install ffmpeg
           PATINA_MPV_RUNTIME_DIR="${{ github.workspace }}/target/mpv-runtime-macos" \
@@ -171,8 +172,16 @@ jobs:
         if: always() && matrix.platform == 'macos' && inputs.macos-host-tier != ''
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
-          name: app-scenario-timings-macos
+          name: app-scenario-timings-macos-${{ github.run_attempt }}
           path: ${{ runner.temp }}/patina-app-timings/*.txt
+          if-no-files-found: ignore
+          retention-days: 7
+      - name: Failure summary
+        if: failure() && matrix.platform == 'macos' && inputs.macos-host-tier != ''
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: failure-summary-macos-package-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/patina-failure-summary.json
           if-no-files-found: ignore
           retention-days: 7
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
