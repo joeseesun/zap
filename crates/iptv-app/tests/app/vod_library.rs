@@ -611,6 +611,17 @@ fn rebind(home: crate::isolated::Home, idiom: nsh_core::platform::Idiom) {
     }
     step(app.wait_for_gone("id:vod-screen", Duration::from_secs(10)));
     assert_eq!(player(&app), surface, "the same player surface plays it");
+    step(app.wait_outside(
+        "edited VOD source published",
+        Duration::from_secs(10),
+        || {
+            props
+                .lock()
+                .unwrap()
+                .get("source")
+                .is_some_and(|source| source["url"].as_str().is_some())
+        },
+    ));
     let opened = props.lock().unwrap()["source"].clone();
     assert!(
         opened["url"]
@@ -830,6 +841,17 @@ fn recover(home: crate::isolated::Home, idiom: nsh_core::platform::Idiom) {
     }
     step(app.wait_for_gone("id:vod-screen", Duration::from_secs(10)));
     assert_eq!(player(&app), surface, "the same player surface plays it");
+    step(app.wait_outside(
+        "edited VOD source published",
+        Duration::from_secs(10),
+        || {
+            props
+                .lock()
+                .unwrap()
+                .get("source")
+                .is_some_and(|source| source["url"].as_str().is_some())
+        },
+    ));
     let opened = props.lock().unwrap()["source"].clone();
     assert!(
         opened["url"]
@@ -1346,6 +1368,15 @@ fn exercise_admission(
     }
     step(app.wait_for_gone("id:vod-screen", Duration::from_secs(5)));
     assert_eq!(player(&app), surface);
+    step(
+        app.wait_outside("VOD source published", Duration::from_secs(10), || {
+            props
+                .lock()
+                .unwrap()
+                .get("source")
+                .is_some_and(|source| source["url"].as_str().is_some())
+        }),
+    );
     let opened = props.lock().unwrap()["source"].clone();
     assert_eq!(opened["live"], false);
     assert!(
@@ -1422,6 +1453,7 @@ fn exercise_admission(
     step(app.press("id:vod-screen >> label:Close"));
     crate::browse_fixture::open_rail_item(&mut app, "Shows");
     step(app.wait_for("id:vod-screen"));
+    step(app.wait_for("label:/^Generated Voyage ·/"));
     step(app.press("label:/^Generated Voyage ·/"));
     step(app.wait_for("text:/Generated First/"));
     let selected = (0..app.screen().count("id:vod-episode").unwrap())

@@ -173,3 +173,199 @@ fn targets_native_cast_load_without_counting_earlier_phases() {
     assert_eq!(records[0]["delay_ms"], 25);
     assert_eq!(records[0]["outcome"], "completed");
 }
+
+#[test]
+fn records_store_results_read_and_write_hits() {
+    let dir = tempfile::tempdir().unwrap();
+    let log_file = dir.path().join("store_results.jsonl");
+    let scenario = "guide_pages::older_days_are_read_in_when_browsing_back";
+    let records = run_child_scenario(
+        scenario,
+        &log_file,
+        &[
+            (iptv_runtime::boundary_delay::DELAY_MS_ENV, "10"),
+            (
+                iptv_runtime::boundary_delay::OPERATION_SELECTOR_ENV,
+                "store_results",
+            ),
+        ],
+    );
+    assert!(
+        records.iter().any(|r| r["scenario"] == scenario
+            && r["operation"] == "store_results"
+            && r["phase"] == "read"
+            && r["outcome"] == "completed"),
+        "expected at least one completed store_results read hit: {records:?}"
+    );
+    assert!(
+        records.iter().any(|r| r["scenario"] == scenario
+            && r["operation"] == "store_results"
+            && r["phase"] == "write"
+            && r["outcome"] == "completed"),
+        "expected at least one completed store_results write hit: {records:?}"
+    );
+}
+
+#[test]
+fn records_import_publication_hit_for_fresh_playlist() {
+    let dir = tempfile::tempdir().unwrap();
+    let log_file = dir.path().join("import_publication.jsonl");
+    let scenario = "guide_pages::older_days_are_read_in_when_browsing_back";
+    let records = run_child_scenario(
+        scenario,
+        &log_file,
+        &[
+            (iptv_runtime::boundary_delay::DELAY_MS_ENV, "25"),
+            (
+                iptv_runtime::boundary_delay::OPERATION_SELECTOR_ENV,
+                "import_publication",
+            ),
+            (iptv_runtime::boundary_delay::PHASE_SELECTOR_ENV, "add"),
+            (iptv_runtime::boundary_delay::OCCURRENCE_SELECTOR_ENV, "1"),
+        ],
+    );
+    assert_eq!(records.len(), 1, "expected exactly 1 hit: {records:?}");
+    assert_eq!(records[0]["scenario"], scenario);
+    assert_eq!(records[0]["operation"], "import_publication");
+    assert_eq!(records[0]["phase"], "add");
+    assert_eq!(records[0]["occurrence"], 1);
+    assert_eq!(records[0]["delay_ms"], 25);
+    assert_eq!(records[0]["outcome"], "completed");
+}
+
+#[test]
+fn file_pick_arrives_after_input_step_settles() {
+    use crate::headless::Headless;
+    use nsh_core::picker::PickedFile;
+    use nsh_core::{ImageData, Size, element::Root, prelude::*};
+    use nsh_engine::EngineConfig;
+
+    let Some(_home) = isolated!() else { return };
+    let playlist = "#EXTM3U\n#EXTINF:-1 group-title=\"News\",Late Pick Channel\nhttp://stream.example.test/one.m3u8\n";
+    let config = EngineConfig {
+        viewport: Size::new(px(1280.0), px(720.0)),
+        ..EngineConfig::new(Root::of::<iptv_app::App>())
+    };
+    let mut app = Headless::start(config).unwrap();
+    app.on_pick(move |_| {
+        vec![PickedFile::new(
+            "synthetic.m3u",
+            "audio/x-mpegurl",
+            ImageData::new(playlist.as_bytes().to_vec()),
+        )]
+    });
+    let step = |r: Result<(), String>| r.unwrap_or_else(|e| panic!("{e}"));
+    step(app.wait_for("id:wizard-welcome"));
+    step(app.press("id:wizard-welcome-add"));
+    step(app.press("id:wizard-source-type"));
+    step(app.wait_for("text:Playlist file"));
+    step(app.press("text:Playlist file"));
+    step(app.wait_for("text:Choose a file…"));
+
+    // Press the picker button and let the input step settle.
+    step(app.press("text:Choose a file…"));
+    if std::env::var(iptv_runtime::boundary_delay::DELAY_MS_ENV)
+        .ok()
+        .and_then(|v| v.parse::<u64>().ok())
+        .is_some_and(|ms| ms > 0)
+    {
+        assert!(
+            app.picks().is_empty(),
+            "Picker.pickFiles must arrive after the input step settles when file_picks delay is armed"
+        );
+        assert!(
+            app.pending_pick().is_none(),
+            "no pending pick should be visible immediately after settle"
+        );
+    }
+
+    // The subsequent wait receives and answers the late pick.
+    step(app.wait_for("text:synthetic.m3u"));
+    assert_eq!(
+        app.picks().len(),
+        1,
+        "late pick must have arrived and been answered"
+    );
+}
+
+#[test]
+fn records_file_picks_hit_and_verifies_request_arrives_after_settle() {
+    let dir = tempfile::tempdir().unwrap();
+    let log_file = dir.path().join("file_picks.jsonl");
+    let scenario = "boundary_delay::file_pick_arrives_after_input_step_settles";
+    let records = run_child_scenario(
+        scenario,
+        &log_file,
+        &[
+            (iptv_runtime::boundary_delay::DELAY_MS_ENV, "150"),
+            (
+                iptv_runtime::boundary_delay::OPERATION_SELECTOR_ENV,
+                "file_picks",
+            ),
+            (
+                iptv_runtime::boundary_delay::PHASE_SELECTOR_ENV,
+                "pick_files",
+            ),
+            (iptv_runtime::boundary_delay::OCCURRENCE_SELECTOR_ENV, "1"),
+        ],
+    );
+    assert_eq!(records.len(), 1, "expected exactly 1 hit: {records:?}");
+    assert_eq!(records[0]["scenario"], scenario);
+    assert_eq!(records[0]["operation"], "file_picks");
+    assert_eq!(records[0]["phase"], "pick_files");
+    assert_eq!(records[0]["occurrence"], 1);
+    assert_eq!(records[0]["delay_ms"], 150);
+    assert_eq!(records[0]["outcome"], "completed");
+}
+
+#[test]
+fn dns_delay_hits_reserved_test_host() {
+    use crate::headless::Headless;
+    use nsh_core::{Size, element::Root, prelude::*};
+    use nsh_engine::EngineConfig;
+    use std::time::Duration;
+
+    let Some(_home) = isolated!() else { return };
+    let config = EngineConfig {
+        viewport: Size::new(px(1280.0), px(720.0)),
+        ..EngineConfig::new(Root::of::<iptv_app::App>())
+    };
+    let mut app = Headless::start(config).unwrap();
+    let step = |r: Result<(), String>| r.unwrap_or_else(|e| panic!("{e}"));
+    step(app.wait_for("id:wizard-welcome"));
+    step(app.press("id:wizard-welcome-add"));
+    step(app.wait_for("id:wizard-form"));
+    app.set_clipboard(Some(
+        "http://unreachable.example.test/playlist.m3u".to_owned(),
+    ));
+    step(app.press("id:wizard-paste"));
+    step(app.wait_for("text:http://unreachable.example.test/playlist.m3u"));
+    step(app.press("id:wizard-submit"));
+    step(app.wait_for_within(
+        "text:No answer from the server. Check the address and the connection, then try again.",
+        Duration::from_secs(10),
+    ));
+}
+
+#[test]
+fn records_dns_hit_for_reserved_test_host() {
+    let dir = tempfile::tempdir().unwrap();
+    let log_file = dir.path().join("dns.jsonl");
+    let scenario = "boundary_delay::dns_delay_hits_reserved_test_host";
+    let records = run_child_scenario(
+        scenario,
+        &log_file,
+        &[
+            (iptv_runtime::boundary_delay::DELAY_MS_ENV, "25"),
+            (iptv_runtime::boundary_delay::OPERATION_SELECTOR_ENV, "dns"),
+            (iptv_runtime::boundary_delay::OCCURRENCE_SELECTOR_ENV, "1"),
+        ],
+    );
+    assert_eq!(records.len(), 1, "expected exactly 1 hit: {records:?}");
+    assert_eq!(records[0]["scenario"], scenario);
+    assert_eq!(records[0]["operation"], "dns");
+    assert_eq!(records[0]["phase"], "system");
+    assert_eq!(records[0]["occurrence"], 1);
+    assert_eq!(records[0]["delay_ms"], 25);
+    assert_eq!(records[0]["outcome"], "completed");
+}

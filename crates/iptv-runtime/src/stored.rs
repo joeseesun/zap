@@ -659,6 +659,8 @@ pub(crate) async fn download_now(
                         now,
                         source,
                         resume: false,
+                        #[cfg(feature = "test-support")]
+                        fresh_playlist: false,
                     })));
                 }
                 Err(ImportError::Canceled) => {}

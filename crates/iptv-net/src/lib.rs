@@ -39,6 +39,8 @@
 mod body;
 mod client;
 mod cross_origin;
+#[cfg(feature = "test-support")]
+mod dns_delay;
 mod error;
 mod file;
 pub mod live;
