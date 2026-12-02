@@ -300,15 +300,17 @@ impl LiveInput {
     }
 }
 
-/// How long a live HLS input keeps retrying failed provider requests after
+/// How long a live input keeps retrying failed provider requests after
 /// its last media, while its players play what they hold.
 const RETRY_WINDOW: Duration = Duration::from_secs(30);
 const RETRY_DELAY: Duration = Duration::from_secs(1);
 
-/// Reads the provider, retrying a live HLS read whose request failed after
-/// its first segment passed its checks: it resumes at the segment it needed next, so its players
-/// only see the delay. A direct TS stream cannot resume at the same byte,
-/// so it ends as before and its players reopen it.
+/// Reads the provider, retrying after the first segment (or a progressive TS
+/// stream's first packets) passed its checks: live HLS resumes at the segment
+/// it needed next, and a progressive TS stream reopens at the live edge when
+/// the provider ends the HTTP response, so players stay connected instead of
+/// hitting a 503 and waiting for the stall watchdog. First-segment failures
+/// and complete HLS playlists (`#EXT-X-ENDLIST`) still end the input at once.
 async fn receive_with_retries(
     client: &reqwest::Client,
     relay: &PlaybackRelay,
@@ -319,9 +321,11 @@ async fn receive_with_retries(
     let mut received = 0;
     let mut quiet_since = Instant::now();
     loop {
+        let attempt_started = Instant::now();
         let result = recording::receive(client, relay, sink, state).await;
         let now = sink.shared.lock().received;
-        if now > received {
+        let made_progress = now > received;
+        if made_progress {
             received = now;
             quiet_since = Instant::now();
         }
@@ -329,18 +333,29 @@ async fn receive_with_retries(
             // A first segment that fails ends the input, so its strikes can
             // send the stream to the provider's own transport.
             && sink.validated.is_none()
-            && state.resumes_hls()
+            && !state.hls_ended()
             && quiet_since.elapsed() < RETRY_WINDOW;
         if !retry {
             return result;
         }
+        // Discard any torn trailing TS packet so the reopened response starts
+        // cleanly on a 188-byte packet boundary.
+        sink.pending.clear();
         if std::mem::take(&mut sink.partial) {
             // Its whole packets already went out; never send them twice.
-            sink.pending.clear();
             state.skip_segment();
         }
-        log::info!("iptv live input {port}: a provider request failed; retrying");
-        tokio::time::sleep(RETRY_DELAY).await;
+        // A progressive live TS server that ended a sustained response is
+        // reopened at once so the player's buffer bridges without a gap;
+        // rapid EOFs and failures without new media back off to avoid spinning.
+        let immediate =
+            !state.resumes_hls() && made_progress && attempt_started.elapsed() >= RETRY_DELAY;
+        if immediate {
+            log::info!("iptv live input {port}: the provider ended the response; reopening");
+        } else {
+            log::info!("iptv live input {port}: a provider request failed; retrying");
+            tokio::time::sleep(RETRY_DELAY).await;
+        }
     }
 }
 
