@@ -664,11 +664,16 @@ fn resolve(
             context: (ctx, _),
         } => {
             if ctx == Context::Menu
-                && (ui.top_overlay() == Some(crate::shell::overlays::Overlay::Leave)
-                    || ui.screens.menu.with(|menu| {
-                        menu.as_ref()
-                            .is_some_and(|menu| menu.group_offset.is_some())
-                    }))
+                && (matches!(
+                    ui.top_overlay(),
+                    Some(
+                        crate::shell::overlays::Overlay::Leave
+                            | crate::shell::overlays::Overlay::KeepPictureMode
+                    )
+                ) || ui.screens.menu.with(|menu| {
+                    menu.as_ref()
+                        .is_some_and(|menu| menu.group_offset.is_some())
+                }))
             {
                 match key {
                     RemoteKey::Left => return Some((key, press, Action::MoveLeft)),

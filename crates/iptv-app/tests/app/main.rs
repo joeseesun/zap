@@ -79,6 +79,7 @@ mod personalization_zapping;
 mod phone_windows;
 mod pip_control;
 mod pointer;
+mod rate_match;
 mod record_now_hosts;
 mod recorder_startup;
 mod recordings;

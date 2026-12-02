@@ -768,7 +768,9 @@ fn enabled(ui: Ui, control: Control) -> bool {
             desktop_controls() && crate::screens::casting::supports(ui, Command::Volume(0))
         }
         Control::Fullscreen => desktop_controls(),
-        Control::Listen => crate::wiring::listen::choice(ui) && !crate::wiring::listen::heard(ui),
+        Control::Listen => {
+            crate::wiring::listen::choice(ui.playback) && !crate::wiring::listen::heard(ui)
+        }
         _ => true,
     }
 }

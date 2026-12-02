@@ -113,14 +113,12 @@ pub(crate) fn display() -> Option<Display> {
 }
 
 /// The host's last answer to a display-mode request (reactive).
-#[expect(dead_code, reason = "read by the frame-rate matching wiring")]
 pub(crate) fn mode_report() -> Option<ModeReport> {
     displays()?.report.get()
 }
 
 /// Asks the host for display mode `mode_id` (`None`: the system's own),
 /// as request `request`; nothing before the observer mounts.
-#[expect(dead_code, reason = "called by the frame-rate matching wiring")]
 pub(crate) fn request_display_mode(props: DisplayModeProps) {
     if let Some(displays) = displays()
         && displays.request.get_untracked() != props
