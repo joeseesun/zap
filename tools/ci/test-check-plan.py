@@ -629,9 +629,6 @@ test result: FAILED. 1 passed; 4 failed; 0 ignored; 0 measured; 0 filtered out; 
     def test_streamed_cargo_test_failure_writes_json_and_step_summary(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
-            fake_bin = root / "bin"
-            fake_bin.mkdir()
-            fake_cargo = fake_bin / ("cargo.cmd" if os.name == "nt" else "cargo")
             script_body = (
                 "import sys\n"
                 "print('test synthetic::first_fail ... FAILED')\n"
@@ -642,19 +639,11 @@ test result: FAILED. 1 passed; 4 failed; 0 ignored; 0 measured; 0 filtered out; 
                 "print('    synthetic::first_fail')\n"
                 "sys.exit(101)\n"
             )
-            helper = root / "fake_cargo.py"
-            helper.write_text(script_body, encoding="utf-8")
-            if os.name == "nt":
-                fake_cargo.write_text(f'@"{sys.executable}" "{helper}" %*\n', encoding="utf-8")
-            else:
-                fake_cargo.write_text(f'#!/bin/sh\nexec "{sys.executable}" "{helper}" "$@"\n', encoding="utf-8")
-                fake_cargo.chmod(0o755)
             failure_json = root / "out/failure-summary.json"
             step_md = root / "out/step-summary.md"
-            steps = [checks.step("workspace-tests", "cargo", "test", "--locked", "--", "--format=pretty")]
+            steps = [checks.step("workspace-tests", sys.executable, "-c", script_body, "cargo", "test")]
             stdout, stderr = io.StringIO(), io.StringIO()
-            env = dict(os.environ, PATH=str(fake_bin) + os.pathsep + os.environ.get("PATH", ""),
-                       GITHUB_STEP_SUMMARY=str(step_md))
+            env = dict(os.environ, GITHUB_STEP_SUMMARY=str(step_md))
             with patch.dict(os.environ, env, clear=True), redirect_stdout(stdout), redirect_stderr(stderr):
                 status = checks.run(steps, root=root, failure_summary=failure_json)
             self.assertEqual(status, 101)
