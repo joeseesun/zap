@@ -83,6 +83,8 @@ python3 tools/ci/test-release-contract.py
 python3 tools/ci/test-update-manifests.py
 python3 tools/ci/test-repeat-hls-fixtures.py
 python3 tools/ci/test-mock-server.py
+python3 tools/ci/test-frame-counter.py
+python3 tools/ci/test-android-cadence.py
 python3 tools/ci/test-validation-workflow.py
 python3 tools/ci/test-nightly-alert.py
 python3 tools/ci/test-dependency-candidate.py
