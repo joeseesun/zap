@@ -40,6 +40,10 @@ is below 1.0, a minor release may change behavior.
 
 ### Fixed
 
+- On Android, a quick remote tap whose release arrives late under load is no
+  longer misread as a long press. Press duration now uses the system's key
+  event timestamps, and cancelled presses or window focus loss clear any
+  pending hold without triggering a tap.
 - The "A new version of Patina is available" question is easy to see. It
   used to sit at the bottom right in the TV Guide's own colors, over the
   guide's rows, and could pass for part of the guide. It now appears at the

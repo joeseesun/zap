@@ -368,6 +368,72 @@ impl Headless {
     /// them only after `iptv_app::use_remote_key_phases` (before start).
     /// Neither advances the clock: `run_for` between phases holds the key.
     pub fn remote_phase(&mut self, key: RemoteKey, phase: KeyPhase) -> Result<(), String> {
+        self.remote_phase_with(key, phase, None, false, true)
+    }
+
+    /// Like [`Self::remote_phase`], with monotonic source timestamps
+    /// `(down_time_ms, event_time_ms)` as Android's `KeyEvent` supplies them.
+    pub fn remote_phase_timed(
+        &mut self,
+        key: RemoteKey,
+        phase: KeyPhase,
+        down_ms: u64,
+        event_ms: u64,
+    ) -> Result<(), String> {
+        self.remote_phase_with(key, phase, Some((down_ms, event_ms)), false, true)
+    }
+
+    /// Queues a timed remote key phase onto the engine without settling first,
+    /// so a caller can advance the clock and exercise a timer racing a queued
+    /// release.
+    pub fn queue_remote_phase_timed(
+        &mut self,
+        key: RemoteKey,
+        phase: KeyPhase,
+        down_ms: u64,
+        event_ms: u64,
+    ) -> Result<(), String> {
+        self.remote_phase_with(key, phase, Some((down_ms, event_ms)), false, false)
+    }
+
+    /// A cancelled key release (`FLAG_CANCELED` or `keyReset`), carrying its
+    /// source timestamps when supplied.
+    pub fn remote_cancel(
+        &mut self,
+        key: RemoteKey,
+        down_ms: u64,
+        event_ms: u64,
+    ) -> Result<(), String> {
+        self.remote_phase_with(key, KeyPhase::Up, Some((down_ms, event_ms)), true, true)
+    }
+
+    /// Blurs the mounted app root (simulating focus loss while a hold is pending).
+    pub fn remote_blur(&mut self) -> Result<(), String> {
+        self.ready_for_input()?;
+        let root = self
+            .0
+            .screen()
+            .layout_nodes()
+            .into_iter()
+            .find(|node| node.id != ROOT_ID && node.parent == ROOT_ID)
+            .ok_or("missing mounted app root")?;
+        self.0.step("remote blur");
+        self.0
+            .engine()
+            .control()
+            .dispatch_event(root.id, EventKind::Blur, EventPayload::None);
+        self.0.settle();
+        self.0.wait(Duration::ZERO)
+    }
+
+    fn remote_phase_with(
+        &mut self,
+        key: RemoteKey,
+        phase: KeyPhase,
+        source: Option<(u64, u64)>,
+        cancelled: bool,
+        settle: bool,
+    ) -> Result<(), String> {
         self.ready_for_input()?;
         let mut event = KeyEvent::default();
         let name = match key {
@@ -402,6 +468,11 @@ impl Headless {
             _ => name.into(),
         };
         event.repeat = phase == KeyPhase::Repeat;
+        if let Some((down_ms, event_ms)) = source {
+            event.down_time_ms = Some(down_ms);
+            event.event_time_ms = Some(event_ms);
+        }
+        event.cancelled = cancelled;
         let root = self
             .0
             .screen()
@@ -419,8 +490,11 @@ impl Headless {
             .engine()
             .control()
             .dispatch_event(root.id, kind, EventPayload::Key(event));
-        self.0.settle();
-        self.0.wait(Duration::ZERO)
+        if settle {
+            self.0.settle();
+            self.0.wait(Duration::ZERO)?;
+        }
+        Ok(())
     }
 
     /// A quick tap of a remote key: down and up at the same instant.
