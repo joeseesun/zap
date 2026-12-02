@@ -570,6 +570,31 @@ class Workflows(unittest.TestCase):
         self.assertIn("--exact", command)
         self.assertEqual(command[command.index("--features") + 1], checks.COVERAGE_FEATURES)
 
+    def test_advisories_output_reaches_host_packages_and_android_workflows(self):
+        validation = (ROOT / ".github/workflows/validation.yml").read_text()
+        self.assertIn("advisories: ${{ steps.select.outputs.advisories }}", validation)
+        for job, next_job in (("host", "ios"), ("android", "packages"), ("packages", "windows-package")):
+            block = validation.split(f"  {job}:\n", 1)[1].split(f"  {next_job}:\n", 1)[0]
+            self.assertIn("advisories: ${{ needs.plan.outputs.advisories == 'true' }}", block, job)
+        for name in ("ci", "package-check", "android"):
+            text = (ROOT / f".github/workflows/{name}.yml").read_text()
+            self.assertIn("IPTV_DENY_ADVISORIES: ${{ inputs.advisories }}", text, name)
+
+    def test_gate_has_checks_read_and_token_to_diagnose_unacquired_macos_runners(self):
+        validation = (ROOT / ".github/workflows/validation.yml").read_text()
+        permissions = validation.split("\npermissions:\n", 1)[1].split("\nconcurrency:\n", 1)[0]
+        self.assertIn("  checks: read", permissions)
+        gate_job = validation.split("  validation:\n", 1)[1].split("  protected-contexts:", 1)[0]
+        self.assertIn("GH_TOKEN: ${{ github.token }}", gate_job)
+
+    def test_package_check_writes_first_stage_macos_dmg_outside_dist(self):
+        packages = (ROOT / ".github/workflows/package-check.yml").read_text()
+        step = packages.split("- name: Check macOS DMGs and smoke-test the transferred package\n", 1)[1].split(
+            "      - name:", 1)[0]
+        self.assertIn('IPTV_DMG_PATH="$RUNNER_TEMP/prepare-dmg/Patina-$VERSION-macos-arm64.dmg"', step)
+        self.assertIn("IPTV_SIGNING_STAGE=1 bash tools/ci/package-macos.sh", step)
+        self.assertNotIn("IPTV_DMG_PATH", step.split("IPTV_SIGNING_STAGE=1", 1)[1])
+
 
 class FuzzCommand(unittest.TestCase):
     def test_unknown_duplicate_or_shell_target_is_rejected_before_any_build(self):

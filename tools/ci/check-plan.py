@@ -43,6 +43,9 @@ MACOS_APP_TEST_THREADS = 6
 APP_STACK_LINTS = ("runtime-wasm", "app-wasm", "web-adapters-wasm", "tizen-nsh-wasm")
 APP_PART_STEPS = ("app-tests", *APP_STACK_LINTS, "busy-guide-navigation", "busy-store-reader", "native-gtk-lifecycle")
 HARNESS_STEPS = ("workspace-tests", "app-tests")
+# Source-scanning tests inspect repository files and have no host-specific code;
+# run them on Linux only (and skip them in coverage).
+SOURCE_SCAN_SKIPS = ("architecture::", "catalog_lint::")
 
 
 def workspace_crates(root=ROOT):
@@ -161,6 +164,8 @@ def plan(root=ROOT, release=False, tier="full", host="linux", test_threads=None,
     # then fail master's clippy (#536, #537). Clippy costs about what check did.
     workspace_clippy = step("workspace-clippy", "cargo", "clippy", "--locked", "--workspace", "--all-targets",
                             "--features", COVERAGE_FEATURES, "--", "-D", "warnings")
+    source_skips = [argument for module in SOURCE_SCAN_SKIPS
+                    for argument in ("--skip", module)] if host != "linux" else []
     if tier == "native":
         return [
             workspace_clippy,
@@ -175,14 +180,14 @@ def plan(root=ROOT, release=False, tier="full", host="linux", test_threads=None,
             *([step(f"{host}-app-tests", "cargo", "test", "--locked", "--features", COVERAGE_FEATURES,
                     *package_args(workspace_crates(root)),
                     *[argument for name in APP_HARNESSES for argument in ("--test", name)],
-                    "--timings", "--", "--format=pretty",
+                    "--timings", "--", "--format=pretty", *source_skips,
                     *(("--test-threads", str(MACOS_APP_TEST_THREADS)) if host == "macos" else ()))]
               if host == "windows" or app_tests else []),
             *app_build_steps,
         ]
     memory = [argument for module in ("catalog_stream_memory::", "epg_memory::", "epg_stream_memory::")
               for argument in ("--skip", module)] if tier == "pr" else []
-    workspace_test_options = ["--format=pretty", *memory]
+    workspace_test_options = ["--format=pretty", *memory, *source_skips]
     if test_threads is not None:
         workspace_test_options.extend(("--test-threads", str(test_threads)))
     if part is None:

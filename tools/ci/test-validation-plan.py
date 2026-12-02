@@ -1711,7 +1711,8 @@ class ScopedMaster(unittest.TestCase):
         self.assertEqual(record, {"base": self.validated, "run_id": 80, "paths": ["crates/a/src/lib.rs"], "pr_run": None})
         plan = v.select(record["paths"], master=record)
         ordinary = v.select(record["paths"])
-        self.assertEqual({key: value for key, value in plan.items() if key != "master"}, ordinary)
+        self.assertEqual({key: value for key, value in plan.items() if key != "master"},
+                         {**ordinary, "advisories": True})
         self.assertEqual((plan["tier"], plan["candidate_build"], plan["master"]), ("pr", False, record))
         self.assertEqual(v.gate(plan, Aggregate.successful_needs(plan)), [])
 
@@ -1833,6 +1834,102 @@ class ScopedMaster(unittest.TestCase):
                    "ios_on_host": False, "credentials_on_host": False}
         self.assertIn("a scoped master plan does not match the selection for its recorded paths",
                       v.gate(dropped, Aggregate.successful_needs(dropped)))
+
+
+class Advisories(unittest.TestCase):
+    def test_advisories_run_on_full_release_master_and_lockfile_or_deny_prs(self):
+        for path in ("crates/iptv-core/src/guide.rs", "docs/ci.md", "tools/check.sh"):
+            with self.subTest(pr_without_lockfile=path):
+                self.assertFalse(v.select([path])["advisories"])
+        for path in ("Cargo.lock", "tools/ci/package.Cargo.lock", "deny.toml"):
+            with self.subTest(pr_with_advisory_input=path):
+                self.assertTrue(v.select([path])["advisories"])
+        # deny.toml is in NOTICES so runner lockfiles are also re-audited.
+        deny_plan = v.select(["deny.toml"])
+        for lane in ("host", "packages", "windows-package", "android"):
+            self.assertTrue(deny_plan[lane], lane)
+        for tier, options in (("full", {}), ("release", {}), ("release", {"candidate_build": True})):
+            with self.subTest(tier=tier, options=options):
+                self.assertTrue(v.select([], tier, **options)["advisories"])
+        master = {"base": "a" * 40, "run_id": 80, "paths": ["crates/iptv-core/src/guide.rs"], "pr_run": None}
+        scoped = v.select(master["paths"], master=master)
+        self.assertEqual(scoped["tier"], "pr")
+        self.assertTrue(scoped["advisories"])
+
+
+class UnacquiredMacOSGate(unittest.TestCase):
+    ENV = {"GH_TOKEN": "synthetic", "GITHUB_REPOSITORY": "teng-lin/patina-iptv",
+           "GITHUB_RUN_ID": "9001", "GITHUB_RUN_ATTEMPT": "1"}
+
+    @staticmethod
+    def client(jobs, annotations):
+        def fetch(path, paginate=False):
+            if "/jobs?" in path:
+                return [{"jobs": jobs}]
+            for check_id, items in annotations.items():
+                if f"check-runs/{check_id}/annotations" in path:
+                    return [items]
+            return [[]]
+        return fetch
+
+    def test_unacquired_macos_runner_only_names_cause_at_front_of_gate_errors(self):
+        jobs = [
+            {"id": 1, "name": "host / host-tests (ubuntu-24.04, core)", "status": "completed",
+             "conclusion": "success", "labels": ["ubuntu-24.04"], "steps": [{"name": "Run"}]},
+            {"id": 2, "name": "host / host-tests (macos-15)", "status": "completed",
+             "conclusion": "cancelled", "labels": ["macos-15"], "steps": [],
+             "check_run_url": "https://api.github.com/repos/teng-lin/patina-iptv/check-runs/42"},
+            {"id": 3, "name": "validation", "status": "in_progress", "conclusion": None, "labels": ["ubuntu-24.04"]},
+        ]
+        annotations = {42: [{"annotation_level": "failure", "message": v.RUNNER_UNAVAILABLE}]}
+        errors = v.diagnose_gate_failure(["selected host: cancelled"], self.ENV, self.client(jobs, annotations))
+        self.assertEqual(errors[0], "macOS runner not acquired: re-run (host / host-tests (macos-15))")
+        self.assertEqual(errors[1:], ["selected host: cancelled"])
+
+    def test_real_failure_or_non_macos_cancellation_is_not_classified_as_unacquired_macos(self):
+        cases = {
+            "linux also failed": ([
+                {"id": 1, "name": "host / host-tests (ubuntu-24.04, core)", "status": "completed",
+                 "conclusion": "failure", "labels": ["ubuntu-24.04"], "steps": [{"name": "Run"}]},
+                {"id": 2, "name": "host / host-tests (macos-15)", "status": "completed",
+                 "conclusion": "cancelled", "labels": ["macos-15"], "steps": [],
+                 "check_run_url": "https://api.github.com/repos/teng-lin/patina-iptv/check-runs/42"},
+            ], {42: [{"annotation_level": "failure", "message": v.RUNNER_UNAVAILABLE}]}),
+            "macos ran steps": ([
+                {"id": 2, "name": "host / host-tests (macos-15)", "status": "completed",
+                 "conclusion": "cancelled", "labels": ["macos-15"], "steps": [{"name": "Checkout"}],
+                 "check_run_url": "https://api.github.com/repos/teng-lin/patina-iptv/check-runs/42"},
+            ], {42: [{"annotation_level": "failure", "message": v.RUNNER_UNAVAILABLE}]}),
+            "different annotation": ([
+                {"id": 2, "name": "host / host-tests (macos-15)", "status": "completed",
+                 "conclusion": "cancelled", "labels": ["macos-15"], "steps": [],
+                 "check_run_url": "https://api.github.com/repos/teng-lin/patina-iptv/check-runs/42"},
+            ], {42: [{"annotation_level": "failure", "message": "Canceled by user"}]}),
+            "linux unacquired": ([
+                {"id": 1, "name": "host / host-tests (ubuntu-24.04, core)", "status": "completed",
+                 "conclusion": "cancelled", "labels": ["ubuntu-24.04"], "steps": [],
+                 "check_run_url": "https://api.github.com/repos/teng-lin/patina-iptv/check-runs/42"},
+            ], {42: [{"annotation_level": "failure", "message": v.RUNNER_UNAVAILABLE}]}),
+        }
+        for name, (jobs, annotations) in cases.items():
+            with self.subTest(name):
+                errors = v.diagnose_gate_failure(["selected host: failure"], self.ENV, self.client(jobs, annotations))
+                self.assertEqual(errors, ["selected host: failure"])
+
+    def test_missing_token_api_error_or_passing_gate_leaves_errors_unchanged(self):
+        called = []
+
+        def boom(*args, **kwargs):
+            called.append(args)
+            raise OSError("network unavailable")
+
+        self.assertEqual(v.diagnose_gate_failure([], self.ENV, boom), [])
+        self.assertEqual(called, [])
+        self.assertEqual(v.diagnose_gate_failure(["selected host: failure"], {}, boom), ["selected host: failure"])
+        self.assertEqual(called, [])
+        self.assertEqual(v.diagnose_gate_failure(["selected host: failure"], self.ENV, boom),
+                         ["selected host: failure"])
+        self.assertEqual(len(called), 1)
 
 
 if __name__ == "__main__":

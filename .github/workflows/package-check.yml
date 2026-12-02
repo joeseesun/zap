@@ -18,6 +18,10 @@ on:
       ios:
         type: boolean
         default: false
+      advisories:
+        description: Check the RustSec advisory database with cargo deny
+        type: boolean
+        default: true
     outputs:
       macos-host-verified:
         description: The macOS host checks passed on the packaging runner
@@ -87,6 +91,7 @@ jobs:
         env:
           CARGO_TARGET_DIR: ${{ github.workspace }}/target/desktop-cargo
           IPTV_CARGO_TIMINGS: '1'
+          IPTV_DENY_ADVISORIES: ${{ inputs.advisories }}
         run: |
           sudo gem install fpm -v 1.16.0 --no-document
           bash tools/ci/setup-linux-packaging.sh
@@ -103,11 +108,13 @@ jobs:
         env:
           CARGO_TARGET_DIR: ${{ github.workspace }}/target/desktop-cargo
           IPTV_CARGO_TIMINGS: '1'
+          IPTV_DENY_ADVISORIES: ${{ inputs.advisories }}
         run: bash tools/package-macos.sh
       - name: Check macOS DMGs and smoke-test the transferred package
         if: matrix.platform == 'macos'
         run: |
-          bash tools/ci/package-macos.sh
+          IPTV_DMG_PATH="$RUNNER_TEMP/prepare-dmg/Patina-$VERSION-macos-arm64.dmg" \
+            bash tools/ci/package-macos.sh
           mkdir -p "$RUNNER_TEMP/signing-download"
           COPYFILE_DISABLE=1 tar -cf "$RUNNER_TEMP/signing-download/signing-input.tar" target/package
           mv target/package target/package-before-transfer

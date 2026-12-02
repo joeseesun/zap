@@ -30,8 +30,16 @@ rm -rf target/dmg
 mkdir -p dist target/dmg
 cp -R target/package/Patina.app target/dmg/
 ln -s /Applications target/dmg/Applications
-dmg="$PWD/dist/Patina-$VERSION-macos-arm64.dmg"
-hdiutil create -volname Patina -srcfolder target/dmg -ov -format UDZO "$dmg"
+dmg="${IPTV_DMG_PATH:-$PWD/dist/Patina-$VERSION-macos-arm64.dmg}"
+mkdir -p "$(dirname "$dmg")"
+status=0
+hdiutil create -volname Patina -srcfolder target/dmg -ov -format UDZO "$dmg" || status=$?
+if [ "$status" -ne 0 ]; then
+  echo "hdiutil create failed for $dmg (exit $status); inspecting attached images and open handles" >&2
+  hdiutil info >&2 || true
+  lsof -- "$dmg" >&2 || true
+  exit "$status"
+fi
 if [ -n "${MACOS_CERTIFICATE:-}" ]; then
   codesign --force --timestamp --sign "$MACOS_SIGN_IDENTITY" "$dmg"
   xcrun notarytool submit "$dmg" --apple-id "$APPLE_ID" --team-id "$APPLE_TEAM_ID" \
