@@ -1175,18 +1175,31 @@ fn closure_ignores_parameter(arg: &[&str]) -> Option<bool> {
     closure_parts(arg).map(|(name, body)| !reads(body, name))
 }
 
-/// The first closure in `tokens` (`|…|` or `move |…|` after an opening
-/// bracket, a comma, `=` or `;`, or at the start): its verdict, as
-/// [`closure_ignores_parameter`] gives it.
-fn first_closure_ignores_parameter(tokens: &[&str]) -> Option<bool> {
-    (0..tokens.len()).find_map(|i| {
-        let opens = i == 0 || matches!(tokens[i - 1], "(" | "{" | "[" | "," | "=" | ";");
-        let starts = tokens[i] == "move" && tokens.get(i + 1) == Some(&"|")
-            || tokens[i] == "|" && tokens.get(i + 1) != Some(&"|");
-        (opens && starts)
-            .then(|| closure_ignores_parameter(&tokens[i..]))
-            .flatten()
-    })
+/// The closure a factory's `body` returns: the last closure (`|…|` or
+/// `move |…|`) that starts a statement of the body itself, or follows
+/// `return` there; closures nested in calls (`iter().filter(|r| …)`) are
+/// not it. Its verdict, as [`closure_ignores_parameter`] gives it.
+fn returned_closure_ignores_parameter(body: &[&str]) -> Option<bool> {
+    let body = match body {
+        ["{", .., "}"] if group_end(body, 0) == body.len() - 1 => &body[1..body.len() - 1],
+        _ => body,
+    };
+    let mut depth = 0usize;
+    let mut returned = None;
+    for (i, &token) in body.iter().enumerate() {
+        let statement = i == 0 || matches!(body[i - 1], ";" | "return");
+        let starts = token == "move" && body.get(i + 1) == Some(&"|")
+            || token == "|" && body.get(i + 1) != Some(&"|");
+        if depth == 0 && statement && starts {
+            returned = Some(i);
+        }
+        match token {
+            "(" | "[" | "{" => depth += 1,
+            ")" | "]" | "}" => depth = depth.saturating_sub(1),
+            _ => {}
+        }
+    }
+    closure_ignores_parameter(&body[returned?..])
 }
 
 /// A `fn` item in a test source.
@@ -1363,7 +1376,8 @@ fn predicate(files: &[Scanned<'_>], file: usize, span: (usize, usize)) -> Predic
             let init = &scanned.tokens[start..end];
             return if call {
                 verdict(
-                    closure_parts(init).and_then(|(_, body)| first_closure_ignores_parameter(body)),
+                    closure_parts(init)
+                        .and_then(|(_, body)| returned_closure_ignores_parameter(body)),
                 )
             } else {
                 verdict(closure_ignores_parameter(init))
@@ -1377,9 +1391,13 @@ fn predicate(files: &[Scanned<'_>], file: usize, span: (usize, usize)) -> Predic
             return Predicate::Forwards(index);
         }
     }
+    // A bare name is a `fn` of this file (else it may name anything: a
+    // pattern binding, a `let` with a type, an import); a path's last
+    // segment, one of any file's.
     let item = files
         .iter()
         .enumerate()
+        .filter(|&(at, _)| n > 1 || at == file)
         .flat_map(|(at, scanned)| scanned.fns.iter().map(move |item| (at, item)))
         .filter(|(_, item)| item.name == name)
         .min_by_key(|&(at, _)| at != file);
@@ -1388,7 +1406,7 @@ fn predicate(files: &[Scanned<'_>], file: usize, span: (usize, usize)) -> Predic
     };
     let body = &files[at].tokens[item.body.0..item.body.1];
     if call {
-        return verdict(first_closure_ignores_parameter(body));
+        return verdict(returned_closure_ignores_parameter(body));
     }
     match item.params.iter().find(|&&param| param != "self") {
         Some(param) if reads(body, param) => Predicate::Reads,
@@ -1566,7 +1584,10 @@ fn unused_screen_wait_until_detector_follows_named_predicates() {
         fn visible(screen: &Screen) -> bool { screen.shows("ok") }
         fn idle(_screen: &Screen) -> bool { ready() }
         fn shown(open: bool) -> impl Fn(&Screen) -> bool { move |s| s.shows("x") == open }
-        fn stored(at: usize) -> impl Fn(&Screen) -> bool { move |_| count() > at }
+        fn stored(at: usize) -> impl Fn(&Screen) -> bool {
+            let rows = all().iter().filter(|r| r.ok).count();
+            move |_| rows > at
+        }
         fn case(app: &mut Headless) {
             let open = |open: bool| move |s: &Screen| s.shows("y") == open;
             let gone = |_: usize| move |_s: &Screen| ready();
@@ -1598,10 +1619,11 @@ fn unused_screen_wait_until_detector_follows_helpers_and_reports_unknown_forms()
             rig.wait("fake", |_| ready());
             rig.wait("screen", |s| s.shows("ok"));
             app.wait_until("kept", WAIT, predicates[0]);
+            for visible in [true] { app.wait_until("pattern", WAIT, visible); }
             player.wait_until(app, &server, "another type's", |_| ready());
         }
     "#;
-    assert_eq!(screen_ignoring(source), (2, 1));
+    assert_eq!(screen_ignoring(source), (2, 2));
 }
 
 /// Shrink-only cap on `wait_outside_advancing` call sites across `tests/app/`.
