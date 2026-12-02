@@ -42,6 +42,10 @@ pub use library_ui::backup::{Pickers, set_pickers_for_test};
 pub use playback::video::has_source as player_has_source;
 #[doc(hidden)]
 pub use playback::video::opens as player_opens;
+/// Whether a cast handoff is in flight (headless tests).
+#[cfg(feature = "test-support")]
+#[doc(hidden)]
+pub use screens::casting::busy_now as cast_busy;
 pub use shell::app::App;
 pub use shell::back::confirm_leaving;
 /// Whether a keyboard binding fires on auto-repeats now (headless tests).

@@ -226,24 +226,24 @@ fn show_controls_afresh(app: &mut Headless) {
     }
     show_controls(app);
 }
-/// The play bar's Cast control, its handoff settled. A handoff can outlast
-/// the bar's 3 s idle delay on a slow runner, and the control leaves with
-/// the bar, so each look is shorter than that delay and shows the bar
-/// again first if it hid meanwhile.
+/// The play bar with its Cast control ready: no handoff in flight. The
+/// control is in the bar, which hides on its own 3 s after the last input
+/// while the handoff runs: wait for the handoff off the bar, then show the
+/// bar afresh to read the control.
 fn ready_controls(app: &mut Headless) {
-    let deadline = std::time::Instant::now() + Duration::from_secs(10);
-    loop {
-        show_controls(app);
-        let ready = app.wait_until("Cast button accepts input", Duration::from_secs(2), |s| {
+    step(crate::isolated::wait_outside(
+        app,
+        "no cast handoff in flight",
+        Duration::from_secs(10),
+        || !iptv_app::cast_busy(),
+    ));
+    show_controls_afresh(app);
+    step(
+        app.wait_until("Cast button accepts input", Duration::from_secs(10), |s| {
             s.accessibility_state("id:play-bar-cast")
                 .is_ok_and(|state| !state.busy && !state.disabled)
-        });
-        match ready {
-            Ok(()) => return,
-            Err(why) if std::time::Instant::now() >= deadline => panic!("{why}"),
-            Err(_) => {}
-        }
-    }
+        }),
+    );
 }
 fn open_cast(app: &mut Headless) {
     ready_controls(app);
@@ -591,6 +591,7 @@ fn remote_controls_and_play_here_recover_one_connection_after_disconnect() {
             fake.events.lock().unwrap().contains(&"allow") && !iptv_app::player_has_source(0)
         }),
     );
+    ready_controls(app);
     for event in ["pause", "play"] {
         step(app.press("id:play-bar-play-pause"));
         step(app.wait_until(event, Duration::from_secs(10), |_| {
@@ -733,13 +734,13 @@ fn play_pause_uses_the_receivers_confirmed_pause_state_at_handoff() {
         .extend([Ok(RemoteState::Loading); 10]);
     let mut fixture = select_generated_tv(home, &fake);
     let app = &mut fixture.app;
-    step(
-        app.wait_until("handoff to paused receiver", Duration::from_secs(10), |s| {
-            s.accessibility_state("id:play-bar-cast")
-                .is_ok_and(|state| !state.busy && !state.disabled)
-                && fake.events.lock().unwrap().contains(&"allow")
-        }),
-    );
+    step(crate::isolated::wait_outside(
+        app,
+        "handoff to paused receiver",
+        Duration::from_secs(10),
+        || fake.events.lock().unwrap().contains(&"allow"),
+    ));
+    ready_controls(app);
     step(app.press("id:play-bar-play-pause"));
     step(
         app.wait_until("play the paused receiver", Duration::from_secs(10), |_| {
@@ -1106,7 +1107,14 @@ const WINDOW_WIDTH: f32 = 1920.0;
 
 /// The play bar's own AirPlay control, beside Cast to TV.
 fn press_airplay(app: &mut Headless) {
-    show_controls(app);
+    // As `ready_controls`: the handoff off the bar, then the bar afresh.
+    step(crate::isolated::wait_outside(
+        app,
+        "no cast handoff in flight",
+        Duration::from_secs(10),
+        || !iptv_app::cast_busy(),
+    ));
+    show_controls_afresh(app);
     step(
         app.wait_until("AirPlay accepts input", Duration::from_secs(10), |s| {
             s.accessibility_state("id:play-bar-airplay")
@@ -2018,13 +2026,13 @@ fn cast_via(app: &mut Headless, fake: &FakeCast, via: Via) {
         Via::Chromecast => {
             open_cast(app);
             pick_generated_tv(app, false);
-            step(
-                app.wait_until("the Chromecast plays", Duration::from_secs(10), |s| {
-                    count(fake, "allow") == 1
-                        && s.accessibility_state("id:play-bar-cast")
-                            .is_ok_and(|state| !state.busy)
-                }),
-            );
+            step(crate::isolated::wait_outside(
+                app,
+                "the Chromecast plays",
+                Duration::from_secs(10),
+                || count(fake, "allow") == 1,
+            ));
+            ready_controls(app);
         }
         Via::AirPlay => choose_airplay_in_apples_menu(app, fake),
     }
