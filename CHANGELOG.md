@@ -7,6 +7,13 @@ is below 1.0, a minor release may change behavior.
 
 ## [Unreleased]
 
+### Added
+
+- On Android, the player's frame-rate badge now also shows for live channels
+  that declare no frame rate: Patina measures the rate from the video itself
+  within a few seconds. When a channel declares a rate and the video plays at
+  another, the badge shows the measured one.
+
 ### Changed
 
 - On Mac, video decoded by the hardware decoder now stays on the graphics

@@ -307,6 +307,10 @@ fn on_unread(playback: crate::PlaybackUi, surface: usize, error: PlayerEventErro
         PlayerEventError::UnknownName
         | PlayerEventError::NoPosition
         | PlayerEventError::NoRenderToken => return,
+        PlayerEventError::NoPacing(field) => {
+            crate::playback::pacing::on_malformed(playback, surface, field);
+            return;
+        }
         // The window has no such button: logged as every action is.
         PlayerEventError::UnknownAction(action) => {
             log::info!("iptv pip: {action}");
@@ -348,6 +352,9 @@ fn on_event(ui: Ui, surface: usize, event: PlayerEvent) {
         | PlayerEvent::Timeline { token, .. }
         | PlayerEvent::FirstRender { token } => stream.accepts_native(Some(*token)),
         PlayerEvent::Pip { .. } | PlayerEvent::PipAction(_) | PlayerEvent::Audio(_) => true,
+        // A late report still counts in its session's log line: `pacing.rs`
+        // checks the token itself.
+        PlayerEvent::Pacing(_) => true,
         _ => stream.accepts_native(None),
     };
     if !accepts {
@@ -397,6 +404,9 @@ fn on_event(ui: Ui, surface: usize, event: PlayerEvent) {
         PlayerEvent::PipAction(action) => return crate::playback::pip::on_action(ui, action),
         PlayerEvent::Audio(change) => {
             return crate::playback::interruption::on_change(ui, surface, change);
+        }
+        PlayerEvent::Pacing(pacing) => {
+            return crate::playback::pacing::on_pacing(ui.playback, surface, pacing);
         }
         PlayerEvent::FirstRender { token } => {
             #[cfg(feature = "test-support")]

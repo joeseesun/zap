@@ -26,7 +26,53 @@ wire_enum! {
         Pip = "pip",
         PipAction = "pipAction",
         Audio = "audio",
+        Pacing = "pacing",
     }
+}
+
+wire_enum! {
+    /// The HDR type of the selected video format (`pacing`). 8-bit video
+    /// with no colour description is `sdr`; `unknown` is a 10-bit or Dolby
+    /// Vision codec without transfer information.
+    pub enum Hdr {
+        Sdr = "sdr",
+        Hdr10 = "hdr10",
+        Hlg = "hlg",
+        DolbyVision = "dolbyVision",
+        Unknown = "unknown",
+    }
+}
+
+/// `pacing`: how the video renderer paced one source over the last window
+/// (Android). Rates are per second over the window; `gate_skips` and
+/// `forced` are counts in it (JSON integers). Sent every 5 s while playing,
+/// at once when the measured family or exact rate changes, and once when
+/// the stream closes.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Pacing {
+    /// The source the window measured.
+    pub token: u64,
+    /// The rate to show: an exact measured rate, else the declared one,
+    /// else the measured family. Absent while none is known.
+    pub fps: Option<f64>,
+    /// The exact rate measured from the frames' timestamps; never a
+    /// declared one. Absent until the meter has one.
+    pub measured: Option<f64>,
+    pub hdr: Hdr,
+    /// Playback speed at the end of the window.
+    pub speed: f64,
+    /// The window saw no buffering, pause, seek or speed other than 1.0.
+    pub clean: bool,
+    /// Frames out of the decoder, duplicate timestamps excluded.
+    pub decoded: f64,
+    /// Frames released to the surface.
+    pub rendered: f64,
+    /// Frames the codec reported rendered (API 34+ only, when trusted).
+    pub presented: Option<f64>,
+    /// Releases the frame gate withheld in the window.
+    pub gate_skips: u64,
+    /// Releases Media3 forced past the gate in the window.
+    pub forced: u64,
 }
 
 wire_enum! {
@@ -109,6 +155,8 @@ pub enum PlayerEvent {
     PipAction(PipAction),
     /// `audio` {change}: the audio focus or route changed (Android).
     Audio(AudioChange),
+    /// `pacing`: frame pacing and the measured frame rate of one source.
+    Pacing(Pacing),
 }
 
 /// Why an event was not read, with what was in it: the shell still does
@@ -133,6 +181,8 @@ pub enum PlayerEventError {
     UnknownAction(String),
     /// An `audio` that names no change: the name it gave (`?` when none).
     UnknownAudio(String),
+    /// A `pacing` without one of its required fields: that field's name.
+    NoPacing(&'static str),
 }
 
 impl fmt::Display for PlayerEventError {
@@ -147,6 +197,7 @@ impl fmt::Display for PlayerEventError {
             Self::NoRenderToken => f.write_str("player event has no positive source token"),
             Self::UnknownAction(name) => write!(f, "`pipAction` names no button: {name}"),
             Self::UnknownAudio(name) => write!(f, "`audio` names no change: {name}"),
+            Self::NoPacing(field) => write!(f, "`pacing` has no `{field}`"),
         }
     }
 }
@@ -169,6 +220,7 @@ impl PlayerEvent {
             Self::Pip { .. } => PlayerEventKind::Pip,
             Self::PipAction(_) => PlayerEventKind::PipAction,
             Self::Audio(_) => PlayerEventKind::Audio,
+            Self::Pacing(_) => PlayerEventKind::Pacing,
         }
     }
 
@@ -214,6 +266,7 @@ impl PlayerEvent {
             } => json!({ "supported": supported, "tv": tv, "active": active }),
             Self::PipAction(action) => json!({ "action": action.wire() }),
             Self::Audio(change) => json!({ "change": change.wire() }),
+            Self::Pacing(pacing) => pacing.data(),
         }
     }
 
@@ -307,6 +360,79 @@ impl PlayerEvent {
                     .ok_or_else(|| PlayerEventError::UnknownAudio(name.to_owned()))?;
                 Self::Audio(change)
             }
+            PlayerEventKind::Pacing => Self::Pacing(Pacing::decode(data)?),
+        })
+    }
+}
+
+impl Pacing {
+    fn data(&self) -> Value {
+        let mut data = json!({
+            "token": self.token,
+            "hdr": self.hdr.wire(),
+            "speed": self.speed,
+            "clean": self.clean,
+            "decoded": self.decoded,
+            "rendered": self.rendered,
+            "gateSkips": self.gate_skips,
+            "forced": self.forced,
+        });
+        for (key, value) in [
+            ("fps", self.fps),
+            ("measured", self.measured),
+            ("presented", self.presented),
+        ] {
+            if let Some(value) = value {
+                data[key] = json!(value);
+            }
+        }
+        data
+    }
+
+    /// A rate is a finite number of frames a second above zero; a count
+    /// is a whole number. An HDR type this contract does not name reads as
+    /// `unknown`, which keeps a later host's type from enabling anything;
+    /// one that is missing is an error. A window at a speed other than 1.0
+    /// is never clean, whatever the host said.
+    fn decode(data: &Value) -> Result<Self, PlayerEventError> {
+        let token = data["token"]
+            .as_u64()
+            .filter(|token| *token > 0)
+            .ok_or(PlayerEventError::NoRenderToken)?;
+        let number = |key: &'static str| {
+            data[key]
+                .as_f64()
+                .filter(|value| value.is_finite() && *value >= 0.0)
+                .ok_or(PlayerEventError::NoPacing(key))
+        };
+        let rate = |key: &str| {
+            data[key]
+                .as_f64()
+                .filter(|value| value.is_finite() && *value > 0.0)
+        };
+        let count = |key: &'static str| data[key].as_u64().ok_or(PlayerEventError::NoPacing(key));
+        let speed = number("speed")?;
+        Ok(Self {
+            token,
+            fps: rate("fps"),
+            measured: rate("measured"),
+            hdr: data["hdr"]
+                .as_str()
+                .map(|name| Hdr::from_wire(name).unwrap_or(Hdr::Unknown))
+                .ok_or(PlayerEventError::NoPacing("hdr"))?,
+            speed,
+            clean: data["clean"]
+                .as_bool()
+                .ok_or(PlayerEventError::NoPacing("clean"))?
+                // Exact: Media3 reports normal speed as 1.0f, which widens exactly.
+                && speed == 1.0,
+            decoded: number("decoded")?,
+            rendered: number("rendered")?,
+            presented: data["presented"]
+                .as_f64()
+                .filter(|value| value.is_finite() && *value >= 0.0),
+            gate_skips: count("gateSkips")?,
+            forced: count("forced")?,
         })
     }
 }
@@ -404,7 +530,86 @@ mod tests {
             PlayerEvent::Audio(AudioChange::FocusLossTransient),
             PlayerEvent::Audio(AudioChange::FocusGain),
             PlayerEvent::Audio(AudioChange::Noisy),
+            pacing(37, Some(59.94), Some(59.94), Hdr::Sdr, 1.0, true),
+            PlayerEvent::Pacing(Pacing {
+                token: 37,
+                fps: Some(50.0),
+                measured: None,
+                hdr: Hdr::Hdr10,
+                speed: 1.05,
+                clean: false,
+                decoded: 50.0,
+                rendered: 29.8,
+                presented: None,
+                gate_skips: 101,
+                forced: 0,
+            }),
+            idle_pacing(38, None, Hdr::Hlg, 1.0, 0),
+            PlayerEvent::Pacing(Pacing {
+                token: 38,
+                fps: Some(25.0),
+                measured: None,
+                hdr: Hdr::DolbyVision,
+                speed: 1.0,
+                clean: true,
+                decoded: 25.0,
+                rendered: 25.0,
+                presented: Some(25.0),
+                gate_skips: 0,
+                forced: 0,
+            }),
+            PlayerEvent::Pacing(Pacing {
+                measured: Some(29.97),
+                ..pacing_of(idle_pacing(39, Some(29.97), Hdr::Unknown, 0.0, 2))
+            }),
         ]
+    }
+
+    fn pacing(
+        token: u64,
+        fps: Option<f64>,
+        measured: Option<f64>,
+        hdr: Hdr,
+        speed: f64,
+        clean: bool,
+    ) -> PlayerEvent {
+        PlayerEvent::Pacing(Pacing {
+            token,
+            fps,
+            measured,
+            hdr,
+            speed,
+            clean,
+            decoded: 59.94,
+            rendered: 29.97,
+            presented: Some(29.95),
+            gate_skips: 150,
+            forced: 1,
+        })
+    }
+
+    /// A window in which nothing played.
+    fn idle_pacing(token: u64, fps: Option<f64>, hdr: Hdr, speed: f64, forced: u64) -> PlayerEvent {
+        PlayerEvent::Pacing(Pacing {
+            token,
+            fps,
+            measured: None,
+            hdr,
+            speed,
+            clean: false,
+            decoded: 0.0,
+            rendered: 0.0,
+            presented: None,
+            gate_skips: 0,
+            forced,
+        })
+    }
+
+    fn pacing_of(event: PlayerEvent) -> Pacing {
+        match event {
+            PlayerEvent::Pacing(pacing) => pacing,
+            other => panic!("not pacing: {other:?}"),
+        }
     }
 
     fn fixture() -> Vec<Value> {
@@ -447,6 +652,15 @@ mod tests {
         for change in AudioChange::ALL {
             let event = PlayerEvent::Audio(*change);
             assert!(expected.contains(&event), "no `{}` change", change.wire());
+        }
+        for hdr in Hdr::ALL {
+            assert!(
+                expected
+                    .iter()
+                    .any(|e| matches!(e, PlayerEvent::Pacing(p) if p.hdr == *hdr)),
+                "no `{}` pacing",
+                hdr.wire()
+            );
         }
     }
 
@@ -575,6 +789,97 @@ mod tests {
         assert_eq!(decode(0, 0), size(0, 0));
         assert_eq!(decode(u64::from(u32::MAX), 1), size(u64::from(u32::MAX), 1));
         assert_eq!(decode((1 << 32) + 1280, 720), size((1 << 32) + 1280, 720));
+    }
+}
+
+#[cfg(test)]
+mod pacing_tests {
+    use super::*;
+
+    fn full() -> Value {
+        json!({
+            "token": 9, "fps": 50.0, "measured": 50.0, "hdr": "sdr", "speed": 1.0,
+            "clean": true, "decoded": 50.0, "rendered": 29.97, "presented": 29.9,
+            "gateSkips": 100, "forced": 0,
+        })
+    }
+
+    fn without(key: &str) -> Value {
+        let mut data = full();
+        data.as_object_mut().unwrap().remove(key);
+        data
+    }
+
+    fn decode(data: &Value) -> Result<Pacing, PlayerEventError> {
+        match PlayerEvent::decode("pacing", data)? {
+            PlayerEvent::Pacing(pacing) => Ok(pacing),
+            other => panic!("not pacing: {other:?}"),
+        }
+    }
+
+    /// The source token is what keeps a late window from another channel
+    /// out: without a positive one the event is not read.
+    #[test]
+    fn pacing_requires_a_positive_source_token() {
+        for token in [json!(0), json!(-1), json!(1.5), json!("9"), Value::Null] {
+            let mut data = full();
+            data["token"] = token;
+            assert_eq!(decode(&data), Err(PlayerEventError::NoRenderToken));
+        }
+    }
+
+    /// The counters are required; the rates the host may not know are not.
+    #[test]
+    fn pacing_says_which_counter_it_lacks() {
+        for key in [
+            "hdr",
+            "speed",
+            "clean",
+            "decoded",
+            "rendered",
+            "gateSkips",
+            "forced",
+        ] {
+            assert_eq!(
+                decode(&without(key)),
+                Err(PlayerEventError::NoPacing(key)),
+                "{key}"
+            );
+        }
+        let mut negative = full();
+        negative["decoded"] = json!(-1.0);
+        assert_eq!(
+            decode(&negative),
+            Err(PlayerEventError::NoPacing("decoded"))
+        );
+        assert_eq!(
+            PlayerEventError::NoPacing("forced").to_string(),
+            "`pacing` has no `forced`"
+        );
+        for key in ["fps", "measured", "presented"] {
+            assert!(decode(&without(key)).is_ok(), "{key} is optional");
+        }
+    }
+
+    /// A rate of zero or below is no rate; a type this contract does not
+    /// name is `unknown`.
+    #[test]
+    fn pacing_reads_odd_rates_and_types_conservatively() {
+        let mut data = full();
+        data["fps"] = json!(0.0);
+        data["measured"] = json!(-50.0);
+        data["hdr"] = json!("hdr10plus");
+        let pacing = decode(&data).unwrap();
+        assert_eq!(pacing.fps, None);
+        assert_eq!(pacing.measured, None);
+        assert_eq!(pacing.hdr, Hdr::Unknown);
+        let mut fast = full();
+        fast["speed"] = json!(1.05);
+        assert!(!decode(&fast).unwrap().clean, "never clean off speed 1.0");
+        // Zero presented frames is a count, not a missing one.
+        let mut black = full();
+        black["presented"] = json!(0.0);
+        assert_eq!(decode(&black).unwrap().presented, Some(0.0));
     }
 }
 

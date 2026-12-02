@@ -1162,6 +1162,41 @@ fn the_player_follows_its_host_through_waits_failures_and_replays() {
     );
     step(app.wait_for("text:720p"));
     step(app.wait_for("text:/50/"));
+    // The rate Android's renderer measured (`pacing`) replaces the declared
+    // one for this source; a declared rate after it, and a report from an
+    // earlier source, change nothing.
+    let token = prop(&app, &props, "source")["token"].as_u64().unwrap();
+    assert!(token > 1, "an earlier source's token exists");
+    let pacing = |token: u64, fps: f64| {
+        json!({
+            "token": token, "fps": fps, "measured": fps, "hdr": "sdr", "speed": 1.0,
+            "clean": true, "decoded": fps, "rendered": fps, "gateSkips": 0, "forced": 0,
+        })
+    };
+    send(&mut app, "pacing", pacing(token, 25.0));
+    step(app.wait_for("text:25 fps"));
+    send(&mut app, "format", json!({ "fps": 50.0 }));
+    send(&mut app, "pacing", pacing(token - 1, 30.0));
+    let mut unrated = pacing(token, 25.0);
+    for key in ["fps", "measured"] {
+        unrated.as_object_mut().unwrap().remove(key);
+    }
+    send(&mut app, "pacing", unrated);
+    send(&mut app, "format", json!({ "fps": 50.0 }));
+    assert!(seen(&app, "text:25 fps"), "the measured rate stays");
+    assert!(!seen(&app, "text:/50 fps|30 fps/"));
+    // A report without its counters is logged once, by the field it lacks.
+    send(&mut app, "pacing", json!({ "token": token, "hdr": "sdr" }));
+    send(&mut app, "pacing", json!({ "token": token, "hdr": "sdr" }));
+    assert_eq!(
+        LOG.0
+            .lock()
+            .unwrap()
+            .iter()
+            .filter(|(_, l)| l == "iptv player 0 pacing: no `speed`")
+            .count(),
+        1
+    );
     // Mute, then the desktop's volume along its bar.
     step(app.press("label:Mute"));
     assert_eq!(prop(&app, &props, "muted"), json!(true));
@@ -1214,6 +1249,28 @@ fn the_player_follows_its_host_through_waits_failures_and_replays() {
     wait_live_reload(&mut app, &props, &previous, false);
     assert_eq!(opens(), before + 1, "tried again");
     state(&mut app, "ready");
+    // The closed source's last report comes after the reopen and counts in
+    // its one log line, written once the new source reports.
+    send(&mut app, "pacing", pacing(token, 25.0));
+    let reopened = prop(&app, &props, "source")["token"].as_u64().unwrap();
+    assert!(reopened > token);
+    let session_logged = |token: u64| {
+        LOG.0
+            .lock()
+            .unwrap()
+            .iter()
+            .any(|(_, l)| l.starts_with(&format!("iptv player 0 pacing: token {token},")))
+    };
+    assert!(!session_logged(token));
+    assert!(
+        !session_logged(token - 1),
+        "a report older than the open source's starts no session"
+    );
+    send(&mut app, "pacing", pacing(reopened, 25.0));
+    assert!(logged(&format!(
+        "iptv player 0 pacing: token {token}, 3 windows (3 clean), fps 25.000 (measured 25.000), \
+         sdr, decoded 25.00/s, rendered 25.00/s, gate skips 0, forced 0"
+    )));
 
     // A replay under the pointer: the bar's TV guide, then two programs
     // back; the bar's rewind and fast-forward, and its progress line under
