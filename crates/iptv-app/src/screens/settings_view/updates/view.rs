@@ -892,39 +892,76 @@ pub(crate) fn notice_key(ui: Ui, action: Action) {
     }
 }
 
+/// The notice floats, without a scrim, over whatever screen is up: an edge
+/// in the light accent around an accent-tinted card ([`Theme::notice`]),
+/// so it reads as its own layer on the guide's ink cells and on video
+/// alike. It sits at the top right, over the guide's program details
+/// rather than its rows: the grid the remote moves through stays in view,
+/// and the bottom stays free for toasts.
+///
+/// [`Theme::notice`]: crate::theme::Theme::notice
 fn notice(ui: Ui) -> View {
+    use crate::theme::{NOTICE_EDGE, RADIUS_LARGE};
+    /// Yes and No are the same width, so the pair sits evenly centered.
+    const ANSWER_WIDTH: f32 = 120.0;
     let size = Scale::new();
-    ui_kit::card(ui, size, 600.0)
+    let colors = move || ui.app.theme.with(|t| t.notice());
+    view()
         .test_id("app-update-notice")
         .role(AccessibilityRole::Alert)
         .absolute()
-        .right(move || size.px(24.0))
-        .bottom(move || size.px(24.0))
-        .child(ui_kit::question(size, move || {
-            if pending_ready(ui.screens) {
-                tr("Update ready to install. Install now?")
-            } else {
-                tr("A new version of Patina is available. Update now?")
-            }
-        }))
+        // The guide header's own margins: the card lines up with its
+        // details, as its preview does on the left.
+        .right(move || size.px(12.0))
+        .top(move || size.px(12.0))
+        .max_w(percentage(0.95))
+        .p(move || size.px(NOTICE_EDGE))
+        .rounded(move || size.px(RADIUS_LARGE + NOTICE_EDGE))
+        .bg(move || rgb(colors().edge))
         .child(
-            view()
-                .flex_row()
-                .gap(move || size.px(12.0))
-                .child(ui_kit::button(
-                    ui,
-                    size,
-                    move || tr("Yes"),
-                    move || update_ui(ui.screens).focus.get() == 0,
-                    move || accept_notice(ui),
-                ))
-                .child(ui_kit::button(
-                    ui,
-                    size,
-                    move || tr("No"),
-                    move || update_ui(ui.screens).focus.get() == 1,
-                    move || dismiss_notice(ui.screens),
-                )),
+            ui_kit::card(ui, size, 560.0)
+                .test_id("app-update-notice-surface")
+                .max_w(percentage(1.0))
+                .bg(move || rgb(colors().surface))
+                // The question over its answers, both centered.
+                .items_center()
+                .gap(move || size.px(20.0))
+                .child(
+                    ui_kit::question(size, move || {
+                        if pending_ready(ui.screens) {
+                            tr("Update ready to install. Install now?")
+                        } else {
+                            tr("A new version of Patina is available. Update now?")
+                        }
+                    })
+                    .text_center(),
+                )
+                .child(
+                    view()
+                        .flex_row()
+                        .justify_center()
+                        .gap(move || size.px(16.0))
+                        .child(
+                            ui_kit::button(
+                                ui,
+                                size,
+                                move || tr("Yes"),
+                                move || update_ui(ui.screens).focus.get() == 0,
+                                move || accept_notice(ui),
+                            )
+                            .min_w(move || size.px(ANSWER_WIDTH)),
+                        )
+                        .child(
+                            ui_kit::button(
+                                ui,
+                                size,
+                                move || tr("No"),
+                                move || update_ui(ui.screens).focus.get() == 1,
+                                move || dismiss_notice(ui.screens),
+                            )
+                            .min_w(move || size.px(ANSWER_WIDTH)),
+                        ),
+                ),
         )
 }
 

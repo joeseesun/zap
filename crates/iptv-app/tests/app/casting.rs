@@ -226,14 +226,24 @@ fn show_controls_afresh(app: &mut Headless) {
     }
     show_controls(app);
 }
+/// The play bar's Cast control, its handoff settled. A handoff can outlast
+/// the bar's 3 s idle delay on a slow runner, and the control leaves with
+/// the bar, so each look is shorter than that delay and shows the bar
+/// again first if it hid meanwhile.
 fn ready_controls(app: &mut Headless) {
-    show_controls(app);
-    step(
-        app.wait_until("Cast button accepts input", Duration::from_secs(10), |s| {
+    let deadline = std::time::Instant::now() + Duration::from_secs(10);
+    loop {
+        show_controls(app);
+        let ready = app.wait_until("Cast button accepts input", Duration::from_secs(2), |s| {
             s.accessibility_state("id:play-bar-cast")
                 .is_ok_and(|state| !state.busy && !state.disabled)
-        }),
-    );
+        });
+        match ready {
+            Ok(()) => return,
+            Err(why) if std::time::Instant::now() >= deadline => panic!("{why}"),
+            Err(_) => {}
+        }
+    }
 }
 fn open_cast(app: &mut Headless) {
     ready_controls(app);
