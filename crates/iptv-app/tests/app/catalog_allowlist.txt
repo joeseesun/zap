@@ -414,3 +414,5 @@ iptv-app/src/screens/cast_pairing.rs	sudo firewall-cmd --reload
 iptv-app/src/host/updates/linux.rs	sudo apt install
 iptv-app/src/host/updates/linux.rs	sudo dnf install
 iptv-app/src/host/updates/linux.rs	sudo pacman -U
+# The remembered display modes file's header (`rate_match/memory.rs`).
+iptv-presentation/src/rate_match/memory.rs	patina-rate-match 1

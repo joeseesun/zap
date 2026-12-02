@@ -36,7 +36,9 @@ class Selection(unittest.TestCase):
                      "crates/iptv-app/build.rs", "tools/ci/check-android.sh", "nsh.rev", "rust-toolchain.toml",
                      ".github/actions/setup/action.yml", "crates/iptv-player-mpv/fixtures/player-props.json",
                      ".github/actions/cargo-tool/action.yml", ".github/actions/gradle-cache/action.yml",
-                     "crates/iptv-player-mpv/fixtures/player-events.json"):
+                     "crates/iptv-player-mpv/fixtures/player-events.json",
+                     "crates/iptv-player-mpv/fixtures/device-events.json",
+                     "crates/iptv-player-mpv/fixtures/device-props.json"):
             with self.subTest(path=path):
                 self.assertEqual(self.pull_request(path, "crates/iptv-core/src/menu.rs"),
                                  {"package": True, "compile": False})

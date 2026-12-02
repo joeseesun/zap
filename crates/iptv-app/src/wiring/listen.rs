@@ -19,14 +19,11 @@ use crate::Ui;
 /// Several players play at once: which one is heard shows, and the ones
 /// not heard offer Listen to this. A detour (one tile full screen) shows
 /// one player only.
-pub fn choice(ui: Ui) -> bool {
-    ui.playback.multiview.with(|m| {
+pub fn choice(playback: crate::PlaybackUi) -> bool {
+    playback.multiview.with(|m| {
         m.as_ref()
             .is_some_and(|m| m.detour().is_none() && m.tiles().len() > 1)
-    }) || ui
-        .playback
-        .player_windows
-        .with(|w| !w.sessions().is_empty())
+    }) || playback.player_windows.with(|w| !w.sessions().is_empty())
 }
 
 /// Whether `ui`'s own player (the main one, or a window's) is the heard

@@ -206,6 +206,9 @@ pub(crate) struct PlaybackUi {
     pub channel_picker: Signal<Option<multiview_picker::Screen>>,
     /// The picture-in-picture window, as the host reports it (`pip.rs`).
     pub pip: Signal<iptv_presentation::pip::Pip>,
+    /// Frame-rate matching for live TV (`rate_match.rs`): the main
+    /// window's only.
+    pub(crate) rate_match: crate::playback::rate_match::RateMatch,
 }
 
 impl PlaybackUi {
@@ -393,6 +396,7 @@ impl Ui {
                 channels_preview: stored(0),
                 channel_picker: signal(None),
                 pip: signal(Default::default()),
+                rate_match: crate::playback::rate_match::RateMatch::new(),
             },
             screens: ScreensUi {
                 menu: signal(None),

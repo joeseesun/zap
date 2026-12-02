@@ -155,6 +155,7 @@ fn ready_app(input: Stored<Option<input::InputScope>>) -> impl IntoElement {
     let ui = Ui::new(SharedUi::new(), player::Player::new());
     settings_wiring::bind(ui);
     browse_playback::bind(ui);
+    crate::playback::rate_match::bind(ui);
     interruption::bind(ui);
     desktop::bind(ui);
     desktop::menus(ui);
@@ -339,6 +340,9 @@ fn ui_layers(ui: Ui) -> View {
         .child(parental_view::layer(ui))
         .child(startup_view::store_failure_layer(ui))
         .child(desktop::quit_confirm::layer(ui))
+        // Frame-rate matching's notice and its trial prompt, under the
+        // question before leaving (`Overlay::ALL`'s order).
+        .child(crate::playback::rate_match::layer(ui))
         // The question before leaving, over every screen it can be asked
         // from (the first run's welcome screen too); mounted only while it
         // is asked.
@@ -347,7 +351,7 @@ fn ui_layers(ui: Ui) -> View {
             move || chooser::layer(ui, true),
         ))
         .child(toast::layer())
-        .child(exit_confirmation::layer(ui))
+        .child(exit_confirmation::layer(ui.chrome))
 }
 
 /// The guide: header with the preview, rail, groups and channel rows. It

@@ -406,6 +406,11 @@ fn on_event(ui: Ui, surface: usize, event: PlayerEvent) {
             return crate::playback::interruption::on_change(ui, surface, change);
         }
         PlayerEvent::Pacing(pacing) => {
+            // The main player's own windows feed frame-rate matching, every
+            // one (the badge's `Stream::pacing` keeps only a changed one).
+            if surface == 0 && stream.accepts_native(Some(pacing.token)) {
+                crate::playback::rate_match::pacing(ui.app, ui.playback, &pacing);
+            }
             return crate::playback::pacing::on_pacing(ui.playback, surface, pacing);
         }
         PlayerEvent::FirstRender { token } => {

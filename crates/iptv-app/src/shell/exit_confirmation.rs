@@ -53,9 +53,9 @@ pub(crate) fn press(ui: Ui) -> bool {
     true
 }
 
-pub(crate) fn layer(ui: Ui) -> impl IntoElement {
+pub(crate) fn layer(chrome: crate::ChromeUi) -> impl IntoElement {
     crate::kit::toast::line("exit-confirmation", move || {
-        ui.chrome
+        chrome
             .exit_deadline
             .with(Option::is_some)
             .then(|| prompt().to_owned())

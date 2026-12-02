@@ -81,6 +81,8 @@ pub const SWIPE_TO_ZAP: BoolKey = BoolKey("playback.swipe_to_zap");
 pub const PIP_ON_LEAVE: EnumKey = EnumKey("player.pip_on_leave");
 /// Multiview: focusing a tile makes it heard (#179).
 pub const SOUND_FOLLOWS_TILE: BoolKey = BoolKey("player.sound_follows_tile");
+/// Live TV switches the display to the content's frame rate (Android TV).
+pub const AFR: BoolKey = BoolKey("playback.afr");
 
 // Catch-up seeking.
 pub const SEEK_KEYS: EnumKey = EnumKey("catchup.seek_keys");
@@ -129,6 +131,7 @@ pub const ALL: &[(&str, &str)] = &[
     (SWIPE_TO_ZAP.0, "bool"),
     (PIP_ON_LEAVE.0, "enum"),
     (SOUND_FOLLOWS_TILE.0, "bool"),
+    (AFR.0, "bool"),
     (SEEK_KEYS.0, "enum"),
     (FORWARD_STEP.0, "duration"),
     (REWIND_STEP.0, "duration"),

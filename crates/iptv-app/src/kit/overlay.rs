@@ -12,6 +12,9 @@ pub(crate) enum Overlay {
     /// The question before leaving (`crate::confirm_leaving`): a chooser
     /// of its own layer, over every screen it can be asked from.
     Leave,
+    /// "Keep this picture mode?" after the display first switches to a
+    /// mode to match a live channel's frame rate (`rate_match.rs`).
+    KeepPictureMode,
     StoreStartupFailure,
     Parental,
     CastPairing,
@@ -70,6 +73,7 @@ impl Overlay {
             | Self::Settings
             | Self::FavoritesEditor => Context::Editor,
             Self::Leave
+            | Self::KeepPictureMode
             | Self::Parental
             | Self::Playlists
             | Self::GuideAssign
@@ -83,9 +87,10 @@ impl Overlay {
     }
 
     /// Every overlay, topmost layer first.
-    pub(crate) const ALL: [Overlay; 28] = [
+    pub(crate) const ALL: [Overlay; 29] = [
         Overlay::QuitConfirm,
         Overlay::Leave,
+        Overlay::KeepPictureMode,
         Overlay::StoreStartupFailure,
         Overlay::Parental,
         Overlay::CastPairing,
@@ -140,6 +145,7 @@ impl Overlay {
             | Overlay::FavoritesEditor
             | Overlay::Search => true,
             Overlay::Leave
+            | Overlay::KeepPictureMode
             | Overlay::AppUpdateNotice
             | Overlay::Chooser
             | Overlay::Description
@@ -161,6 +167,7 @@ impl Overlay {
             Overlay::Description => false,
             Overlay::QuitConfirm
             | Overlay::Leave
+            | Overlay::KeepPictureMode
             | Overlay::StoreStartupFailure
             | Overlay::Parental
             | Overlay::CastPairing
@@ -229,6 +236,7 @@ mod tests {
         let listed = |overlay: Overlay| match overlay {
             Overlay::QuitConfirm
             | Overlay::Leave
+            | Overlay::KeepPictureMode
             | Overlay::StoreStartupFailure
             | Overlay::Parental
             | Overlay::CastPairing
@@ -257,7 +265,7 @@ mod tests {
             | Overlay::ChannelList => Overlay::ALL.contains(&overlay),
         };
         assert!(Overlay::ALL.into_iter().all(listed));
-        assert_eq!(Overlay::ALL.len(), 28);
+        assert_eq!(Overlay::ALL.len(), 29);
     }
 
     #[test]
@@ -266,6 +274,7 @@ mod tests {
         // the screens that cover it do not.
         let over_the_picture = [
             Overlay::Leave,
+            Overlay::KeepPictureMode,
             Overlay::AppUpdateNotice,
             Overlay::Chooser,
             Overlay::Description,

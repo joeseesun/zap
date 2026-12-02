@@ -30,10 +30,21 @@
 //! recommended timeouts and whether Switch Access runs, which the same
 //! observer reports, and whether a screen reader runs, which NSH reports
 //! on every host.
+//!
+//! And the display the window is on ([`display`]): its modes, identity,
+//! connection and the system's frame-rate preference (Android's `display`
+//! event), with the host's answers to the app's display-mode requests
+//! ([`mode_report`]) and the request itself ([`request_display_mode`],
+//! the observer's `displayMode` prop). Its events and props are the typed
+//! device contract (`iptv_player_mpv::DeviceEvent`); the older reports are
+//! read field by field here.
 
 use std::cell::Cell;
 
 use iptv_core::capabilities::{FormFactor, Host, Input, Platform};
+use iptv_player_mpv::{
+    DEVICE_VIEW, DeviceEvent, DeviceEventError, DeviceProp, Display, DisplayModeProps, ModeReport,
+};
 use iptv_presentation::capabilities::Device;
 use nsh_core::platform::Idiom;
 use nsh_core::prelude::*;
@@ -72,9 +83,48 @@ struct Accessibility {
     switch_access: bool,
 }
 
+/// The display facts and the display-mode exchange: kept apart from
+/// [`Report`], which is `Copy` and read by every gate.
+#[derive(Clone, Copy)]
+struct Displays {
+    /// The latest `display` event; `None` until the host sends one (only
+    /// Android does).
+    facts: Signal<Option<Display>>,
+    /// The latest `displayMode` event.
+    report: Signal<Option<ModeReport>>,
+    /// What the app asks the host for: the `displayMode` prop.
+    request: Signal<DisplayModeProps>,
+}
+
 thread_local! {
-    static REPORTED: Cell<Option<Signal<Report>>> = const { Cell::new(None) };
+    /// The observer's reports: the device report, and the display's.
+    static REPORTED: Cell<Option<(Signal<Report>, Displays)>> = const { Cell::new(None) };
     static ACCESSIBILITY: Cell<Option<Signal<Accessibility>>> = const { Cell::new(None) };
+}
+
+fn displays() -> Option<Displays> {
+    Some(REPORTED.with(Cell::get)?.1)
+}
+
+/// The display the main window is on, as the host last reported it
+/// (reactive); `None` where no host reports one, and before it does.
+pub(crate) fn display() -> Option<Display> {
+    displays()?.facts.get()
+}
+
+/// The host's last answer to a display-mode request (reactive).
+pub(crate) fn mode_report() -> Option<ModeReport> {
+    displays()?.report.get()
+}
+
+/// Asks the host for display mode `mode_id` (`None`: the system's own),
+/// as request `request`; nothing before the observer mounts.
+pub(crate) fn request_display_mode(props: DisplayModeProps) {
+    if let Some(displays) = displays()
+        && displays.request.get_untracked() != props
+    {
+        displays.request.set(props);
+    }
 }
 
 fn accessibility() -> Accessibility {
@@ -103,7 +153,7 @@ pub fn assistive() -> bool {
 /// root mounts, it is the build's ([`crate::host::BUILT`]).
 pub fn host() -> Host {
     let mut host = built();
-    let Some(reported) = REPORTED.with(Cell::get) else {
+    let Some((reported, _)) = REPORTED.with(Cell::get) else {
         return host;
     };
     if crate::host::IPAD {
@@ -136,7 +186,7 @@ pub(crate) fn reported_android_form() -> Option<FormFactor> {
 }
 
 pub(crate) fn reported() -> Option<Report> {
-    Some(REPORTED.with(Cell::get)?.get())
+    Some(REPORTED.with(Cell::get)?.0.get())
 }
 
 /// The current surface's size class (reactive: its size, the guide's
@@ -237,6 +287,23 @@ fn parse(data: &nsh_core::JsonValue, before: Report) -> Report {
     }
 }
 
+/// One line for "Send logs": the active mode, how many modes, the
+/// connection and the preference; never the sink's identity.
+fn log_display(display: &Display) {
+    let active = &display.active;
+    log::info!(
+        "iptv display: {}x{} {:.3} Hz (mode {}), {} modes, connection={} preference={} identified={}",
+        active.width,
+        active.height,
+        active.hz,
+        active.id,
+        display.modes.len(),
+        display.connection.wire(),
+        display.preference.wire(),
+        display.identity.is_some(),
+    );
+}
+
 /// The host's accessibility report `data`: `{"controls_ms": number,
 /// "text_ms": number, "switch_access": bool}`; a field missing or not
 /// understood keeps what was reported before.
@@ -260,9 +327,14 @@ fn parse_accessibility(data: &nsh_core::JsonValue, before: Accessibility) -> Acc
 /// root. Forward the other observer events to its owner for dispatch.
 pub(crate) fn bridge(on_host_event: impl Fn(&NativeEvent) + Copy + 'static) -> View {
     let reported = signal(Report::default());
-    REPORTED.with(|cell| cell.set(Some(reported)));
     let accessibility = signal(Accessibility::default());
     ACCESSIBILITY.with(|cell| cell.set(Some(accessibility)));
+    let displays = Displays {
+        facts: signal(None),
+        report: signal(None),
+        request: signal(DisplayModeProps::default()),
+    };
+    REPORTED.with(|cell| cell.set(Some((reported, displays))));
     let observed = observed();
     view()
         .absolute()
@@ -272,42 +344,65 @@ pub(crate) fn bridge(on_host_event: impl Fn(&NativeEvent) + Copy + 'static) -> V
         .child(when(
             move || observed,
             move || {
-                native("tv.device")
+                native(DEVICE_VIEW)
                     .test_id("device-signals")
                     .absolute()
                     .w(px(0.0))
                     .h(px(0.0))
                     .pointer_events(PointerEvents::None)
                     .accessibility_elements_hidden(true)
+                    .prop(DeviceProp::DisplayMode.wire(), move || {
+                        serde_json::json!(displays.request.get())
+                    })
                     .on_native_event(move |event: &NativeEvent| {
-                        if event.name.as_ref() == "accessibility" {
-                            let next =
-                                parse_accessibility(&event.data, accessibility.get_untracked());
-                            if next != accessibility.get_untracked() {
-                                log::info!(
-                                    "iptv accessibility: controls={}ms text={}ms switch_access={}",
-                                    next.recommended.controls_ms,
-                                    next.recommended.text_ms,
-                                    next.switch_access,
-                                );
-                                accessibility.set(next);
+                        match DeviceEvent::decode(&event.name, &event.data) {
+                            Ok(DeviceEvent::Accessibility(data)) => {
+                                let next =
+                                    parse_accessibility(&data, accessibility.get_untracked());
+                                if next != accessibility.get_untracked() {
+                                    log::info!(
+                                        "iptv accessibility: controls={}ms text={}ms switch_access={}",
+                                        next.recommended.controls_ms,
+                                        next.recommended.text_ms,
+                                        next.switch_access,
+                                    );
+                                    accessibility.set(next);
+                                }
                             }
-                            return;
-                        }
-                        if event.name.as_ref() != "device" {
-                            on_host_event(event);
-                            return;
-                        }
-                        let next = parse(&event.data, reported.get_untracked());
-                        if next != reported.get_untracked() {
-                            log::info!(
-                                "iptv device: {} keyboard={} dpad={} decoders={:?}",
-                                next.form_factor.map_or("unreported", FormFactor::name),
-                                next.input.is_some_and(|i| i.keyboard),
-                                next.input.is_some_and(|i| i.dpad),
-                                next.decoders,
-                            );
-                            reported.set(next);
+                            Ok(DeviceEvent::Device(data)) => {
+                                let next = parse(&data, reported.get_untracked());
+                                if next != reported.get_untracked() {
+                                    log::info!(
+                                        "iptv device: {} keyboard={} dpad={} decoders={:?}",
+                                        next.form_factor.map_or("unreported", FormFactor::name),
+                                        next.input.is_some_and(|i| i.keyboard),
+                                        next.input.is_some_and(|i| i.dpad),
+                                        next.decoders,
+                                    );
+                                    reported.set(next);
+                                }
+                            }
+                            Ok(DeviceEvent::Display(display)) => {
+                                if displays.facts.with_untracked(|d| d.as_ref() != Some(&display))
+                                {
+                                    log_display(&display);
+                                    displays.facts.set(Some(display));
+                                }
+                            }
+                            Ok(DeviceEvent::DisplayMode(report)) => {
+                                log::info!(
+                                    "iptv display mode: request {} {} active={:?}",
+                                    report.request,
+                                    report.state.wire(),
+                                    report.active,
+                                );
+                                displays.report.set(Some(report));
+                            }
+                            // Another observer report (`limits`) or a test probe's.
+                            Ok(DeviceEvent::Limits(_)) | Err(DeviceEventError::UnknownName) => {
+                                on_host_event(event);
+                            }
+                            Err(error) => log::info!("iptv device: {error}"),
                         }
                     })
             },

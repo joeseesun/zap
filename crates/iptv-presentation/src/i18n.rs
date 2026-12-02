@@ -104,6 +104,26 @@ pub fn resolve(preference: &str, system: Option<&str>) -> &'static Language {
         .unwrap_or(&LANGUAGES[0])
 }
 
+/// `value` with at most `digits` decimals, trailing zeros dropped, in
+/// `language`'s digits: a comma before the decimals where the language
+/// writes one (Spanish, French, German, Italian, Portuguese, Russian), a
+/// point elsewhere. `59.94006` with 3 decimals is "59.94" in English and
+/// "59,94" in German; `50.0` is "50" in both.
+pub fn decimal(language: &Language, value: f64, digits: usize) -> String {
+    let text = format!("{value:.digits$}");
+    let text = if text.contains('.') {
+        text.trim_end_matches('0').trim_end_matches('.')
+    } else {
+        &text
+    };
+    // A value that rounds to zero is "0", never "-0".
+    let text = if text == "-0" { "0" } else { text };
+    match language.tag {
+        "es" | "fr" | "de" | "it" | "pt" | "ru" => text.replace('.', ","),
+        _ => text.to_owned(),
+    }
+}
+
 // The catalog is outside the module only where a browser host installs its
 // reader (wasm32): a native build with the feature on (`--all-features`)
 // uses the embedded catalog. Native feature tests exercise the external
@@ -261,6 +281,22 @@ mod external_tests {
 #[cfg(all(test, not(all(feature = "external-catalog", target_family = "wasm"))))]
 mod tests {
     use super::*;
+
+    #[test]
+    fn decimals_follow_the_language() {
+        let of = |tag, value, digits| decimal(resolve(tag, None), value, digits);
+        assert_eq!(of("en", 59.940_059_661_865_234, 3), "59.94");
+        assert_eq!(of("de", 59.940_059_661_865_234, 3), "59,94");
+        assert_eq!(of("fr", 23.976, 3), "23,976");
+        assert_eq!(of("ja", 29.970_029_830_932_617, 3), "29.97");
+        assert_eq!(of("ru", 50.0, 3), "50");
+        assert_eq!(of("en", 60.000_1, 2), "60");
+        assert_eq!(of("en", 120.0, 0), "120");
+        assert_eq!(of("en", -0.0001, 2), "0");
+        for language in LANGUAGES {
+            assert!(!decimal(language, 25.0, 3).contains(['.', ',']));
+        }
+    }
 
     #[test]
     fn regional_and_system_preferences_resolve() {
