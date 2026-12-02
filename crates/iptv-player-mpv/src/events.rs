@@ -385,6 +385,7 @@ mod tests {
                 duration_ms: Some(120000),
                 seekable: true,
             },
+            PlayerEvent::FirstRender { token: 37 },
             PlayerEvent::Tracks(tracks),
             PlayerEvent::Tracks(Tracks::default()),
             format(Some(25.0), Some(2)),
@@ -412,7 +413,7 @@ mod tests {
 
     /// Each fixture event reads as its typed value and is written back as
     /// the same JSON; the fixture leaves no shared Android event out.
-    /// Native-renderer evidence (`firstRender`, `pictureLost`) is tested separately.
+    /// `pictureLost`, which Android does not send, is tested separately.
     #[test]
     fn shared_android_fixture_is_the_exact_rust_event_format() {
         let fixture = fixture();
@@ -430,10 +431,7 @@ mod tests {
             assert_eq!(want.wire(), (name, entry["data"].clone()), "{entry}");
         }
         for kind in PlayerEventKind::ALL {
-            if matches!(
-                kind,
-                PlayerEventKind::FirstRender | PlayerEventKind::PictureLost
-            ) {
+            if *kind == PlayerEventKind::PictureLost {
                 continue;
             }
             assert!(

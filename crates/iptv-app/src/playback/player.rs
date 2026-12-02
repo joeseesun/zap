@@ -208,6 +208,9 @@ pub struct Stream {
     /// showing a picture (`video::backdrop_clear`). Picture loss or error
     /// clears it.
     pub rendered: Signal<Option<u64>>,
+    /// The last token whose `firstRender` was logged: one line per open,
+    /// however often the player reports its first frame again.
+    pub(crate) render_logged: Signal<u64>,
     /// The playing channel's key (live or catch-up): finds it again in a
     /// new schedule.
     pub key: Signal<Option<String>>,
@@ -252,6 +255,7 @@ impl Stream {
             live: signal(true),
             reconnect: signal(false),
             rendered: signal(None),
+            render_logged: signal(0),
             key: signal(None),
             channel: signal(None),
             size: signal(None),
@@ -1343,8 +1347,10 @@ fn publish_source(ui: Ui, surface: usize, session: u64, source: PlaySource) {
     if surface == 0 {
         crate::kit::startup::mark("player opened");
     }
+    // The token this open publishes: its `firstRender` line names it.
+    let token = stream.token.get_untracked() + 1;
     log::info!(
-        "iptv player {surface} open: session {session}, {} header(s){}",
+        "iptv player {surface} open: session {session}, token {token}, {} header(s){}",
         source.headers.len(),
         if reconnect { ", reconnecting" } else { "" }
     );
@@ -1361,10 +1367,10 @@ fn publish_source(ui: Ui, surface: usize, session: u64, source: PlaySource) {
     batch(|| {
         stream.live.set(live);
         stream.reconnect.set(reconnect);
-        stream.token.update(|t| *t += 1);
-        stream.publication.update(|publication| {
-            publication.publish(session, stream.token.get_untracked(), ownership)
-        });
+        stream.token.set(token);
+        stream
+            .publication
+            .update(|publication| publication.publish(session, token, ownership));
         stream.position_ms.set(0);
         stream.finished.set(false);
         stream.timeline.set(Default::default());

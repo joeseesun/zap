@@ -30,7 +30,6 @@ import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.analytics.AnalyticsListener
 import androidx.media3.exoplayer.audio.AudioSink
-import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.ui.SubtitleView
 import com.longbridge.nsh.NshComponent
 import com.longbridge.nsh.NshComponentContext
@@ -66,8 +65,9 @@ import com.longbridge.nsh.NshComponentContext
  * idle|buffering|ready|ended}, `error` {code, http?}
  * (code is Media3's error code name, or `ERROR_CODE_UNSUPPORTED_SCHEME` for
  * a load outside the relay, [RelayGuard]; no URLs or messages), `size` {width,
- * height}, `position` {ms} (from where the stream opened; once a second
- * while playing), `tracks` (whenever they change; [PlayerTracks.event])
+ * height}, `firstRender` {token} (a stream's first frame, with the token
+ * of the source [start] opened), `position` {ms} (from where the stream
+ * opened; once a second while playing), `tracks` (whenever they change; [PlayerTracks.event])
  * and `format` {fps?, channels?} for what plays; `audio` {change} when the
  * activity's audio focus or route changes ([AudioFocusHost]: this player
  * only says whether it means to play aloud, and never pauses itself). Subtitles of the chosen
@@ -185,6 +185,18 @@ class PlayerComponent(
     /** When the playing item started (a spare that closes too soon gets none). */
     private var itemStartedAt = 0L
 
+    /**
+     * The stream the player has switched to last ([start]): its source
+     * token, and when (elapsed realtime ms) the playback thread took it on.
+     * Written on the playback thread, read on the main one ([formats]).
+     */
+    @Volatile private var opened: Opened? = null
+
+    private class Opened(
+        val token: Long,
+        val atMs: Long,
+    )
+
     /** The current source showed a frame (its errors keep it: [listener]). */
     private var rendered = false
 
@@ -257,8 +269,8 @@ class PlayerComponent(
             .setStuckPlayingNotEndingTimeoutMs(Int.MAX_VALUE)
             .setStuckSuppressedDetectionTimeoutMs(Int.MAX_VALUE)
             .setMediaSourceFactory(
-                DefaultMediaSourceFactory(context)
-                    .setDataSourceFactory(http)
+                // HLS without content steering ([SteeringFreePlaylistParserFactory]).
+                PlayerMediaSources(context, http)
                     .setLoadErrorHandlingPolicy(LiveLoadPolicy()),
             ).build()
             .also { p ->
@@ -321,6 +333,22 @@ class PlayerComponent(
                 format: Format,
                 decoderReuseEvaluation: DecoderReuseEvaluation?,
             ) = emitFormat(null, format)
+
+            /**
+             * `firstRender` with the token of the stream the player had
+             * switched to ([opened]) when the frame was rendered. Both happen
+             * on the playback thread, so a frame rendered before the switch
+             * (the replaced stream's, its callback still on its way) is not
+             * reported.
+             */
+            override fun onRenderedFirstFrame(
+                eventTime: AnalyticsListener.EventTime,
+                output: Any,
+                renderTimeMs: Long,
+            ) {
+                val stream = opened ?: return
+                if (renderTimeMs > stream.atMs) emit(PlayerEvent.FirstRender(stream.token))
+            }
         }
 
     /**
@@ -718,6 +746,12 @@ class PlayerComponent(
         } else {
             player.setMediaItem(item)
         }
+        // Delivered on the playback thread once it has taken on these items,
+        // before it prepares them: before any of their frames renders.
+        val opening = token
+        player
+            .createMessage { _, _ -> opened = Opened(opening, SystemClock.elapsedRealtime()) }
+            .send()
         itemStartedAt = SystemClock.elapsedRealtime()
         player.prepare()
     }
