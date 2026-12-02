@@ -125,11 +125,11 @@ class DisplayModeHostTest {
         assertTrue(screen.preferred.isEmpty())
     }
 
-    @Test fun theSystemsNeverRefusesARequestButNotAClear() {
+    @Test fun theSystemsNeverHoldsARequestBackButNotAClear() {
         val h = host()
         screen.never = true
         h.request(m5994, 1)
-        assertEquals(listOf(DeviceEvent.DisplayMode(1, DisplayModeState.REJECTED, m2997)), reports)
+        assertEquals(listOf(DeviceEvent.DisplayMode(1, DisplayModeState.PENDING, m2997)), reports)
         assertTrue(screen.preferred.isEmpty())
         h.request(null, 2)
         assertEquals(DeviceEvent.DisplayMode(2, DisplayModeState.APPLIED, m2997), reports.last())
@@ -146,7 +146,7 @@ class DisplayModeHostTest {
         screen.active = m2997
         h.started(true)
         assertEquals("the window asks for none", listOf(m5994, 0), screen.preferred)
-        assertEquals(DeviceEvent.DisplayMode(1, DisplayModeState.REJECTED, m2997), reports.last())
+        assertEquals(DeviceEvent.DisplayMode(1, DisplayModeState.PENDING, m2997), reports.last())
         assertTrue(timer.tasks.isEmpty())
     }
 
@@ -156,7 +156,7 @@ class DisplayModeHostTest {
         screen.never = true
         h.focused()
         assertEquals(listOf(m5994, 0), screen.preferred)
-        assertEquals(DisplayModeState.REJECTED, reports.last().state)
+        assertEquals(DisplayModeState.PENDING, reports.last().state)
     }
 
     @Test fun noDisplayIsARejection() {

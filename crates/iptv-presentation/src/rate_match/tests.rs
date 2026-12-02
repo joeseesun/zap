@@ -1725,6 +1725,85 @@ fn the_held_mode_is_not_asked_for_again_on_return() {
     assert_eq!(r.requested(), Some(6));
 }
 
+/// A kept mode that does not come back after a return: the host says it
+/// is pending again; it is looked for, once more, then failed and
+/// released, with no new trial.
+#[test]
+fn a_kept_mode_that_does_not_come_back_is_recovered_or_released() {
+    for comes_back in [true, false] {
+        let mut r = Rig::uniform();
+        r.switch_to_50(1);
+        r.apply();
+        r.answer(Answer::Keep);
+        r.wait(BACK_MS);
+        let serial = r.m.request().serial;
+        // After the return's settling, the host: still not shown.
+        r.display.active = r.display.mode(4).unwrap().clone();
+        r.m.set_display(Some(r.display.clone()), r.now);
+        r.m.acknowledged(serial, Ack::Pending, Some(4), r.now);
+        assert_eq!(r.m.phase(), Phase::Requesting, "looked for again");
+        if comes_back {
+            r.wait(3_000);
+            r.display.active = r.display.mode(6).unwrap().clone();
+            r.m.set_display(Some(r.display.clone()), r.now);
+            assert_eq!(r.requested(), Some(6));
+            assert_eq!(r.m.prompt(), None, "no new trial");
+        } else {
+            r.wait(2 * matcher::STEP_MS);
+            assert_eq!(r.requested(), None, "failed and released");
+        }
+    }
+}
+
+/// The system turned Never and Patina asked on the old consent: the host
+/// holds the request back (`pending`), the report of Never releases it,
+/// and the rate is not failed: Always again asks again.
+#[test]
+fn a_request_held_back_for_never_fails_nothing() {
+    let mut r = Rig::uniform();
+    r.switch_to_50(1);
+    let serial = r.m.request().serial;
+    r.m.acknowledged(serial, Ack::Pending, Some(4), r.now);
+    let mut never = r.display.clone();
+    never.preference = Preference::Never;
+    r.m.set_display(Some(never), r.now);
+    assert_eq!(r.requested(), None, "released");
+    r.wait(60_000);
+    let mut always = r.display.clone();
+    always.preference = Preference::Always;
+    r.m.set_display(Some(always), r.now);
+    r.wait(DWELL_MS);
+    assert_eq!(r.requested(), Some(6), "asked again, not failed");
+}
+
+/// A revert goes back to the mode held before only while the display
+/// still shows the stream in it.
+#[test]
+fn a_revert_does_not_return_to_a_mode_that_no_longer_shows_the_stream() {
+    let mut r = Rig::uniform();
+    r.play(1, "fifty-hdr");
+    r.pacing(1, Some(50.0), Hdr::Hdr10);
+    r.wait(DWELL_MS);
+    r.apply();
+    r.answer(Answer::Keep);
+    // Another HDR10 channel at 59.94: a trial over the held 50 Hz.
+    r.play(2, "sixty-hdr");
+    r.pacing(2, Some(HZ_5994), Hdr::Hdr10);
+    r.wait(DWELL_MS);
+    assert_eq!(r.requested(), Some(7));
+    r.apply();
+    // Meanwhile the 50 Hz mode lost HDR10 (same ids, the hotplug window).
+    for mode in &mut r.display.modes {
+        if mode.id == 6 {
+            mode.hdr = Some(vec![Hdr::Hlg]);
+        }
+    }
+    r.m.set_display(Some(r.display.clone()), r.now);
+    // Revert: not back to 50 Hz, which cannot show HDR10 now.
+    r.answer(Answer::Revert);
+    assert_ne!(r.requested(), Some(6));
+}
+
 /// The table changes the held mode's HDR types: it is checked again, and
 /// released when it no longer shows the stream.
 #[test]

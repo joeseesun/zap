@@ -538,6 +538,14 @@ impl Matcher {
         }
         self.display = display;
         self.check_setup(now);
+        // A held mode whose id the display no longer lists (ids are given
+        // out again when the table is rebuilt) cannot be shown: released.
+        if let (Hold::Active { switch, .. }, Some(display)) = (&self.hold, &self.display)
+            && display.mode(switch.mode.id).is_none()
+            && now >= self.quiet_until
+        {
+            self.release();
+        }
         if matches!(self.hold, Hold::None)
             && let Some(display) = &self.display
         {
@@ -677,6 +685,28 @@ impl Matcher {
                 self.fail(&switch, Failure::Rejected);
             }
             (Ack::Rejected, Hold::Reverting { .. }) => self.release(),
+            // A kept mode the display stopped showing (after a return, the
+            // window's vote did not bring it back): looked for again, once
+            // more, then failed and released, as a request is. Its rollback
+            // stays where it was; no new trial.
+            (
+                Ack::Pending,
+                Hold::Active {
+                    switch,
+                    trial: None,
+                    ..
+                },
+            ) if active != Some(switch.mode.id) => {
+                let switch = Switch {
+                    trial: false,
+                    ..switch.clone()
+                };
+                self.hold = Hold::Requesting {
+                    switch,
+                    since: now,
+                    reasserted: false,
+                };
+            }
             (Ack::Applied, _) => {
                 if let (Some(active), Some(display)) = (active, &mut self.display)
                     && let Some(mode) = display.mode(active).cloned()
@@ -1295,7 +1325,25 @@ impl Matcher {
             _ => return,
         };
         let (to, then) = match prior {
-            Prior::Held(switch) => (switch.mode.clone(), Some(switch)),
+            Prior::Held(mut switch) => {
+                // The mode held before, as the display has it now: gone,
+                // or no longer showing the stream, it is not returned to.
+                let hdr = self.session.as_ref().and_then(|s| s.hdr);
+                match self.display.as_ref().and_then(|d| d.mode(switch.mode.id)) {
+                    Some(mode)
+                        if hdr.is_none_or(|h| {
+                            h == Hdr::Sdr || h == Hdr::Unknown || mode.shows(h)
+                        }) =>
+                    {
+                        switch.mode = mode.clone();
+                        (switch.mode.clone(), Some(switch))
+                    }
+                    _ => {
+                        self.release();
+                        return;
+                    }
+                }
+            }
             Prior::Unheld(mode) => (mode, None),
         };
         self.notes.push(Note::Reverting { to: to.id, why });

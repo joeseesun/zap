@@ -32,11 +32,14 @@ import java.util.Locale
  *   pending: the policy's deadline decides, not the host;
  * - `rejected`: refused at once, nothing changed: not a TV (mode requests
  *   are refused on phones and tablets whatever the app asks), no display,
- *   a mode the display does not list, or the system's "match content
- *   frame rate" setting at Never (the window's request would switch
- *   anyway, so the host enforces it too). An earlier request stays held.
- *   A request held when the setting turns Never is cleared on the return
- *   (or the focus) that finds it so, and answered `rejected`.
+ *   or a mode the display does not list. An earlier request stays held.
+ *
+ * The system's "match content frame rate" setting at Never holds requests
+ * back (the window's request would switch regardless, so the host
+ * enforces it too): a request then, or one held when a return or the
+ * focus finds the setting turned Never, leaves the window asking for no
+ * mode and is answered `pending`. The app learns the setting from the
+ * `display` fact and releases; a `rejected` would mark the rate failed.
  *
  * Each request is answered once per state change; a repeated or older
  * request id is no request (props can be sent again). A mode once applied
@@ -171,7 +174,6 @@ internal class DisplayModeHost(
                 !tv -> "not a TV"
                 active == null -> "no display"
                 modeId !in screen.supportedModes() -> "mode $modeId not listed"
-                screen.systemSaysNever() -> "the system's setting is Never"
                 else -> null
             }
         if (refusal != null || modeId == null) {
@@ -180,6 +182,17 @@ internal class DisplayModeHost(
             return
         }
         timer.cancel(poll)
+        if (screen.systemSaysNever()) {
+            // Held back: the window's request would switch regardless of
+            // the setting. `pending`, not `rejected`: the mode is fine, and
+            // the app learns the setting from the `display` fact, then
+            // releases (a refusal would mark the rate failed).
+            if (held != null) screen.prefer(0)
+            held = null
+            log(request, "mode ${screen.describe(modeId)} held back: the system's setting is Never")
+            if (request != null) listener?.invoke(DeviceEvent.DisplayMode(request, DisplayModeState.PENDING, active))
+            return
+        }
         // Set again even when the window already asks for it: a re-assert.
         screen.prefer(modeId)
         // Stopped, the system's own mode shows: nothing can be verified.
@@ -263,7 +276,7 @@ internal class DisplayModeHost(
 
     /**
      * The system's setting turned Never while a mode was held: the window
-     * asks for none any more, and the request is answered `rejected`.
+     * asks for none any more, and the request is answered `pending`.
      */
     private fun dropIfNever(): Boolean {
         val h = held ?: return false
@@ -271,8 +284,8 @@ internal class DisplayModeHost(
         timer.cancel(poll)
         screen.prefer(0)
         held = null
-        log(h.request, "mode ${screen.describe(h.modeId)} dropped: the system's setting is Never")
-        h.request?.let { listener?.invoke(DeviceEvent.DisplayMode(it, DisplayModeState.REJECTED, screen.activeMode())) }
+        log(h.request, "mode ${screen.describe(h.modeId)} held back: the system's setting is Never")
+        h.request?.let { listener?.invoke(DeviceEvent.DisplayMode(it, DisplayModeState.PENDING, screen.activeMode())) }
         return true
     }
 
