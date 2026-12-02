@@ -169,10 +169,18 @@ fn full_screen(app: &Headless) -> bool {
 }
 
 impl Rig {
-    fn token(&self) -> u64 {
-        prop(&self.fixture.app, &self.props, "video-player", "source")["token"]
-            .as_u64()
-            .expect("a source")
+    /// The main player's source token, once it has one: a busy machine
+    /// can take a while to tune (waited for, never assumed).
+    fn token(&mut self) -> u64 {
+        for _ in 0..100 {
+            if let Some(token) =
+                prop(&self.fixture.app, &self.props, "video-player", "source")["token"].as_u64()
+            {
+                return token;
+            }
+            step(self.fixture.app.run_for(Duration::from_millis(100)));
+        }
+        panic!("no source on the main player after 10 s");
     }
 }
 
