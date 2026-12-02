@@ -233,6 +233,10 @@ pub struct Stream {
     pub choice: Signal<Choice>,
     /// Frame rate and audio channels; the size is [`Stream::size`].
     pub format: Signal<Format>,
+    /// The host's latest `pacing` report for the open stream (`pacing.rs`).
+    pub pacing: Signal<Option<iptv_player_mpv::Pacing>>,
+    /// Its `pacing` reports summed per stream session, for the log.
+    pub(crate) pacing_log: Stored<crate::playback::pacing::Log>,
 }
 
 impl Stream {
@@ -268,6 +272,8 @@ impl Stream {
             tracks: signal(Tracks::default()),
             choice: signal(Choice::default()),
             format: signal(Format::default()),
+            pacing: signal(None),
+            pacing_log: stored(Default::default()),
         }
     }
 }

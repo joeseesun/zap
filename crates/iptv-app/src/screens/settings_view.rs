@@ -410,7 +410,10 @@ fn run(ui: Ui, key: &'static str) {
             crate::library_ui::backup::export_ui,
         ),
         "general.restore" => crate::library_ui::backup::request_restore(ui),
-        "general.send_logs" => diagnostics::run(crate::library_ui::backup::pickers().create),
+        "general.send_logs" => diagnostics::run(
+            crate::library_ui::backup::pickers().create,
+            crate::playback::pacing::so_far(ui.playback),
+        ),
         "epg.update_now" => {
             if stored::update_now(&crate::wiring::runtime_owner::runtime(), move || {
                 refresh(ui.app)
