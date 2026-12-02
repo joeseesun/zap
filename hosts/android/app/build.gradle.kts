@@ -125,6 +125,8 @@ android {
     sourceSets["main"].java.srcDirs("src/main/kotlin", "src/main/java", nshJava)
     sourceSets["main"].jniLibs.srcDirs(File(nshOut, "jniLibs"))
     sourceSets["main"].assets.srcDirs(File(nshOut, "assets"))
+    // Debug builds only: the display-mode experiments' request and probes.
+    sourceSets["debug"].java.srcDirs("src/debug/kotlin")
 
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17

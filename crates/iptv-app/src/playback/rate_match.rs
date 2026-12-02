@@ -69,17 +69,14 @@ impl RateMatch {
 /// The file the remembered modes live in.
 const FILE: &str = "display_modes";
 
-/// Whether matching is enabled: offered on this device and switched on.
-/// In the headless scenarios `IPTV_TEST_RATE_MATCH` stands in for the offer
-/// while the setting is not offered anywhere.
+/// Whether matching is enabled: offered on this device (an Android TV's
+/// Advanced page) and switched on. A stored value elsewhere does nothing.
 fn enabled(app: SharedUi) -> bool {
     let on = crate::wiring::settings_wiring::read(app).bool(keys::AFR, &Target::Global);
-    #[cfg(feature = "test-support")]
-    if std::env::var_os("IPTV_TEST_RATE_MATCH").is_some() {
-        return on;
-    }
-    on && crate::screens::settings_offer::offer(crate::wiring::device::current(), "playback.afr")
-        != Offer::Hidden
+    on && crate::screens::settings_offer::offer(
+        crate::wiring::device::current(),
+        keys::AFR.as_str(),
+    ) != Offer::Hidden
 }
 
 /// The display as the policy reads it.
@@ -422,8 +419,23 @@ pub(crate) fn back_from_prompt(app: SharedUi, playback: PlaybackUi) {
     answer(app, playback.rate_match, Answer::Revert);
 }
 
+/// The viewer's answer to the prompt on screen: bound to its request, so
+/// it answers nothing once another prompt replaced it.
 fn answer(app: SharedUi, rm: RateMatch, answer: Answer) {
-    update(app, rm, |m, now| m.answer(answer, now));
+    answer_to(
+        app,
+        rm,
+        rm.prompt.with_untracked(|p| p.map(|p| p.serial)),
+        answer,
+    );
+}
+
+/// `answer` to the prompt of request `serial` (`None`: no prompt).
+fn answer_to(app: SharedUi, rm: RateMatch, serial: Option<u64>, answer: Answer) {
+    let Some(serial) = serial else {
+        return;
+    };
+    update(app, rm, |m, now| m.answer(serial, answer, now));
 }
 
 /// The notice before a switch, and the trial prompt over everything on the
@@ -438,6 +450,21 @@ pub(crate) fn layer(ui: Ui) -> impl IntoElement {
         })
     };
     let size = Scale::new();
+    // A screen reader's focus follows the prompt's: on Revert when it
+    // opens, then on the button a move picks (the keys move the app's own
+    // focus, which a screen reader does not see by itself).
+    let buttons = [element_ref(), element_ref()];
+    effect(move || {
+        let open = rm.prompt.with(Option::is_some);
+        let focus = rm.focus.get();
+        if open && let Some(&button) = buttons.get(focus) {
+            // After the frame that mounts the prompt: an unmounted button
+            // takes no focus.
+            drop(request_animation_frame(move |_| {
+                button.set_accessibility_focus()
+            }));
+        }
+    });
     let seconds = move || {
         rm.second.get();
         let ends = rm.prompt.with(|p| p.map_or(0, |p| p.ends_at));
@@ -466,6 +493,9 @@ pub(crate) fn layer(ui: Ui) -> impl IntoElement {
         .child(when(
             move || rm.prompt.with(Option::is_some),
             move || {
+                // The buttons answer the prompt they were made for: a
+                // press arriving after it was replaced answers nothing.
+                let serial = rm.prompt.with_untracked(|p| p.map(|p| p.serial));
                 // Modal: a tap beside the card reaches nothing under it.
                 view()
                     .absolute()
@@ -481,20 +511,26 @@ pub(crate) fn layer(ui: Ui) -> impl IntoElement {
                                 view()
                                     .flex_row()
                                     .gap(move || size.px(12.0))
-                                    .child(ui_kit::button(
-                                        ui,
-                                        size,
-                                        tr("Revert"),
-                                        move || rm.focus.get() == 0,
-                                        move || answer(app, rm, Answer::Revert),
-                                    ))
-                                    .child(ui_kit::button(
-                                        ui,
-                                        size,
-                                        tr("Keep mode"),
-                                        move || rm.focus.get() == 1,
-                                        move || answer(app, rm, Answer::Keep),
-                                    )),
+                                    .child(
+                                        ui_kit::button(
+                                            ui,
+                                            size,
+                                            tr("Revert"),
+                                            move || rm.focus.get() == 0,
+                                            move || answer_to(app, rm, serial, Answer::Revert),
+                                        )
+                                        .element_ref(&buttons[0]),
+                                    )
+                                    .child(
+                                        ui_kit::button(
+                                            ui,
+                                            size,
+                                            tr("Keep mode"),
+                                            move || rm.focus.get() == 1,
+                                            move || answer_to(app, rm, serial, Answer::Keep),
+                                        )
+                                        .element_ref(&buttons[1]),
+                                    ),
                             ),
                     )
             },

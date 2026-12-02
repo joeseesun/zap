@@ -1,9 +1,9 @@
 //! Frame-rate matching for live TV, run headless with Android's observer
 //! and player simulated (`playback/rate_match.rs`): the host's `display`
 //! report, the player's `size` and `pacing` reports, and the request the
-//! app sends back as the device observer's `displayMode` prop. The setting
-//! is not offered yet anywhere; `IPTV_TEST_RATE_MATCH` stands in for the
-//! offer, as Android TV's will.
+//! app sends back as the device observer's `displayMode` prop. The headless
+//! app runs as an Android build (`IPTV_TEST_PLATFORM`), so the setting is
+//! offered on a TV and hidden on a tablet, as on a device.
 //!
 //! Synthetic data only: the personalization playlist (M3U) and a generated
 //! display table.
@@ -93,12 +93,16 @@ struct Rig {
 /// The app on an Android TV whose display is `display(1)`, matching on,
 /// a 50p channel playing full screen and measured: the notice is due.
 fn start(here: &str) -> Option<Rig> {
+    start_on(here, "tv")
+}
+
+/// [start] on an Android device of form factor `form`.
+fn start_on(here: &str, form: &str) -> Option<Rig> {
     let home = crate::isolated::run_with_env(
         here,
         &[
             ("IPTV_TEST_DEVICE_SIGNALS", "1"),
             ("IPTV_TEST_PLATFORM", "android"),
-            ("IPTV_TEST_RATE_MATCH", "1"),
         ],
     )?;
     let mut settings = Settings::new();
@@ -129,7 +133,7 @@ fn start(here: &str) -> Option<Rig> {
     });
     let mut rig = Rig { fixture, props };
     let app = &mut rig.fixture.app;
-    crate::device_settings::report(app, "tv", false, true);
+    crate::device_settings::report(app, form, false, true);
     send(app, "device-signals", "display", display(1));
     // OK plays the channel in the preview, OK again goes full screen.
     step(app.press_key("enter"));
@@ -165,10 +169,18 @@ fn full_screen(app: &Headless) -> bool {
 }
 
 impl Rig {
-    fn token(&self) -> u64 {
-        prop(&self.fixture.app, &self.props, "video-player", "source")["token"]
-            .as_u64()
-            .expect("a source")
+    /// The main player's source token, once it has one: a busy machine
+    /// can take a while to tune (waited for, never assumed).
+    fn token(&mut self) -> u64 {
+        for _ in 0..100 {
+            if let Some(token) =
+                prop(&self.fixture.app, &self.props, "video-player", "source")["token"].as_u64()
+            {
+                return token;
+            }
+            step(self.fixture.app.run_for(Duration::from_millis(100)));
+        }
+        panic!("no source on the main player after 10 s");
     }
 }
 
@@ -292,4 +304,69 @@ fn back_right_after_a_switch_reverts_it() {
     step(app.wait_for_gone(PROMPT, Duration::from_secs(1)));
     assert_eq!(requested(app, &props), Some(1));
     assert!(full_screen(app));
+}
+
+#[test]
+fn a_stored_setting_on_an_android_tablet_does_nothing() {
+    fn here() {}
+    let Some(mut rig) = start_on(std::any::type_name_of_val(&here), "tablet") else {
+        return;
+    };
+    let props = rig.props.clone();
+    let app = &mut rig.fixture.app;
+    step(app.run_for(Duration::from_secs(10)));
+    assert!(!app.screen().matches(NOTICE).unwrap());
+    assert_eq!(requested(app, &props), None, "never offered: never asked");
+}
+
+/// Whether `selector`'s node was given the screen reader's focus.
+fn reader_focus(app: &Headless, selector: &str) -> bool {
+    let screen = app.screen();
+    let id = screen.id(selector).unwrap();
+    screen
+        .commands()
+        .iter()
+        .any(|(node, c)| *node == id && *c == nsh_core::Command::AccessibilityFocus)
+}
+
+#[test]
+fn a_screen_reader_follows_the_prompts_focus() {
+    fn here() {}
+    let Some(mut rig) = start(std::any::type_name_of_val(&here)) else {
+        return;
+    };
+    let app = &mut rig.fixture.app;
+    step(app.run_for(Duration::from_secs(8)));
+    send(app, "device-signals", "display", display(2));
+    step(app.wait_for(PROMPT));
+    let revert = format!("{PROMPT} >> role:button[Revert]");
+    let keep = format!("{PROMPT} >> role:button[Keep mode]");
+    step(app.run_for(Duration::from_millis(100)));
+    assert!(reader_focus(app, &revert), "on Revert when it opens");
+    step(app.press_key("right"));
+    step(app.run_for(Duration::from_millis(100)));
+    assert!(reader_focus(app, &keep), "on Keep after a move");
+}
+
+#[test]
+fn multiview_starts_no_switch() {
+    fn here() {}
+    let Some(mut rig) = start(std::any::type_name_of_val(&here)) else {
+        return;
+    };
+    let props = rig.props.clone();
+    let app = &mut rig.fixture.app;
+    // Multiview from full-screen video before the dwell ends.
+    // The control strip (M), then its Multiview.
+    step(app.press_key("m"));
+    step(app.wait_for("text:Multiview"));
+    step(app.press("text:Multiview"));
+    step(app.wait_for("id:multiview-picker"));
+    step(app.run_for(Duration::from_secs(30)));
+    assert!(!app.screen().matches(NOTICE).unwrap(), "no notice");
+    assert_eq!(
+        requested(app, &props),
+        None,
+        "nothing asked for in multiview"
+    );
 }

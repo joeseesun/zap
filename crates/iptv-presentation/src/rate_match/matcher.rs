@@ -7,7 +7,7 @@
 use std::collections::BTreeSet;
 
 use super::memory::Memory;
-use super::rate::{Choice, Display, Hdr, Mode, ModeKey, Rate, choose};
+use super::rate::{Choice, Display, Hdr, Mode, Rate, SetupMode, choose};
 
 /// Full-screen time on a channel before its mode is requested (ms).
 pub const DWELL_MS: u64 = 7_000;
@@ -29,6 +29,12 @@ pub const NO_SOURCE_MS: u64 = 10_000;
 /// Display events this soon after a request are taken for the switch's
 /// own hotplug: they neither drop remembered modes nor end a trial (ms).
 pub const HOTPLUG_MS: u64 = 5_000;
+/// Back in the app, how long the display report before it stands for the
+/// system's consent, unless the host reports again sooner (ms). The host
+/// reads the preference again when the window regains the focus and
+/// reports it only if it changed: a Never set meanwhile arrives in this
+/// time, before the kept mode is asked for again.
+pub const CONSENT_MS: u64 = 1_000;
 /// The self-check fails below this share of the expected rate.
 const CHECK_SHARE: f64 = 0.9;
 
@@ -104,6 +110,9 @@ pub struct Request {
 /// The trial prompt, while one is shown.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Prompt {
+    /// The request it asks about: an answer names it, and an answer for
+    /// another request (a late press, a stale callback) is no answer.
+    pub serial: u64,
     /// When an unanswered prompt reverts (the matcher's clock).
     pub ends_at: u64,
     /// The mode's refresh rate (Hz) and height (lines), to name it.
@@ -254,8 +263,9 @@ struct Session {
     dwell_from: Option<u64>,
     /// When the notice started, and for which mode.
     notice: Option<(u64, u32)>,
-    /// Nothing more is requested for this source.
-    settled: bool,
+    /// The targets nothing more is requested for on this source (a
+    /// revert, a failure); another target of the same source still is.
+    settled: BTreeSet<Rate>,
     last_clean: Option<Window>,
 }
 
@@ -295,6 +305,9 @@ struct Switch {
     /// The source it was requested for, and its last clean window then.
     token: u64,
     pre: Option<Window>,
+    /// Looked for again after the display lost it: confirmed, it keeps
+    /// its Back window (no new one opens).
+    recovered: bool,
 }
 
 #[derive(Clone, Debug)]
@@ -329,7 +342,7 @@ pub struct Matcher {
     display: Option<Display>,
     /// The display's setup remembered modes belong to, and until when
     /// display events are taken for a switch's own.
-    setup: Option<(Option<String>, Vec<ModeKey>)>,
+    setup: Option<(Option<String>, Vec<SetupMode>)>,
     quiet_until: u64,
     memory: Memory,
     /// What the app's file held, until the display it was for is seen.
@@ -354,6 +367,9 @@ pub struct Matcher {
     /// The last target kept, and whether the app just came back.
     last_accepted: Option<Rate>,
     returning: bool,
+    /// When the app came back, until the display facts are fresh again
+    /// (a report since, or [`CONSENT_MS`]).
+    returned_at: Option<u64>,
     notes: Vec<Note>,
 }
 
@@ -385,6 +401,7 @@ impl Matcher {
             failed: BTreeSet::new(),
             last_accepted: None,
             returning: false,
+            returned_at: None,
             notes: Vec::new(),
         }
     }
@@ -411,6 +428,7 @@ impl Matcher {
                 trial: Some(ends_at),
                 ..
             } => Some(Prompt {
+                serial: self.request.serial,
                 ends_at: *ends_at,
                 hz: switch.mode.hz,
                 lines: switch.mode.height,
@@ -464,7 +482,7 @@ impl Matcher {
             return Phase::Notifying;
         }
         match self.wanted() {
-            Some(_) if !session.settled => Phase::Dwelling,
+            Some((_, target)) if !session.settled.contains(&target) => Phase::Dwelling,
             _ if self.session_failed(session) => Phase::Failed,
             _ if matches!(self.hold, Hold::Active { .. }) => Phase::Matched,
             _ => Phase::Measuring,
@@ -513,11 +531,17 @@ impl Matcher {
 
     /// The display as the host reports it now.
     pub fn set_display(&mut self, display: Option<Display>, now: u64) {
+        // A report after a return: the consent is fresh, changed or not.
+        let fresh = self.returned_at.take().is_some();
         if display == self.display {
+            if fresh {
+                self.advance(now);
+            }
             return;
         }
         self.display = display;
         self.check_setup(now);
+        self.check_held_listed(now);
         if matches!(self.hold, Hold::None)
             && let Some(display) = &self.display
         {
@@ -547,12 +571,12 @@ impl Matcher {
                 }
                 // A reopened stream of the same channel keeps its dwell.
                 // A reopened stream of the same channel (a reconnect) keeps
-                // its dwell, and stays settled if it was.
+                // its dwell, and what was settled for it.
                 let (dwell, settled) = self
                     .session
                     .as_ref()
                     .filter(|s| s.channel == source.channel && s.live == source.live)
-                    .map_or((0, false), |s| (s.dwell(now), s.settled));
+                    .map_or((0, BTreeSet::new()), |s| (s.dwell(now), s.settled.clone()));
                 let eligible = self.dwelling_scene();
                 self.session = Some(Session {
                     token: source.token,
@@ -595,6 +619,12 @@ impl Matcher {
         }
         if back {
             self.returning = true;
+            self.returned_at = Some(now);
+            // A step under way starts again: the window's request applies
+            // again only now.
+            if let Hold::Requesting { since, .. } | Hold::Reverting { since, .. } = &mut self.hold {
+                *since = now;
+            }
             // A trial found unanswered on return reverts.
             if self.prompt().is_some() {
                 self.unanswered(now);
@@ -656,6 +686,36 @@ impl Matcher {
                 self.fail(&switch, Failure::Rejected);
             }
             (Ack::Rejected, Hold::Reverting { .. }) => self.release(),
+            // A kept mode the display stopped showing (after a return, the
+            // window's vote did not bring it back): looked for again, once
+            // more, then failed and released, as a request is. Its rollback
+            // stays where it was; no new trial.
+            (Ack::Pending, Hold::Active { switch, trial, .. })
+                if active != Some(switch.mode.id) =>
+            {
+                // A trial whose mode was lost is asked about again once it
+                // is back (its prompt closes meanwhile: Keep cannot keep a
+                // mode not shown); a kept mode is not.
+                let switch = Switch {
+                    trial: trial.is_some(),
+                    recovered: true,
+                    ..switch.clone()
+                };
+                // The host's reading is the newer one: the display facts
+                // may not have caught up yet. A mode it names that the
+                // facts do not list yet is none of theirs either.
+                if let Some(display) = &mut self.display {
+                    match active.and_then(|id| display.mode(id).cloned()) {
+                        Some(mode) => display.active = mode,
+                        None => display.active.id = 0,
+                    }
+                }
+                self.hold = Hold::Requesting {
+                    switch,
+                    since: now,
+                    reasserted: false,
+                };
+            }
             (Ack::Applied, _) => {
                 if let (Some(active), Some(display)) = (active, &mut self.display)
                     && let Some(mode) = display.mode(active).cloned()
@@ -675,8 +735,8 @@ impl Matcher {
         if self.notice()
             && let Some(session) = &mut self.session
         {
+            // Canceled for the channel: `wanted` asks for nothing more.
             session.notice = None;
-            session.settled = true;
             self.canceled.insert(session.channel.clone());
             self.notes.push(Note::Canceled);
             self.advance(now);
@@ -695,10 +755,15 @@ impl Matcher {
         recent
     }
 
-    /// The viewer answered the trial prompt.
-    pub fn answer(&mut self, answer: Answer, now: u64) {
-        // An answer after the countdown is the countdown's.
-        if self.prompt().is_none_or(|p| now >= p.ends_at) {
+    /// The viewer answered the trial prompt for request `serial`
+    /// ([`Prompt::serial`]).
+    pub fn answer(&mut self, serial: u64, answer: Answer, now: u64) {
+        // An answer after the countdown is the countdown's; one for
+        // another request answers nothing.
+        if self
+            .prompt()
+            .is_none_or(|p| now >= p.ends_at || p.serial != serial)
+        {
             self.advance(now);
             return;
         }
@@ -740,8 +805,17 @@ impl Matcher {
         if self.quiet_until > 0 {
             at.push(self.quiet_until);
         }
+        if self.returning
+            && let Some(back) = self.returned_at
+        {
+            at.push(back + CONSENT_MS);
+        }
         match &self.hold {
-            Hold::Requesting { since, .. } | Hold::Reverting { since, .. } => {
+            // Away from the app the window shows the system's mode: a step
+            // waits for the return.
+            Hold::Requesting { since, .. } | Hold::Reverting { since, .. }
+                if self.scene.foreground =>
+            {
                 at.push(since + STEP_MS);
             }
             // Away from the app the prompt waits for the return.
@@ -750,9 +824,16 @@ impl Matcher {
             } if self.scene.foreground => at.push(*ends),
             _ => {}
         }
+        // While the consent is read again nothing else of the session can
+        // happen: its deadlines wait.
+        let consent_pending = self.returning && self.returned_at.is_some();
+        let held =
+            |id: u32| matches!(&self.hold, Hold::Active { switch, .. } if switch.mode.id == id);
         if let Some(session) = &self.session
-            && !session.settled
-            && self.wanted().is_some()
+            && !consent_pending
+            && self
+                .wanted()
+                .is_some_and(|(mode, target)| !session.settled.contains(&target) && !held(mode.id))
         {
             if !self.may_start() {
                 // A change of the scene or the speed moves it on.
@@ -773,9 +854,16 @@ impl Matcher {
     }
 
     pub fn tick(&mut self, now: u64) {
+        if self
+            .returned_at
+            .is_some_and(|back| now >= back + CONSENT_MS)
+        {
+            self.returned_at = None;
+        }
         if self.quiet_until > 0 && now >= self.quiet_until {
             self.quiet_until = 0;
             self.check_setup(now);
+            self.check_held_listed(now);
         }
         self.advance(now);
     }
@@ -874,15 +962,21 @@ impl Matcher {
                             display,
                             short: 0,
                         }),
-                        // Back reverts it for 10 s from now, when it shows.
+                        // Back reverts it for 10 s from now, when it shows
+                        // (a recovered one keeps the window it had).
                         switch: Switch {
-                            at: Some(now),
+                            at: if switch.recovered {
+                                switch.at
+                            } else {
+                                Some(now)
+                            },
+                            recovered: false,
                             ..switch
                         },
                     };
                     // The stream may have changed while it was asked for.
                     self.recheck_hdr();
-                } else if now >= since + STEP_MS {
+                } else if now >= since + STEP_MS && self.scene.foreground {
                     if reasserted {
                         self.fail(&switch, Failure::NotActive);
                     } else {
@@ -925,7 +1019,7 @@ impl Matcher {
                         }
                         None => self.clear_request(),
                     }
-                } else if now >= since + STEP_MS {
+                } else if now >= since + STEP_MS && self.scene.foreground {
                     // Missed: the request is cleared, the trial ends.
                     self.clear_request();
                 }
@@ -946,14 +1040,18 @@ impl Matcher {
         let Some(session) = self.session.as_mut() else {
             return;
         };
-        // Back in the app, the first decision on a measured stream: the
-        // target kept last is asked for at once.
+        // Back in the app, the first decision on a measured stream with the
+        // consent read again: the target kept last is asked for at once.
+        if self.returning && self.returned_at.is_some() {
+            session.notice = None;
+            return;
+        }
         let returning =
             self.returning && may_start && session.measured.is_some() && session.hdr.is_some();
         if returning {
             self.returning = false;
         }
-        let Some((mode, target)) = wanted.filter(|_| !session.settled) else {
+        let Some((mode, target)) = wanted.filter(|(_, t)| !session.settled.contains(t)) else {
             session.notice = None;
             return;
         };
@@ -965,8 +1063,16 @@ impl Matcher {
             session.notice = None;
             return;
         }
-        // Back in the app: the target kept last is asked for at once.
-        if returning && last_accepted == Some(target) {
+        // Already held (the window's vote is coming back after a return):
+        // nothing to ask for.
+        if matches!(&self.hold, Hold::Active { switch, .. } if switch.mode.id == mode.id) {
+            session.notice = None;
+            return;
+        }
+        // Back in the app: the target kept last is asked for at once, if
+        // this very mode was kept on this setup and the rate is not new.
+        let kept_here = mode.key().is_some_and(|key| self.memory.accepted(key));
+        if returning && last_accepted == Some(target) && kept_here && !session.rate_changed {
             self.start(mode, target, now);
             return;
         }
@@ -1020,6 +1126,7 @@ impl Matcher {
                 at: Some(now),
                 token,
                 pre,
+                recovered: false,
             },
             since: now,
             reasserted: false,
@@ -1087,7 +1194,7 @@ impl Matcher {
                 why: Failure::SelfCheck,
             });
             self.revert(Revert::SelfCheck, now);
-            self.settle(switch_token);
+            self.settle(switch_token, target);
         }
     }
 
@@ -1146,6 +1253,26 @@ impl Matcher {
                 ) {
                     self.release();
                 }
+                // A held mode as the new table has it: gone, or with other
+                // HDR types the stream may need.
+                let current = match &self.hold {
+                    Hold::Active { switch, .. } => Some(
+                        self.display
+                            .as_ref()
+                            .and_then(|d| d.mode(switch.mode.id).cloned()),
+                    ),
+                    _ => None,
+                };
+                match current {
+                    Some(None) => self.release(),
+                    Some(Some(mode)) => {
+                        if let Hold::Active { switch, .. } = &mut self.hold {
+                            switch.mode = mode;
+                        }
+                        self.recheck_hdr();
+                    }
+                    None => {}
+                }
             }
             Some(_) => {}
             None => {
@@ -1153,6 +1280,23 @@ impl Matcher {
                 self.memory.modes = setup.1.clone();
                 self.setup = Some(setup);
             }
+        }
+    }
+
+    /// A held mode whose id the display no longer lists (ids are given out
+    /// again when the table is rebuilt) cannot be shown: released. Not
+    /// while a switch's own hotplug settles; checked again when it ends.
+    fn check_held_listed(&mut self, now: u64) {
+        if now < self.quiet_until {
+            return;
+        }
+        if let (Hold::Active { switch, .. } | Hold::Requesting { switch, .. }, Some(display)) =
+            (&self.hold, &self.display)
+            && display.mode(switch.mode.id).is_none()
+        {
+            // Released, not failed: the rate may well be shown under the
+            // new id, and is asked for again.
+            self.release();
         }
     }
 
@@ -1172,17 +1316,26 @@ impl Matcher {
         }
     }
 
-    /// The trial prompt went unanswered.
+    /// The trial prompt went unanswered: reverted, and the source's
+    /// dwell starts again, so the same channel asks again after a fresh
+    /// dwell, as a trial again, until the mode is unusable (only an
+    /// explicit revert stops it for good).
     fn unanswered(&mut self, now: u64) {
         let Hold::Active { switch, .. } = &self.hold else {
             return;
         };
-        let token = switch.token;
         if let Some(key) = switch.mode.key() {
             self.memory.unanswered(key);
         }
         self.revert(Revert::Unanswered, now);
-        self.settle(token);
+        // The source on now, whichever opened it: on a return the stream
+        // may have reopened under another token.
+        let eligible = self.dwelling_scene();
+        if let Some(session) = self.session.as_mut() {
+            session.dwell = 0;
+            session.dwell_from = eligible.then_some(now);
+            session.notice = None;
+        }
     }
 
     /// Back after a switch, or Revert in the prompt: no more automatic
@@ -1200,7 +1353,7 @@ impl Matcher {
             self.last_accepted = None;
         }
         self.revert(Revert::Explicit, now);
-        self.settle(switch.token);
+        self.settle(switch.token, switch.target);
     }
 
     /// One switch back to where the window was.
@@ -1210,7 +1363,25 @@ impl Matcher {
             _ => return,
         };
         let (to, then) = match prior {
-            Prior::Held(switch) => (switch.mode.clone(), Some(switch)),
+            Prior::Held(mut switch) => {
+                // The mode held before, as the display has it now: gone,
+                // or no longer showing the stream, it is not returned to.
+                let hdr = self.session.as_ref().and_then(|s| s.hdr);
+                match self.display.as_ref().and_then(|d| d.mode(switch.mode.id)) {
+                    Some(mode)
+                        if hdr.is_none_or(|h| {
+                            h == Hdr::Sdr || h == Hdr::Unknown || mode.shows(h)
+                        }) =>
+                    {
+                        switch.mode = mode.clone();
+                        (switch.mode.clone(), Some(switch))
+                    }
+                    _ => {
+                        self.release();
+                        return;
+                    }
+                }
+            }
             Prior::Unheld(mode) => (mode, None),
         };
         self.notes.push(Note::Reverting { to: to.id, why });
@@ -1233,14 +1404,15 @@ impl Matcher {
         self.failed.insert(switch.target);
         self.notes.push(Note::Failed { why });
         self.release();
-        self.settle(switch.token);
+        self.settle(switch.token, switch.target);
     }
 
-    /// Nothing more is requested for source `token` (the one a switch was
-    /// for: a later channel is not held back by it).
-    fn settle(&mut self, token: u64) {
+    /// Nothing more is requested for `target` on source `token` (the one
+    /// a switch was for): a later channel, or another target of the same
+    /// source (its measured rate changed), is not held back by it.
+    fn settle(&mut self, token: u64, target: Rate) {
         if let Some(session) = self.session.as_mut().filter(|s| s.token == token) {
-            session.settled = true;
+            session.settled.insert(target);
             session.notice = None;
         }
     }

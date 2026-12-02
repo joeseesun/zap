@@ -6,7 +6,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use super::rate::{ModeKey, Rate};
+use super::rate::{ModeKey, Rate, SetupMode};
 
 /// How many trials of a mode may go unanswered before it is unusable.
 pub const UNANSWERED_LIMIT: u8 = 2;
@@ -17,30 +17,42 @@ pub struct Memory {
     /// The display they were remembered on (its product info); `None` for
     /// one without, which is never stored.
     pub identity: Option<String>,
-    /// The modes the display supported then: another list is another
-    /// setup (new HDMI settings, another TV behind the same name).
-    pub modes: Vec<ModeKey>,
+    /// The modes the display supported then, with their HDR types:
+    /// another list is another setup (new HDMI settings, another TV behind
+    /// the same name).
+    pub modes: Vec<SetupMode>,
     accepted: BTreeSet<ModeKey>,
     unusable: BTreeSet<ModeKey>,
     unanswered: BTreeMap<ModeKey, u8>,
 }
 
 /// The first line of the stored form.
-const HEADER: &str = "patina-rate-match 1";
+/// Version 2 adds each setup mode's HDR types; a version 1 file is not
+/// read (its modes are tried again).
+const HEADER: &str = "patina-rate-match 2";
 
-/// One mode in the stored form: width, height, rate × 1001.
-fn mode_text(mode: &ModeKey) -> String {
-    format!("{} {} {}", mode.width, mode.height, mode.rate.units())
+/// One setup mode in the stored form: width, height, rate × 1001, and its
+/// HDR types as bits (`-` where the platform did not say).
+fn mode_text(mode: &SetupMode) -> String {
+    let hdr = mode
+        .hdr
+        .map_or_else(|| "-".to_owned(), |bits| bits.to_string());
+    let key = mode.key;
+    format!("{} {} {} {hdr}", key.width, key.height, key.rate.units())
 }
 
-fn mode_of(text: &str) -> Option<ModeKey> {
+fn mode_of(text: &str) -> Option<SetupMode> {
     let mut fields = text.split(' ');
-    let mode = ModeKey {
+    let key = ModeKey {
         width: fields.next()?.parse().ok()?,
         height: fields.next()?.parse().ok()?,
         rate: Rate::from_units(fields.next()?.parse().ok()?)?,
     };
-    fields.next().is_none().then_some(mode)
+    let hdr = match fields.next()? {
+        "-" => None,
+        bits => Some(bits.parse().ok()?),
+    };
+    fields.next().is_none().then_some(SetupMode { key, hdr })
 }
 
 impl Memory {

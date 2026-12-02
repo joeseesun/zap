@@ -59,12 +59,14 @@ import java.util.concurrent.Executor
  * attach, when a display changes (from Android 16 the listener asks for
  * refresh-rate changes too, which no longer arrive as plain changes) and
  * when the window regains the focus (back from the system's settings,
- * where the preference is set). The `displayMode` prop is accepted
- * ([DeviceProps]) and changes nothing yet.
+ * where the preference is set). Its `displayMode` prop ([DeviceProps]) asks
+ * the activity's window for a display mode: [DisplayModeHost] executes it
+ * and answers with `displayMode` events.
  */
 internal class DeviceComponent(
     private val context: NshComponentContext,
     private val updatePhoneOrientation: (Boolean) -> Unit,
+    private val displayModes: DisplayModeHost,
 ) : NshComponent {
     companion object {
         const val NAME = "tv.device"
@@ -95,11 +97,20 @@ internal class DeviceComponent(
         }
     private val displayChanges =
         object : DisplayManager.DisplayListener {
-            override fun onDisplayAdded(id: Int) = refreshDeviceSoon()
+            override fun onDisplayAdded(id: Int) {
+                refreshDeviceSoon()
+                displayModes.displayChanged(id)
+            }
 
-            override fun onDisplayRemoved(id: Int) = refreshDeviceSoon()
+            override fun onDisplayRemoved(id: Int) {
+                refreshDeviceSoon()
+                displayModes.displayChanged(id)
+            }
 
-            override fun onDisplayChanged(id: Int) = refreshDeviceSoon()
+            override fun onDisplayChanged(id: Int) {
+                refreshDeviceSoon()
+                displayModes.displayChanged(id)
+            }
         }
     private val accessibility = context.context.getSystemService(AccessibilityManager::class.java)
     private val accessibilityChanged = AccessibilityManager.AccessibilityStateChangeListener { reportAccessibilitySoon() }
@@ -136,6 +147,7 @@ internal class DeviceComponent(
                 super.onAttachedToWindow()
                 inputs?.registerInputDeviceListener(inputChanges, main)
                 watchDisplays()
+                displayModes.attached(::emitDisplayMode)
                 report(resources.configuration)
                 reportDisplay()
                 accessibility?.addAccessibilityStateChangeListener(accessibilityChanged)
@@ -154,6 +166,7 @@ internal class DeviceComponent(
             override fun onDetachedFromWindow() {
                 inputs?.unregisterInputDeviceListener(inputChanges)
                 displays?.unregisterDisplayListener(displayChanges)
+                displayModes.listener = null
                 accessibility?.removeAccessibilityStateChangeListener(accessibilityChanged)
                 context.contentResolver.unregisterContentObserver(accessibilitySettings)
                 watchLimits(false)
@@ -168,6 +181,7 @@ internal class DeviceComponent(
                     report(resources.configuration)
                     reportAccessibility()
                     reportDisplay()
+                    displayModes.focused()
                 }
             }
 
@@ -195,6 +209,10 @@ internal class DeviceComponent(
         } else {
             manager.registerDisplayListener(displayChanges, main)
         }
+    }
+
+    private fun emitDisplayMode(event: DeviceEvent.DisplayMode) {
+        context.emit(event.name, event.data())
     }
 
     private fun refreshDeviceSoon() {
@@ -356,10 +374,12 @@ internal class DeviceComponent(
 
     override fun view(): View = observer
 
-    /** The display-mode request is accepted and ignored until the executor exists. */
+    /** A malformed request is no request: nothing is answered. */
     private val props =
         object : DeviceProps {
-            override fun displayMode(request: DisplayModeRequest?) = Unit
+            override fun displayMode(request: DisplayModeRequest?) {
+                request?.let { displayModes.request(it.modeId, it.request) }
+            }
         }
 
     override fun setProp(
