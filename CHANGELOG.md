@@ -13,6 +13,9 @@ is below 1.0, a minor release may change behavior.
   that declare no frame rate: Patina measures the rate from the video itself
   within a few seconds. When a channel declares a rate and the video plays at
   another, the badge shows the measured one.
+- On Android, the info card shows the display's refresh rate beside the
+  stream's frame rate, for example "59.94 fps · display 29.97 Hz", so you can
+  see when the two do not match.
 
 ### Changed
 

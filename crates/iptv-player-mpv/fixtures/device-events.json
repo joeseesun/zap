@@ -1,0 +1,59 @@
+[
+  {
+    "name": "display",
+    "data": {
+      "identity": "SYN:0001:2024",
+      "connection": "direct",
+      "active": { "id": 1, "width": 3840, "height": 2160, "hz": 29.970029830932617 },
+      "modes": [
+        { "id": 1, "width": 3840, "height": 2160, "hz": 29.970029830932617, "hdr": ["hdr10", "hlg"] },
+        { "id": 2, "width": 3840, "height": 2160, "hz": 50.0, "hdr": ["hdr10", "hlg"] },
+        { "id": 3, "width": 3840, "height": 2160, "hz": 59.940059661865234, "hdr": ["hdr10", "hlg", "dolbyVision"] },
+        { "id": 4, "width": 3840, "height": 2160, "hz": 60.0, "hdr": ["hdr10Plus"] },
+        { "id": 5, "width": 1920, "height": 1080, "hz": 60.0, "hdr": [] }
+      ],
+      "preference": "seamless"
+    }
+  },
+  {
+    "name": "display",
+    "data": {
+      "connection": "unknown",
+      "active": { "id": 7, "width": 1920, "height": 1080, "hz": 60.0 },
+      "modes": [{ "id": 7, "width": 1920, "height": 1080, "hz": 60.0 }],
+      "preference": "unsupported"
+    }
+  },
+  {
+    "name": "display",
+    "data": {
+      "identity": "SYN:0002:2023",
+      "connection": "indirect",
+      "active": { "id": 2, "width": 1920, "height": 1080, "hz": 50.0 },
+      "modes": [{ "id": 2, "width": 1920, "height": 1080, "hz": 50.0 }],
+      "preference": "never"
+    }
+  },
+  {
+    "name": "display",
+    "data": {
+      "identity": "SYN:0003:2022",
+      "connection": "direct",
+      "active": { "id": 1, "width": 1920, "height": 1080, "hz": 60.0 },
+      "modes": [{ "id": 1, "width": 1920, "height": 1080, "hz": 60.0 }],
+      "preference": "always"
+    }
+  },
+  {
+    "name": "display",
+    "data": {
+      "connection": "unknown",
+      "active": { "id": 1, "width": 1920, "height": 1080, "hz": 60.0 },
+      "modes": [{ "id": 1, "width": 1920, "height": 1080, "hz": 60.0 }],
+      "preference": "unknown"
+    }
+  },
+  { "name": "displayMode", "data": { "request": 7, "state": "applied", "active": 3 } },
+  { "name": "displayMode", "data": { "request": 8, "state": "pending", "active": 1 } },
+  { "name": "displayMode", "data": { "request": 9, "state": "rejected" } }
+]

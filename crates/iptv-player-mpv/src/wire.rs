@@ -49,14 +49,14 @@ macro_rules! wire_struct {
     (
         $(#[$meta:meta])*
         $vis:vis struct $name:ident {
-            $($konst:ident => $field:ident: $ty:ty = $wire:literal,)*
+            $($(#[$fmeta:meta])* $konst:ident => $field:ident: $ty:ty = $wire:literal,)*
         }
     ) => {
         $(#[$meta])*
         #[derive(serde::Serialize, serde::Deserialize)]
         #[serde(deny_unknown_fields)]
         $vis struct $name {
-            $(#[serde(rename = $wire)] pub $field: $ty,)*
+            $($(#[$fmeta])* #[serde(rename = $wire)] pub $field: $ty,)*
         }
 
         impl $name {

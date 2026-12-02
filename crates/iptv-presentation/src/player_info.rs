@@ -83,6 +83,35 @@ pub fn badges(f: &StreamFormat) -> Vec<String> {
     out
 }
 
+/// Stream information's rates line: the stream's frame rate beside the
+/// display's refresh rate, "59.94 fps · display 29.97 Hz", in `language`
+/// with its decimals; the display's alone while the stream's is unknown
+/// but it has a picture (`video`), and nothing without the display's (only
+/// Android reports it) or for a stream without a picture (radio).
+pub fn rates(
+    language: &Language,
+    fps: f32,
+    video: bool,
+    display_hz: Option<f64>,
+) -> Option<String> {
+    let hz = display_hz.filter(|hz| hz.is_finite() && *hz > 0.0)?;
+    let known = fps.is_finite() && fps > 0.5;
+    if !known && !video {
+        return None;
+    }
+    let hz = i18n::decimal(language, hz, 3);
+    Some(if known {
+        let fps = i18n::decimal(language, f64::from(fps), 3);
+        i18n::format(
+            language,
+            "{fps} fps · display {hz} Hz",
+            &[("fps", (&fps).into()), ("hz", (&hz).into())],
+        )
+    } else {
+        i18n::format(language, "Display {hz} Hz", &[("hz", (&hz).into())])
+    })
+}
+
 /// "25 min left" in `language`, for a program ending at guide minute
 /// `end` at `now` (`None` once it ended or before it starts).
 pub fn minutes_left(language: &Language, start: i32, end: i32, now: i32) -> Option<String> {
@@ -122,6 +151,38 @@ mod tests {
             ..StreamFormat::default()
         };
         assert_eq!(badges(&audio_only), ["5.1"]);
+    }
+
+    #[test]
+    fn rates_show_the_stream_beside_the_display() {
+        let english = i18n::resolve("en", None);
+        let hz = Some(29.970_029_830_932_617);
+        assert_eq!(
+            rates(english, 59.94, true, hz).as_deref(),
+            Some("59.94 fps · display 29.97 Hz")
+        );
+        assert_eq!(
+            rates(english, 50.0, true, Some(50.0)).as_deref(),
+            Some("50 fps · display 50 Hz")
+        );
+        assert_eq!(
+            rates(english, 0.0, true, hz).as_deref(),
+            Some("Display 29.97 Hz"),
+            "the display's alone"
+        );
+        assert_eq!(rates(english, 59.94, true, None), None);
+        assert_eq!(rates(english, 0.0, false, hz), None, "radio: no picture");
+        assert_eq!(rates(english, 59.94, true, Some(f64::NAN)), None);
+        let german = i18n::resolve("de", None);
+        assert_eq!(
+            rates(german, 59.94, true, hz).as_deref(),
+            Some("59,94 fps · Display 29,97 Hz")
+        );
+        let french = i18n::resolve("fr", None);
+        assert_eq!(
+            rates(french, 25.0, true, Some(50.0)).as_deref(),
+            Some("25 i/s · écran 50 Hz")
+        );
     }
 
     #[test]
