@@ -21,7 +21,7 @@ pub(crate) mod port;
 pub use pairing::{PairingPrompt, PairingRequest, pairing_prompt};
 pub use port::{
     Admitted, AirPlayMode, Authorization, DiscoveryProgress, GoogleCastMode, NativePort, Port,
-    Prepared, Remote, Retirement, Task,
+    Prepared, Remote, Retirement, Source, SourceFormat, Task,
 };
 
 impl port::AuthorizationServices for crate::store_service::Services {}
@@ -296,11 +296,27 @@ impl Runtime {
             .map_err(|_| Error::Unavailable)?
     }
 
+    /// Use observations from the current local viewing lease for this same
+    /// channel, provider account and resolved stream.
+    pub fn viewing_cast_format(
+        &self,
+        source: &PlaySource,
+        authority: &iptv_guide::playback::ResolutionAuthority,
+    ) -> SourceFormat {
+        #[cfg(feature = "native")]
+        if self.viewing_observed_dash(source, authority) {
+            return SourceFormat::Dash;
+        }
+        #[cfg(not(feature = "native"))]
+        let _ = (source, authority);
+        SourceFormat::Unknown
+    }
+
     pub async fn prepare_cast(
         &self,
         ticket: u64,
         receiver: Receiver,
-        source: PlaySource,
+        source: Source,
         authority: &iptv_guide::playback::ResolutionAuthority,
         grant: ExternalPlaybackAuthorization,
         pairing: PairingPrompt,
@@ -312,7 +328,7 @@ impl Runtime {
             return Err(Error::Unavailable);
         }
         let configured_provider =
-            grant.permits_receiver_fetch() && configured_provider_url(authority, &source);
+            grant.permits_receiver_fetch() && configured_provider_url(authority, &source.media);
         let cancel = CancelOnDrop(CancelToken::new());
         let signal = cancel.0.clone();
         self.spawn_cast_worker(signal.clone(), async move {

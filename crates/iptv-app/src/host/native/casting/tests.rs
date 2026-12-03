@@ -93,6 +93,7 @@ async fn dropping_a_pending_handoff_outside_the_runtime_retires_its_receiver_and
             listen: SocketAddr::new(peer.ip(), 0),
             remote: peer,
             protocol: NetworkProtocol::GoogleCast,
+            format: CastRelayFormat::Hls,
         }),
         pending: None,
         handle: Handle::current(),
@@ -181,6 +182,7 @@ async fn locally_rejected_loads_release_the_relay_port_before_returning() {
             Default::default(),
             SocketAddr::new(loopback, 0),
             loopback,
+            CastRelayFormat::Hls,
         )
         .unwrap();
         let listen: SocketAddr = relay.url().split('/').nth(2).unwrap().parse().unwrap();
@@ -238,6 +240,7 @@ async fn canceled_retirement_and_stop_waiters_share_one_relay_shutdown() {
         Default::default(),
         SocketAddr::new(loopback, 0),
         loopback,
+        CastRelayFormat::Hls,
     )
     .unwrap();
     let listen: SocketAddr = relay.url().split('/').nth(2).unwrap().parse().unwrap();
