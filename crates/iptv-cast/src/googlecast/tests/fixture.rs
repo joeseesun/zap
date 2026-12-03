@@ -39,8 +39,12 @@ pub fn sender(address: SocketAddr) -> Result<Cast, Error> {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Load {
     Immediate,
+    ExpectUrl(&'static str),
+    ProviderError(&'static str),
+    ExpectRelay,
     FetchRelay,
     Refuse,
+    RefuseKeepApp,
     /// Acknowledge LOAD as loading, then leave every later media request
     /// unanswered, like a receiver that cannot fetch the stream.
     Hang,
@@ -54,6 +58,8 @@ pub enum Event {
     Stop,
     /// The sender closed the media receiver application.
     AppStopped,
+    /// The receiver acknowledged the request and kept the application running.
+    AppStopRequested,
 }
 
 pub struct Receiver {
@@ -64,13 +70,21 @@ pub struct Receiver {
 
 impl Receiver {
     pub async fn start(load: Load, certificate: Vec<u8>, private_key: Vec<u8>) -> Self {
-        Self::start_inner(load, certificate, private_key, None, false).await
+        Self::start_inner(vec![load], certificate, private_key, None, false).await
+    }
+
+    pub async fn start_sequence(
+        loads: Vec<Load>,
+        certificate: Vec<u8>,
+        private_key: Vec<u8>,
+    ) -> Self {
+        Self::start_inner(loads, certificate, private_key, None, false).await
     }
 
     /// The media receiver application is already running, as after another
     /// sender launched it.
     pub async fn start_running(load: Load, certificate: Vec<u8>, private_key: Vec<u8>) -> Self {
-        Self::start_inner(load, certificate, private_key, None, true).await
+        Self::start_inner(vec![load], certificate, private_key, None, true).await
     }
 
     pub async fn start_with_rejected_stop(
@@ -79,7 +93,7 @@ impl Receiver {
         release: oneshot::Receiver<()>,
     ) -> Self {
         Self::start_inner(
-            Load::Immediate,
+            vec![Load::Immediate],
             certificate,
             private_key,
             Some(release),
@@ -89,7 +103,7 @@ impl Receiver {
     }
 
     async fn start_inner(
-        load: Load,
+        loads: Vec<Load>,
         certificate: Vec<u8>,
         private_key: Vec<u8>,
         reject_stop: Option<oneshot::Receiver<()>>,
@@ -108,12 +122,17 @@ impl Receiver {
         let events = Arc::new(Mutex::new(Vec::new()));
         let observations = events.clone();
         let driver = tokio::spawn(async move {
-            let (socket, _) = listener.accept().await?;
-            let socket = TlsAcceptor::from(Arc::new(config)).accept(socket).await?;
-            let mut receiver = ReceiverState::new(load, observations);
-            receiver.reject_stop = reject_stop;
-            receiver.running = running;
-            receiver.serve(socket).await
+            let acceptor = TlsAcceptor::from(Arc::new(config));
+            let mut reject_stop = reject_stop;
+            for load in loads {
+                let (socket, _) = listener.accept().await?;
+                let socket = acceptor.accept(socket).await?;
+                let mut receiver = ReceiverState::new(load, observations.clone());
+                receiver.reject_stop = reject_stop.take();
+                receiver.running = running;
+                receiver.serve(socket).await?;
+            }
+            Ok(())
         });
         Self {
             address,
@@ -148,6 +167,7 @@ struct ReceiverState {
     load: Load,
     events: Arc<Mutex<Vec<Event>>>,
     running: bool,
+    load_seen: bool,
     reject_stop: Option<oneshot::Receiver<()>>,
     state: Option<&'static str>,
     media: Value,
@@ -160,6 +180,7 @@ impl ReceiverState {
             load,
             events,
             running: false,
+            load_seen: false,
             reject_stop: None,
             state: None,
             media: Value::Null,
@@ -193,7 +214,7 @@ impl ReceiverState {
                 send(&mut socket, ROOT, RECEIVER, &envelope.source, ack).await?;
             }
             let mut response = match envelope.namespace.as_str() {
-                MEDIA if self.load == Load::Hang && self.events().contains(&Event::Load) => {
+                MEDIA if self.load == Load::Hang && self.load_seen => {
                     continue;
                 }
                 MEDIA => self.media(request.clone()).await?,
@@ -244,8 +265,12 @@ impl ReceiverState {
             Some("STOP") => {
                 assert_eq!(request["sessionId"], TRANSPORT);
                 assert!(self.state.is_none(), "closed the app under active media");
-                self.note(Event::AppStopped);
-                self.running = false;
+                if self.load == Load::RefuseKeepApp {
+                    self.note(Event::AppStopRequested);
+                } else {
+                    self.note(Event::AppStopped);
+                    self.running = false;
+                }
             }
             Some("GET_STATUS") => {}
             _ => panic!("unexpected receiver request"),
@@ -262,6 +287,7 @@ impl ReceiverState {
         assert!(self.running);
         match request["type"].as_str() {
             Some("LOAD") => {
+                self.load_seen = true;
                 self.note(Event::Load);
                 if self.load == Load::Hang {
                     // The acknowledgement echoes the item, still loading.
@@ -269,10 +295,30 @@ impl ReceiverState {
                     entry["media"] = request["media"].clone();
                     return Ok(json!({"type":"MEDIA_STATUS","status":[entry]}));
                 }
-                if self.load == Load::Refuse {
+                if matches!(self.load, Load::Refuse | Load::RefuseKeepApp) {
                     return Ok(json!({"type":"LOAD_FAILED"}));
                 }
                 self.media = request["media"].clone();
+                match self.load {
+                    Load::ExpectUrl(url) | Load::ProviderError(url) => {
+                        assert_eq!(self.media["contentId"], url);
+                        assert_eq!(self.media["contentType"], "application/x-mpegurl");
+                    }
+                    Load::ExpectRelay => {
+                        let url =
+                            url::Url::parse(self.media["contentId"].as_str().unwrap()).unwrap();
+                        assert_eq!(url.host_str(), Some("127.0.0.1"));
+                        assert_eq!(self.media["contentType"], "application/x-mpegurl");
+                        return Ok(json!({"type":"LOAD_FAILED"}));
+                    }
+                    _ => {}
+                }
+                if matches!(self.load, Load::ProviderError(_)) {
+                    self.state = Some("BUFFERING");
+                    return Ok(json!({"type":"MEDIA_STATUS","status":[{
+                        "mediaSessionId":MEDIA_ID, "playerState":"BUFFERING", "media":self.media,
+                    }]}));
+                }
                 if self.load == Load::FetchRelay {
                     fetch_relay(self.media["contentId"].as_str().unwrap()).await?;
                     self.note(Event::FetchedRelay);
@@ -298,7 +344,15 @@ impl ReceiverState {
                 }
                 self.state = None;
             }
-            Some("GET_STATUS") => {}
+            Some("GET_STATUS") => {
+                if self.state == Some("BUFFERING") && matches!(self.load, Load::ProviderError(_)) {
+                    self.state = None;
+                    return Ok(json!({"type":"MEDIA_STATUS","status":[{
+                        "mediaSessionId":MEDIA_ID, "playerState":"IDLE", "idleReason":"ERROR",
+                        "media":self.media,
+                    }]}));
+                }
+            }
             _ => panic!("unexpected media request"),
         }
         let entry = self.state.map(|state| {
@@ -308,10 +362,6 @@ impl ReceiverState {
             })
         });
         Ok(json!({"type":"MEDIA_STATUS","status":entry.into_iter().collect::<Vec<_>>()}))
-    }
-
-    fn events(&self) -> Vec<Event> {
-        self.events.lock().unwrap().clone()
     }
 
     fn note(&self, event: Event) {
@@ -353,6 +403,37 @@ async fn fetch_relay(url: &str) -> io::Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test]
+    async fn hanging_load_acknowledgement_belongs_to_its_control_connection() {
+        let (mut peer, socket) = tokio::io::duplex(1024);
+        let events = Arc::new(Mutex::new(vec![Event::Load]));
+        let mut receiver = ReceiverState::new(Load::Hang, events.clone());
+        receiver.running = true;
+        let worker = tokio::spawn(receiver.serve(socket));
+        let media = json!({"contentId":"http://example.test/generated.m3u8"});
+        send(
+            &mut peer,
+            "sender-0",
+            MEDIA,
+            TRANSPORT,
+            json!({"type":"LOAD","requestId":1,"media":media}),
+        )
+        .await
+        .unwrap();
+        let size = tokio::time::timeout(std::time::Duration::from_secs(2), peer.read_u32())
+            .await
+            .unwrap()
+            .unwrap();
+        let mut response = vec![0; size as usize];
+        peer.read_exact(&mut response).await.unwrap();
+        let envelope = Envelope::decode(response.as_slice()).unwrap();
+        let payload: Value = serde_json::from_str(envelope.message.as_deref().unwrap()).unwrap();
+        assert_eq!(payload["status"][0]["media"], media);
+        assert_eq!(*events.lock().unwrap(), [Event::Load, Event::Load]);
+        drop(peer);
+        worker.await.unwrap().unwrap();
+    }
 
     async fn reply_after_peer_close(namespace: &str, kind: &str) -> io::Result<()> {
         let (mut peer, socket) = tokio::io::duplex(1024);
