@@ -1,6 +1,6 @@
 # Patina IPTV
 
-![Patina — a weathered copper P and wordmark on a dark teal background](art/icon/banner.png)
+<img src="art/icon/banner.svg" width="100%" alt="Patina — the patina wordmark on a vintage TV set with rabbit-ear antennas">
 
 **Keep watching. Find what’s next.**
 

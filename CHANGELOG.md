@@ -17,6 +17,14 @@ is below 1.0, a minor release may change behavior.
 
 ### Changed
 
+- A new look for Patina: the app icon is a vintage TV set with rabbit-ear
+  antennas and a "p" on its screen, on every platform (Android's themed
+  icon included), and the Android TV banner shows the patina wordmark on
+  the set.
+- The startup screen shows the new logo at a size that suits the screen,
+  centered on the app's background, on phones, tablets, desktops and TVs,
+  instead of a widescreen picture with bars around it on screens of
+  another shape.
 - Patina's update notices and dialogs sit near the bottom center, with centered
   messages and actions. On TV remotes, Back replaces redundant Close buttons
   on screens such as Search and Recordings.
