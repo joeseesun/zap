@@ -8,31 +8,46 @@ class PlaybackTransportTest {
     /** Records the calls the Rust relay would get; relay N listens on port 40000 + N. */
     private class FakeRelay : PlaybackTransport.Relay {
         val calls = mutableListOf<String>()
+        val dashRelays = mutableSetOf<String>()
         var created = 0
         var address: (Int, String) -> String = { n, url -> "http://127.0.0.1:${40000 + n}/${token(n)}/$url" }
         var error: String? = null
         var failCreate = false
 
-        override fun create(url: String, headers: Map<String, String>, publicOnly: Boolean): String {
+        override fun create(
+            url: String,
+            headers: Map<String, String>,
+            publicOnly: Boolean,
+        ): String {
             if (failCreate) throw IOException("Playback transport unavailable")
             created += 1
             calls += "create $url $headers $publicOnly"
             return address(created, url)
         }
-        override fun updateHeaders(local: String, headers: Map<String, String>) {
+
+        override fun updateHeaders(
+            local: String,
+            headers: Map<String, String>,
+        ) {
             calls += "update ${port(local)} $headers"
         }
+
         override fun release(local: String) {
             calls += "release ${port(local)}"
         }
+
         override fun takeErrorCode(local: String) = error.also { error = null }
+
+        override fun prepareDashRetry(local: String) = local in dashRelays
     }
 
     companion object {
         fun token(n: Int) = n.toString(16).padStart(48, '0')
+
         /** The relay's port, or the whole address when it is not a relay's. */
         fun port(local: String) =
             if (local.startsWith("http://127.0.0.1:")) local.removePrefix("http://127.0.0.1:").substringBefore("/") else local
+
         const val A = "http://origin.test/a.m3u8"
         const val B = "http://origin.test/b.m3u8"
     }
@@ -54,12 +69,15 @@ class PlaybackTransportTest {
         assertEquals("http://127.0.0.1:40002/${token(2)}/", transport.prefix)
         assertFalse(RelayGuard.allows(transport.prefix, first))
         assertTrue(RelayGuard.allows(transport.prefix, second))
-        assertEquals(listOf(
-            "create $A {User-Agent=ua} true",
-            "update 40001 {User-Agent=other}",
-            "release 40001",
-            "create $B {} false",
-        ), relay.calls)
+        assertEquals(
+            listOf(
+                "create $A {User-Agent=ua} true",
+                "update 40001 {User-Agent=other}",
+                "release 40001",
+                "create $B {} false",
+            ),
+            relay.calls,
+        )
     }
 
     @Test fun closeReleasesTheRelayAndRefusesEveryLoad() {
@@ -99,6 +117,21 @@ class PlaybackTransportTest {
         relay.address = { n, url -> "http://127.0.0.1:${40000 + n}/${token(n)}/$url" }
         transport.open(A, emptyMap(), true)
         assertEquals(2, relay.created)
+    }
+
+    @Test fun onlyTheCurrentCapabilityContributesDashClassification() {
+        val relay = FakeRelay()
+        val transport = PlaybackTransport(relay)
+        val first = transport.open(A, emptyMap(), true)
+        assertFalse(transport.prepareDashRetry())
+        relay.dashRelays += first
+        assertTrue(transport.prepareDashRetry())
+        assertEquals(first, transport.open(A, emptyMap(), true))
+        assertTrue(transport.prepareDashRetry())
+        transport.open(B, emptyMap(), true)
+        assertFalse(transport.prepareDashRetry())
+        transport.close()
+        assertFalse(transport.prepareDashRetry())
     }
 
     @Test fun aFailedCreateLeavesNothingOpen() {
