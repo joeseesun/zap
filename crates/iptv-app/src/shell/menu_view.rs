@@ -584,11 +584,11 @@ pub fn open_group_options(ui: Ui, entry: usize) -> bool {
     show_group_options(ui, list, GroupMenuEntry::Heading)
 }
 
-pub(crate) fn open_playlist_options(screens: crate::ScreensUi, id: SourceId) {
-    crate::library_ui::playlists_view::open_only(
-        screens,
+pub(crate) fn open_playlist_options(owner: Owner, id: SourceId) {
+    crate::root::playlists::open_only(
+        owner,
         id,
-        crate::library_ui::playlists_view::Only::Actions {
+        iptv_presentation::library::playlists::Only::Actions {
             manual_order: crate::wiring::settings::playlists_by_hand(),
         },
     );
@@ -636,10 +636,10 @@ fn show_group_options(ui: Ui, list: ListId, entry: GroupMenuEntry) -> bool {
             return false;
         }
         crate::wiring::navigation::settings_guarded(ui.owner, move || {
-            crate::library_ui::playlists_view::open_only(
-                ui.screens,
+            crate::root::playlists::open_only(
+                ui.owner,
                 id,
-                crate::library_ui::playlists_view::Only::GuideActions,
+                iptv_presentation::library::playlists::Only::GuideActions,
             )
         });
         return true;

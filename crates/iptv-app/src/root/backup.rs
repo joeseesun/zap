@@ -22,19 +22,6 @@ pub(crate) fn pickers() -> Pickers {
     current_store().map_or_else(initial_host_pickers, |store| store.pickers())
 }
 
-pub(crate) fn picks_files() -> bool {
-    current_store().map_or_else(
-        || {
-            #[cfg(feature = "test-support")]
-            if let Some(pickers) = crate::stores::backup::test_pickers_override() {
-                return pickers.open;
-            }
-            !crate::host::ANDROID || initial_host_pickers().open
-        },
-        |store| store.picks_files(),
-    )
-}
-
 pub(crate) fn offered(key: &str) -> bool {
     current_store().map_or_else(
         || {

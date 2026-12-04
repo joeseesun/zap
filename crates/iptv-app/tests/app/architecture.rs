@@ -16,7 +16,6 @@ const SCREENS_UI_FIELDS: &[&str] = &[
     "editor",
     "menu",
     "organization",
-    "playlists",
     "recordings",
     "recordings_open",
     "remote_editor",
@@ -575,9 +574,6 @@ const CROSS_SCREEN_IMPORTS: &[(&str, &str)] = &[
     ("library_ui/organization_view.rs", "playback::panels"),
     ("library_ui/organization_view.rs", "screens::channels_view"),
     ("library_ui/organization_view.rs", "screens::settings_view"),
-    ("library_ui/playlists_view.rs", "guide::clock"),
-    ("library_ui/playlists_view.rs", "screens::settings_view"),
-    ("library_ui/playlists_view/words.rs", "guide::clock"),
     ("playback/archive_playback.rs", "guide::favorites"),
     ("playback/archive_playback.rs", "guide::unix_of"),
     ("playback/browse_playback.rs", "guide::Pane"),
@@ -700,10 +696,6 @@ const CROSS_SCREEN_IMPORTS: &[(&str, &str)] = &[
     ("screens/settings_view.rs", "playback::player"),
     ("screens/settings_view/updates/view.rs", "guide::clock"),
     ("screens/settings_view/updates/view.rs", "playback::player"),
-    (
-        "screens/settings_view/view.rs",
-        "library_ui::playlists_view",
-    ),
     ("screens/settings_view/view.rs", "playback::play_bar"),
 ];
 
@@ -1089,9 +1081,9 @@ const UI_PARAMETER_LIMITS: &[(&str, usize)] = &[
     ("guide", 64),
     ("host", 0),
     ("kit", 17),
-    ("library_ui", 68),
+    ("library_ui", 47),
     ("playback", 263),
-    ("root", 16),
+    ("root", 18),
     ("screens", 147),
     ("shell", 112),
     ("stores", 0),
@@ -2381,6 +2373,8 @@ const CONVERTED_STORE_PUBLIC_FN_EXCEPTIONS: &[(&str, usize)] = &[("parental", 43
 /// store introduces a legitimate need ending at it.
 const KNOWN_NEED_OWNERS: &[&str] = &[
     "backup",
+    "custom_groups",
+    "epg_sources",
     "guide",
     "guide_inspect",
     "guide_repair",
@@ -2482,6 +2476,33 @@ const CONVERTED_STORE_NEEDS: &[(&str, &str, &str)] = &[
         "root::live_tune",
     ),
     ("parental", "ParentalHooks::on_settings_changed", "shared"),
+    // PlaylistsStore (10)
+    ("playlists", "PlaylistsHooks::open_add_wizard", "wizard"),
+    (
+        "playlists",
+        "PlaylistsHooks::open_custom_groups",
+        "custom_groups",
+    ),
+    (
+        "playlists",
+        "PlaylistsHooks::open_epg_sources",
+        "epg_sources",
+    ),
+    (
+        "playlists",
+        "PlaylistsHooks::open_organization",
+        "organization",
+    ),
+    ("playlists", "PlaylistsHooks::open_playlist_order", "shell"),
+    ("playlists", "PlaylistsHooks::picks_files", "backup"),
+    (
+        "playlists",
+        "PlaylistsHooks::request_settings_access",
+        "parental",
+    ),
+    ("playlists", "PlaylistsHooks::return_to_browse", "shell"),
+    ("playlists", "PlaylistsHooks::settings_guarded", "parental"),
+    ("playlists", "PlaylistsHooks::wizard_is_open", "wizard"),
     // VodStore (16)
     ("vod", "VodHooks::block_parental", "parental"),
     ("vod", "VodHooks::enforce_parental", "parental"),
@@ -2510,12 +2531,12 @@ const CONVERTED_STORE_NEEDS: &[(&str, &str, &str)] = &[
 /// Exact-match `(root_file, public_fn_count, ui_param_fn_count)` budget for
 /// every coordinator file under `src/root/`. Strictly sorted by file path.
 const ROOT_FILE_LIMITS: &[(&str, usize, usize)] = &[
-    ("root/backup.rs", 6, 3),
-    ("root/custom_groups.rs", 1, 1),
+    ("root/backup.rs", 5, 3),
     ("root/epg_sources.rs", 1, 1),
     ("root/live_tune.rs", 11, 5),
+    ("root/playlists.rs", 7, 3),
     ("root/vod.rs", 5, 4),
-    ("root/wizard.rs", 4, 2),
+    ("root/wizard.rs", 3, 2),
 ];
 /// Shrink-only list of shipped files outside `shell/`, `root/`, and `stores/`
 /// that name `WindowStores`. Features that need another feature's store call a
@@ -2568,6 +2589,15 @@ const CONVERTED_STORES: &[ConvertedStore] = &[
         store_files: &["stores/parental.rs"],
         page_files: &["screens/parental_view.rs"],
         port_files: &["shell/ports/parental.rs"],
+    },
+    ConvertedStore {
+        name: "playlists",
+        store_files: &["stores/playlists.rs"],
+        page_files: &[
+            "library_ui/playlists_view.rs",
+            "library_ui/playlists_view/details_card.rs",
+        ],
+        port_files: &["shell/ports/playlists.rs"],
     },
     ConvertedStore {
         name: "vod",
@@ -2652,11 +2682,15 @@ const STORE_ROOT_OPERATION_EDGES: &[(&str, &str)] = &[
         "library_ui/organization_view.rs",
         "root::live_tune::live_target",
     ),
-    ("library_ui/playlists_view.rs", "root::backup::picks_files"),
-    ("library_ui/playlists_view.rs", "root::custom_groups::open"),
-    ("library_ui/playlists_view.rs", "root::epg_sources::open"),
-    ("library_ui/playlists_view.rs", "root::wizard::is_open"),
-    ("library_ui/playlists_view.rs", "root::wizard::open_add"),
+    // Playlists view reads typed projections and dispatches commands on PlaylistsStore.
+    (
+        "library_ui/playlists_view.rs",
+        "stores::playlists::PlaylistsStore",
+    ),
+    (
+        "library_ui/playlists_view/details_card.rs",
+        "stores::playlists::PlaylistsStore",
+    ),
     // Wizard view reads fact projections and dispatches typed commands on WizardStore.
     ("library_ui/wizard_view.rs", "stores::wizard::WizardScreen"),
     ("library_ui/wizard_view.rs", "stores::wizard::WizardStore"),
@@ -2692,11 +2726,6 @@ const STORE_ROOT_OPERATION_EDGES: &[(&str, &str)] = &[
     ("root/backup.rs", "stores::backup::test_pickers_override"),
     ("root/backup.rs", "stores::window::WindowStores"),
     ("root/backup.rs", "stores::window::WindowStores.backup"),
-    ("root/custom_groups.rs", "stores::window::WindowStores"),
-    (
-        "root/custom_groups.rs",
-        "stores::window::WindowStores.custom_groups",
-    ),
     ("root/epg_sources.rs", "stores::window::WindowStores"),
     (
         "root/epg_sources.rs",
@@ -3035,6 +3064,56 @@ const STORE_ROOT_OPERATION_EDGES: &[(&str, &str)] = &[
         "stores::guide_inspect::GuideInspectStore",
     ),
     ("stores/window.rs", "stores::guide_repair::GuideRepairStore"),
+    ("root/playlists.rs", "stores::window::WindowStores"),
+    (
+        "root/playlists.rs",
+        "stores::window::WindowStores.playlists",
+    ),
+    ("screens/settings_view/view.rs", "root::playlists::hint"),
+    (
+        "screens/settings_view/view.rs",
+        "root::playlists::open_only",
+    ),
+    ("screens/settings_view/view.rs", "root::playlists::summary"),
+    (
+        "screens/settings_view/view.rs",
+        "root::playlists::task_open",
+    ),
+    ("shell/app.rs", "stores::playlists::LibrarySync"),
+    ("shell/app.rs", "stores::playlists::PlaylistsHooks"),
+    ("shell/app.rs", "stores::playlists::PlaylistsOrgRequest"),
+    ("shell/app.rs", "stores::playlists::PlaylistsStore"),
+    ("shell/app.rs", "stores::window::WindowStores.playlists"),
+    ("shell/back.rs", "stores::window::WindowStores.playlists"),
+    (
+        "shell/input/modal_actions.rs",
+        "stores::window::WindowStores.playlists",
+    ),
+    ("shell/menu_view.rs", "root::playlists::open_only"),
+    (
+        "shell/overlays.rs",
+        "stores::window::WindowStores.playlists",
+    ),
+    (
+        "shell/ports/playlists.rs",
+        "stores::playlists::PlaylistSaveError",
+    ),
+    (
+        "shell/ports/playlists.rs",
+        "stores::playlists::PlaylistsPort",
+    ),
+    ("shell/ports/playlists.rs", "stores::ports::BoxFuture"),
+    ("stores/playlists.rs", "stores::ports::BoxFuture"),
+    ("stores/playlists.rs", "stores::ports::KeyboardPort"),
+    ("stores/playlists.rs", "stores::ports::TaskPort"),
+    ("stores/window.rs", "stores::playlists::PlaylistsStore"),
+    (
+        "wiring/navigation.rs",
+        "root::playlists::choose_for_management",
+    ),
+    ("wiring/navigation.rs", "root::playlists::open"),
+    ("wiring/runtime_events.rs", "root::playlists::close"),
+    ("wiring/runtime_events.rs", "root::playlists::open"),
     ("wiring/runtime_wiring.rs", "root::live_tune::bind"),
 ];
 
@@ -3046,11 +3125,11 @@ const EXTERNAL_SIGNAL_WRITE_LIMITS: &[(&str, usize)] = &[
     ("guide", 37),
     ("host", 0),
     ("kit", 0),
-    ("library_ui", 13),
+    ("library_ui", 4),
     ("playback", 162),
     ("root", 1),
     ("screens", 93),
-    ("shell", 94),
+    ("shell", 93),
     ("stores", 0),
     ("wiring", 33),
 ];
@@ -3059,7 +3138,7 @@ const EXTERNAL_SIGNAL_WRITE_LIMITS: &[(&str, usize)] = &[
 /// references in drawing/view files.
 const VIEW_RUNTIME_SETTINGS_REF_LIMITS: &[(&str, usize)] = &[
     ("guide", 66),
-    ("library_ui", 88),
+    ("library_ui", 50),
     ("playback", 52),
     ("screens", 98),
     ("shell", 87),

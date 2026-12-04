@@ -56,7 +56,11 @@ pub(super) fn apply(ui: Ui, action: Action) -> bool {
                 store.key(action);
             }
         }
-        Some(Overlay::Playlists) => crate::library_ui::playlists_view::key(ui, action),
+        Some(Overlay::Playlists) => {
+            if let Some(store) = crate::stores::window::WindowStores::of(ui.owner).playlists {
+                store.key(action);
+            }
+        }
         Some(Overlay::AppUpdateNotice) => {
             crate::screens::settings_view::updates::notice_key(ui, action)
         }

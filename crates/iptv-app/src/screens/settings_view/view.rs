@@ -157,8 +157,8 @@ fn header(ui: Ui, size: Scale) -> impl IntoElement {
 
 fn hint(ui: Ui) -> &'static str {
     // A playlist's sheet over the page: its own keys.
-    if crate::library_ui::playlists_view::task_open(ui.screens) {
-        return crate::library_ui::playlists_view::hint(ui);
+    if crate::root::playlists::task_open(ui.owner) {
+        return crate::root::playlists::hint(ui);
     }
     if !ui.keys_shown() {
         return tr("Tap a page, then a setting to change it");
@@ -357,7 +357,7 @@ fn row_view(
     // Each binding reads the row once: a row that went answers one read.
     let note_of = move |row: Option<Row>| match row {
         Some(Row::Playlist(p)) => stored_playlist(ui.app, p.id)
-            .map(|p| crate::library_ui::playlists_view::summary(ui, &p).0)
+            .map(|p| crate::root::playlists::summary(ui, &p).0)
             .unwrap_or_default(),
         Some(r) => note(&crate::wiring::settings_wiring::read(ui.app), &r),
         None => String::new(),
@@ -527,10 +527,10 @@ fn row_view(
                             ui.touched();
                             if let Some(playlist) = playlist() {
                                 settings_guarded(ui.owner, move || {
-                                    crate::library_ui::playlists_view::open_only(
-                                        ui.screens,
+                                    crate::root::playlists::open_only(
+                                        ui.owner,
                                         iptv_runtime::model::SourceId(playlist.id),
-                                        crate::library_ui::playlists_view::Only::Delete,
+                                        iptv_presentation::library::playlists::Only::Delete,
                                     )
                                 });
                             }

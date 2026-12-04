@@ -17,12 +17,6 @@ pub(crate) fn open_add(ui: Ui) {
     }
 }
 
-pub(crate) fn is_open() -> bool {
-    WindowStores::of(Owner::current())
-        .wizard
-        .is_some_and(|store| store.is_open())
-}
-
 pub(crate) fn is_open_untracked(owner: Owner) -> bool {
     WindowStores::of(owner)
         .wizard

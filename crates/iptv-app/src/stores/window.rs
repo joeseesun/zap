@@ -14,6 +14,7 @@ use crate::stores::guide_assign::GuideAssignStore;
 use crate::stores::guide_inspect::GuideInspectStore;
 use crate::stores::guide_repair::GuideRepairStore;
 use crate::stores::parental::ParentalStore;
+use crate::stores::playlists::PlaylistsStore;
 use crate::stores::vod::VodStore;
 use crate::stores::wizard::WizardStore;
 
@@ -27,6 +28,7 @@ pub(crate) struct WindowStores {
     pub(crate) guide_inspect: Option<GuideInspectStore>,
     pub(crate) guide_repair: Option<GuideRepairStore>,
     pub(crate) parental: Option<ParentalStore>,
+    pub(crate) playlists: Option<PlaylistsStore>,
     pub(crate) vod: Option<VodStore>,
     pub(crate) wizard: Option<WizardStore>,
 }

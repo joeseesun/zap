@@ -26,10 +26,16 @@ use crate::screens::{
 };
 use crate::shell::back::{bind_back, go_back};
 use crate::shell::ports::{
-    LiveClipboardPort, LiveKeyboardPort, LiveNoticePort, LiveTaskPort, backup::LiveBackupPort,
-    custom_groups::LiveCustomGroupsPort, epg_sources::LiveEpgSourcesPort,
-    guide_assign::LiveGuideAssignPort, guide_inspect::LiveGuideInspectPort,
-    guide_repair::LiveGuideRepairPort, parental::LiveParentalPort, vod::LiveVodPort,
+    LiveClipboardPort, LiveKeyboardPort, LiveNoticePort, LiveTaskPort,
+    backup::LiveBackupPort,
+    custom_groups::LiveCustomGroupsPort,
+    epg_sources::LiveEpgSourcesPort,
+    guide_assign::LiveGuideAssignPort,
+    guide_inspect::LiveGuideInspectPort,
+    guide_repair::LiveGuideRepairPort,
+    parental::LiveParentalPort,
+    playlists::{LivePlaylistsPort, map_activity},
+    vod::LiveVodPort,
     wizard::LiveWizardPort,
 };
 use crate::shell::{
@@ -42,6 +48,7 @@ use crate::stores::guide_assign::GuideAssignStore;
 use crate::stores::guide_inspect::{GuideInspectHooks, GuideInspectStore};
 use crate::stores::guide_repair::{GuideRepairHooks, GuideRepairStore};
 use crate::stores::parental::{ParentalHooks, ParentalStore};
+use crate::stores::playlists::{LibrarySync, PlaylistsHooks, PlaylistsOrgRequest, PlaylistsStore};
 use crate::stores::vod::{VodHooks, VodStore};
 use crate::stores::window::WindowStores;
 use crate::stores::wizard::{WizardHooks, WizardStore};
@@ -247,7 +254,9 @@ fn ready_app(input: Stored<Option<input::InputScope>>) -> impl IntoElement {
                 crate::root::wizard::open_add(ui);
             }),
             open_playlist_on_demand: std::rc::Rc::new(move |source| {
-                playlists_view::open_on_demand(ui, source);
+                if let Some(store) = WindowStores::of(ui.owner).playlists {
+                    store.open_on_demand(source);
+                }
             }),
             refresh_playlist: std::rc::Rc::new(move |source| {
                 data::refresh(&runtime(), source);
@@ -354,7 +363,7 @@ fn ready_app(input: Stored<Option<input::InputScope>>) -> impl IntoElement {
         },
     );
     let wizard = WizardStore::new(
-        LiveWizardPort::new(rt),
+        LiveWizardPort::new(Rc::clone(&rt)),
         LiveTaskPort,
         LiveNoticePort,
         LiveKeyboardPort,
@@ -370,7 +379,9 @@ fn ready_app(input: Stored<Option<input::InputScope>>) -> impl IntoElement {
                 backup.request_restore();
             }),
             on_playlist_added: std::rc::Rc::new(move || {
-                playlists_view::close(ui.screens);
+                if let Some(playlists) = WindowStores::of(ui.owner).playlists {
+                    playlists.close();
+                }
                 settings_view::close(ui.screens);
             }),
             ask_before_leaving: std::rc::Rc::new(move || {
@@ -378,6 +389,87 @@ fn ready_app(input: Stored<Option<input::InputScope>>) -> impl IntoElement {
             }),
         },
     );
+    let playlists = PlaylistsStore::new(
+        LivePlaylistsPort::new(rt),
+        LiveTaskPort,
+        LiveKeyboardPort,
+        PlaylistsHooks {
+            request_settings_access: std::rc::Rc::new(move |done| {
+                parental.request(iptv_core::parental::Target::settings(), done);
+            }),
+            settings_guarded: std::rc::Rc::new(move |done| {
+                crate::wiring::navigation::settings_guarded(ui.owner, done);
+            }),
+            picks_files: std::rc::Rc::new(move || backup.picks_files()),
+            wizard_is_open: std::rc::Rc::new(move || wizard.is_open()),
+            open_add_wizard: std::rc::Rc::new(move || wizard.open_add()),
+            open_custom_groups: std::rc::Rc::new(move |id| custom_groups.open(id)),
+            open_epg_sources: std::rc::Rc::new(move |id| epg_sources.open(id)),
+            open_organization: std::rc::Rc::new(move |req| match req {
+                PlaylistsOrgRequest::ReorderPlaylists(id) => {
+                    organization_view::open_playlist_reorder(ui, Some(id));
+                }
+                PlaylistsOrgRequest::ReorderGroups(id) => {
+                    let list =
+                        iptv_presentation::lists::ListId::Group(format!("playlist:{}", id.0));
+                    organization_view::open_group_reorder(ui, id, None, list);
+                }
+                PlaylistsOrgRequest::SortGroups(id) => {
+                    let list =
+                        iptv_presentation::lists::ListId::Group(format!("playlist:{}", id.0));
+                    organization_view::open_sort(
+                        ui,
+                        id,
+                        organization_view::Kind::Groups,
+                        Some(list),
+                    );
+                }
+                PlaylistsOrgRequest::Organize { id, groups } => {
+                    organization_view::open(
+                        ui,
+                        id,
+                        if groups {
+                            organization_view::Kind::Groups
+                        } else {
+                            organization_view::Kind::Channels
+                        },
+                        None,
+                    );
+                }
+            }),
+            open_playlist_order: std::rc::Rc::new(move |id| {
+                crate::wiring::navigation::open_playlist_order(ui.screens, id);
+            }),
+            return_to_browse: std::rc::Rc::new(move || {
+                if ui.chrome.mode.get_untracked() == ViewMode::Fullscreen {
+                    ui.chrome
+                        .mode
+                        .apply(crate::kit::mode::Action::ReturnToBrowse);
+                }
+            }),
+        },
+    );
+    effect(move || {
+        ui.app.library.version.get();
+        ui.app.settings.get();
+        untracked(|| playlists.reload());
+    });
+    effect(move || {
+        let shown = ui.app.library.shown.get();
+        let all = ui.app.library.all.get();
+        let activity = ui
+            .app
+            .library
+            .activity
+            .with(|a| a.iter().map(|(id, act)| (*id, map_activity(act))).collect());
+        untracked(|| {
+            playlists.sync_library(LibrarySync {
+                shown,
+                all,
+                activity,
+            })
+        });
+    });
     effect(move || {
         ui.app.library.version.get();
         untracked(|| custom_groups.reload());
@@ -396,6 +488,7 @@ fn ready_app(input: Stored<Option<input::InputScope>>) -> impl IntoElement {
         guide_inspect: Some(guide_inspect),
         guide_repair: Some(guide_repair),
         parental: Some(parental),
+        playlists: Some(playlists),
         vod: Some(vod),
         wizard: Some(wizard),
     }
@@ -469,11 +562,9 @@ fn ready_app(input: Stored<Option<input::InputScope>>) -> impl IntoElement {
                 if let Some(wizard) = WindowStores::of(ui.owner).wizard {
                     wizard.set_pickers(found.open, restore);
                 }
-                ui.screens.playlists.update(|screen| {
-                    if let Some(screen) = screen {
-                        screen.set_files(found.open);
-                    }
-                });
+                if let Some(playlists) = WindowStores::of(ui.owner).playlists {
+                    playlists.set_files(found.open);
+                }
                 crate::wiring::navigation::set_restore_available(
                     ui.chrome,
                     crate::host::HAS_WORKERS && found.open,
@@ -501,6 +592,7 @@ fn ready_app(input: Stored<Option<input::InputScope>>) -> impl IntoElement {
             guide_inspect,
             guide_repair,
             parental,
+            playlists,
             vod,
             wizard,
             touch,
@@ -559,6 +651,7 @@ fn install_secondary_window_stores(local: Ui, parent: Ui) -> ParentalStore {
         guide_inspect: None,
         guide_repair: None,
         parental: Some(local_parental),
+        playlists: None,
         vod: None,
         wizard: None,
     }
@@ -606,6 +699,7 @@ fn ui_layers(
     guide_inspect: GuideInspectStore,
     guide_repair: GuideRepairStore,
     parental: ParentalStore,
+    playlists: PlaylistsStore,
     vod: VodStore,
     wizard: WizardStore,
     touch: TouchHook,
@@ -663,7 +757,12 @@ fn ui_layers(
         ))
         // The playlists screen opens over settings, a guide sources screen
         // over both.
-        .child(playlists_view::layer(ui))
+        .child(playlists_view::layer(
+            playlists,
+            ui.kit(),
+            touch,
+            move || Overlay::Playlists.accessibility_covered(ui),
+        ))
         .child(remote_editor::layer(ui))
         .child(custom_groups::layer(
             custom_groups,

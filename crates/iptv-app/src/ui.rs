@@ -14,7 +14,7 @@ use nsh_core::time::Instant;
 
 use crate::guide::{Focus, Program};
 use crate::kit::{mode, overlay::Overlay, ui_kit};
-use crate::library_ui::{organization_view, playlists_view};
+use crate::library_ui::organization_view;
 use crate::playback::{
     browse_playback, external_player, media, multiview, multiview_picker, player, player_panels,
     touch_zap,
@@ -239,8 +239,6 @@ pub(crate) struct ScreensUi {
     /// The search screen, while open (also while a result it chose plays).
     pub search: Signal<Option<search_view::Screen>>,
     pub search_history_revision: Signal<u64>,
-    /// The playlists screen, when open.
-    pub playlists: Signal<Option<playlists_view::Open>>,
     pub settings_screen: Signal<Option<iptv_presentation::settings::screen::Screen>>,
     pub(crate) update_dialog_open: Signal<bool>,
     pub(crate) updates: Option<settings_view::updates::UpdateUi>,
@@ -393,7 +391,6 @@ impl Ui {
                 remote_editor: signal(None),
                 search: signal(None),
                 search_history_revision: signal(0),
-                playlists: signal(None),
                 settings_screen: signal(None),
                 update_dialog_open: signal(false),
                 updates: crate::host::updates::AVAILABLE

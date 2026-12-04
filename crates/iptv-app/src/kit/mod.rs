@@ -13,6 +13,7 @@ pub mod layout;
 pub(crate) mod list_rows;
 pub(crate) mod mode;
 pub(crate) mod overlay;
+pub(crate) mod playlists_words;
 pub(crate) mod scale;
 pub(crate) mod setup_view;
 pub mod startup;

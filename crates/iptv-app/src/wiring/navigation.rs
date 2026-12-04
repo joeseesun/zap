@@ -44,7 +44,7 @@ pub(crate) fn guide_sources(ui: Ui, playlist: Option<SourceId>) {
     if let Some(playlist) = playlist {
         crate::root::epg_sources::open(ui, playlist);
     } else {
-        crate::library_ui::playlists_view::open(ui);
+        crate::root::playlists::open(ui);
     }
 }
 
@@ -61,8 +61,8 @@ pub(crate) fn add_playlist(ui: Ui) {
 }
 
 /// Opens the playlist manager above the Settings screen.
-pub(crate) fn manage_playlists(screens: crate::ScreensUi) {
-    crate::library_ui::playlists_view::choose_for_management(screens);
+pub(crate) fn manage_playlists(owner: Owner) {
+    crate::root::playlists::choose_for_management(owner);
 }
 
 pub(crate) fn reorder_playlists(ui: Ui) {
@@ -88,8 +88,8 @@ pub(crate) use crate::shell::input::{
 #[cfg(feature = "test-support")]
 pub(crate) use crate::shell::menu_view::perform as perform_menu;
 pub(crate) use crate::shell::menu_view::{
-    close as close_menu, empty_group_settings_available, group_order_label, has_group_options,
-    layer as menu_layer, offer_external_player_reset, open as open_menu, open_at as open_menu_at,
+    close as close_menu, empty_group_settings_available, has_group_options, layer as menu_layer,
+    offer_external_player_reset, open as open_menu, open_at as open_menu_at,
     open_channel as open_channel_menu, open_empty_group_settings, open_group_options,
     open_playlist_options, open_playlist_order, open_timeline_context,
 };

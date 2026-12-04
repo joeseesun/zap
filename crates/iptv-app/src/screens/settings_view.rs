@@ -28,7 +28,6 @@ mod words;
 
 pub(crate) use view::focused_playlist;
 pub use view::layer;
-pub(crate) use words::choice as choice_label;
 
 use std::cell::Cell;
 
@@ -318,7 +317,7 @@ fn update(ui: Ui, f: impl FnOnce(&mut Screen, &Ctx) -> Effect) {
         }
         Effect::PlaylistActions(id) => settings_guarded(ui.owner, move || {
             crate::wiring::navigation::open_playlist_options(
-                ui.screens,
+                ui.owner,
                 iptv_runtime::model::SourceId(id),
             );
         }),
@@ -454,7 +453,7 @@ fn run(ui: Ui, key: &'static str) {
         }
         "remote.customize" => crate::wiring::navigation::open_remote_editor(ui.screens),
         // The playlists screen, over the settings screen.
-        "playlists.manage" => crate::wiring::navigation::manage_playlists(ui.screens),
+        "playlists.manage" => crate::wiring::navigation::manage_playlists(ui.owner),
         "playlists.show_all" => {
             close(ui.screens);
             crate::wiring::data::switch_all(&crate::wiring::runtime_owner::runtime());
