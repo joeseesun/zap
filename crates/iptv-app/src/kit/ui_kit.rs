@@ -283,6 +283,45 @@ pub(crate) fn button_kit(
         )
 }
 
+/// Pure-Kit version of [`primary_button`] for converted setup/review pages.
+pub(crate) fn primary_button_kit(
+    kit: crate::kit::facts::Kit,
+    touch: crate::kit::facts::TouchHook,
+    size: Scale,
+    label: impl IntoReactive<SharedString>,
+    focused: impl Fn() -> bool + Copy + 'static,
+    on_press: impl Fn() + 'static,
+) -> View {
+    let label = label.into_reactive();
+    let spoken = label.clone();
+    let mark = move || Mark::of(focused() && kit.keys_shown(), false);
+    view()
+        .role(AccessibilityRole::Button)
+        .accessible(true)
+        .label(move || spoken.get().to_string())
+        .min_h(move || px(size.whole(TOUCH)))
+        .max_w(percentage(1.0))
+        .px(move || size.px(20.0))
+        .items_center()
+        .justify_center()
+        .rounded(px(RADIUS))
+        .bg(move || match mark() {
+            Mark::Focused => Mark::Focused.bg(),
+            _ => rgb(kit.with_theme(|theme| theme.accent.main)),
+        })
+        .on_press(move || {
+            touch.notify();
+            on_press();
+        })
+        .child(
+            styled(size, label, BUTTON)
+                .font_weight(MEDIUM)
+                .text_color(move || mark().text())
+                .max_w(percentage(1.0))
+                .text_center(),
+        )
+}
+
 /// The main action in a setup or recovery screen.
 pub(crate) fn primary_button(
     ui: Ui,

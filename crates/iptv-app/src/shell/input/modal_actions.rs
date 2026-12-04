@@ -23,7 +23,11 @@ pub(super) fn apply(ui: Ui, action: Action) -> bool {
             }
         }
         Some(Overlay::CastPairing) => crate::screens::cast_pairing::key(ui, action),
-        Some(Overlay::RestoreReview) => crate::library_ui::backup::key(ui, action),
+        Some(Overlay::RestoreReview) => {
+            if let Some(store) = crate::stores::window::WindowStores::of(ui.owner).backup {
+                store.key(action);
+            }
+        }
         Some(Overlay::Recordings) => crate::screens::recordings_view::key(ui, action),
         Some(Overlay::Wizard) => crate::library_ui::wizard_view::key(ui, action),
         Some(Overlay::GuideRepair) => crate::library_ui::guide_repair_view::key(ui, action),

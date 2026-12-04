@@ -24,6 +24,13 @@ pub(crate) enum StoreNotice {
     ParentalUnblocked,
     ParentalBlockFailed,
     ParentalLocked,
+    RecentChannelChangesSaveFailed,
+    BackupWriting,
+    BackupSaved,
+    BackupCanceled,
+    BackupChecking,
+    BackupRestoreCanceled,
+    BackupRestoreScheduled,
 }
 
 /// Spawns local async work bound to the app's UI task owner.

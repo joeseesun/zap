@@ -37,9 +37,6 @@ pub use kit::{layout, startup};
 #[allow(unused_imports)]
 #[doc(inline)]
 pub use host::exports::*;
-/// The document pickers a device has, and the ones headless apps get.
-#[cfg(feature = "test-support")]
-pub use library_ui::backup::{Pickers, set_pickers_for_test};
 #[doc(hidden)]
 pub use playback::video::has_source as player_has_source;
 #[doc(hidden)]
@@ -53,6 +50,9 @@ pub use shell::back::confirm_leaving;
 /// Whether a keyboard binding fires on auto-repeats now (headless tests).
 #[cfg(feature = "test-support")]
 pub use shell::input::keyboard_repeats;
+/// The document pickers a device has, and the ones headless apps get.
+#[cfg(feature = "test-support")]
+pub use stores::backup::{Pickers, set_pickers_for_test};
 pub use time::clock;
 pub use ui::{Input, Playback, SharedUi, Stats, Ui, ViewMode, channel_name, in_archive, tint};
 pub use wiring::runtime_owner::schedule;

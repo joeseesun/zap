@@ -8,5 +8,4 @@ pub(crate) mod guide_inspect_view;
 pub(crate) mod guide_repair_view;
 pub(crate) mod organization_view;
 pub(crate) mod playlists_view;
-pub(crate) mod setup_view;
 pub(crate) mod wizard_view;

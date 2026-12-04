@@ -1,6 +1,7 @@
 //! Live implementations of the shared shell service ports and per-store
 //! runtime ports.
 
+pub(crate) mod backup;
 pub(crate) mod custom_groups;
 pub(crate) mod guide_assign;
 pub(crate) mod parental;
@@ -40,6 +41,17 @@ impl NoticePort for LiveNoticePort {
             StoreNotice::ParentalUnblocked => tr("Content unblocked"),
             StoreNotice::ParentalBlockFailed => tr("Could not change parental protection"),
             StoreNotice::ParentalLocked => tr("Parental controls locked"),
+            StoreNotice::RecentChannelChangesSaveFailed => {
+                tr("Recent channel changes could not be saved; try again")
+            }
+            StoreNotice::BackupWriting => tr("Writing backup…"),
+            StoreNotice::BackupSaved => tr("Backup saved"),
+            StoreNotice::BackupCanceled => tr("Backup canceled"),
+            StoreNotice::BackupChecking => tr("Checking backup…"),
+            StoreNotice::BackupRestoreCanceled => tr("Scheduled restore canceled"),
+            StoreNotice::BackupRestoreScheduled => {
+                tr("Restore scheduled. Close and reopen Patina to apply it")
+            }
         };
         crate::kit::toast::notify(message);
     }

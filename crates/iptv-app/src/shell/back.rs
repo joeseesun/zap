@@ -5,8 +5,8 @@ use nsh_core::prelude::*;
 use crate::guide::{Pane, fav_editor, lists};
 use crate::kit::{mode, overlay::Overlay};
 use crate::library_ui::{
-    backup, epg_sources_view, guide_inspect_view, guide_repair_view, organization_view,
-    playlists_view, wizard_view,
+    epg_sources_view, guide_inspect_view, guide_repair_view, organization_view, playlists_view,
+    wizard_view,
 };
 use crate::playback::{browse_playback, external_player, multiview, multiview_picker, play_bar};
 use crate::screens::{cast_pairing, channels_view, recordings_view, search_view, settings_view};
@@ -163,7 +163,11 @@ pub(crate) fn go_back(ui: Ui) -> bool {
                 cast_pairing::close(ui.cast);
                 true
             }
-            _ if top == Some(Overlay::RestoreReview) => backup::back(ui.screens),
+            _ if top == Some(Overlay::RestoreReview) => {
+                crate::stores::window::WindowStores::of(ui.owner)
+                    .backup
+                    .is_some_and(|store| store.back())
+            }
             _ if top == Some(Overlay::AppUpdateNotice) => {
                 settings_view::updates::dismiss_notice(ui.screens);
                 true

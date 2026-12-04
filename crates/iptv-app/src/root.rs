@@ -5,6 +5,7 @@
 //! admission, capacity reservation, and playback) while keeping feature stores
 //! independent of each other.
 
+pub(crate) mod backup;
 pub(crate) mod custom_groups;
 pub(crate) mod live_tune;
 pub(crate) mod vod;

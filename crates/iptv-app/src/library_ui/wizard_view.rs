@@ -23,9 +23,9 @@ use nsh_core::prelude::*;
 
 use crate::kit::list_rows::Mark;
 use crate::kit::scale::Scale;
+use crate::kit::setup_view;
 use crate::kit::ui_kit::icons::{self, Icon};
 use crate::kit::ui_kit::{self, ERROR};
-use crate::library_ui::setup_view;
 use crate::theme::{LIST_TEXT, RADIUS, RESTING_ALPHA};
 use crate::wiring::data::{self, Job, Purpose, Update};
 use crate::{Ui, tint};
@@ -43,7 +43,7 @@ pub struct Open {
 }
 
 fn open_with(ui: Ui, mut wizard: Wizard) {
-    wizard.set_files(crate::library_ui::backup::picks_files());
+    wizard.set_files(crate::root::backup::picks_files());
     if let Some(Step::Processing { id, .. } | Step::Canceling { id }) =
         read(ui.screens, Wizard::step)
     {
@@ -76,7 +76,7 @@ pub fn open_first_run(ui: Ui) {
     }
     open_with(
         ui,
-        Wizard::first_run().with_restore(crate::library_ui::backup::available()),
+        Wizard::first_run().with_restore(crate::root::backup::available()),
     );
 }
 
@@ -167,7 +167,7 @@ fn prefill(ui: Ui) {
 
 fn perform(ui: Ui, effect: WizardEffect) {
     match effect {
-        WizardEffect::RestoreBackup => crate::library_ui::backup::request_restore(ui),
+        WizardEffect::RestoreBackup => crate::root::backup::request_restore(ui),
         WizardEffect::EditField { field } => entry::begin(ui.screens, field),
         WizardEffect::ReadClipboard { field } => crate::wiring::tasks::spawn_in_app(async move {
             let text = clipboard_string().await;

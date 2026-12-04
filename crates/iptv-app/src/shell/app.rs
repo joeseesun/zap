@@ -26,12 +26,14 @@ use crate::screens::{
 };
 use crate::shell::back::{bind_back, go_back};
 use crate::shell::ports::{
-    LiveKeyboardPort, LiveNoticePort, LiveTaskPort, custom_groups::LiveCustomGroupsPort,
-    guide_assign::LiveGuideAssignPort, parental::LiveParentalPort, vod::LiveVodPort,
+    LiveKeyboardPort, LiveNoticePort, LiveTaskPort, backup::LiveBackupPort,
+    custom_groups::LiveCustomGroupsPort, guide_assign::LiveGuideAssignPort,
+    parental::LiveParentalPort, vod::LiveVodPort,
 };
 use crate::shell::{
     chooser, desktop, exit_confirmation, input, menu_view, remote_editor, startup_view,
 };
+use crate::stores::backup::{BackupHooks, BackupStore};
 use crate::stores::custom_groups::{CustomGroupsHooks, CustomGroupsStore};
 use crate::stores::guide_assign::GuideAssignStore;
 use crate::stores::parental::{ParentalHooks, ParentalStore};
@@ -254,6 +256,19 @@ fn ready_app(input: Stored<Option<input::InputScope>>) -> impl IntoElement {
             }),
         },
     );
+    let backup = BackupStore::new(
+        LiveBackupPort::new(Rc::clone(&rt)),
+        LiveTaskPort,
+        LiveNoticePort,
+        BackupHooks {
+            request_settings_access: std::rc::Rc::new(move |done| {
+                parental.request(iptv_core::parental::Target::settings(), done);
+            }),
+            on_settings_changed: std::rc::Rc::new(move || {
+                settings_wiring::refresh(ui.app);
+            }),
+        },
+    );
     let custom_groups = CustomGroupsStore::new(
         LiveCustomGroupsPort::new(rt),
         LiveTaskPort,
@@ -278,6 +293,7 @@ fn ready_app(input: Stored<Option<input::InputScope>>) -> impl IntoElement {
         untracked(|| custom_groups.reload());
     });
     WindowStores {
+        backup: Some(backup),
         custom_groups: Some(custom_groups),
         guide_assign: Some(guide_assign),
         parental: Some(parental),
@@ -348,7 +364,25 @@ fn ready_app(input: Stored<Option<input::InputScope>>) -> impl IntoElement {
         // Layers, bottom to top: opaque backdrop, video (multiview's other
         // surfaces while their tiles play), UI, full-screen tap catcher.
         // The picture-in-picture window shows only the video (`pip.rs`).
-        .child(backup::service_layer(ui))
+        .child(host::backup_documents::layer(move |create, open| {
+            if let Some((found, restore)) = backup.report_pickers(create, open) {
+                ui.screens.wizard.update(|open| {
+                    if let Some(open) = open {
+                        open.wizard.set_restore(restore);
+                        open.wizard.set_files(found.open);
+                    }
+                });
+                ui.screens.playlists.update(|screen| {
+                    if let Some(screen) = screen {
+                        screen.set_files(found.open);
+                    }
+                });
+                crate::wiring::navigation::set_restore_available(
+                    ui.chrome,
+                    crate::host::HAS_WORKERS && found.open,
+                );
+            }
+        }))
         .child(keyboard::bridge())
         .child(device_bridge)
         .child(panels::backdrop(ui))
@@ -363,6 +397,7 @@ fn ready_app(input: Stored<Option<input::InputScope>>) -> impl IntoElement {
         }))
         .child(ui_layers(
             ui,
+            backup,
             custom_groups,
             guide_assign,
             parental,
@@ -416,6 +451,7 @@ fn install_secondary_window_stores(local: Ui, parent: Ui) -> ParentalStore {
         local_parental = local_parental.with_fallback(main_parental);
     }
     WindowStores {
+        backup: None,
         custom_groups: None,
         guide_assign: None,
         parental: Some(local_parental),
@@ -457,6 +493,7 @@ pub(crate) fn guide_chrome_pointer_events(screens: crate::ScreensUi) -> PointerE
 
 fn ui_layers(
     ui: Ui,
+    backup: BackupStore,
     custom_groups: CustomGroupsStore,
     guide_assign: GuideAssignStore,
     parental: ParentalStore,
@@ -529,7 +566,9 @@ fn ui_layers(
         .child(guide_inspect_view::layer(ui))
         .child(guide_repair_view::layer(ui))
         .child(wizard_view::layer(ui))
-        .child(backup::layer(ui))
+        .child(backup::layer(backup, ui.kit(), touch, move || {
+            Overlay::RestoreReview.accessibility_covered(ui)
+        }))
         .child(settings_view::updates::layer(ui))
         .child(cast_pairing::layer(ui))
         .child(parental_view::layer(parental, ui.kit(), touch))

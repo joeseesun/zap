@@ -4,6 +4,7 @@
 //! through narrow port traits, and exposes typed commands and read-only
 //! projections to its view.
 
+pub(crate) mod backup;
 pub(crate) mod custom_groups;
 pub(crate) mod guide_assign;
 pub(crate) mod parental;

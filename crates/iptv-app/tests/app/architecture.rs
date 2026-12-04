@@ -25,7 +25,6 @@ const SCREENS_UI_FIELDS: &[&str] = &[
     "recordings",
     "recordings_open",
     "remote_editor",
-    "restore_review",
     "search",
     "search_history_revision",
     "settings_screen",
@@ -240,8 +239,7 @@ const SHELL_STATICS: &[(&str, &str)] = &[
     ("host/backup_documents.rs", "SHARE"),       // Android non-stub text share probe signal.
     ("host/backup_documents.rs", "OPEN"), // Android non-stub open-document picker probe signal.
     ("host/playlist_files/android.rs", "HOST"), // Picked playlist documents JNI class handle.
-    ("library_ui/backup.rs", "PICKERS"),  // The document pickers the host reported.
-    ("library_ui/backup.rs", "PICKERS_FOR_TEST"), // Synthetic picker injection (headless tests).
+    ("stores/backup.rs", "PICKERS_FOR_TEST"), // Synthetic picker injection (headless tests).
     ("kit/content_image.rs", "CACHE"),    // Artwork cache.
     ("kit/content_image.rs", "PERMITS"),  // Artwork concurrency limit.
     ("kit/content_image.rs", "CLIENT"),   // Artwork transport cache.
@@ -573,7 +571,6 @@ const CROSS_SCREEN_IMPORTS: &[(&str, &str)] = &[
         "library_ui::organization_view",
     ),
     ("guide/rail.rs", "playback::panels"),
-    ("library_ui/backup.rs", "guide::favorites"),
     ("library_ui/epg_sources_view.rs", "guide::clock"),
     ("library_ui/epg_sources_view.rs", "screens::settings_view"),
     ("library_ui/guide_inspect_view.rs", "guide::clock"),
@@ -705,13 +702,11 @@ const CROSS_SCREEN_IMPORTS: &[(&str, &str)] = &[
     ("screens/search_view/pick.rs", "playback::multiview"),
     ("screens/search_view/program_index.rs", "guide::clock"),
     ("screens/settings_offer.rs", "guide::lists"),
-    ("screens/settings_offer.rs", "library_ui::backup"),
     ("screens/settings_offer.rs", "playback::browse_playback"),
     ("screens/settings_offer.rs", "playback::pip"),
     ("screens/settings_offer.rs", "playback::touch_zap"),
     ("screens/settings_view.rs", "guide::clock"),
     ("screens/settings_view.rs", "guide::lists"),
-    ("screens/settings_view.rs", "library_ui::backup"),
     ("screens/settings_view.rs", "playback::pacing"),
     ("screens/settings_view.rs", "playback::player"),
     ("screens/settings_view/updates/view.rs", "guide::clock"),
@@ -1104,10 +1099,10 @@ const UI_PARAMETER_LIMITS: &[(&str, usize)] = &[
     ("crate", 0),
     ("guide", 64),
     ("host", 0),
-    ("kit", 16),
-    ("library_ui", 154),
+    ("kit", 17),
+    ("library_ui", 146),
     ("playback", 263),
-    ("root", 10),
+    ("root", 13),
     ("screens", 147),
     ("shell", 112),
     ("stores", 0),
@@ -2413,6 +2408,9 @@ const KNOWN_NEED_OWNERS: &[&str] = &[
 /// line under the same owner; a line leaves only when the store stops needing it.
 /// Kept strictly sorted by `(store_name, need)` so parallel lanes do not collide.
 const CONVERTED_STORE_NEEDS: &[(&str, &str, &str)] = &[
+    // BackupStore (2)
+    ("backup", "BackupHooks::on_settings_changed", "shared"),
+    ("backup", "BackupHooks::request_settings_access", "parental"),
     // CustomGroupsStore (2)
     (
         "custom_groups",
@@ -2454,6 +2452,7 @@ const CONVERTED_STORE_NEEDS: &[(&str, &str, &str)] = &[
 /// Exact-match `(root_file, public_fn_count, ui_param_fn_count)` budget for
 /// every coordinator file under `src/root/`. Strictly sorted by file path.
 const ROOT_FILE_LIMITS: &[(&str, usize, usize)] = &[
+    ("root/backup.rs", 7, 3),
     ("root/custom_groups.rs", 1, 1),
     ("root/live_tune.rs", 11, 5),
     ("root/vod.rs", 5, 4),
@@ -2470,6 +2469,12 @@ const WINDOW_STORES_OUTSIDE_SHELL_AND_ROOT: &[&str] = &[
 ];
 
 const CONVERTED_STORES: &[ConvertedStore] = &[
+    ConvertedStore {
+        name: "backup",
+        store_files: &["stores/backup.rs"],
+        page_files: &["library_ui/backup.rs"],
+        port_files: &["shell/ports/backup.rs"],
+    },
     ConvertedStore {
         name: "custom_groups",
         store_files: &["stores/custom_groups.rs"],
@@ -2507,6 +2512,9 @@ const STORE_ROOT_OPERATION_EDGES: &[(&str, &str)] = &[
     // Guide rail opens VOD shelves and catalogs through WindowStores.
     ("guide/lists.rs", "stores::window::WindowStores"),
     ("guide/lists.rs", "stores::window::WindowStores.vod"),
+    // Backup review page reads typed projections and dispatches commands on BackupStore.
+    ("library_ui/backup.rs", "stores::backup::BackupStore"),
+    ("library_ui/backup.rs", "stores::backup::RestoreChoice"),
     // Custom Groups view reads fact projections and dispatches typed commands on its store.
     (
         "library_ui/custom_groups.rs",
@@ -2558,7 +2566,11 @@ const STORE_ROOT_OPERATION_EDGES: &[(&str, &str)] = &[
         "library_ui/organization_view.rs",
         "root::live_tune::live_target",
     ),
+    ("library_ui/playlists_view.rs", "root::backup::picks_files"),
     ("library_ui/playlists_view.rs", "root::custom_groups::open"),
+    ("library_ui/wizard_view.rs", "root::backup::available"),
+    ("library_ui/wizard_view.rs", "root::backup::picks_files"),
+    ("library_ui/wizard_view.rs", "root::backup::request_restore"),
     (
         "playback/archive_playback.rs",
         "root::live_tune::live_target",
@@ -2582,6 +2594,11 @@ const STORE_ROOT_OPERATION_EDGES: &[(&str, &str)] = &[
         "stores::parental::ParentalStore",
     ),
     // Root coordinators resolve per-window stores through WindowStores.
+    ("root/backup.rs", "stores::backup::BackupStore"),
+    ("root/backup.rs", "stores::backup::Pickers"),
+    ("root/backup.rs", "stores::backup::test_pickers_override"),
+    ("root/backup.rs", "stores::window::WindowStores"),
+    ("root/backup.rs", "stores::window::WindowStores.backup"),
     ("root/custom_groups.rs", "stores::window::WindowStores"),
     (
         "root/custom_groups.rs",
@@ -2608,6 +2625,12 @@ const STORE_ROOT_OPERATION_EDGES: &[(&str, &str)] = &[
         "stores::parental::PromptHeading",
     ),
     ("screens/parental_view.rs", "stores::parental::StatusFact"),
+    ("screens/settings_offer.rs", "root::backup::offered"),
+    ("screens/settings_offer.rs", "root::backup::pickers"),
+    ("screens/settings_view.rs", "root::backup::export"),
+    ("screens/settings_view.rs", "root::backup::pickers"),
+    ("screens/settings_view.rs", "root::backup::probe_pickers"),
+    ("screens/settings_view.rs", "root::backup::request_restore"),
     ("screens/settings_view.rs", "stores::window::WindowStores"),
     (
         "screens/settings_view.rs",
@@ -2624,6 +2647,8 @@ const STORE_ROOT_OPERATION_EDGES: &[(&str, &str)] = &[
     ("shell/app.rs", "root::live_tune::enforce"),
     ("shell/app.rs", "root::vod::source_vods"),
     ("shell/app.rs", "root::vod::where_watched"),
+    ("shell/app.rs", "stores::backup::BackupHooks"),
+    ("shell/app.rs", "stores::backup::BackupStore"),
     ("shell/app.rs", "stores::custom_groups::CustomGroupsHooks"),
     ("shell/app.rs", "stores::custom_groups::CustomGroupsStore"),
     ("shell/app.rs", "stores::guide_assign::GuideAssignStore"),
@@ -2636,6 +2661,7 @@ const STORE_ROOT_OPERATION_EDGES: &[(&str, &str)] = &[
     // Shell dispatchers resolve the current window's stores through WindowStores.
     ("shell/back.rs", "root::vod::return_from_player"),
     ("shell/back.rs", "stores::window::WindowStores"),
+    ("shell/back.rs", "stores::window::WindowStores.backup"),
     (
         "shell/back.rs",
         "stores::window::WindowStores.custom_groups",
@@ -2651,6 +2677,10 @@ const STORE_ROOT_OPERATION_EDGES: &[(&str, &str)] = &[
     (
         "shell/input/modal_actions.rs",
         "stores::window::WindowStores",
+    ),
+    (
+        "shell/input/modal_actions.rs",
+        "stores::window::WindowStores.backup",
     ),
     (
         "shell/input/modal_actions.rs",
@@ -2684,6 +2714,7 @@ const STORE_ROOT_OPERATION_EDGES: &[(&str, &str)] = &[
         "stores::window::WindowStores.parental",
     ),
     ("shell/overlays.rs", "stores::window::WindowStores"),
+    ("shell/overlays.rs", "stores::window::WindowStores.backup"),
     (
         "shell/overlays.rs",
         "stores::window::WindowStores.custom_groups",
@@ -2700,6 +2731,22 @@ const STORE_ROOT_OPERATION_EDGES: &[(&str, &str)] = &[
     ("shell/ports.rs", "stores::ports::NoticePort"),
     ("shell/ports.rs", "stores::ports::StoreNotice"),
     ("shell/ports.rs", "stores::ports::TaskPort"),
+    // Backup live port implements only its narrow runtime + document host port.
+    ("shell/ports/backup.rs", "stores::backup::BackupPort"),
+    ("shell/ports/backup.rs", "stores::backup::BackupSession"),
+    ("shell/ports/backup.rs", "stores::backup::ExportOutcome"),
+    (
+        "shell/ports/backup.rs",
+        "stores::backup::PendingRestoreAction",
+    ),
+    ("shell/ports/backup.rs", "stores::backup::Pickers"),
+    ("shell/ports/backup.rs", "stores::backup::SelectedBackup"),
+    ("shell/ports/backup.rs", "stores::backup::StageOutcome"),
+    (
+        "shell/ports/backup.rs",
+        "stores::backup::test_pickers_override",
+    ),
+    ("shell/ports/backup.rs", "stores::ports::BoxFuture"),
     // Custom Groups live port implements only its narrow runtime-area port.
     (
         "shell/ports/custom_groups.rs",
@@ -2727,7 +2774,12 @@ const STORE_ROOT_OPERATION_EDGES: &[(&str, &str)] = &[
     ("shell/ports/vod.rs", "stores::ports::BoxFuture"),
     ("shell/ports/vod.rs", "stores::vod::CatalogResult"),
     ("shell/ports/vod.rs", "stores::vod::VodPort"),
+    ("shell/startup_view.rs", "root::backup::pickers"),
     // Converted stores consume the shared shell service port traits.
+    ("stores/backup.rs", "stores::ports::BoxFuture"),
+    ("stores/backup.rs", "stores::ports::NoticePort"),
+    ("stores/backup.rs", "stores::ports::StoreNotice"),
+    ("stores/backup.rs", "stores::ports::TaskPort"),
     ("stores/custom_groups.rs", "stores::ports::BoxFuture"),
     ("stores/custom_groups.rs", "stores::ports::KeyboardPort"),
     ("stores/custom_groups.rs", "stores::ports::TaskPort"),
@@ -2744,6 +2796,7 @@ const STORE_ROOT_OPERATION_EDGES: &[(&str, &str)] = &[
     ("stores/vod.rs", "stores::ports::BoxFuture"),
     ("stores/vod.rs", "stores::ports::TaskPort"),
     // WindowStores holds each window's converted stores.
+    ("stores/window.rs", "stores::backup::BackupStore"),
     (
         "stores/window.rs",
         "stores::custom_groups::CustomGroupsStore",
@@ -2770,11 +2823,11 @@ const EXTERNAL_SIGNAL_WRITE_LIMITS: &[(&str, usize)] = &[
     ("guide", 37),
     ("host", 0),
     ("kit", 0),
-    ("library_ui", 42),
+    ("library_ui", 36),
     ("playback", 162),
     ("root", 1),
     ("screens", 93),
-    ("shell", 92),
+    ("shell", 94),
     ("stores", 0),
     ("wiring", 33),
 ];
@@ -2783,10 +2836,10 @@ const EXTERNAL_SIGNAL_WRITE_LIMITS: &[(&str, usize)] = &[
 /// references in drawing/view files.
 const VIEW_RUNTIME_SETTINGS_REF_LIMITS: &[(&str, usize)] = &[
     ("guide", 66),
-    ("library_ui", 173),
+    ("library_ui", 155),
     ("playback", 52),
     ("screens", 98),
-    ("shell", 86),
+    ("shell", 87),
 ];
 
 /// Resolve both `crate::...` and relative `super::...` paths to crate-rooted
