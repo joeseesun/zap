@@ -31,6 +31,10 @@ pub(crate) enum StoreNotice {
     BackupChecking,
     BackupRestoreCanceled,
     BackupRestoreScheduled,
+    GuideUpdated,
+    NoGuideSourceSwitchedOn,
+    GuideDataDeleted,
+    GuideDataDeleteFailed,
 }
 
 /// Spawns local async work bound to the app's UI task owner.

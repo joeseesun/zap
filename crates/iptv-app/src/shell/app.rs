@@ -27,14 +27,15 @@ use crate::screens::{
 use crate::shell::back::{bind_back, go_back};
 use crate::shell::ports::{
     LiveKeyboardPort, LiveNoticePort, LiveTaskPort, backup::LiveBackupPort,
-    custom_groups::LiveCustomGroupsPort, guide_assign::LiveGuideAssignPort,
-    parental::LiveParentalPort, vod::LiveVodPort,
+    custom_groups::LiveCustomGroupsPort, epg_sources::LiveEpgSourcesPort,
+    guide_assign::LiveGuideAssignPort, parental::LiveParentalPort, vod::LiveVodPort,
 };
 use crate::shell::{
     chooser, desktop, exit_confirmation, input, menu_view, remote_editor, startup_view,
 };
 use crate::stores::backup::{BackupHooks, BackupStore};
 use crate::stores::custom_groups::{CustomGroupsHooks, CustomGroupsStore};
+use crate::stores::epg_sources::{EpgSourcesHooks, EpgSourcesStore};
 use crate::stores::guide_assign::GuideAssignStore;
 use crate::stores::parental::{ParentalHooks, ParentalStore};
 use crate::stores::vod::{VodHooks, VodStore};
@@ -270,7 +271,7 @@ fn ready_app(input: Stored<Option<input::InputScope>>) -> impl IntoElement {
         },
     );
     let custom_groups = CustomGroupsStore::new(
-        LiveCustomGroupsPort::new(rt),
+        LiveCustomGroupsPort::new(Rc::clone(&rt)),
         LiveTaskPort,
         LiveKeyboardPort,
         CustomGroupsHooks {
@@ -288,13 +289,39 @@ fn ready_app(input: Stored<Option<input::InputScope>>) -> impl IntoElement {
             }),
         },
     );
+    let epg_sources = EpgSourcesStore::new(
+        LiveEpgSourcesPort::new(rt),
+        LiveTaskPort,
+        LiveNoticePort,
+        LiveKeyboardPort,
+        EpgSourcesHooks {
+            retire_parental_gate: std::rc::Rc::new(move || parental.retire_gate()),
+            protected_settings_if: std::rc::Rc::new(move |current, done| {
+                parental.protected_settings_if(current, done);
+            }),
+            settings_is_open: std::rc::Rc::new(move || settings_view::is_open(ui.screens)),
+            open_inspect: std::rc::Rc::new(move |playlist| {
+                guide_inspect_view::open(ui, playlist);
+            }),
+            bump_library_version: std::rc::Rc::new(move || {
+                ui.app.library.version.update(|v| *v += 1);
+            }),
+        },
+    );
     effect(move || {
         ui.app.library.version.get();
         untracked(|| custom_groups.reload());
     });
+    effect(move || {
+        ui.app.library.version.get();
+        ui.app.settings.get();
+        ui.app.data_version.get();
+        untracked(|| epg_sources.reload());
+    });
     WindowStores {
         backup: Some(backup),
         custom_groups: Some(custom_groups),
+        epg_sources: Some(epg_sources),
         guide_assign: Some(guide_assign),
         parental: Some(parental),
         vod: Some(vod),
@@ -399,6 +426,7 @@ fn ready_app(input: Stored<Option<input::InputScope>>) -> impl IntoElement {
             ui,
             backup,
             custom_groups,
+            epg_sources,
             guide_assign,
             parental,
             vod,
@@ -453,6 +481,7 @@ fn install_secondary_window_stores(local: Ui, parent: Ui) -> ParentalStore {
     WindowStores {
         backup: None,
         custom_groups: None,
+        epg_sources: None,
         guide_assign: None,
         parental: Some(local_parental),
         vod: None,
@@ -495,6 +524,7 @@ fn ui_layers(
     ui: Ui,
     backup: BackupStore,
     custom_groups: CustomGroupsStore,
+    epg_sources: EpgSourcesStore,
     guide_assign: GuideAssignStore,
     parental: ParentalStore,
     vod: VodStore,
@@ -562,7 +592,12 @@ fn ui_layers(
             move || Overlay::CustomGroups.accessibility_covered(ui),
         ))
         .child(organization_view::layer(ui))
-        .child(epg_sources_view::layer(ui))
+        .child(epg_sources_view::layer(
+            epg_sources,
+            ui.kit(),
+            touch,
+            move || Overlay::GuideSources.accessibility_covered(ui),
+        ))
         .child(guide_inspect_view::layer(ui))
         .child(guide_repair_view::layer(ui))
         .child(wizard_view::layer(ui))

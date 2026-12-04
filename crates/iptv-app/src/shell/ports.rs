@@ -3,6 +3,7 @@
 
 pub(crate) mod backup;
 pub(crate) mod custom_groups;
+pub(crate) mod epg_sources;
 pub(crate) mod guide_assign;
 pub(crate) mod parental;
 pub(crate) mod vod;
@@ -52,6 +53,10 @@ impl NoticePort for LiveNoticePort {
             StoreNotice::BackupRestoreScheduled => {
                 tr("Restore scheduled. Close and reopen Patina to apply it")
             }
+            StoreNotice::GuideUpdated => tr("Guide updated"),
+            StoreNotice::NoGuideSourceSwitchedOn => tr("No guide source is switched on"),
+            StoreNotice::GuideDataDeleted => tr("Guide data deleted"),
+            StoreNotice::GuideDataDeleteFailed => tr("The guide data could not be deleted"),
         };
         crate::kit::toast::notify(message);
     }

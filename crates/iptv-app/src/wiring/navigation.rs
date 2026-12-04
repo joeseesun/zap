@@ -42,7 +42,7 @@ pub(crate) fn settings_guarded(owner: Owner, then: impl FnOnce() + 'static) {
 // picker when no source is currently selected.
 pub(crate) fn guide_sources(ui: Ui, playlist: Option<SourceId>) {
     if let Some(playlist) = playlist {
-        crate::library_ui::epg_sources_view::open(ui.screens, playlist);
+        crate::root::epg_sources::open(ui, playlist);
     } else {
         crate::library_ui::playlists_view::open(ui);
     }

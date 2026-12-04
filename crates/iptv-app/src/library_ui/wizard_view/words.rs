@@ -53,17 +53,7 @@ pub fn placeholder(field: Field) -> &'static str {
     }
 }
 
-pub fn field_error(error: FieldError) -> &'static str {
-    match error {
-        FieldError::Required => tr("Fill this in"),
-        FieldError::ContainsWhitespace => tr("Remove the spaces"),
-        FieldError::MissingScheme => tr("Start with http:// or https://"),
-        FieldError::UnsupportedScheme => tr("Only http:// and https:// links work"),
-        FieldError::InvalidHost => tr("Check the server name"),
-        FieldError::InvalidPort => tr("The port is a number from 1 to 65535"),
-        FieldError::InvalidMac => tr("A MAC address has 12 hexadecimal digits"),
-    }
-}
+pub(crate) use crate::kit::guide_source::field_error;
 
 /// Why the last import did not add the playlist.
 pub fn failure(kind: PlaylistKind, failure: ImportFailure) -> &'static str {

@@ -35,7 +35,9 @@ impl Overlay {
             Overlay::Recordings => crate::screens::recordings_view::is_open(ui.screens),
             Overlay::GuideRepair => crate::library_ui::guide_repair_view::is_open(ui.screens),
             Overlay::GuideInspection => crate::library_ui::guide_inspect_view::is_open(ui.screens),
-            Overlay::GuideSources => crate::library_ui::epg_sources_view::is_open(ui.screens),
+            Overlay::GuideSources => crate::stores::window::WindowStores::of(ui.owner)
+                .epg_sources
+                .is_some_and(|store| store.is_open()),
             Overlay::Organization => crate::library_ui::organization_view::is_open(ui.screens),
             Overlay::CustomGroups => crate::stores::window::WindowStores::of(ui.owner)
                 .custom_groups

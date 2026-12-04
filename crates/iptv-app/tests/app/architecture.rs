@@ -18,7 +18,6 @@ const SCREENS_UI_FIELDS: &[&str] = &[
     "guide_inspect_cancel",
     "guide_repair",
     "guide_repair_cancel",
-    "guide_sources",
     "menu",
     "organization",
     "playlists",
@@ -571,8 +570,6 @@ const CROSS_SCREEN_IMPORTS: &[(&str, &str)] = &[
         "library_ui::organization_view",
     ),
     ("guide/rail.rs", "playback::panels"),
-    ("library_ui/epg_sources_view.rs", "guide::clock"),
-    ("library_ui/epg_sources_view.rs", "screens::settings_view"),
     ("library_ui/guide_inspect_view.rs", "guide::clock"),
     ("library_ui/guide_repair_view.rs", "guide::clock"),
     ("library_ui/organization_view.rs", "guide::favorites"),
@@ -1100,9 +1097,9 @@ const UI_PARAMETER_LIMITS: &[(&str, usize)] = &[
     ("guide", 64),
     ("host", 0),
     ("kit", 17),
-    ("library_ui", 146),
+    ("library_ui", 127),
     ("playback", 263),
-    ("root", 13),
+    ("root", 14),
     ("screens", 147),
     ("shell", 112),
     ("stores", 0),
@@ -2392,12 +2389,14 @@ const CONVERTED_STORE_PUBLIC_FN_EXCEPTIONS: &[(&str, usize)] = &[("parental", 43
 /// store introduces a legitimate need ending at it.
 const KNOWN_NEED_OWNERS: &[&str] = &[
     "guide",
+    "guide_inspect",
     "organization",
     "parental",
     "playback",
     "playlists",
     "recordings",
     "root::live_tune",
+    "settings",
     "shared",
     "wizard",
 ];
@@ -2421,6 +2420,32 @@ const CONVERTED_STORE_NEEDS: &[(&str, &str, &str)] = &[
         "custom_groups",
         "CustomGroupsHooks::protected_settings",
         "parental",
+    ),
+    // EpgSourcesStore (5)
+    (
+        "epg_sources",
+        "EpgSourcesHooks::bump_library_version",
+        "shared",
+    ),
+    (
+        "epg_sources",
+        "EpgSourcesHooks::open_inspect",
+        "guide_inspect",
+    ),
+    (
+        "epg_sources",
+        "EpgSourcesHooks::protected_settings_if",
+        "parental",
+    ),
+    (
+        "epg_sources",
+        "EpgSourcesHooks::retire_parental_gate",
+        "parental",
+    ),
+    (
+        "epg_sources",
+        "EpgSourcesHooks::settings_is_open",
+        "settings",
     ),
     // ParentalStore (3)
     ("parental", "ParentalHooks::on_abort", "playback"),
@@ -2454,6 +2479,7 @@ const CONVERTED_STORE_NEEDS: &[(&str, &str, &str)] = &[
 const ROOT_FILE_LIMITS: &[(&str, usize, usize)] = &[
     ("root/backup.rs", 7, 3),
     ("root/custom_groups.rs", 1, 1),
+    ("root/epg_sources.rs", 1, 1),
     ("root/live_tune.rs", 11, 5),
     ("root/vod.rs", 5, 4),
 ];
@@ -2462,7 +2488,6 @@ const ROOT_FILE_LIMITS: &[(&str, usize, usize)] = &[
 /// `root::*` operation instead so `WindowStores` never becomes the next `Ui`.
 const WINDOW_STORES_OUTSIDE_SHELL_AND_ROOT: &[&str] = &[
     "guide/lists.rs",
-    "library_ui/epg_sources_view.rs",
     "library_ui/guide_repair_view.rs",
     "screens/settings_view.rs",
     "wiring/navigation.rs",
@@ -2480,6 +2505,12 @@ const CONVERTED_STORES: &[ConvertedStore] = &[
         store_files: &["stores/custom_groups.rs"],
         page_files: &["library_ui/custom_groups.rs"],
         port_files: &["shell/ports/custom_groups.rs"],
+    },
+    ConvertedStore {
+        name: "epg_sources",
+        store_files: &["stores/epg_sources.rs"],
+        page_files: &["library_ui/epg_sources_view.rs"],
+        port_files: &["shell/ports/epg_sources.rs"],
     },
     ConvertedStore {
         name: "guide_assign",
@@ -2532,13 +2563,14 @@ const STORE_ROOT_OPERATION_EDGES: &[(&str, &str)] = &[
         "library_ui/custom_groups.rs",
         "stores::custom_groups::CustomGroupsSummary",
     ),
+    // EPG Sources view reads fact projections and dispatches typed commands on its store.
     (
         "library_ui/epg_sources_view.rs",
-        "stores::window::WindowStores",
+        "stores::epg_sources::EpgSourcesStore",
     ),
     (
         "library_ui/epg_sources_view.rs",
-        "stores::window::WindowStores.parental",
+        "stores::epg_sources::GuideStatusFact",
     ),
     // Guide Assign view reads fact projections and dispatches typed commands on its store.
     (
@@ -2568,6 +2600,7 @@ const STORE_ROOT_OPERATION_EDGES: &[(&str, &str)] = &[
     ),
     ("library_ui/playlists_view.rs", "root::backup::picks_files"),
     ("library_ui/playlists_view.rs", "root::custom_groups::open"),
+    ("library_ui/playlists_view.rs", "root::epg_sources::open"),
     ("library_ui/wizard_view.rs", "root::backup::available"),
     ("library_ui/wizard_view.rs", "root::backup::picks_files"),
     ("library_ui/wizard_view.rs", "root::backup::request_restore"),
@@ -2603,6 +2636,11 @@ const STORE_ROOT_OPERATION_EDGES: &[(&str, &str)] = &[
     (
         "root/custom_groups.rs",
         "stores::window::WindowStores.custom_groups",
+    ),
+    ("root/epg_sources.rs", "stores::window::WindowStores"),
+    (
+        "root/epg_sources.rs",
+        "stores::window::WindowStores.epg_sources",
     ),
     ("root/live_tune.rs", "stores::window::WindowStores"),
     ("root/live_tune.rs", "stores::window::WindowStores.parental"),
@@ -2651,6 +2689,8 @@ const STORE_ROOT_OPERATION_EDGES: &[(&str, &str)] = &[
     ("shell/app.rs", "stores::backup::BackupStore"),
     ("shell/app.rs", "stores::custom_groups::CustomGroupsHooks"),
     ("shell/app.rs", "stores::custom_groups::CustomGroupsStore"),
+    ("shell/app.rs", "stores::epg_sources::EpgSourcesHooks"),
+    ("shell/app.rs", "stores::epg_sources::EpgSourcesStore"),
     ("shell/app.rs", "stores::guide_assign::GuideAssignStore"),
     ("shell/app.rs", "stores::parental::ParentalHooks"),
     ("shell/app.rs", "stores::parental::ParentalStore"),
@@ -2666,6 +2706,7 @@ const STORE_ROOT_OPERATION_EDGES: &[(&str, &str)] = &[
         "shell/back.rs",
         "stores::window::WindowStores.custom_groups",
     ),
+    ("shell/back.rs", "stores::window::WindowStores.epg_sources"),
     ("shell/back.rs", "stores::window::WindowStores.guide_assign"),
     ("shell/back.rs", "stores::window::WindowStores.parental"),
     ("shell/back.rs", "stores::window::WindowStores.vod"),
@@ -2685,6 +2726,10 @@ const STORE_ROOT_OPERATION_EDGES: &[(&str, &str)] = &[
     (
         "shell/input/modal_actions.rs",
         "stores::window::WindowStores.custom_groups",
+    ),
+    (
+        "shell/input/modal_actions.rs",
+        "stores::window::WindowStores.epg_sources",
     ),
     (
         "shell/input/modal_actions.rs",
@@ -2721,6 +2766,10 @@ const STORE_ROOT_OPERATION_EDGES: &[(&str, &str)] = &[
     ),
     (
         "shell/overlays.rs",
+        "stores::window::WindowStores.epg_sources",
+    ),
+    (
+        "shell/overlays.rs",
         "stores::window::WindowStores.guide_assign",
     ),
     ("shell/overlays.rs", "stores::window::WindowStores.parental"),
@@ -2753,6 +2802,16 @@ const STORE_ROOT_OPERATION_EDGES: &[(&str, &str)] = &[
         "stores::custom_groups::CustomGroupsPort",
     ),
     ("shell/ports/custom_groups.rs", "stores::ports::BoxFuture"),
+    // EPG Sources live port implements only its narrow runtime-area port.
+    (
+        "shell/ports/epg_sources.rs",
+        "stores::epg_sources::EpgSourcesPort",
+    ),
+    (
+        "shell/ports/epg_sources.rs",
+        "stores::epg_sources::GuideStatusFact",
+    ),
+    ("shell/ports/epg_sources.rs", "stores::ports::BoxFuture"),
     // Guide Assign live port implements only its narrow runtime-area port.
     (
         "shell/ports/guide_assign.rs",
@@ -2783,6 +2842,11 @@ const STORE_ROOT_OPERATION_EDGES: &[(&str, &str)] = &[
     ("stores/custom_groups.rs", "stores::ports::BoxFuture"),
     ("stores/custom_groups.rs", "stores::ports::KeyboardPort"),
     ("stores/custom_groups.rs", "stores::ports::TaskPort"),
+    ("stores/epg_sources.rs", "stores::ports::BoxFuture"),
+    ("stores/epg_sources.rs", "stores::ports::KeyboardPort"),
+    ("stores/epg_sources.rs", "stores::ports::NoticePort"),
+    ("stores/epg_sources.rs", "stores::ports::StoreNotice"),
+    ("stores/epg_sources.rs", "stores::ports::TaskPort"),
     ("stores/guide_assign.rs", "stores::ports::BoxFuture"),
     ("stores/guide_assign.rs", "stores::ports::KeyboardPort"),
     ("stores/guide_assign.rs", "stores::ports::NoticePort"),
@@ -2801,10 +2865,12 @@ const STORE_ROOT_OPERATION_EDGES: &[(&str, &str)] = &[
         "stores/window.rs",
         "stores::custom_groups::CustomGroupsStore",
     ),
+    ("stores/window.rs", "stores::epg_sources::EpgSourcesStore"),
     ("stores/window.rs", "stores::guide_assign::GuideAssignStore"),
     ("stores/window.rs", "stores::parental::ParentalStore"),
     ("stores/window.rs", "stores::vod::VodStore"),
     // Navigation and runtime event bridges delegate to WindowStores and root::live_tune.
+    ("wiring/navigation.rs", "root::epg_sources::open"),
     ("wiring/navigation.rs", "stores::window::WindowStores"),
     (
         "wiring/navigation.rs",
@@ -2823,11 +2889,11 @@ const EXTERNAL_SIGNAL_WRITE_LIMITS: &[(&str, usize)] = &[
     ("guide", 37),
     ("host", 0),
     ("kit", 0),
-    ("library_ui", 36),
+    ("library_ui", 30),
     ("playback", 162),
     ("root", 1),
     ("screens", 93),
-    ("shell", 94),
+    ("shell", 95),
     ("stores", 0),
     ("wiring", 33),
 ];
@@ -2836,7 +2902,7 @@ const EXTERNAL_SIGNAL_WRITE_LIMITS: &[(&str, usize)] = &[
 /// references in drawing/view files.
 const VIEW_RUNTIME_SETTINGS_REF_LIMITS: &[(&str, usize)] = &[
     ("guide", 66),
-    ("library_ui", 155),
+    ("library_ui", 129),
     ("playback", 52),
     ("screens", 98),
     ("shell", 87),

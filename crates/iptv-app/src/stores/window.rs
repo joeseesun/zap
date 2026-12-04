@@ -9,6 +9,7 @@ use nsh_core::prelude::{Owner, provide_context, use_context};
 
 use crate::stores::backup::BackupStore;
 use crate::stores::custom_groups::CustomGroupsStore;
+use crate::stores::epg_sources::EpgSourcesStore;
 use crate::stores::guide_assign::GuideAssignStore;
 use crate::stores::parental::ParentalStore;
 use crate::stores::vod::VodStore;
@@ -18,6 +19,7 @@ use crate::stores::vod::VodStore;
 pub(crate) struct WindowStores {
     pub(crate) backup: Option<BackupStore>,
     pub(crate) custom_groups: Option<CustomGroupsStore>,
+    pub(crate) epg_sources: Option<EpgSourcesStore>,
     pub(crate) guide_assign: Option<GuideAssignStore>,
     pub(crate) parental: Option<ParentalStore>,
     pub(crate) vod: Option<VodStore>,

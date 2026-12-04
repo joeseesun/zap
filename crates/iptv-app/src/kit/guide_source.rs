@@ -4,8 +4,22 @@
 //! imports a sibling feature page.
 
 use iptv_library::GuideSource;
+use iptv_presentation::wizard::FieldError;
 
 use crate::kit::i18n::{tr, trf};
+
+/// Shared validation message for URL, port, and MAC input fields.
+pub(crate) fn field_error(error: FieldError) -> &'static str {
+    match error {
+        FieldError::Required => tr("Fill this in"),
+        FieldError::ContainsWhitespace => tr("Remove the spaces"),
+        FieldError::MissingScheme => tr("Start with http:// or https://"),
+        FieldError::UnsupportedScheme => tr("Only http:// and https:// links work"),
+        FieldError::InvalidHost => tr("Check the server name"),
+        FieldError::InvalidPort => tr("The port is a number from 1 to 65535"),
+        FieldError::InvalidMac => tr("A MAC address has 12 hexadecimal digits"),
+    }
+}
 
 /// A guide link for display: the address without user info, query values
 /// hidden (accounts and tokens go there).

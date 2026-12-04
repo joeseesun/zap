@@ -328,7 +328,7 @@ fn apply_effect(ui: Ui, effect: Effect) {
                 data::rename(&crate::wiring::runtime_owner::runtime(), id, &name).await
             }
             Effect::Guides(id) => {
-                crate::library_ui::epg_sources_view::open(ui.screens, id);
+                crate::root::epg_sources::open(ui, id);
                 Ok(())
             }
             Effect::Delete(id) => data::delete(&crate::wiring::runtime_owner::runtime(), id).await,

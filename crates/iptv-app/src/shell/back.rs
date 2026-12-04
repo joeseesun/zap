@@ -5,8 +5,7 @@ use nsh_core::prelude::*;
 use crate::guide::{Pane, fav_editor, lists};
 use crate::kit::{mode, overlay::Overlay};
 use crate::library_ui::{
-    epg_sources_view, guide_inspect_view, guide_repair_view, organization_view, playlists_view,
-    wizard_view,
+    guide_inspect_view, guide_repair_view, organization_view, playlists_view, wizard_view,
 };
 use crate::playback::{browse_playback, external_player, multiview, multiview_picker, play_bar};
 use crate::screens::{cast_pairing, channels_view, recordings_view, search_view, settings_view};
@@ -181,7 +180,11 @@ pub(crate) fn go_back(ui: Ui) -> bool {
                 .vod
                 .is_some_and(|store| store.back()),
             _ if top == Some(Overlay::Recordings) => recordings_view::back(ui.screens),
-            _ if top == Some(Overlay::GuideSources) => epg_sources_view::back(ui),
+            _ if top == Some(Overlay::GuideSources) => {
+                crate::stores::window::WindowStores::of(ui.owner)
+                    .epg_sources
+                    .is_some_and(|store| store.back())
+            }
             _ if top == Some(Overlay::GuideRepair) => guide_repair_view::back(ui),
             _ if top == Some(Overlay::GuideInspection) => guide_inspect_view::back(ui),
             _ if top == Some(Overlay::RemoteEditor) => remote_editor::back(ui.screens),

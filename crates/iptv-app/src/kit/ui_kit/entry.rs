@@ -155,6 +155,36 @@ pub(crate) fn frame_kit(kit: crate::kit::facts::Kit, size: Scale) -> (View, View
     )
 }
 
+/// Pure-Kit version of [`sheet_buttons`].
+pub(crate) fn sheet_buttons_kit(
+    kit: crate::kit::facts::Kit,
+    touch: crate::kit::facts::TouchHook,
+    size: Scale,
+    cancel: impl Fn() + 'static,
+    done: impl Fn() + 'static,
+) -> View {
+    view()
+        .flex_row()
+        .gap(move || size.px(12.0))
+        .justify_end()
+        .child(ui_kit::button_kit(
+            kit,
+            touch,
+            size,
+            move || tr("Cancel"),
+            || false,
+            cancel,
+        ))
+        .child(ui_kit::button_kit(
+            kit,
+            touch,
+            size,
+            move || tr("Done"),
+            || false,
+            done,
+        ))
+}
+
 /// Pure-Kit version of [`panel`]: no `Ui`, takes `Kit` and `TouchHook`.
 pub(crate) fn panel_kit(
     kit: crate::kit::facts::Kit,

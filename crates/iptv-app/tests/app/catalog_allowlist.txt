@@ -321,10 +321,10 @@ iptv-app/src/playback/player_windows.rs	Patina
 iptv-app/src/playback/pip_window.rs	Patina
 # What an edit or an effect is called in the log.
 iptv-app/src/library_ui/playlists_view.rs	choose file {}
-iptv-app/src/library_ui/epg_sources_view.rs	add (named {})
-iptv-app/src/library_ui/epg_sources_view.rs	move {} by {step}
-iptv-app/src/library_ui/epg_sources_view.rs	new link for {}
-iptv-app/src/library_ui/epg_sources_view.rs	shift {} to {m} min
+iptv-app/src/stores/epg_sources.rs	add (named {})
+iptv-app/src/stores/epg_sources.rs	move {} by {step}
+iptv-app/src/stores/epg_sources.rs	new link for {}
+iptv-app/src/stores/epg_sources.rs	shift {} to {m} min
 iptv-app/src/stores/guide_assign.rs	a guide channel
 iptv-app/src/stores/guide_assign.rs	no guide
 iptv-app/src/library_ui/playlists_view.rs	User-Agent of {}: set {}
