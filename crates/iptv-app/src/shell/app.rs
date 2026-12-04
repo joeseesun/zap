@@ -28,7 +28,8 @@ use crate::shell::back::{bind_back, go_back};
 use crate::shell::ports::{
     LiveClipboardPort, LiveKeyboardPort, LiveNoticePort, LiveTaskPort, backup::LiveBackupPort,
     custom_groups::LiveCustomGroupsPort, epg_sources::LiveEpgSourcesPort,
-    guide_assign::LiveGuideAssignPort, parental::LiveParentalPort, vod::LiveVodPort,
+    guide_assign::LiveGuideAssignPort, guide_inspect::LiveGuideInspectPort,
+    guide_repair::LiveGuideRepairPort, parental::LiveParentalPort, vod::LiveVodPort,
     wizard::LiveWizardPort,
 };
 use crate::shell::{
@@ -38,6 +39,8 @@ use crate::stores::backup::{BackupHooks, BackupStore};
 use crate::stores::custom_groups::{CustomGroupsHooks, CustomGroupsStore};
 use crate::stores::epg_sources::{EpgSourcesHooks, EpgSourcesStore};
 use crate::stores::guide_assign::GuideAssignStore;
+use crate::stores::guide_inspect::{GuideInspectHooks, GuideInspectStore};
+use crate::stores::guide_repair::{GuideRepairHooks, GuideRepairStore};
 use crate::stores::parental::{ParentalHooks, ParentalStore};
 use crate::stores::vod::{VodHooks, VodStore};
 use crate::stores::window::WindowStores;
@@ -291,6 +294,46 @@ fn ready_app(input: Stored<Option<input::InputScope>>) -> impl IntoElement {
             }),
         },
     );
+    let guide_inspect = GuideInspectStore::new(
+        LiveGuideInspectPort::new(Rc::clone(&rt)),
+        LiveTaskPort,
+        LiveKeyboardPort,
+        GuideInspectHooks {
+            add_repair: std::rc::Rc::new(move |channel, target, window| {
+                if let Some(repair) = WindowStores::of(ui.owner).guide_repair {
+                    repair.add(channel, target, window);
+                }
+            }),
+            reopen_repair: std::rc::Rc::new(move || {
+                if let Some(repair) = WindowStores::of(ui.owner).guide_repair {
+                    repair.reopen();
+                }
+            }),
+            open_repair_history: std::rc::Rc::new(move |source, window| {
+                if let Some(repair) = WindowStores::of(ui.owner).guide_repair {
+                    repair.history(source, window);
+                }
+            }),
+        },
+    );
+    let guide_repair = GuideRepairStore::new(
+        LiveGuideRepairPort::new(Rc::clone(&rt)),
+        LiveTaskPort,
+        LiveNoticePort,
+        GuideRepairHooks {
+            protected_settings: std::rc::Rc::new(move |done| {
+                parental.protected_settings(done);
+            }),
+            dismiss_inspection_input: std::rc::Rc::new(move || {
+                guide_inspect.dismiss_typing();
+            }),
+            inspection_cancel_token: std::rc::Rc::new(move || guide_inspect.cancel_token()),
+        },
+    );
+    effect(move || {
+        let count = guide_repair.pending_repairs();
+        untracked(|| guide_inspect.set_pending_repairs(count));
+    });
     let epg_sources = EpgSourcesStore::new(
         LiveEpgSourcesPort::new(Rc::clone(&rt)),
         LiveTaskPort,
@@ -303,7 +346,7 @@ fn ready_app(input: Stored<Option<input::InputScope>>) -> impl IntoElement {
             }),
             settings_is_open: std::rc::Rc::new(move || settings_view::is_open(ui.screens)),
             open_inspect: std::rc::Rc::new(move |playlist| {
-                guide_inspect_view::open(ui, playlist);
+                guide_inspect.open(playlist);
             }),
             bump_library_version: std::rc::Rc::new(move || {
                 ui.app.library.version.update(|v| *v += 1);
@@ -350,6 +393,8 @@ fn ready_app(input: Stored<Option<input::InputScope>>) -> impl IntoElement {
         custom_groups: Some(custom_groups),
         epg_sources: Some(epg_sources),
         guide_assign: Some(guide_assign),
+        guide_inspect: Some(guide_inspect),
+        guide_repair: Some(guide_repair),
         parental: Some(parental),
         vod: Some(vod),
         wizard: Some(wizard),
@@ -453,6 +498,8 @@ fn ready_app(input: Stored<Option<input::InputScope>>) -> impl IntoElement {
             custom_groups,
             epg_sources,
             guide_assign,
+            guide_inspect,
+            guide_repair,
             parental,
             vod,
             wizard,
@@ -509,6 +556,8 @@ fn install_secondary_window_stores(local: Ui, parent: Ui) -> ParentalStore {
         custom_groups: None,
         epg_sources: None,
         guide_assign: None,
+        guide_inspect: None,
+        guide_repair: None,
         parental: Some(local_parental),
         vod: None,
         wizard: None,
@@ -554,6 +603,8 @@ fn ui_layers(
     custom_groups: CustomGroupsStore,
     epg_sources: EpgSourcesStore,
     guide_assign: GuideAssignStore,
+    guide_inspect: GuideInspectStore,
+    guide_repair: GuideRepairStore,
     parental: ParentalStore,
     vod: VodStore,
     wizard: WizardStore,
@@ -627,8 +678,18 @@ fn ui_layers(
             touch,
             move || Overlay::GuideSources.accessibility_covered(ui),
         ))
-        .child(guide_inspect_view::layer(ui))
-        .child(guide_repair_view::layer(ui))
+        .child(guide_inspect_view::layer(
+            guide_inspect,
+            ui.kit(),
+            touch,
+            move || Overlay::GuideInspection.accessibility_covered(ui),
+        ))
+        .child(guide_repair_view::layer(
+            guide_repair,
+            ui.kit(),
+            touch,
+            move || Overlay::GuideRepair.accessibility_covered(ui),
+        ))
         .child(wizard_view::layer(wizard, ui.kit(), touch, move || {
             Overlay::Wizard.accessibility_covered(ui)
         }))

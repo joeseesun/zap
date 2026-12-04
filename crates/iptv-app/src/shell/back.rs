@@ -4,7 +4,7 @@ use nsh_core::prelude::*;
 
 use crate::guide::{Pane, fav_editor, lists};
 use crate::kit::{mode, overlay::Overlay};
-use crate::library_ui::{guide_inspect_view, guide_repair_view, organization_view, playlists_view};
+use crate::library_ui::{organization_view, playlists_view};
 use crate::playback::{browse_playback, external_player, multiview, multiview_picker, play_bar};
 use crate::screens::{cast_pairing, channels_view, recordings_view, search_view, settings_view};
 use crate::shell::{
@@ -187,8 +187,16 @@ pub(crate) fn go_back(ui: Ui) -> bool {
                     .epg_sources
                     .is_some_and(|store| store.back())
             }
-            _ if top == Some(Overlay::GuideRepair) => guide_repair_view::back(ui),
-            _ if top == Some(Overlay::GuideInspection) => guide_inspect_view::back(ui),
+            _ if top == Some(Overlay::GuideRepair) => {
+                crate::stores::window::WindowStores::of(ui.owner)
+                    .guide_repair
+                    .is_some_and(|store| store.back())
+            }
+            _ if top == Some(Overlay::GuideInspection) => {
+                crate::stores::window::WindowStores::of(ui.owner)
+                    .guide_inspect
+                    .is_some_and(|store| store.back())
+            }
             _ if top == Some(Overlay::RemoteEditor) => remote_editor::back(ui.screens),
             _ if top == Some(Overlay::Organization) => organization_view::back(ui),
             _ if top == Some(Overlay::CustomGroups) => {

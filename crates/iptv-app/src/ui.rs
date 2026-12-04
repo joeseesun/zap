@@ -241,10 +241,6 @@ pub(crate) struct ScreensUi {
     pub search_history_revision: Signal<u64>,
     /// The playlists screen, when open.
     pub playlists: Signal<Option<playlists_view::Open>>,
-    pub guide_inspect: Signal<Option<iptv_presentation::library::guide_inspect::Screen>>,
-    pub guide_repair: Signal<Option<iptv_presentation::library::guide_repair_screen::Screen>>,
-    pub guide_repair_cancel: Stored<Option<iptv_import::CancelToken>>,
-    pub guide_inspect_cancel: Stored<Option<iptv_import::CancelToken>>,
     pub settings_screen: Signal<Option<iptv_presentation::settings::screen::Screen>>,
     pub(crate) update_dialog_open: Signal<bool>,
     pub(crate) updates: Option<settings_view::updates::UpdateUi>,
@@ -398,10 +394,6 @@ impl Ui {
                 search: signal(None),
                 search_history_revision: signal(0),
                 playlists: signal(None),
-                guide_inspect: signal(None),
-                guide_repair: signal(None),
-                guide_repair_cancel: stored(None),
-                guide_inspect_cancel: stored(None),
                 settings_screen: signal(None),
                 update_dialog_open: signal(false),
                 updates: crate::host::updates::AVAILABLE

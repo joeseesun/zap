@@ -14,10 +14,6 @@ const SCREENS_UI_FIELDS: &[&str] = &[
     "description",
     "description_scroll",
     "editor",
-    "guide_inspect",
-    "guide_inspect_cancel",
-    "guide_repair",
-    "guide_repair_cancel",
     "menu",
     "organization",
     "playlists",
@@ -569,8 +565,6 @@ const CROSS_SCREEN_IMPORTS: &[(&str, &str)] = &[
         "library_ui::organization_view",
     ),
     ("guide/rail.rs", "playback::panels"),
-    ("library_ui/guide_inspect_view.rs", "guide::clock"),
-    ("library_ui/guide_repair_view.rs", "guide::clock"),
     ("library_ui/organization_view.rs", "guide::favorites"),
     ("library_ui/organization_view.rs", "guide::lists"),
     ("library_ui/organization_view.rs", "guide::rail"),
@@ -1095,7 +1089,7 @@ const UI_PARAMETER_LIMITS: &[(&str, usize)] = &[
     ("guide", 64),
     ("host", 0),
     ("kit", 17),
-    ("library_ui", 104),
+    ("library_ui", 68),
     ("playback", 263),
     ("root", 16),
     ("screens", 147),
@@ -2389,6 +2383,7 @@ const KNOWN_NEED_OWNERS: &[&str] = &[
     "backup",
     "guide",
     "guide_inspect",
+    "guide_repair",
     "organization",
     "parental",
     "playback",
@@ -2447,6 +2442,38 @@ const CONVERTED_STORE_NEEDS: &[(&str, &str, &str)] = &[
         "EpgSourcesHooks::settings_is_open",
         "settings",
     ),
+    // GuideInspectStore (3)
+    (
+        "guide_inspect",
+        "GuideInspectHooks::add_repair",
+        "guide_repair",
+    ),
+    (
+        "guide_inspect",
+        "GuideInspectHooks::open_repair_history",
+        "guide_repair",
+    ),
+    (
+        "guide_inspect",
+        "GuideInspectHooks::reopen_repair",
+        "guide_repair",
+    ),
+    // GuideRepairStore (3)
+    (
+        "guide_repair",
+        "GuideRepairHooks::dismiss_inspection_input",
+        "guide_inspect",
+    ),
+    (
+        "guide_repair",
+        "GuideRepairHooks::inspection_cancel_token",
+        "guide_inspect",
+    ),
+    (
+        "guide_repair",
+        "GuideRepairHooks::protected_settings",
+        "parental",
+    ),
     // ParentalStore (3)
     ("parental", "ParentalHooks::on_abort", "playback"),
     (
@@ -2495,7 +2522,6 @@ const ROOT_FILE_LIMITS: &[(&str, usize, usize)] = &[
 /// `root::*` operation instead so `WindowStores` never becomes the next `Ui`.
 const WINDOW_STORES_OUTSIDE_SHELL_AND_ROOT: &[&str] = &[
     "guide/lists.rs",
-    "library_ui/guide_repair_view.rs",
     "screens/settings_view.rs",
     "wiring/navigation.rs",
 ];
@@ -2524,6 +2550,18 @@ const CONVERTED_STORES: &[ConvertedStore] = &[
         store_files: &["stores/guide_assign.rs"],
         page_files: &["library_ui/guide_assign_view.rs"],
         port_files: &["shell/ports/guide_assign.rs"],
+    },
+    ConvertedStore {
+        name: "guide_inspect",
+        store_files: &["stores/guide_inspect.rs"],
+        page_files: &["library_ui/guide_inspect_view.rs"],
+        port_files: &["shell/ports/guide_inspect.rs"],
+    },
+    ConvertedStore {
+        name: "guide_repair",
+        store_files: &["stores/guide_repair.rs"],
+        page_files: &["library_ui/guide_repair_view.rs"],
+        port_files: &["shell/ports/guide_repair.rs"],
     },
     ConvertedStore {
         name: "parental",
@@ -2602,12 +2640,12 @@ const STORE_ROOT_OPERATION_EDGES: &[(&str, &str)] = &[
         "stores::guide_assign::RowFact",
     ),
     (
-        "library_ui/guide_repair_view.rs",
-        "stores::window::WindowStores",
+        "library_ui/guide_inspect_view.rs",
+        "stores::guide_inspect::GuideInspectStore",
     ),
     (
         "library_ui/guide_repair_view.rs",
-        "stores::window::WindowStores.parental",
+        "stores::guide_repair::GuideRepairStore",
     ),
     // Channel target resolution routes through the live-tune root coordinator.
     (
@@ -2945,6 +2983,58 @@ const STORE_ROOT_OPERATION_EDGES: &[(&str, &str)] = &[
     ("stores/wizard.rs", "stores::ports::TaskPort"),
     ("wiring/navigation.rs", "root::wizard::open_add"),
     ("wiring/runtime_events.rs", "root::wizard::open_first_run"),
+    ("shell/app.rs", "stores::guide_inspect::GuideInspectHooks"),
+    ("shell/app.rs", "stores::guide_inspect::GuideInspectStore"),
+    ("shell/app.rs", "stores::guide_repair::GuideRepairHooks"),
+    ("shell/app.rs", "stores::guide_repair::GuideRepairStore"),
+    ("shell/app.rs", "stores::window::WindowStores.guide_repair"),
+    (
+        "shell/back.rs",
+        "stores::window::WindowStores.guide_inspect",
+    ),
+    ("shell/back.rs", "stores::window::WindowStores.guide_repair"),
+    (
+        "shell/input/modal_actions.rs",
+        "stores::window::WindowStores.guide_inspect",
+    ),
+    (
+        "shell/input/modal_actions.rs",
+        "stores::window::WindowStores.guide_repair",
+    ),
+    (
+        "shell/overlays.rs",
+        "stores::window::WindowStores.guide_inspect",
+    ),
+    (
+        "shell/overlays.rs",
+        "stores::window::WindowStores.guide_repair",
+    ),
+    (
+        "shell/ports/guide_inspect.rs",
+        "stores::guide_inspect::GuideInspectPort",
+    ),
+    (
+        "shell/ports/guide_inspect.rs",
+        "stores::guide_inspect::InspectProbeTarget",
+    ),
+    ("shell/ports/guide_inspect.rs", "stores::ports::BoxFuture"),
+    (
+        "shell/ports/guide_repair.rs",
+        "stores::guide_repair::GuideRepairPort",
+    ),
+    ("shell/ports/guide_repair.rs", "stores::ports::BoxFuture"),
+    ("stores/guide_inspect.rs", "stores::ports::BoxFuture"),
+    ("stores/guide_inspect.rs", "stores::ports::KeyboardPort"),
+    ("stores/guide_inspect.rs", "stores::ports::TaskPort"),
+    ("stores/guide_repair.rs", "stores::ports::BoxFuture"),
+    ("stores/guide_repair.rs", "stores::ports::NoticePort"),
+    ("stores/guide_repair.rs", "stores::ports::StoreNotice"),
+    ("stores/guide_repair.rs", "stores::ports::TaskPort"),
+    (
+        "stores/window.rs",
+        "stores::guide_inspect::GuideInspectStore",
+    ),
+    ("stores/window.rs", "stores::guide_repair::GuideRepairStore"),
     ("wiring/runtime_wiring.rs", "root::live_tune::bind"),
 ];
 
@@ -2956,7 +3046,7 @@ const EXTERNAL_SIGNAL_WRITE_LIMITS: &[(&str, usize)] = &[
     ("guide", 37),
     ("host", 0),
     ("kit", 0),
-    ("library_ui", 21),
+    ("library_ui", 13),
     ("playback", 162),
     ("root", 1),
     ("screens", 93),
@@ -2969,7 +3059,7 @@ const EXTERNAL_SIGNAL_WRITE_LIMITS: &[(&str, usize)] = &[
 /// references in drawing/view files.
 const VIEW_RUNTIME_SETTINGS_REF_LIMITS: &[(&str, usize)] = &[
     ("guide", 66),
-    ("library_ui", 114),
+    ("library_ui", 88),
     ("playback", 52),
     ("screens", 98),
     ("shell", 87),

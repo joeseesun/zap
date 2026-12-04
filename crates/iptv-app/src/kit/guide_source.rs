@@ -4,6 +4,7 @@
 //! imports a sibling feature page.
 
 use iptv_library::GuideSource;
+use iptv_library::inspection::InspectionError;
 use iptv_presentation::wizard::FieldError;
 
 use crate::kit::i18n::{tr, trf};
@@ -18,6 +19,23 @@ pub(crate) fn field_error(error: FieldError) -> &'static str {
         FieldError::InvalidHost => tr("Check the server name"),
         FieldError::InvalidPort => tr("The port is a number from 1 to 65535"),
         FieldError::InvalidMac => tr("A MAC address has 12 hexadecimal digits"),
+    }
+}
+
+/// Shared user-facing text for guide inspection failures.
+pub(crate) fn inspection_error_text(error: InspectionError) -> &'static str {
+    match error {
+        InspectionError::Canceled => tr("Canceled"),
+        InspectionError::Deadline => tr("The request timed out"),
+        InspectionError::PermissionDenied => tr("Channel is blocked"),
+        InspectionError::StaleCursor | InspectionError::StaleEvidence => {
+            tr("Guide evidence changed; inspect again")
+        }
+        InspectionError::InvalidFeed => tr("The source is not a complete XMLTV guide"),
+        InspectionError::LimitExceeded | InspectionError::Busy => {
+            tr("Guide inspection limit reached")
+        }
+        _ => tr("Guide inspection failed"),
     }
 }
 

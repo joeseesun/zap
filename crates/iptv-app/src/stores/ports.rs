@@ -36,6 +36,8 @@ pub(crate) enum StoreNotice {
     GuideDataDeleted,
     GuideDataDeleteFailed,
     ImportsUnavailable,
+    GuideChangesSaveFailed,
+    FinishCurrentGuideChangesFirst,
 }
 
 /// Spawns local async work bound to the app's UI task owner.

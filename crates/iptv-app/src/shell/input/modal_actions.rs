@@ -34,8 +34,16 @@ pub(super) fn apply(ui: Ui, action: Action) -> bool {
                 store.key(action);
             }
         }
-        Some(Overlay::GuideRepair) => crate::library_ui::guide_repair_view::key(ui, action),
-        Some(Overlay::GuideInspection) => crate::library_ui::guide_inspect_view::key(ui, action),
+        Some(Overlay::GuideRepair) => {
+            if let Some(store) = crate::stores::window::WindowStores::of(ui.owner).guide_repair {
+                store.key(action);
+            }
+        }
+        Some(Overlay::GuideInspection) => {
+            if let Some(store) = crate::stores::window::WindowStores::of(ui.owner).guide_inspect {
+                store.key(action);
+            }
+        }
         Some(Overlay::GuideSources) => {
             if let Some(store) = crate::stores::window::WindowStores::of(ui.owner).epg_sources {
                 store.key(action);

@@ -5,6 +5,8 @@ pub(crate) mod backup;
 pub(crate) mod custom_groups;
 pub(crate) mod epg_sources;
 pub(crate) mod guide_assign;
+pub(crate) mod guide_inspect;
+pub(crate) mod guide_repair;
 pub(crate) mod parental;
 pub(crate) mod vod;
 pub(crate) mod wizard;
@@ -61,6 +63,10 @@ impl NoticePort for LiveNoticePort {
             StoreNotice::GuideDataDeleted => tr("Guide data deleted"),
             StoreNotice::GuideDataDeleteFailed => tr("The guide data could not be deleted"),
             StoreNotice::ImportsUnavailable => tr("This device cannot import playlists yet."),
+            StoreNotice::GuideChangesSaveFailed => tr("Guide changes could not be saved"),
+            StoreNotice::FinishCurrentGuideChangesFirst => {
+                tr("Finish the current guide changes first")
+            }
         };
         crate::kit::toast::notify(message);
     }
