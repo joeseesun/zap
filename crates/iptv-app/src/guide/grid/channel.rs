@@ -68,15 +68,13 @@ pub(super) fn cell(
     let show_logo = move || show_channel_logos(ui.app);
     let logo = move || channel_logo(ui.app, channel.get());
     let is_selected = move || {
-        if crate::library_ui::organization_view::guide_order_open(ui.screens) {
+        if crate::root::organization::guide_order_open(ui.owner) {
             editing.get() == Some(true)
         } else {
             ui.guide.focus.with(|f| f.channel == at.index())
         }
     };
-    let grips = move || {
-        crate::library_ui::organization_view::guide_order_open(ui.screens) && ui.drag_editing()
-    };
+    let grips = move || crate::root::organization::guide_order_open(ui.owner) && ui.drag_editing();
     view()
         .accessible(true)
         .label(move || {
@@ -84,13 +82,13 @@ pub(super) fn cell(
             let Some(ch) = channel.get() else {
                 return String::new();
             };
-            match crate::library_ui::organization_view::draft_playlist(ui.screens, ch) {
+            match crate::root::organization::draft_playlist(ui.owner, ch) {
                 Some(playlist) => format!("{}, {playlist}", channel_name(ch)),
                 None => channel_name(ch),
             }
         })
         .on_long_press(move || {
-            if crate::library_ui::organization_view::guide_order_open(ui.screens) {
+            if crate::root::organization::guide_order_open(ui.owner) {
                 return;
             }
             if let Some(ch) = channel.get() {
@@ -101,7 +99,7 @@ pub(super) fn cell(
         .on_context_menu(move |_: &nsh_core::ContextMenuEvent| {
             // Every desktop: the menu itself leaves out what a platform
             // lacks.
-            if !crate::library_ui::organization_view::guide_order_open(ui.screens)
+            if !crate::root::organization::guide_order_open(ui.owner)
                 && let Some(ch) = channel.get()
             {
                 crate::guide::lists::forgo_preview(ui.guide);
@@ -109,7 +107,7 @@ pub(super) fn cell(
             }
         })
         .role(move || {
-            if crate::library_ui::organization_view::guide_order_open(ui.screens) {
+            if crate::root::organization::guide_order_open(ui.owner) {
                 AccessibilityRole::Row
             } else {
                 AccessibilityRole::Button
@@ -137,7 +135,7 @@ pub(super) fn cell(
             if crate::IOS {
                 crate::guide::lists::settle(ui);
             }
-            if crate::library_ui::organization_view::guide_order_open(ui.screens)
+            if crate::root::organization::guide_order_open(ui.owner)
                 || crate::guide::grid::closed_columns(ui.guide)
             {
                 return;
@@ -196,9 +194,7 @@ pub(super) fn cell(
                 };
                 let star = ui.app.favorites.with(|f| f.contains(&ch));
                 let mut name = format!("{}{}", if star { "★ " } else { "" }, channel_name(ch));
-                if let Some(playlist) =
-                    crate::library_ui::organization_view::draft_playlist(ui.screens, ch)
-                {
+                if let Some(playlist) = crate::root::organization::draft_playlist(ui.owner, ch) {
                     name = format!("{name} · {playlist}");
                 }
                 let scale = size.get();
@@ -207,9 +203,7 @@ pub(super) fn cell(
                     name_width(column(), number_w.get(), playing(), scale)
                         + if show_logo() { 0.0 } else { size.whole(LOGO_W) }
                         - if grips() {
-                            size.whole(
-                                crate::library_ui::organization_view::reorder_drag::GRIP_COLUMN,
-                            )
+                            size.whole(crate::kit::reorder_drag::GRIP_COLUMN)
                         } else {
                             0.0
                         },
@@ -236,17 +230,11 @@ pub(super) fn cell(
                 .right(px(0.0))
                 .top(px(0.0))
                 .bottom(px(0.0))
-                .w(
-                    move || {
-                        size.px(crate::library_ui::organization_view::reorder_drag::GRIP_COLUMN)
-                    },
-                )
+                .w(move || size.px(crate::kit::reorder_drag::GRIP_COLUMN))
                 .items_center()
                 .justify_center()
                 .cursor(Cursor::Grab)
-                .child(crate::library_ui::organization_view::reorder_drag::grip(
-                    size,
-                ))
+                .child(crate::kit::reorder_drag::grip(size))
         }))
 }
 

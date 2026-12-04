@@ -38,6 +38,10 @@ pub(crate) enum StoreNotice {
     ImportsUnavailable,
     GuideChangesSaveFailed,
     FinishCurrentGuideChangesFirst,
+    ChangeSaveFailed,
+    ListReloadFailed,
+    ChannelBlockedByGroup,
+    EnterGroupName,
 }
 
 /// Spawns local async work bound to the app's UI task owner.

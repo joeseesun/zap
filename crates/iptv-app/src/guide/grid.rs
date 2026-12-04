@@ -13,8 +13,9 @@
 //! the programs of a band a little wider than the window and slide them,
 //! with the ruler's times and the now line, by one animated offset.
 
+use crate::kit::facts::TouchHook;
 use crate::kit::i18n::tr;
-use crate::library_ui::organization_view;
+use crate::kit::reorder_drag::{DragList, order_outline_kit};
 
 mod cell;
 mod channel;
@@ -85,25 +86,35 @@ pub fn guide(ui: Ui, rows: ElementRef) -> impl IntoElement {
     let width = signal(0.0_f32);
     let size = Scale::new();
     let pan = Pan::new(ui, width);
-    let drag = organization_view::reorder_drag::DragList::new(ui, size, rows).guide(channel_width);
+    let touch = TouchHook::new(move || ui.touched());
+    let drag = DragList::new(
+        ui.kit(),
+        touch,
+        size,
+        rows,
+        crate::root::organization::drag_callbacks(ui, true),
+    )
+    .guide(channel_width);
     let now = computed(move || ui.guide.focus.with(|f| f.now));
-    let order_scope = computed(move || organization_view::guide_order_scope(ui.screens));
+    let order_scope = computed(move || crate::root::organization::guide_order_scope(ui.owner));
     let order_keys = computed(move || {
         order_scope.with(|scope| {
-            scope
-                .as_ref()
-                .map(|(scope, list)| organization_view::guide_order_keys(ui, scope, list))
+            scope.as_ref().map(|(scope, list)| {
+                crate::root::organization::guide_order_keys(ui.owner, scope, list)
+            })
         })
     });
     effect(move || {
         if let Some(keys) = order_keys.get() {
-            untracked(|| organization_view::invalidate_changed_guide_order(ui, &keys));
+            untracked(|| {
+                crate::root::organization::invalidate_changed_guide_order(ui.owner, &keys)
+            });
         }
     });
     let order = computed(move || {
-        order_keys.with(|keys| organization_view::guide_order(ui.screens, keys.as_ref()?))
+        order_keys.with(|keys| crate::root::organization::guide_order(ui.owner, keys.as_ref()?))
     });
-    let order_focus = computed(move || organization_view::guide_order_focus(ui.screens));
+    let order_focus = computed(move || crate::root::organization::guide_order_focus(ui.owner));
     let count = computed(move || {
         order.with(|order| {
             order
@@ -193,7 +204,7 @@ pub fn guide(ui: Ui, rows: ElementRef) -> impl IntoElement {
                         crate::playback::browse_playback::dragged(ui)
                     })
                     .on_viewable_items_change(move |v: &ViewableItems| {
-                        if !organization_view::guide_order_open(ui.screens) {
+                        if !crate::root::organization::guide_order_open(ui.owner) {
                             ui.guide.visible_rows.set(v.viewable);
                         }
                     })
@@ -494,7 +505,7 @@ fn row(
     // the focus without the cells' dimming running again).
     let now = computed(move || ui.guide.focus.with(|f| f.now));
     let selected = computed(move || {
-        if organization_view::guide_order_open(ui.screens) {
+        if crate::root::organization::guide_order_open(ui.owner) {
             return None;
         }
         ui.guide_data();
@@ -526,10 +537,10 @@ fn row(
                 .flex_1()
                 .overflow_hidden()
                 .accessibility_elements_hidden(move || {
-                    organization_view::guide_order_open(ui.screens)
+                    crate::root::organization::guide_order_open(ui.owner)
                 })
                 .pointer_events(move || {
-                    if organization_view::guide_order_open(ui.screens) {
+                    if crate::root::organization::guide_order_open(ui.owner) {
                         PointerEvents::None
                     } else {
                         PointerEvents::Auto
@@ -553,7 +564,7 @@ fn row(
                         )),
                 ),
         )
-        .child(organization_view::order_outline(ui, move || {
+        .child(order_outline_kit(ui.kit(), move || {
             editing.get() == Some(true)
         }))
 }

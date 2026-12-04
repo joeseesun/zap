@@ -7,6 +7,7 @@ pub(crate) mod epg_sources;
 pub(crate) mod guide_assign;
 pub(crate) mod guide_inspect;
 pub(crate) mod guide_repair;
+pub(crate) mod organization;
 pub(crate) mod parental;
 pub(crate) mod playlists;
 pub(crate) mod vod;
@@ -68,6 +69,14 @@ impl NoticePort for LiveNoticePort {
             StoreNotice::FinishCurrentGuideChangesFirst => {
                 tr("Finish the current guide changes first")
             }
+            StoreNotice::ChangeSaveFailed => {
+                tr("The change could not be saved. Reopen the list and try again.")
+            }
+            StoreNotice::ListReloadFailed => {
+                tr("The list could not be reloaded. Reopen it and try again.")
+            }
+            StoreNotice::ChannelBlockedByGroup => tr("This channel is blocked by a group."),
+            StoreNotice::EnterGroupName => tr("Enter a group name."),
         };
         crate::kit::toast::notify(message);
     }

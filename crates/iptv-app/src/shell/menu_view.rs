@@ -9,12 +9,12 @@ pub use render::layer;
 pub(crate) use render::playlist_layer;
 
 use crate::kit::i18n::{tr, trf};
-use crate::library_ui::organization_view::{self, Kind};
+use crate::kit::organization_words::sort_label;
 use iptv_core::guide::GroupName;
 use iptv_core::organization::{Block, BlockKind, GroupPreference, GroupPreferences};
-use iptv_library::ChannelScope;
+use iptv_library::{ChannelScope, OrganizationScope as Kind};
 use iptv_presentation::lists::{Entry, ListId};
-use iptv_presentation::organization::Mode;
+use iptv_presentation::organization::{Mode, Scope};
 use iptv_runtime::model::SourceId;
 
 use iptv_presentation::menu::{
@@ -557,7 +557,7 @@ fn open_channel_editor(ui: Ui, channel: usize, mode: Mode, scope: Option<(Source
         None if mode == Mode::Options => (SourceId(target.source), Kind::Channels),
         None => return,
     };
-    organization_view::open_mode(ui, source, kind, Some(target.id), mode);
+    crate::root::organization::open_mode(ui.owner, source, kind, Some(target.id), mode);
 }
 
 /// Whether entry `entry` of a groups column has group options (what
@@ -960,7 +960,7 @@ fn preference_label(item: MenuItem, list: &ListId) -> Option<String> {
     Some(match item {
         SortGroups => group_order_label(list),
         SortChannels => {
-            let sort = organization_view::sort_label(list_preferences(list).sort);
+            let sort = sort_label(list_preferences(list).sort);
             trf("Channel order: {method}", &[("method", sort.into())])
         }
         ShowFavoritesOnly => {
@@ -988,7 +988,7 @@ pub(crate) fn group_order_label(list: &ListId) -> String {
         Some(Entry::Group(group)) => schedule.groups_order(group),
         _ => Default::default(),
     };
-    let method = organization_view::sort_label(order);
+    let method = sort_label(order);
     trf("Group order: {method}", &[("method", method.into())])
 }
 

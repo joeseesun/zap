@@ -15,7 +15,6 @@ const SCREENS_UI_FIELDS: &[&str] = &[
     "description_scroll",
     "editor",
     "menu",
-    "organization",
     "recordings",
     "recordings_open",
     "remote_editor",
@@ -545,13 +544,9 @@ const FEATURE_TREES: [&str; 4] = ["guide", "playback", "library_ui", "screens"];
 /// `playback`, `library_ui`, `screens`). Remove rows as features convert to
 /// stores and routes.
 const CROSS_SCREEN_IMPORTS: &[(&str, &str)] = &[
-    ("guide/grid.rs", "library_ui::organization_view"),
     ("guide/grid.rs", "playback::browse_playback"),
     ("guide/grid/cell.rs", "screens::recordings_view"),
-    ("guide/grid/channel.rs", "library_ui::organization_view"),
     ("guide/grid/pan.rs", "playback::browse_playback"),
-    ("guide/grid/ruler.rs", "library_ui::organization_view"),
-    ("guide/header.rs", "library_ui::organization_view"),
     ("guide/header.rs", "playback::on_demand"),
     ("guide/header.rs", "playback::panels"),
     ("guide/header.rs", "playback::play_bar"),
@@ -559,21 +554,7 @@ const CROSS_SCREEN_IMPORTS: &[(&str, &str)] = &[
     ("guide/lists.rs", "screens::recordings_view"),
     ("guide/lists.rs", "screens::search_view"),
     ("guide/lists.rs", "screens::settings_view"),
-    (
-        "guide/missing_favorites.rs",
-        "library_ui::organization_view",
-    ),
     ("guide/rail.rs", "playback::panels"),
-    ("library_ui/organization_view.rs", "guide::favorites"),
-    ("library_ui/organization_view.rs", "guide::lists"),
-    ("library_ui/organization_view.rs", "guide::rail"),
-    (
-        "library_ui/organization_view.rs",
-        "playback::browse_playback",
-    ),
-    ("library_ui/organization_view.rs", "playback::panels"),
-    ("library_ui/organization_view.rs", "screens::channels_view"),
-    ("library_ui/organization_view.rs", "screens::settings_view"),
     ("playback/archive_playback.rs", "guide::favorites"),
     ("playback/archive_playback.rs", "guide::unix_of"),
     ("playback/browse_playback.rs", "guide::Pane"),
@@ -1080,10 +1061,10 @@ const UI_PARAMETER_LIMITS: &[(&str, usize)] = &[
     ("crate", 0),
     ("guide", 64),
     ("host", 0),
-    ("kit", 17),
-    ("library_ui", 47),
+    ("kit", 16),
+    ("library_ui", 0),
     ("playback", 263),
-    ("root", 18),
+    ("root", 21),
     ("screens", 147),
     ("shell", 112),
     ("stores", 0),
@@ -2468,6 +2449,49 @@ const CONVERTED_STORE_NEEDS: &[(&str, &str, &str)] = &[
         "GuideRepairHooks::protected_settings",
         "parental",
     ),
+    // OrganizationStore (10)
+    ("organization", "OrganizationHooks::entry_name", "guide"),
+    (
+        "organization",
+        "OrganizationHooks::guide_order_keys",
+        "guide",
+    ),
+    ("organization", "OrganizationHooks::is_top_overlay", "shell"),
+    (
+        "organization",
+        "OrganizationHooks::open_groups_on_close",
+        "guide",
+    ),
+    (
+        "organization",
+        "OrganizationHooks::prepare_context_reorder",
+        "shared",
+    ),
+    (
+        "organization",
+        "OrganizationHooks::prepare_group_reorder",
+        "shared",
+    ),
+    (
+        "organization",
+        "OrganizationHooks::prepare_playlist_reorder",
+        "shared",
+    ),
+    (
+        "organization",
+        "OrganizationHooks::reorder_favorite",
+        "guide",
+    ),
+    (
+        "organization",
+        "OrganizationHooks::reorder_placement",
+        "guide",
+    ),
+    (
+        "organization",
+        "OrganizationHooks::settings_guarded",
+        "parental",
+    ),
     // ParentalStore (3)
     ("parental", "ParentalHooks::on_abort", "playback"),
     (
@@ -2534,6 +2558,7 @@ const ROOT_FILE_LIMITS: &[(&str, usize, usize)] = &[
     ("root/backup.rs", 5, 3),
     ("root/epg_sources.rs", 1, 1),
     ("root/live_tune.rs", 11, 5),
+    ("root/organization.rs", 22, 3),
     ("root/playlists.rs", 7, 3),
     ("root/vod.rs", 5, 4),
     ("root/wizard.rs", 3, 2),
@@ -2583,6 +2608,12 @@ const CONVERTED_STORES: &[ConvertedStore] = &[
         store_files: &["stores/guide_repair.rs"],
         page_files: &["library_ui/guide_repair_view.rs"],
         port_files: &["shell/ports/guide_repair.rs"],
+    },
+    ConvertedStore {
+        name: "organization",
+        store_files: &["stores/organization.rs"],
+        page_files: &["library_ui/organization_view.rs"],
+        port_files: &["shell/ports/organization.rs"],
     },
     ConvertedStore {
         name: "parental",
@@ -2677,10 +2708,22 @@ const STORE_ROOT_OPERATION_EDGES: &[(&str, &str)] = &[
         "library_ui/guide_repair_view.rs",
         "stores::guide_repair::GuideRepairStore",
     ),
-    // Channel target resolution routes through the live-tune root coordinator.
+    // Organization view reads typed projections and dispatches commands on OrganizationStore.
     (
         "library_ui/organization_view.rs",
-        "root::live_tune::live_target",
+        "stores::organization::OrganizationStore",
+    ),
+    (
+        "library_ui/organization_view.rs",
+        "stores::organization::block_kind",
+    ),
+    (
+        "library_ui/organization_view.rs",
+        "stores::organization::block_state",
+    ),
+    (
+        "library_ui/organization_view.rs",
+        "stores::organization::is_contents_hidden",
     ),
     // Playlists view reads typed projections and dispatches commands on PlaylistsStore.
     (
@@ -3114,6 +3157,131 @@ const STORE_ROOT_OPERATION_EDGES: &[(&str, &str)] = &[
     ("wiring/navigation.rs", "root::playlists::open"),
     ("wiring/runtime_events.rs", "root::playlists::close"),
     ("wiring/runtime_events.rs", "root::playlists::open"),
+    ("guide/grid.rs", "root::organization::drag_callbacks"),
+    ("guide/grid.rs", "root::organization::guide_order"),
+    ("guide/grid.rs", "root::organization::guide_order_focus"),
+    ("guide/grid.rs", "root::organization::guide_order_keys"),
+    ("guide/grid.rs", "root::organization::guide_order_open"),
+    ("guide/grid.rs", "root::organization::guide_order_scope"),
+    (
+        "guide/grid.rs",
+        "root::organization::invalidate_changed_guide_order",
+    ),
+    (
+        "guide/grid/channel.rs",
+        "root::organization::draft_playlist",
+    ),
+    (
+        "guide/grid/channel.rs",
+        "root::organization::guide_order_open",
+    ),
+    (
+        "guide/grid/ruler.rs",
+        "root::organization::guide_order_open",
+    ),
+    ("guide/header.rs", "root::organization::guide_order_open"),
+    ("guide/header.rs", "root::organization::inline_order_open"),
+    (
+        "guide/missing_favorites.rs",
+        "root::organization::guide_order_open",
+    ),
+    (
+        "playback/player_windows.rs",
+        "root::organization::inline_layout",
+    ),
+    (
+        "playback/player_windows.rs",
+        "stores::organization::OrganizationStore",
+    ),
+    ("root/organization.rs", "root::live_tune::live_target"),
+    (
+        "root/organization.rs",
+        "stores::organization::OrganizationHooks",
+    ),
+    (
+        "root/organization.rs",
+        "stores::organization::OrganizationStore",
+    ),
+    (
+        "root/organization.rs",
+        "stores::organization::is_contents_hidden",
+    ),
+    ("root/organization.rs", "stores::window::WindowStores"),
+    (
+        "root/organization.rs",
+        "stores::window::WindowStores.organization",
+    ),
+    (
+        "shell/app.rs",
+        "root::organization::group_column_order_open",
+    ),
+    ("shell/app.rs", "root::organization::guide_order_accessible"),
+    ("shell/app.rs", "root::organization::guide_order_open"),
+    ("shell/app.rs", "root::organization::hooks"),
+    ("shell/app.rs", "root::organization::inline_layout"),
+    ("shell/app.rs", "root::organization::is_open"),
+    ("shell/app.rs", "stores::organization::OrganizationStore"),
+    ("shell/back.rs", "stores::window::WindowStores.organization"),
+    (
+        "shell/input/modal_actions.rs",
+        "stores::window::WindowStores.organization",
+    ),
+    ("shell/menu_view.rs", "root::organization::open_mode"),
+    ("shell/menu_view/actions.rs", "root::organization::open"),
+    (
+        "shell/menu_view/actions.rs",
+        "root::organization::open_context_reorder",
+    ),
+    (
+        "shell/menu_view/actions.rs",
+        "root::organization::open_group_reorder",
+    ),
+    (
+        "shell/menu_view/actions.rs",
+        "root::organization::open_mode",
+    ),
+    (
+        "shell/menu_view/actions.rs",
+        "root::organization::open_playlist_reorder",
+    ),
+    (
+        "shell/menu_view/actions.rs",
+        "root::organization::open_sort",
+    ),
+    (
+        "shell/menu_view/actions.rs",
+        "root::organization::rename_group",
+    ),
+    (
+        "shell/menu_view/actions.rs",
+        "root::organization::set_block",
+    ),
+    (
+        "shell/overlays.rs",
+        "stores::window::WindowStores.organization",
+    ),
+    (
+        "shell/ports/organization.rs",
+        "stores::organization::OrgSaveError",
+    ),
+    (
+        "shell/ports/organization.rs",
+        "stores::organization::OrganizationPort",
+    ),
+    ("shell/ports/organization.rs", "stores::ports::BoxFuture"),
+    ("stores/organization.rs", "stores::ports::BoxFuture"),
+    ("stores/organization.rs", "stores::ports::KeyboardPort"),
+    ("stores/organization.rs", "stores::ports::NoticePort"),
+    ("stores/organization.rs", "stores::ports::StoreNotice"),
+    ("stores/organization.rs", "stores::ports::TaskPort"),
+    (
+        "stores/window.rs",
+        "stores::organization::OrganizationStore",
+    ),
+    (
+        "wiring/navigation.rs",
+        "root::organization::open_playlist_reorder",
+    ),
     ("wiring/runtime_wiring.rs", "root::live_tune::bind"),
 ];
 
@@ -3125,9 +3293,9 @@ const EXTERNAL_SIGNAL_WRITE_LIMITS: &[(&str, usize)] = &[
     ("guide", 37),
     ("host", 0),
     ("kit", 0),
-    ("library_ui", 4),
+    ("library_ui", 0),
     ("playback", 162),
-    ("root", 1),
+    ("root", 4),
     ("screens", 93),
     ("shell", 93),
     ("stores", 0),
@@ -3138,7 +3306,7 @@ const EXTERNAL_SIGNAL_WRITE_LIMITS: &[(&str, usize)] = &[
 /// references in drawing/view files.
 const VIEW_RUNTIME_SETTINGS_REF_LIMITS: &[(&str, usize)] = &[
     ("guide", 66),
-    ("library_ui", 50),
+    ("library_ui", 0),
     ("playback", 52),
     ("screens", 98),
     ("shell", 87),

@@ -2332,7 +2332,7 @@ fn extracted_runtime_messages_and_shell_failures_remain_checked() {
             "The list could not be reloaded. Reopen it and try again.",
         ),
         (
-            "iptv-app/src/library_ui/organization_view.rs",
+            "iptv-app/src/shell/ports.rs",
             "The change could not be saved. Reopen the list and try again.",
         ),
         (

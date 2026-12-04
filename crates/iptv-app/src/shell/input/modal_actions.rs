@@ -50,7 +50,11 @@ pub(super) fn apply(ui: Ui, action: Action) -> bool {
             }
         }
         Some(Overlay::RemoteEditor) => crate::shell::remote_editor::key(ui, action),
-        Some(Overlay::Organization) => crate::library_ui::organization_view::key(ui, action),
+        Some(Overlay::Organization) => {
+            if let Some(store) = crate::stores::window::WindowStores::of(ui.owner).organization {
+                store.key(action);
+            }
+        }
         Some(Overlay::CustomGroups) => {
             if let Some(store) = crate::stores::window::WindowStores::of(ui.owner).custom_groups {
                 store.key(action);

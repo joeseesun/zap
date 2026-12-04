@@ -53,55 +53,6 @@ pub(crate) fn sheet_buttons(ui: Ui, size: Scale, cancel: fn(Ui), done: fn(Ui)) -
         .child(button(ui, size, "Done", done))
 }
 
-/// A text sheet whose owner keeps the text in its own state (the
-/// playlists screen): plain functions instead of closures.
-#[derive(Clone, Copy)]
-pub(crate) struct TextSheet {
-    pub label: &'static str,
-    pub placeholder: &'static str,
-    /// A link: the keyboard offers URL keys.
-    pub url: bool,
-    /// A password: typed characters are hidden.
-    pub masked: bool,
-    pub text: fn(Ui) -> String,
-    pub set_text: fn(Ui, &str),
-    /// Return, Done (and the owner's Back) keep the text.
-    pub commit: fn(Ui),
-    pub cancel: fn(Ui),
-}
-
-/// [`panel`] for a [`TextSheet`]. Make it when entry starts.
-pub(crate) fn text_sheet(ui: Ui, sheet: TextSheet) -> View {
-    let TextSheet {
-        label,
-        placeholder,
-        url,
-        masked,
-        text,
-        set_text,
-        commit,
-        cancel,
-    } = sheet;
-    panel(
-        ui,
-        Sheet {
-            label: label.to_owned(),
-            placeholder,
-            keyboard: if url {
-                KeyboardType::Url
-            } else {
-                KeyboardType::Default
-            },
-            masked,
-            current: Rc::new(move || text(ui)),
-            note: Rc::new(String::new),
-            set: Rc::new(move |t: &str| set_text(ui, t)),
-            done: commit,
-            cancel,
-        },
-    )
-}
-
 /// What a text sheet edits.
 pub(crate) struct Sheet {
     pub label: String,

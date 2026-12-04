@@ -66,7 +66,7 @@ pub(crate) fn manage_playlists(owner: Owner) {
 }
 
 pub(crate) fn reorder_playlists(ui: Ui) {
-    crate::library_ui::organization_view::open_playlist_reorder(ui, None);
+    crate::root::organization::open_playlist_reorder(ui.owner, None);
 }
 
 // Shell dispatch entry points exposed to feature trees without naming `shell/`.

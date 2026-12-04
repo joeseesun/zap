@@ -4,7 +4,6 @@ use nsh_core::prelude::*;
 
 use crate::guide::{Pane, fav_editor, lists};
 use crate::kit::{mode, overlay::Overlay};
-use crate::library_ui::organization_view;
 use crate::playback::{browse_playback, external_player, multiview, multiview_picker, play_bar};
 use crate::screens::{cast_pairing, channels_view, recordings_view, search_view, settings_view};
 use crate::shell::{
@@ -198,7 +197,11 @@ pub(crate) fn go_back(ui: Ui) -> bool {
                     .is_some_and(|store| store.back())
             }
             _ if top == Some(Overlay::RemoteEditor) => remote_editor::back(ui.screens),
-            _ if top == Some(Overlay::Organization) => organization_view::back(ui),
+            _ if top == Some(Overlay::Organization) => {
+                crate::stores::window::WindowStores::of(ui.owner)
+                    .organization
+                    .is_some_and(|store| store.back())
+            }
             _ if top == Some(Overlay::CustomGroups) => {
                 crate::stores::window::WindowStores::of(ui.owner)
                     .custom_groups

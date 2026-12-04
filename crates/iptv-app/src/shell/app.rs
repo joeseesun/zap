@@ -33,6 +33,7 @@ use crate::shell::ports::{
     guide_assign::LiveGuideAssignPort,
     guide_inspect::LiveGuideInspectPort,
     guide_repair::LiveGuideRepairPort,
+    organization::LiveOrganizationPort,
     parental::LiveParentalPort,
     playlists::{LivePlaylistsPort, map_activity},
     vod::LiveVodPort,
@@ -47,6 +48,7 @@ use crate::stores::epg_sources::{EpgSourcesHooks, EpgSourcesStore};
 use crate::stores::guide_assign::GuideAssignStore;
 use crate::stores::guide_inspect::{GuideInspectHooks, GuideInspectStore};
 use crate::stores::guide_repair::{GuideRepairHooks, GuideRepairStore};
+use crate::stores::organization::OrganizationStore;
 use crate::stores::parental::{ParentalHooks, ParentalStore};
 use crate::stores::playlists::{LibrarySync, PlaylistsHooks, PlaylistsOrgRequest, PlaylistsStore};
 use crate::stores::vod::{VodHooks, VodStore};
@@ -284,6 +286,18 @@ fn ready_app(input: Stored<Option<input::InputScope>>) -> impl IntoElement {
             }),
         },
     );
+    let organization = OrganizationStore::new(
+        LiveOrganizationPort::new(Rc::clone(&rt)),
+        LiveTaskPort,
+        LiveNoticePort,
+        LiveKeyboardPort,
+        crate::root::organization::hooks(ui),
+    );
+    effect(move || {
+        ui.app.library.version.get();
+        ui.app.settings.get();
+        untracked(|| organization.reload());
+    });
     let custom_groups = CustomGroupsStore::new(
         LiveCustomGroupsPort::new(Rc::clone(&rt)),
         LiveTaskPort,
@@ -293,10 +307,9 @@ fn ready_app(input: Stored<Option<input::InputScope>>) -> impl IntoElement {
                 parental.protected_settings(done);
             }),
             open_reorder: std::rc::Rc::new(move |source, group| {
-                organization_view::open_mode(
-                    ui,
+                organization.open_mode(
                     source,
-                    organization_view::Kind::CustomChannels(group),
+                    iptv_library::OrganizationScope::CustomChannels(group),
                     None,
                     iptv_presentation::organization::Mode::Reorder,
                 );
@@ -407,31 +420,25 @@ fn ready_app(input: Stored<Option<input::InputScope>>) -> impl IntoElement {
             open_epg_sources: std::rc::Rc::new(move |id| epg_sources.open(id)),
             open_organization: std::rc::Rc::new(move |req| match req {
                 PlaylistsOrgRequest::ReorderPlaylists(id) => {
-                    organization_view::open_playlist_reorder(ui, Some(id));
+                    organization.open_playlist_reorder(Some(id));
                 }
                 PlaylistsOrgRequest::ReorderGroups(id) => {
                     let list =
                         iptv_presentation::lists::ListId::Group(format!("playlist:{}", id.0));
-                    organization_view::open_group_reorder(ui, id, None, list);
+                    organization.open_group_reorder(id, None, list);
                 }
                 PlaylistsOrgRequest::SortGroups(id) => {
                     let list =
                         iptv_presentation::lists::ListId::Group(format!("playlist:{}", id.0));
-                    organization_view::open_sort(
-                        ui,
-                        id,
-                        organization_view::Kind::Groups,
-                        Some(list),
-                    );
+                    organization.open_sort(id, iptv_library::OrganizationScope::Groups, Some(list));
                 }
                 PlaylistsOrgRequest::Organize { id, groups } => {
-                    organization_view::open(
-                        ui,
+                    organization.open(
                         id,
                         if groups {
-                            organization_view::Kind::Groups
+                            iptv_library::OrganizationScope::Groups
                         } else {
-                            organization_view::Kind::Channels
+                            iptv_library::OrganizationScope::Channels
                         },
                         None,
                     );
@@ -487,6 +494,7 @@ fn ready_app(input: Stored<Option<input::InputScope>>) -> impl IntoElement {
         guide_assign: Some(guide_assign),
         guide_inspect: Some(guide_inspect),
         guide_repair: Some(guide_repair),
+        organization: Some(organization),
         parental: Some(parental),
         playlists: Some(playlists),
         vod: Some(vod),
@@ -591,6 +599,7 @@ fn ready_app(input: Stored<Option<input::InputScope>>) -> impl IntoElement {
             guide_assign,
             guide_inspect,
             guide_repair,
+            organization,
             parental,
             playlists,
             vod,
@@ -622,9 +631,10 @@ fn ready_app(input: Stored<Option<input::InputScope>>) -> impl IntoElement {
         ))
 }
 
-fn install_secondary_window_stores(local: Ui, parent: Ui) -> ParentalStore {
+fn install_secondary_window_stores(local: Ui, parent: Ui) -> (ParentalStore, OrganizationStore) {
+    let rt = runtime();
     let mut local_parental = ParentalStore::new(
-        LiveParentalPort::new(runtime()),
+        LiveParentalPort::new(Rc::clone(&rt)),
         LiveTaskPort,
         LiveNoticePort,
         LiveKeyboardPort,
@@ -643,6 +653,18 @@ fn install_secondary_window_stores(local: Ui, parent: Ui) -> ParentalStore {
     if let Some(main_parental) = WindowStores::of(parent.owner).parental {
         local_parental = local_parental.with_fallback(main_parental);
     }
+    let local_organization = OrganizationStore::new(
+        LiveOrganizationPort::new(rt),
+        LiveTaskPort,
+        LiveNoticePort,
+        LiveKeyboardPort,
+        crate::root::organization::hooks(local),
+    );
+    effect(move || {
+        local.app.library.version.get();
+        local.app.settings.get();
+        untracked(|| local_organization.reload());
+    });
     WindowStores {
         backup: None,
         custom_groups: None,
@@ -650,6 +672,7 @@ fn install_secondary_window_stores(local: Ui, parent: Ui) -> ParentalStore {
         guide_assign: None,
         guide_inspect: None,
         guide_repair: None,
+        organization: Some(local_organization),
         parental: Some(local_parental),
         playlists: None,
         vod: None,
@@ -657,7 +680,7 @@ fn install_secondary_window_stores(local: Ui, parent: Ui) -> ParentalStore {
     }
     .provide();
     LiveTuneEpoch::new().provide();
-    local_parental
+    (local_parental, local_organization)
 }
 
 /// What covers the video while the iPad's picture-in-picture window plays
@@ -681,8 +704,8 @@ fn pip_placeholder(app: SharedUi) -> View {
 /// Everything over the video: the guide, the full-screen tap catcher,
 /// the player panels and every screen and popup. None of it shows in the
 /// picture-in-picture window.
-pub(crate) fn guide_chrome_pointer_events(screens: crate::ScreensUi) -> PointerEvents {
-    if organization_view::guide_order_open(screens) {
+pub(crate) fn guide_chrome_pointer_events(_screens: crate::ScreensUi) -> PointerEvents {
+    if crate::root::organization::guide_order_open(Owner::current()) {
         PointerEvents::None
     } else {
         PointerEvents::Auto
@@ -698,6 +721,7 @@ fn ui_layers(
     guide_assign: GuideAssignStore,
     guide_inspect: GuideInspectStore,
     guide_repair: GuideRepairStore,
+    organization: OrganizationStore,
     parental: ParentalStore,
     playlists: PlaylistsStore,
     vod: VodStore,
@@ -770,7 +794,13 @@ fn ui_layers(
             touch,
             move || Overlay::CustomGroups.accessibility_covered(ui),
         ))
-        .child(organization_view::layer(ui))
+        .child(organization_view::layer(
+            organization,
+            ui.kit(),
+            touch,
+            move || Overlay::Organization.accessibility_covered(ui),
+            move || crate::root::organization::inline_layout(ui.guide),
+        ))
         .child(epg_sources_view::layer(
             epg_sources,
             ui.kit(),
@@ -872,13 +902,14 @@ pub(crate) fn guide_layer(ui: Ui) -> View {
         .flex_1()
         .accessibility_elements_hidden(move || {
             fullscreen()
-                || (ui.any_overlay_open() && !organization_view::guide_order_accessible(ui))
+                || (ui.any_overlay_open() && !crate::root::organization::guide_order_accessible(ui))
         })
         .opacity(move || if fullscreen() { 0.0_f32 } else { 1.0 })
         .pointer_events(move || {
             if fullscreen()
-                || (organization_view::is_open(ui.screens)
-                    && !(organization_view::guide_order_accessible(ui) && ui.drag_editing()))
+                || (crate::root::organization::is_open(ui.owner)
+                    && !(crate::root::organization::guide_order_accessible(ui)
+                        && ui.drag_editing()))
             {
                 PointerEvents::None
             } else {
@@ -893,7 +924,7 @@ pub(crate) fn guide_layer(ui: Ui) -> View {
                 .child(rail::column(ui))
                 .child(
                     when(
-                        move || organization_view::group_column_order_open(ui.screens),
+                        move || crate::root::organization::group_column_order_open(ui.owner),
                         move || view().w(move || px(panels::groups_width(ui.guide))),
                     )
                     .otherwise(move || panels::group_column(ui, groups)),

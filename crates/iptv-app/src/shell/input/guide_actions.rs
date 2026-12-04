@@ -9,14 +9,13 @@ pub(super) fn apply(ui: Ui, key: RemoteKey, action: Action) {
             let entry = ui.guide.focus.with_untracked(|f| f.group);
             let combined =
                 crate::wiring::data::combined::active(&crate::wiring::runtime_owner::runtime());
-            if (key == RemoteKey::Menu && !combined && entry == iptv_presentation::lists::ALL)
+            if ((key == RemoteKey::Menu && !combined && entry == iptv_presentation::lists::ALL)
                 || (!crate::shell::menu_view::open_group_options(ui, entry)
                     && ui.app.library.shown.get_untracked().is_none()
-                    && !combined)
+                    && !combined))
+                && let Some(store) = crate::stores::window::WindowStores::of(ui.owner).wizard
             {
-                if let Some(store) = crate::stores::window::WindowStores::of(ui.owner).wizard {
-                    store.open_add();
-                }
+                store.open_add();
             }
         }
         Action::ShowMenu if ui.guide.focus.with(|f| f.pane) == Pane::Rail => {}

@@ -44,7 +44,9 @@ impl Overlay {
             Overlay::GuideSources => crate::stores::window::WindowStores::of(ui.owner)
                 .epg_sources
                 .is_some_and(|store| store.is_open()),
-            Overlay::Organization => crate::library_ui::organization_view::is_open(ui.screens),
+            Overlay::Organization => WindowStores::of(ui.owner)
+                .organization
+                .is_some_and(|store| store.is_open()),
             Overlay::CustomGroups => crate::stores::window::WindowStores::of(ui.owner)
                 .custom_groups
                 .is_some_and(|store| store.is_open()),

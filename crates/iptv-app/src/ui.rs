@@ -14,7 +14,6 @@ use nsh_core::time::Instant;
 
 use crate::guide::{Focus, Program};
 use crate::kit::{mode, overlay::Overlay, ui_kit};
-use crate::library_ui::organization_view;
 use crate::playback::{
     browse_playback, external_player, media, multiview, multiview_picker, player, player_panels,
     touch_zap,
@@ -25,7 +24,7 @@ use crate::theme::{self, Theme};
 #[cfg(feature = "test-support")]
 use crate::wiring::performance_probe;
 use crate::wiring::runtime_owner::schedule;
-use crate::wiring::{data, request_ui, settings_wiring};
+use crate::wiring::{data, settings_wiring};
 
 /// The last kind of input (`iptv_presentation::input_mode`): the focus fill and key
 /// hints only show for keys, as in Android's touch mode.
@@ -234,7 +233,6 @@ pub(crate) struct ScreensUi {
     pub chooser: Signal<Option<chooser::Open>>,
     /// The favorites editor, when open.
     pub editor: Signal<Option<FavoritesEditor>>,
-    pub(crate) organization: request_ui::RequestUi<organization_view::Open>,
     pub remote_editor: Signal<Option<iptv_nav::remap::Editor>>,
     /// The search screen, while open (also while a result it chose plays).
     pub search: Signal<Option<search_view::Screen>>,
@@ -387,7 +385,6 @@ impl Ui {
                 recordings_open,
                 chooser: signal(None),
                 editor: signal(None),
-                organization: request_ui::RequestUi::new(),
                 remote_editor: signal(None),
                 search: signal(None),
                 search_history_revision: signal(0),

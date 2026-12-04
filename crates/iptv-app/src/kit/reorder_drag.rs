@@ -1,13 +1,34 @@
-//! The list viewport owns grip gestures across scrolling and cell recycling.
-use super::{
-    ROW, Scale, Ui, contents_hidden, list_rows, order_outline, reordering, state, ui_kit, update,
-};
-use nsh_core::prelude::*;
+//! Reusable drag-to-reorder viewport overlay, grip handle, and selection outline.
+//!
+//! Used by both `library_ui/organization_view.rs` and `guide/grid.rs` without
+//! cross-feature imports.
+
+use std::rc::Rc;
 use std::time::Duration;
+
+use nsh_core::prelude::*;
+
+use crate::kit::facts::{Kit, TouchHook};
+use crate::kit::list_rows::{self, ROW};
+use crate::kit::scale::Scale;
+use crate::kit::ui_kit;
 
 pub(crate) const GRIP_COLUMN: f32 = 56.0;
 const EDGE: f32 = 44.0;
 const MAX_SCROLL_STEP: f32 = 22.0;
+
+/// Callbacks connecting a [`DragList`] viewport to its reorder state owner.
+#[derive(Clone)]
+#[allow(clippy::type_complexity)]
+pub(crate) struct DragCallbacks {
+    pub(crate) can_grab: Rc<dyn Fn() -> bool>,
+    pub(crate) guide_closed: Rc<dyn Fn() -> bool>,
+    pub(crate) contents_hidden: Rc<dyn Fn() -> bool>,
+    pub(crate) rows_len: Rc<dyn Fn() -> usize>,
+    pub(crate) start: Rc<dyn Fn(usize) -> Option<(String, String)>>,
+    pub(crate) move_to: Rc<dyn Fn(&str, usize)>,
+    pub(crate) finish: Rc<dyn Fn(&str, usize, bool)>,
+}
 
 #[derive(Clone, Debug, PartialEq)]
 struct Drag {
@@ -21,9 +42,11 @@ struct Drag {
 
 #[derive(Clone, Copy)]
 pub(crate) struct DragList {
-    ui: Ui,
+    kit: Kit,
+    touch: TouchHook,
     size: Scale,
     rows: ElementRef,
+    callbacks: Stored<DragCallbacks>,
     active: Signal<Option<Drag>>,
     scroll: Signal<f32>,
     viewport: Signal<Option<Bounds<Points>>>,
@@ -31,11 +54,19 @@ pub(crate) struct DragList {
 }
 
 impl DragList {
-    pub(crate) fn new(ui: Ui, size: Scale, rows: ElementRef) -> Self {
+    pub(crate) fn new(
+        kit: Kit,
+        touch: TouchHook,
+        size: Scale,
+        rows: ElementRef,
+        callbacks: DragCallbacks,
+    ) -> Self {
         Self {
-            ui,
+            kit,
+            touch,
             size,
             rows,
+            callbacks: stored(callbacks),
             active: signal(None),
             scroll: signal(0.0),
             viewport: signal(None),
@@ -52,9 +83,13 @@ impl DragList {
         self.active.with(Option::is_some)
     }
 
+    fn cb(self) -> DragCallbacks {
+        self.callbacks.with(|c| c.clone())
+    }
+
     fn pitch(self) -> f32 {
         if self.column.is_some() {
-            self.size.whole(crate::kit::list_rows::ROW)
+            self.size.whole(list_rows::ROW)
         } else {
             list_rows::pitch(self.size, ROW)().0
         }
@@ -72,35 +107,16 @@ impl DragList {
         let position = (y + self.scroll.get_untracked()).max(0.0);
         let pitch = self.pitch();
         let from = (position / pitch).floor() as usize;
-        let mut grabbed = None;
-        self.ui.touched();
+        self.touch.notify();
         batch(|| {
-            update(self.ui.screens, |screen| {
-                if screen.saving {
-                    return;
-                }
-                let Some(order) = screen.editor.reorder.as_mut() else {
-                    return;
-                };
-                let Some(item) = order.items().get(from).cloned() else {
-                    return;
-                };
-                if order.selected().is_some() {
-                    order.toggle_selection();
-                }
-                order.focus_on(&item);
-                order.toggle_selection();
-                screen.dragging = true;
-                grabbed = Some(item);
-            });
-            if let Some(item) = grabbed {
+            if let Some((id, name)) = (self.cb().start)(from) {
                 self.active.set(Some(Drag {
                     from,
-                    id: item.id,
+                    id,
                     origin_y: y,
                     y,
                     grab_offset: position - from as f32 * pitch,
-                    name: item.name,
+                    name,
                 }));
             }
         });
@@ -120,14 +136,7 @@ impl DragList {
             let Some(drag) = drag else { return };
             let top = drag.y + self.scroll.get_untracked() - drag.grab_offset;
             let to = (top / self.pitch()).round().max(0.0) as usize;
-            update(self.ui.screens, |screen| {
-                if !screen.saving
-                    && let Some(order) = screen.editor.reorder.as_mut()
-                    && order.selected().is_some_and(|item| item.id == drag.id)
-                {
-                    order.move_selected_to(to);
-                }
-            });
+            (self.cb().move_to)(&drag.id, to);
         });
     }
 
@@ -135,17 +144,7 @@ impl DragList {
         let mut drag = None;
         self.active.update(|active| drag = active.take());
         let Some(drag) = drag else { return };
-        update(self.ui.screens, |screen| {
-            screen.dragging = false;
-            if let Some(order) = screen.editor.reorder.as_mut()
-                && order.selected().is_some_and(|item| item.id == drag.id)
-            {
-                if canceled {
-                    order.move_selected_to(drag.from);
-                }
-                order.toggle_selection();
-            }
-        });
+        (self.cb().finish)(&drag.id, drag.from, canceled);
     }
 
     fn scroll_at_edge(self) {
@@ -168,7 +167,7 @@ impl DragList {
         if step == 0.0 {
             return;
         }
-        let count = state(self.ui.screens, |s| s.editor.rows().len()).unwrap_or(0);
+        let count = (self.cb().rows_len)();
         let max = (count as f32 * self.pitch() - height).max(0.0);
         let current = self.scroll.get_untracked();
         let next = (current + step * MAX_SCROLL_STEP).clamp(0.0, max);
@@ -178,15 +177,9 @@ impl DragList {
     }
 
     fn can_grab(self) -> bool {
-        self.ui.drag_editing()
-            && reordering(self.ui.screens)
-            && !contents_hidden(self.ui.screens)
-            && (self.column.is_none() || super::guide_order_accessible(self.ui))
+        (self.cb().can_grab)()
     }
 
-    /// A native list can intercept a finger before the responder grant reaches
-    /// the platform. On handhelds the handles have their own hit target
-    /// alongside the scroller, so the list never receives that touch-down.
     fn handheld() -> bool {
         matches!(
             idiom(),
@@ -214,8 +207,6 @@ impl DragList {
             })
             .on_responder_move(move |e: &ResponderEvent| self.dragged(e.gesture.delta.y.0))
             .on_responder_release(move |e: &ResponderEvent| {
-                // A quick swipe can deliver its destination only on finger-up.
-                // The gesture delta stops at the last move sample.
                 self.dragged((e.page.y - e.gesture.origin.y).0);
                 self.finish(false);
             })
@@ -226,15 +217,14 @@ impl DragList {
         let size = self.size;
         let viewport = element_ref();
         effect(move || {
-            let closed = self.column.is_some() && !super::guide_order_accessible(self.ui);
-            if (closed || contents_hidden(self.ui.screens)) && self.active() {
+            let cb = self.cb();
+            let closed = self.column.is_some() && (cb.guide_closed)();
+            if (closed || (cb.contents_hidden)()) && self.active() {
                 untracked(|| self.finish(closed));
             }
         });
         let content = self.responder(
             content,
-            // The handheld strip claims first. A pointer that lands on a
-            // row's own grip bubbles here, where the viewport owns the drag.
             TouchClaim::on_start().ask(move |request: &ClaimRequest| {
                 if !self.can_grab() {
                     return;
@@ -277,13 +267,11 @@ impl DragList {
                         .bottom(px(0.0))
                         .w(move || size.px(GRIP_COLUMN))
                         .max_h(move || {
-                            let count =
-                                state(self.ui.screens, |s| s.editor.rows().len()).unwrap_or(0);
+                            let count = (self.cb().rows_len)();
                             px(count as f32 * self.pitch())
                         })
                         .focusable(false)
                         .accessibility_elements_hidden(true)
-                        // Android's native view must consume DOWN as well.
                         .on_press(|| {});
                     let strip = match self.column {
                         Some(column) => strip.left(move || px(column()) - size.px(GRIP_COLUMN)),
@@ -320,7 +308,7 @@ impl DragList {
                         .h(move || px(self.pitch()))
                         .px(move || size.px(list_rows::INSET))
                         .rounded(px(crate::theme::RADIUS))
-                        .bg(move || rgb(self.ui.app.theme.with(|t| t.background.panel)))
+                        .bg(move || rgb(self.kit.with_theme(|t| t.background.panel)))
                         .pointer_events(PointerEvents::None)
                         .accessibility_elements_hidden(true)
                         .flex_row()
@@ -336,13 +324,13 @@ impl DragList {
                             .flex_1(),
                         )
                         .child(grip(size))
-                        .child(order_outline(self.ui, || true))
+                        .child(order_outline_kit(self.kit, || true))
                 },
             ))
     }
 }
 
-pub(super) fn handle(size: Scale, row: usize) -> impl IntoElement {
+pub(crate) fn handle(size: Scale, row: usize) -> impl IntoElement {
     grip(size)
         .cursor(Cursor::Grab)
         .test_id(&format!("reorder-handle-{row}"))
@@ -362,4 +350,15 @@ pub(crate) fn grip(size: Scale) -> View {
                 .rounded(px(1.0))
                 .bg(ui_kit::secondary())
         }))
+}
+
+pub(crate) fn order_outline_kit(kit: Kit, shown: impl Fn() -> bool + 'static) -> View {
+    view()
+        .absolute()
+        .inset_0()
+        .rounded(px(crate::theme::RADIUS))
+        .border(px(2.0))
+        .border_color(move || rgb(kit.with_theme(|t| t.accent.light)))
+        .opacity(move || if shown() { 1.0_f32 } else { 0.0 })
+        .pointer_events(PointerEvents::None)
 }
