@@ -491,6 +491,11 @@ impl Ui {
         self.chrome.keys_shown()
     }
 
+    /// Read-only presentation facts for views that do not take whole `Ui`.
+    pub(crate) fn kit(&self) -> crate::kit::facts::Kit {
+        crate::kit::facts::Kit::new(self.app.theme, self.chrome.input)
+    }
+
     /// A touch or a click on any control: touch or pointer mode, whichever
     /// made the press.
     pub fn touched(&self) {
