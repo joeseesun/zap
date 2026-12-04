@@ -1,62 +1,42 @@
-//! Poster browsing: navigation, category preview, focused metadata and a
-//! bounded, virtualized grid. No provider URL is passed to the image host.
-use super::*;
-use iptv_core::vod::Card;
-use iptv_presentation::browse::RailItem;
-use iptv_presentation::vod::{CatalogGroup, Destination};
+//! Poster browsing view: navigation rail, category preview, focused metadata,
+//! and a bounded virtualized grid. Renders [`VodStore`] projections only.
 
-fn all_label(screens: crate::ScreensUi) -> &'static str {
-    if screens.vod.with(|s| s.query.kind == Kind::Series) {
+use iptv_core::vod::{Card, Kind, Sort};
+use iptv_presentation::browse::RailItem;
+use iptv_presentation::vod::{CatalogGroup, Control, Destination};
+use nsh_base::input;
+use nsh_core::prelude::*;
+
+use crate::kit::facts::{Kit, TouchHook};
+use crate::kit::i18n::{tr, trf};
+use crate::kit::scale::Scale;
+use crate::kit::ui_kit;
+use crate::stores::vod::VodStore;
+
+use super::{StartingAt, button, card_label, format_status};
+
+fn all_label(store: VodStore) -> &'static str {
+    if store.chrome().kind == Kind::Series {
         tr("All shows")
     } else {
         tr("All movies")
     }
 }
 
-pub(super) fn activate_navigation(ui: Ui) {
-    match ui.screens.vod.with_untracked(|s| s.destination) {
-        Destination::Live => close(ui),
-        Destination::Movies | Destination::Shows => {
-            let kind = if ui
-                .screens
-                .vod
-                .with_untracked(|s| s.destination == Destination::Shows)
-            {
-                Kind::Series
-            } else {
-                Kind::Movie
-            };
-            if ui.screens.vod.with_untracked(|s| s.query.kind == kind) {
-                ui.screens.vod.update(|s| s.open_categories());
-            } else {
-                open(ui, kind);
-            }
-        }
-        Destination::Recordings => {
-            close(ui);
-            crate::screens::recordings_view::open(ui);
-        }
-    }
+fn rail_labels(store: VodStore) -> bool {
+    store.chrome().control == Control::Navigation && !store.chrome().one_pane
 }
 
-/// Whether the rail widens to show its labels: while the remote is on it,
-/// except beside the one-pane empty catalog, which keeps the width.
-fn rail_labels(screens: crate::ScreensUi) -> bool {
-    screens
-        .vod
-        .with(|s| s.control == Control::Navigation && !s.one_pane())
-}
-
-fn navigation(ui: Ui, size: Scale) -> View {
+fn navigation(store: VodStore, kit: Kit, touch: TouchHook, size: Scale) -> View {
     view()
-        .w(move || size.px(if rail_labels(ui.screens) { 275.0 } else { 70.0 }))
+        .w(move || size.px(if rail_labels(store) { 275.0 } else { 70.0 }))
         .h_full()
         .flex_shrink_0()
-        .bg(move || rgb(ui.app.theme.with(|t| t.background.panel)))
+        .bg(move || rgb(kit.with_theme(|t| t.background.panel)))
         .py(move || size.px(24.0))
         .gap(move || size.px(10.0))
         .child(when(
-            move || ui.back_controls(),
+            move || kit.back_controls(),
             move || {
                 view()
                     .size(move || size.px(ui_kit::TOUCH))
@@ -65,15 +45,13 @@ fn navigation(ui: Ui, size: Scale) -> View {
                     .role(AccessibilityRole::Button)
                     .label(tr("Close"))
                     .on_press(move || {
-                        ui.touched();
-                        close(ui);
+                        touch.notify();
+                        store.close();
                     })
                     .child(
-                        svg(crate::kit::ui_kit::icons::src(
-                            crate::kit::ui_kit::icons::Icon::Close,
-                        ))
-                        .size(move || size.px(24.0))
-                        .text_color(rgb(crate::theme::LIST_TEXT)),
+                        svg(ui_kit::icons::src(ui_kit::icons::Icon::Close))
+                            .size(move || size.px(24.0))
+                            .text_color(rgb(crate::theme::LIST_TEXT)),
                     )
             },
         ))
@@ -91,17 +69,11 @@ fn navigation(ui: Ui, size: Scale) -> View {
             ]
             .into_iter()
             .map(move |(destination, item, label)| {
-                // Only what can show anything here (`Screen::set_navigation`).
-                let offered = move || {
-                    ui.screens
-                        .vod
-                        .with(|s| s.destinations().contains(&destination))
-                };
+                let offered = move || store.chrome().destinations.contains(&destination);
                 when(offered, move || {
                     let focused = move || {
-                        ui.screens.vod.with(|s| {
-                            s.control == Control::Navigation && s.destination == destination
-                        })
+                        store.chrome().control == Control::Navigation
+                            && store.chrome().destination == destination
                     };
                     view()
                         .h(move || size.px(52.0))
@@ -119,22 +91,21 @@ fn navigation(ui: Ui, size: Scale) -> View {
                         .role(AccessibilityRole::Tab)
                         .label(label)
                         .accessibility_state(move || AccessibilityState {
-                            selected: ui.screens.vod.with(|s| match destination {
-                                Destination::Movies => s.query.kind == Kind::Movie,
-                                Destination::Shows => s.query.kind == Kind::Series,
+                            selected: match destination {
+                                Destination::Movies => store.chrome().kind == Kind::Movie,
+                                Destination::Shows => store.chrome().kind == Kind::Series,
                                 _ => false,
-                            }),
+                            },
                             ..Default::default()
                         })
                         .on_press(move || {
-                            ui.touched();
-                            ui.screens.vod.update(|s| s.destination = destination);
-                            activate_navigation(ui);
+                            touch.notify();
+                            store.choose_destination(destination);
                         })
                         .flex_row()
                         .gap(move || size.px(14.0))
                         .child(
-                            svg(crate::guide::rail::icon(item))
+                            svg(ui_kit::icons::rail(item))
                                 .size(move || size.px(26.0))
                                 .text_color(move || {
                                     rgb(if focused() {
@@ -145,7 +116,7 @@ fn navigation(ui: Ui, size: Scale) -> View {
                                 }),
                         )
                         .child(when(
-                            move || rail_labels(ui.screens),
+                            move || rail_labels(store),
                             move || {
                                 ui_kit::label(size, label).number_of_lines(1).text_color(
                                     move || {
@@ -164,14 +135,8 @@ fn navigation(ui: Ui, size: Scale) -> View {
         .child(view().flex_1())
 }
 
-fn choose_category(ui: Ui, group: CatalogGroup) {
-    ui.touched();
-    ui.screens.vod.update(|s| s.choose_catalog_group(group));
-    reload(ui, false);
-}
-
 fn category_button(
-    ui: Ui,
+    touch: TouchHook,
     size: Scale,
     label: impl IntoReactive<SharedString>,
     focused: impl Fn() -> bool + Copy + 'static,
@@ -189,7 +154,7 @@ fn category_button(
         .role(AccessibilityRole::Button)
         .label(move || spoken.get().to_string())
         .on_press(move || {
-            ui.touched();
+            touch.notify();
             pressed();
         })
         .child(
@@ -199,28 +164,12 @@ fn category_button(
         )
 }
 
-fn categories(ui: Ui, size: Scale) -> impl IntoElement {
+fn categories(store: VodStore, touch: TouchHook, size: Scale) -> impl IntoElement {
     when(
-        move || ui.screens.vod.with(|s| s.shows_categories()),
+        move || store.chrome().shows_categories,
         move || {
             let rows = element_ref();
-            let chosen = move || {
-                ui.screens.vod.with(|s| {
-                    if s.query.continue_watching {
-                        0
-                    } else {
-                        s.query
-                            .category
-                            .as_ref()
-                            .and_then(|key| {
-                                s.categories
-                                    .iter()
-                                    .position(|c| (c.source, c.id.clone()) == *key)
-                            })
-                            .map_or(1, |at| at + 2)
-                    }
-                })
-            };
+            let chosen = move || store.catalog().chosen_category_index;
             effect(move || {
                 rows.scroll_to_index(chosen() as u32, percentage(0.5), px(0.0), false);
             });
@@ -231,56 +180,35 @@ fn categories(ui: Ui, size: Scale) -> impl IntoElement {
                 .px(move || size.px(20.0))
                 .pt(move || size.px(210.0))
                 .child(category_button(
-                    ui,
+                    touch,
                     size,
                     move || {
-                        ui.screens.vod.with(|s| {
-                            s.query
-                                .source
-                                .and_then(|id| s.sources.iter().find(|v| v.id == id))
-                                .map(|v| v.name.clone())
-                                .unwrap_or_else(|| tr("All playlists").into())
-                        })
+                        store
+                            .catalog()
+                            .source_name
+                            .unwrap_or_else(|| tr("All playlists").into())
                     },
-                    move || ui.screens.vod.with(|s| s.control == Control::Source),
+                    move || store.chrome().control == Control::Source,
                     move || {
-                        ui.screens.vod.update(|s| s.control = Control::Source);
-                        cycle_source(ui);
+                        store.set_control(Control::Source);
+                        store.cycle_source();
                     },
                 ))
                 .child(
                     virtual_list(
-                        move || ui.screens.vod.with(|s| s.categories.len() + 2),
+                        move || store.catalog().category_count,
                         move |at| {
-                            let category = move || {
-                                ui.screens.vod.with(|s| {
-                                    at.index()
-                                        .checked_sub(2)
-                                        .and_then(|i| s.categories.get(i))
-                                        .cloned()
-                                })
-                            };
-                            let selected = move || {
-                                ui.screens.vod.with(|s| match at.index() {
-                                    0 => s.query.continue_watching,
-                                    1 => !s.query.continue_watching && s.query.category.is_none(),
-                                    _ => category().is_some_and(|c| {
-                                        s.query.category.as_ref() == Some(&(c.source, c.id))
-                                    }),
-                                })
-                            };
+                            let category = move || store.category_at(at.index());
+                            let selected = move || store.is_category_selected(at.index());
                             category_button(
-                                ui,
+                                touch,
                                 size,
                                 move || match at.index() {
                                     0 => tr("Continue watching").into(),
-                                    1 => all_label(ui.screens).into(),
+                                    1 => all_label(store).into(),
                                     _ => category().map(|c| c.name).unwrap_or_default(),
                                 },
-                                move || {
-                                    selected()
-                                        && ui.screens.vod.with(|s| s.control == Control::Category)
-                                },
+                                move || selected() && store.chrome().control == Control::Category,
                                 move || {
                                     let group = match at.index() {
                                         0 => CatalogGroup::ContinueWatching,
@@ -291,15 +219,13 @@ fn categories(ui: Ui, size: Scale) -> impl IntoElement {
                                             }
                                         }),
                                     };
-                                    choose_category(ui, group);
+                                    store.choose_category_group(group);
                                 },
                             )
-                            .test_id({
-                                if at.index() == 0 {
-                                    "vod-continue"
-                                } else {
-                                    "vod-category"
-                                }
+                            .test_id(if at.index() == 0 {
+                                "vod-continue"
+                            } else {
+                                "vod-category"
                             })
                             .accessibility_state(move || {
                                 AccessibilityState {
@@ -318,24 +244,7 @@ fn categories(ui: Ui, size: Scale) -> impl IntoElement {
     )
 }
 
-pub(super) fn focused_card(screens: crate::ScreensUi) -> Option<Card> {
-    screens.vod.with(|s| {
-        if let Some(details) = &s.details {
-            return Some(details.item.clone());
-        }
-        if let Some(preview) = &s.preview
-            && s.focused.as_ref() == Some(&preview.item.key)
-        {
-            return Some(preview.item.clone());
-        }
-        s.focused
-            .as_ref()
-            .and_then(|key| s.cards.iter().find(|c| &c.key == key))
-            .cloned()
-    })
-}
-
-pub(super) fn summary(card: &Card) -> String {
+fn summary(card: &Card) -> String {
     let mut parts = Vec::new();
     if let Some(rating) = card.rating_x10 {
         parts.push(format!("{:.1}", f32::from(rating) / 10.0));
@@ -350,12 +259,12 @@ pub(super) fn summary(card: &Card) -> String {
     parts.join(" · ")
 }
 
-fn tools(ui: Ui, size: Scale) -> View {
+fn tools(store: VodStore, touch: TouchHook, size: Scale) -> View {
     view().flex_row().gap(move || size.px(12.0)).children(
         [Control::Search, Control::Sort]
             .into_iter()
             .map(move |control| {
-                let focused = move || ui.screens.vod.with(|s| s.control == control);
+                let focused = move || store.chrome().control == control;
                 view()
                     .size(move || size.px(ui_kit::TOUCH))
                     .rounded(move || size.px(crate::theme::RADIUS))
@@ -364,18 +273,16 @@ fn tools(ui: Ui, size: Scale) -> View {
                         if control == Control::Search {
                             tr("Search").to_owned()
                         } else {
-                            ui.screens.vod.with(|s| {
-                                format!(
-                                    "{} · {}",
-                                    tr("Sort"),
-                                    match s.query.sort {
-                                        Sort::Name => tr("Name"),
-                                        Sort::Newest => tr("Recently added"),
-                                        Sort::Year => tr("Year"),
-                                        Sort::Rating => tr("Rating"),
-                                    }
-                                )
-                            })
+                            format!(
+                                "{} · {}",
+                                tr("Sort"),
+                                match store.chrome().sort {
+                                    Sort::Name => tr("Name"),
+                                    Sort::Newest => tr("Recently added"),
+                                    Sort::Year => tr("Year"),
+                                    Sort::Rating => tr("Rating"),
+                                }
+                            )
                         }
                     })
                     .items_center()
@@ -388,15 +295,14 @@ fn tools(ui: Ui, size: Scale) -> View {
                         }
                     })
                     .on_press(move || {
-                        ui.touched();
-                        ui.screens.vod.update(|s| s.control = control);
-                        activate(ui);
+                        touch.notify();
+                        store.activate_control(control);
                     })
                     .child(
                         svg(if control == Control::Search {
-                            crate::guide::rail::icon(RailItem::Search)
+                            ui_kit::icons::rail(RailItem::Search)
                         } else {
-                            crate::kit::ui_kit::icons::src(crate::kit::ui_kit::icons::Icon::Sort)
+                            ui_kit::icons::src(ui_kit::icons::Icon::Sort)
                         })
                         .size(move || size.px(26.0))
                         .text_color(move || {
@@ -411,12 +317,10 @@ fn tools(ui: Ui, size: Scale) -> View {
     )
 }
 
-pub(super) fn hero(ui: Ui, size: Scale) -> View {
+pub(super) fn hero(store: VodStore, touch: TouchHook, size: Scale) -> View {
     view()
-        // The one-pane empty catalog has no title to describe: only the
-        // tools' row, so its message and action stay in the window.
         .h(move || {
-            size.px(if ui.screens.vod.with(|s| s.one_pane()) {
+            size.px(if store.chrome().one_pane {
                 32.0 + ui_kit::TOUCH
             } else {
                 300.0
@@ -427,37 +331,24 @@ pub(super) fn hero(ui: Ui, size: Scale) -> View {
         .gap(move || size.px(12.0))
         .test_id("vod-focused-metadata")
         .child(when(
-            move || ui.screens.vod.with(|s| s.details.is_none()),
+            move || !store.chrome().has_details,
             move || {
                 view()
                     .absolute()
                     .right(px(0.0))
                     .top(move || size.px(20.0))
-                    .child(tools(ui, size))
+                    .child(tools(store, touch, size))
             },
         ))
         .child(
             ui_kit::library_title(size, move || {
-                focused_card(ui.screens).map(|c| c.name).unwrap_or_default()
+                store.hero().card.map(|c| c.name).unwrap_or_default()
             })
             .pr(move || size.px(130.0)),
         )
         .child(ui_kit::body(size, move || {
-            let mut line = focused_card(ui.screens)
-                .map(|c| summary(&c))
-                .unwrap_or_default();
-            let seasons = ui.screens.vod.with(|s| {
-                s.details
-                    .as_ref()
-                    .or_else(|| {
-                        s.preview
-                            .as_ref()
-                            .filter(|d| s.focused.as_ref() == Some(&d.item.key))
-                    })
-                    .filter(|d| d.item.key.kind == Kind::Series)
-                    .map(|d| d.seasons().len())
-            });
-            if let Some(count) = seasons.filter(|count| *count > 0) {
+            let mut line = store.hero().card.map(|c| summary(&c)).unwrap_or_default();
+            if let Some(count) = store.hero().seasons_count.filter(|count| *count > 0) {
                 let label = if count == 1 {
                     tr("1 season").to_owned()
                 } else {
@@ -469,26 +360,25 @@ pub(super) fn hero(ui: Ui, size: Scale) -> View {
         }))
         .child(
             ui_kit::body(size, move || {
-                focused_card(ui.screens)
-                    .and_then(|c| c.plot)
-                    .unwrap_or_default()
+                store.hero().card.and_then(|c| c.plot).unwrap_or_default()
             })
             .number_of_lines(4),
         )
 }
 
 fn poster(
-    ui: Ui,
+    store: VodStore,
+    kit: Kit,
+    touch: TouchHook,
     size: Scale,
     index: impl Fn() -> usize + Copy + 'static,
     width: Signal<f32>,
 ) -> View {
-    let card = move || ui.screens.vod.with(|s| s.cards.get(index()).cloned());
+    let card = move || store.card_at(index());
     let focused = move || {
         card().is_some_and(|c| {
-            ui.screens
-                .vod
-                .with(|s| s.control == Control::Catalog && s.focused.as_ref() == Some(&c.key))
+            store.chrome().control == Control::Catalog
+                && store.catalog().focused_key.as_ref() == Some(&c.key)
         })
     };
     view()
@@ -508,20 +398,19 @@ fn poster(
         .test_id("vod-title")
         .label(move || card().map(|c| card_label(&c, false)).unwrap_or_default())
         .accessibility_state(move || AccessibilityState {
-            selected: card()
-                .is_some_and(|c| ui.screens.vod.with(|s| s.focused.as_ref() == Some(&c.key))),
+            selected: card().is_some_and(|c| store.catalog().focused_key.as_ref() == Some(&c.key)),
             ..Default::default()
         })
         .on_press(move || {
-            ui.touched();
+            touch.notify();
             if let Some(c) = card() {
-                select(ui, c.key);
+                store.select(c.key);
             }
         })
         .child(
             view()
                 .h(move || px(width.get() * 1.5))
-                .bg(move || rgb(ui.app.theme.with(|t| t.background.panel)))
+                .bg(move || rgb(kit.with_theme(|t| t.background.panel)))
                 .child(
                     when(
                         move || {
@@ -544,7 +433,7 @@ fn poster(
                             .items_center()
                             .justify_center()
                             .child(
-                                svg(crate::guide::rail::icon(
+                                svg(ui_kit::icons::rail(
                                     if card().is_some_and(|c| c.key.kind == Kind::Series) {
                                         RailItem::Shows
                                     } else {
@@ -570,7 +459,7 @@ fn poster(
                         .bottom(move || size.px(6.0))
                         .px(move || size.px(4.0))
                         .rounded(move || size.px(3.0))
-                        .bg(move || rgb(ui.app.theme.with(|t| t.accent.main)))
+                        .bg(move || rgb(kit.with_theme(|t| t.accent.main)))
                         .text_color(rgb(crate::theme::LIST_TEXT))
                     },
                 )),
@@ -591,19 +480,20 @@ fn poster(
                     rgb(if focused() {
                         crate::theme::FOCUSED_CELL
                     } else {
-                        ui.app.theme.with(|t| t.background.panel)
+                        kit.with_theme(|t| t.background.panel)
                     })
                 }),
         )
 }
 
-fn grid(ui: Ui, size: Scale) -> impl IntoElement {
+fn grid(store: VodStore, kit: Kit, touch: TouchHook, size: Scale) -> impl IntoElement {
     let rows = element_ref();
     let width = signal(size.of(150.0));
     let focused_row = computed(move || {
-        ui.screens
-            .vod
-            .with(|s| s.focused_index().map(|at| at / s.columns.max(1)))
+        store
+            .catalog()
+            .focused_index
+            .map(|at| at / store.catalog().columns)
     });
     effect(move || {
         if let Some(at) = focused_row.get() {
@@ -615,7 +505,6 @@ fn grid(ui: Ui, size: Scale) -> impl IntoElement {
         .min_h(px(0.0))
         .test_id("vod-poster-grid")
         .on_layout(move |b: &Bounds<Points>| {
-            // Seven cards at 960dp on TV, fewer while categories are open.
             let columns = ((b.size.width.0 + size.of(10.0)) / size.of(150.0))
                 .floor()
                 .clamp(1.0, 12.0) as usize;
@@ -624,17 +513,11 @@ fn grid(ui: Ui, size: Scale) -> impl IntoElement {
                     - size.of(4.0))
                 .max(1.0),
             );
-            if ui.screens.vod.with_untracked(|s| s.columns != columns) {
-                ui.screens.vod.update(|s| s.columns = columns);
-            }
+            store.set_columns(columns);
         })
         .child(
             virtual_list(
-                move || {
-                    ui.screens
-                        .vod
-                        .with(|s| s.cards.len().div_ceil(s.columns.max(1)))
-                },
+                move || store.catalog().cards_len.div_ceil(store.catalog().columns),
                 move |row| {
                     view()
                         .flex_row()
@@ -642,15 +525,13 @@ fn grid(ui: Ui, size: Scale) -> impl IntoElement {
                         .pb(move || size.px(10.0))
                         .children((0..12).map(move |column| {
                             when(
-                                move || ui.screens.vod.with(|s| column < s.columns.max(1)),
+                                move || column < store.catalog().columns,
                                 move || {
-                                    let index = move || {
-                                        row.index() * ui.screens.vod.with(|s| s.columns.max(1))
-                                            + column
-                                    };
+                                    let index =
+                                        move || row.index() * store.catalog().columns + column;
                                     when(
-                                        move || ui.screens.vod.with(|s| index() < s.cards.len()),
-                                        move || poster(ui, size, index, width),
+                                        move || index() < store.catalog().cards_len,
+                                        move || poster(store, kit, touch, size, index, width),
                                     )
                                     .otherwise(|| view().flex_1())
                                 },
@@ -665,106 +546,49 @@ fn grid(ui: Ui, size: Scale) -> impl IntoElement {
         )
 }
 
-fn category_heading(ui: Ui, size: Scale) -> impl IntoElement {
-    // The one-pane empty catalog has nothing to filter.
+fn category_heading(store: VodStore, touch: TouchHook, size: Scale) -> impl IntoElement {
     when(
-        move || ui.screens.vod.with(|s| !s.one_pane()),
-        move || category_heading_button(ui, size),
-    )
-}
-
-fn category_heading_button(ui: Ui, size: Scale) -> View {
-    category_button(
-        ui,
-        size,
+        move || !store.chrome().one_pane,
         move || {
-            ui.screens.vod.with(|s| {
-                if s.query.continue_watching {
-                    tr("Continue watching").into()
-                } else {
-                    s.query
-                        .category
-                        .as_ref()
-                        .and_then(|(source, id)| {
-                            s.categories
-                                .iter()
-                                .find(|c| c.source == *source && c.id == *id)
-                        })
-                        .map(|c| c.name.clone())
-                        .unwrap_or_else(|| all_label(ui.screens).into())
-                }
-            })
+            category_button(
+                touch,
+                size,
+                move || {
+                    if store.catalog().continue_watching {
+                        tr("Continue watching").into()
+                    } else {
+                        store
+                            .catalog()
+                            .active_category_name
+                            .unwrap_or_else(|| all_label(store).into())
+                    }
+                },
+                || false,
+                move || store.open_categories(),
+            )
+            .px(px(0.0))
         },
-        || false,
-        move || ui.screens.vod.update(|s| s.open_categories()),
     )
-    .px(px(0.0))
 }
 
-pub(super) fn screen(ui: Ui, size: Scale) -> View {
-    super::empty::bind(ui);
-    // The layout class at the current text size (`crate::kit::layout`):
-    // a compact window shows the empty catalog as its one pane.
+pub(super) fn screen(
+    store: VodStore,
+    kit: Kit,
+    touch: TouchHook,
+    size: Scale,
+    covered: impl Fn() -> bool + Copy + 'static,
+) -> View {
+    store.bind_browser_effects();
     let compact = computed(move || {
         use crate::kit::layout::Class;
-        let text = size.of(1.0) * crate::wiring::settings::text_factor();
+        let text = size.text_factor_unit();
         Class::of(crate::kit::viewport::size().width.0, text) == Class::Compact
     });
     effect(move || {
-        let compact = compact.get();
-        ui.screens.vod.update(|s| s.set_compact(compact));
-    });
-    let offered = computed(move || {
-        ui.app.library.version.get();
-        (
-            !crate::guide::lists::live_only(),
-            crate::wiring::capabilities::recordings_library(ui.screens),
-        )
-    });
-    effect(move || {
-        let (catalogs, recordings) = offered.get();
-        ui.screens
-            .vod
-            .update(|s| s.set_navigation(catalogs, recordings));
-    });
-    let preview = computed(move || ui.screens.vod.with(|s| (s.focused.clone(), s.generation)));
-    effect(move || {
-        let (Some(key), generation) = preview.get() else {
-            return;
-        };
-        let owner = crate::wiring::runtime_owner::runtime();
-        let cancel = iptv_import::CancelToken::new();
-        let on_drop = cancel.clone();
-        cleanup(move || on_drop.cancel());
-        crate::wiring::tasks::spawn_in_app(async move {
-            timer(std::time::Duration::from_millis(250)).await;
-            if cancel.is_canceled()
-                || !ui.screens.vod.with_untracked(|s| {
-                    s.open
-                        && s.details.is_none()
-                        && s.generation == generation
-                        && s.focused.as_ref() == Some(&key)
-                })
-            {
-                return;
-            }
-            if let Ok(details) = owner.vod_preview(key, cancel).await {
-                // No await between the access check and UI publication: a
-                // revoked grant must not restore metadata after redaction.
-                if owner.parental_allowed(&Runtime::vod_target(&details.item.key)) {
-                    ui.screens.vod.update(|s| {
-                        s.publish_preview(generation, details);
-                    });
-                }
-            }
-        });
+        store.set_compact(compact.get());
     });
     let field = element_ref();
-    crate::kit::input::bind_field_focus(field, move || {
-        ui.screens
-            .vod
-            .with(|s| s.control == Control::Search && s.search_open)
-    });
+    crate::kit::input::bind_field_focus(field, move || store.catalog().search_focused);
     view()
         .absolute()
         .inset_0()
@@ -772,90 +596,87 @@ pub(super) fn screen(ui: Ui, size: Scale) -> View {
         .pb_safe_area()
         .flex_row()
         .test_id("vod-screen")
-        .bg(move || rgb(ui.app.theme.with(|t| t.background.window)))
-        .accessibility_elements_hidden(move || {
-            crate::kit::overlay::Overlay::Vod.accessibility_covered(ui)
-        })
+        .bg(move || rgb(kit.with_theme(|t| t.background.window)))
+        .accessibility_elements_hidden(covered)
         .child(when(
-            move || ui.screens.vod.with(|s| s.shows_navigation()),
-            move || navigation(ui, size),
+            move || store.chrome().shows_navigation,
+            move || navigation(store, kit, touch, size),
         ))
-        .child(categories(ui, size))
+        .child(categories(store, touch, size))
         .child(
             view()
                 .flex_1()
                 .min_w(px(0.0))
                 .px(move || size.px(30.0))
-                .child(hero(ui, size))
+                .child(hero(store, touch, size))
                 .child(
                     view()
                         .flex_row()
                         .items_center()
                         .gap(move || size.px(10.0))
-                        .child(category_heading(ui, size))
+                        .child(category_heading(store, touch, size))
                         .child(view().flex_1())
                         .child(ui_kit::caption(size, move || {
-                            ui.screens.vod.with(|s| {
-                                s.focused_index()
-                                    .map(|at| {
-                                        format!(
-                                            "{} / {}{}",
-                                            at + 1,
-                                            s.cards.len(),
-                                            if s.has_more { "+" } else { "" }
-                                        )
-                                    })
-                                    .unwrap_or_default()
-                            })
+                            let cat = store.catalog();
+                            cat.focused_index
+                                .map(|at| {
+                                    format!(
+                                        "{} / {}{}",
+                                        at + 1,
+                                        cat.cards_len,
+                                        if cat.has_more { "+" } else { "" }
+                                    )
+                                })
+                                .unwrap_or_default()
                         })),
                 )
                 .child(when(
-                    move || {
-                        ui.screens
-                            .vod
-                            .with(|s| s.search_open || !s.query.text.is_empty())
-                    },
+                    move || store.catalog().search_visible,
                     move || {
                         ui_kit::field(size, input())
                             .element_ref(&field)
                             .test_id("vod-search")
-                            .value(move || ui.screens.vod.with(|s| s.query.text.clone()))
+                            .value(move || store.catalog().search_text)
                             .placeholder(tr("Search movies and series"))
-                            .on_change(move |text: &str| {
-                                ui.screens.vod.update(|s| s.query.text = text.into());
-                                reload(ui, false);
-                            })
+                            .on_change(move |text: &str| store.set_search_text(text))
                             .auto_correct(false)
                             .auto_capitalize(AutoCapitalize::None)
                             .return_key_type(ReturnKeyType::Search)
-                            .on_submit(move |_: &str| ui.screens.vod.update(|s| s.close_search()))
-                            .on_focus(move || {
-                                ui.screens.vod.update(|s| s.control = Control::Search)
-                            })
+                            .on_submit(move |_: &str| store.close_search())
+                            .on_focus(move || store.set_control(Control::Search))
                     },
                 ))
-                .child(ui_kit::caption(size, move || status_message(ui.screens)))
+                .child(ui_kit::caption(size, move || {
+                    format_status(store.chrome().status)
+                }))
                 .child(when(
-                    move || ui.screens.vod.with(|s| s.retry.is_some() && !s.busy),
+                    move || store.chrome().can_retry,
                     move || {
-                        button(ui, size, Control::Retry, tr("Retry"), move || retry(ui))
-                            .test_id("vod-retry")
+                        button(
+                            store,
+                            kit,
+                            touch,
+                            size,
+                            Control::Retry,
+                            tr("Retry"),
+                            move || store.retry(),
+                        )
+                        .test_id("vod-retry")
                     },
                 ))
-                .child(super::empty::screen(ui, size))
-                .child(grid(ui, size))
+                .child(super::empty::screen(store, kit, touch, size))
+                .child(grid(store, kit, touch, size))
                 .child(when(
-                    move || ui.screens.vod.with(|s| s.has_more),
+                    move || store.catalog().has_more,
                     move || {
-                        ui_kit::button(
-                            ui,
+                        ui_kit::button_kit(
+                            kit,
+                            touch,
                             size,
                             tr("Load more"),
                             || false,
                             move || {
-                                if !ui.screens.vod.with_untracked(|s| s.busy) {
-                                    reload(ui, true);
-                                }
+                                store.load_more_if_idle();
                             },
                         )
                     },

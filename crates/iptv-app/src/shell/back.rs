@@ -9,9 +9,7 @@ use crate::library_ui::{
     organization_view, playlists_view, wizard_view,
 };
 use crate::playback::{browse_playback, external_player, multiview, multiview_picker, play_bar};
-use crate::screens::{
-    cast_pairing, channels_view, recordings_view, search_view, settings_view, vod_view,
-};
+use crate::screens::{cast_pairing, channels_view, recordings_view, search_view, settings_view};
 use crate::shell::{
     chooser, desktop, exit_confirmation, input, menu_view, remote_editor, startup_view,
 };
@@ -175,7 +173,9 @@ pub(crate) fn go_back(ui: Ui) -> bool {
                 true
             }
             _ if top == Some(Overlay::Wizard) => wizard_view::back(ui),
-            _ if top == Some(Overlay::Vod) => vod_view::back(ui),
+            _ if top == Some(Overlay::Vod) => crate::stores::window::WindowStores::of(ui.owner)
+                .vod
+                .is_some_and(|store| store.back()),
             _ if top == Some(Overlay::Recordings) => recordings_view::back(ui.screens),
             _ if top == Some(Overlay::GuideSources) => epg_sources_view::back(ui),
             _ if top == Some(Overlay::GuideRepair) => guide_repair_view::back(ui),
@@ -245,7 +245,7 @@ pub(crate) fn go_back(ui: Ui) -> bool {
                 true
             }
             // A movie or an episode: back to its details (#147).
-            (ViewMode::Fullscreen, _, false) if vod_view::return_from_player(ui) => true,
+            (ViewMode::Fullscreen, _, false) if crate::root::vod::return_from_player(ui) => true,
             // A dialog closes, else the active tile goes full screen.
             _ if multiview::is_open(ui.playback) => multiview::back(ui),
             // A tile watched full screen: back to the grid as it was.

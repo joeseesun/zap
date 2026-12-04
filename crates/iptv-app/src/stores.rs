@@ -7,4 +7,5 @@
 pub(crate) mod guide_assign;
 pub(crate) mod parental;
 pub(crate) mod ports;
+pub(crate) mod vod;
 pub(crate) mod window;

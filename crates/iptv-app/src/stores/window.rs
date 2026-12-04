@@ -9,12 +9,14 @@ use nsh_core::prelude::{Owner, provide_context, use_context};
 
 use crate::stores::guide_assign::GuideAssignStore;
 use crate::stores::parental::ParentalStore;
+use crate::stores::vod::VodStore;
 
 /// Feature stores available in one window.
 #[derive(Clone, Copy, Default)]
 pub(crate) struct WindowStores {
     pub(crate) guide_assign: Option<GuideAssignStore>,
     pub(crate) parental: Option<ParentalStore>,
+    pub(crate) vod: Option<VodStore>,
 }
 
 impl WindowStores {

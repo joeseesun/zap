@@ -27,13 +27,14 @@ use crate::screens::{
 use crate::shell::back::{bind_back, go_back};
 use crate::shell::ports::{
     LiveKeyboardPort, LiveNoticePort, LiveTaskPort, guide_assign::LiveGuideAssignPort,
-    parental::LiveParentalPort,
+    parental::LiveParentalPort, vod::LiveVodPort,
 };
 use crate::shell::{
     chooser, desktop, exit_confirmation, input, menu_view, remote_editor, startup_view,
 };
 use crate::stores::guide_assign::GuideAssignStore;
 use crate::stores::parental::{ParentalHooks, ParentalStore};
+use crate::stores::vod::{VodHooks, VodStore};
 use crate::stores::window::WindowStores;
 use crate::wiring::runtime_owner::{self, runtime};
 use crate::wiring::{data, device_wiring, runtime_wiring, settings, settings_wiring};
@@ -185,9 +186,76 @@ fn ready_app(input: Stored<Option<input::InputScope>>) -> impl IntoElement {
             })),
         },
     );
+    let vod = VodStore::new(
+        LiveVodPort::new(runtime()),
+        LiveTaskPort,
+        VodHooks {
+            request_parental: std::rc::Rc::new(move |target, current, done| {
+                parental.request_if(target, current, done);
+            }),
+            block_parental: std::rc::Rc::new(move |target, blocked| {
+                parental.block(target, blocked);
+            }),
+            enforce_parental: std::rc::Rc::new(move || {
+                crate::root::live_tune::enforce(ui);
+            }),
+            vod_playing_none: std::rc::Rc::new(move || {
+                ui.playback.player.vod.with_untracked(Option::is_none)
+            }),
+            vod_playing_item_is: std::rc::Rc::new(move |key| {
+                ui.playback.player.vod.with_untracked(|p| {
+                    p.as_ref()
+                        .is_some_and(|(p, _)| p.parent.as_ref().unwrap_or(&p.key) == key)
+                })
+            }),
+            vod_playing_key_is: std::rc::Rc::new(move |key| {
+                ui.playback
+                    .player
+                    .vod
+                    .with_untracked(|p| p.as_ref().is_some_and(|(p, _)| &p.key == key))
+            }),
+            vod_playing_ended_is: std::rc::Rc::new(move |key| {
+                ui.playback
+                    .player
+                    .vod
+                    .with_untracked(|p| p.as_ref().is_some_and(|(p, _)| p.ended && &p.key == key))
+            }),
+            where_watched: std::rc::Rc::new(move |series| {
+                crate::root::vod::where_watched(ui, series)
+            }),
+            play_vod: std::rc::Rc::new(move |playing, source, full_screen| {
+                crate::playback::on_demand::flush(ui, false);
+                player::play_vod(ui, playing, source, full_screen);
+            }),
+            stop_playback: std::rc::Rc::new(move || {
+                crate::playback::player_keys::stopped(ui);
+            }),
+            open_recordings: std::rc::Rc::new(move || {
+                recordings_view::open(ui);
+            }),
+            open_add_playlist: std::rc::Rc::new(move || {
+                wizard_view::open_add(ui);
+            }),
+            open_playlist_on_demand: std::rc::Rc::new(move |source| {
+                playlists_view::open_on_demand(ui, source);
+            }),
+            refresh_playlist: std::rc::Rc::new(move |source| {
+                data::refresh(&runtime(), source);
+            }),
+            source_vods: std::rc::Rc::new(move |kind| crate::root::vod::source_vods(ui.app, kind)),
+            navigation_offered: std::rc::Rc::new(move || {
+                ui.app.library.version.get();
+                (
+                    !lists::live_only(),
+                    crate::wiring::capabilities::recordings_library(ui.screens),
+                )
+            }),
+        },
+    );
     WindowStores {
         guide_assign: Some(guide_assign),
         parental: Some(parental),
+        vod: Some(vod),
     }
     .provide();
     LiveTuneEpoch::new().provide();
@@ -267,7 +335,7 @@ fn ready_app(input: Stored<Option<input::InputScope>>) -> impl IntoElement {
                 move || video::layer(ui, s),
             )
         }))
-        .child(ui_layers(ui, guide_assign, parental, touch))
+        .child(ui_layers(ui, guide_assign, parental, vod, touch))
         // The iPad's picture in picture: the video plays in the system's
         // window only; the app shows where it went.
         .child(when(
@@ -317,6 +385,7 @@ fn install_secondary_window_stores(local: Ui, parent: Ui) -> ParentalStore {
     WindowStores {
         guide_assign: None,
         parental: Some(local_parental),
+        vod: None,
     }
     .provide();
     LiveTuneEpoch::new().provide();
@@ -356,6 +425,7 @@ fn ui_layers(
     ui: Ui,
     guide_assign: GuideAssignStore,
     parental: ParentalStore,
+    vod: VodStore,
     touch: TouchHook,
 ) -> View {
     let shown = move || pip::ui_shown(ui.playback);
@@ -399,7 +469,9 @@ fn ui_layers(
         .child(fav_editor::layer(ui))
         .child(settings_view::layer(ui))
         .child(menu_view::playlist_layer(ui))
-        .child(vod_view::layer(ui))
+        .child(vod_view::layer(vod, ui.kit(), touch, move || {
+            Overlay::Vod.accessibility_covered(ui)
+        }))
         .child(recordings_view::layer(ui))
         .child(guide_assign_view::layer(
             guide_assign,

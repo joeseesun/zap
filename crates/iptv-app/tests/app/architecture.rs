@@ -8,7 +8,7 @@ const UI_TOP_LEVEL_FIELDS: usize = 7;
 
 /// Shrink-only field counts for the legacy composite handles in `ui.rs`.
 /// New features belong in their own store rather than growing these handles.
-const SCREENS_UI_FIELDS: usize = 24;
+const SCREENS_UI_FIELDS: usize = 23;
 const PLAYBACK_UI_FIELDS: usize = 24;
 
 fn struct_fields(source: &str, header: &str) -> BTreeSet<String> {
@@ -481,7 +481,6 @@ const CROSS_SCREEN_IMPORTS: &[(&str, &str)] = &[
     ("guide/lists.rs", "screens::recordings_view"),
     ("guide/lists.rs", "screens::search_view"),
     ("guide/lists.rs", "screens::settings_view"),
-    ("guide/lists.rs", "screens::vod_view"),
     (
         "guide/missing_favorites.rs",
         "library_ui::organization_view",
@@ -528,7 +527,6 @@ const CROSS_SCREEN_IMPORTS: &[(&str, &str)] = &[
     ("playback/multiview_picker.rs", "guide::lists"),
     ("playback/multiview_picker.rs", "guide::missing_favorites"),
     ("playback/multiview_view.rs", "guide::lists"),
-    ("playback/on_demand.rs", "screens::vod_view"),
     ("playback/panels.rs", "guide::Pane"),
     ("playback/panels.rs", "guide::lists"),
     ("playback/panels.rs", "guide::rail"),
@@ -539,7 +537,6 @@ const CROSS_SCREEN_IMPORTS: &[(&str, &str)] = &[
     ("playback/play_bar.rs", "screens::channels_view"),
     ("playback/play_bar.rs", "screens::recordings_view"),
     ("playback/play_bar.rs", "screens::search_view"),
-    ("playback/play_bar.rs", "screens::vod_view"),
     ("playback/play_bar/info.rs", "guide::clock"),
     ("playback/play_bar/info.rs", "guide::listing_labels"),
     ("playback/play_bar/info.rs", "guide::lists"),
@@ -553,7 +550,6 @@ const CROSS_SCREEN_IMPORTS: &[(&str, &str)] = &[
     ("playback/player.rs", "guide::unix_of"),
     ("playback/player.rs", "screens::casting"),
     ("playback/player.rs", "screens::recordings_view"),
-    ("playback/player.rs", "screens::vod_view"),
     ("playback/player/resume.rs", "guide::favorites"),
     ("playback/player/resume.rs", "guide::lists"),
     ("playback/player_keys.rs", "guide::favorites"),
@@ -565,7 +561,6 @@ const CROSS_SCREEN_IMPORTS: &[(&str, &str)] = &[
     ("playback/player_panels.rs", "guide::clock"),
     ("playback/player_panels.rs", "guide::unix_of"),
     ("playback/player_panels.rs", "screens::recordings_view"),
-    ("playback/player_panels.rs", "screens::vod_view"),
     ("playback/player_panels/card.rs", "guide::Airing"),
     ("playback/player_panels/card.rs", "guide::Program"),
     ("playback/player_panels/card.rs", "guide::clock"),
@@ -639,13 +634,6 @@ const CROSS_SCREEN_IMPORTS: &[(&str, &str)] = &[
         "library_ui::playlists_view",
     ),
     ("screens/settings_view/view.rs", "playback::play_bar"),
-    ("screens/vod_view.rs", "playback::on_demand"),
-    ("screens/vod_view.rs", "playback::player"),
-    ("screens/vod_view.rs", "playback::player_keys"),
-    ("screens/vod_view/browser.rs", "guide::lists"),
-    ("screens/vod_view/browser.rs", "guide::rail"),
-    ("screens/vod_view/empty.rs", "library_ui::playlists_view"),
-    ("screens/vod_view/empty.rs", "library_ui::wizard_view"),
 ];
 
 fn host_file(name: &str) -> bool {
@@ -1025,7 +1013,7 @@ fn host_cannot_reach_views_through_root_imports() {
 /// Shrink-only count of shipped functions in `crates/iptv-app/src/**` taking
 /// the whole `Ui` (`: Ui` or `: &Ui`). Lower this as more functions move to
 /// narrower `Ui` sub-handles.
-const UI_PARAMETER_LIMIT: usize = 845;
+const UI_PARAMETER_LIMIT: usize = 794;
 
 fn ui_parameter_functions(source: &str) -> usize {
     let tokens: Vec<_> = tokens(source).collect();
@@ -2283,13 +2271,34 @@ fn nav_crate_never_reads_standard_clocks() {
 }
 
 /// A feature converted to the store pattern (`stores/` + pages) stays at zero
-/// on all six boundary checks and never leaves this list.
+/// on all boundary checks and never leaves this list.
 struct ConvertedStore {
     name: &'static str,
     store_files: &'static [&'static str],
     page_files: &'static [&'static str],
     port_files: &'static [&'static str],
 }
+
+/// Maximum public functions on a converted store before it requires a
+/// shrink-only exact-match exception in `CONVERTED_STORE_PUBLIC_FN_EXCEPTIONS`.
+const STORE_PUBLIC_FN_BUDGET: usize = 35;
+
+/// Shrink-only exact-match exceptions for converted stores currently over
+/// `STORE_PUBLIC_FN_BUDGET`. Counts may only go down; remove an entry once
+/// the store is at or below `STORE_PUBLIC_FN_BUDGET`.
+const CONVERTED_STORE_PUBLIC_FN_EXCEPTIONS: &[(&str, usize)] = &[("parental", 43), ("vod", 49)];
+
+/// Shrink-only list of shipped files outside `shell/`, `root/`, and `stores/`
+/// that name `WindowStores`. Features that need another feature's store call a
+/// `root::*` operation instead so `WindowStores` never becomes the next `Ui`.
+const WINDOW_STORES_OUTSIDE_SHELL_AND_ROOT: &[&str] = &[
+    "guide/lists.rs",
+    "library_ui/custom_groups.rs",
+    "library_ui/epg_sources_view.rs",
+    "library_ui/guide_repair_view.rs",
+    "screens/settings_view.rs",
+    "wiring/navigation.rs",
+];
 
 const CONVERTED_STORES: &[ConvertedStore] = &[
     ConvertedStore {
@@ -2304,20 +2313,41 @@ const CONVERTED_STORES: &[ConvertedStore] = &[
         page_files: &["screens/parental_view.rs"],
         port_files: &["shell/ports/parental.rs"],
     },
+    ConvertedStore {
+        name: "vod",
+        store_files: &["stores/vod.rs"],
+        page_files: &[
+            "screens/vod_view.rs",
+            "screens/vod_view/browser.rs",
+            "screens/vod_view/empty.rs",
+        ],
+        port_files: &["shell/ports/vod.rs"],
+    },
 ];
 
 /// Checked-in `(caller_file, operation)` edges into `crate::stores::*` and
 /// `crate::root::*`. Every new edge requires a stated reason in the PR so a
 /// forwarding root cannot hide coupling.
 const STORE_ROOT_OPERATION_EDGES: &[(&str, &str)] = &[
+    // Guide rail opens VOD shelves and catalogs through WindowStores.
+    ("guide/lists.rs", "stores::window::WindowStores"),
+    ("guide/lists.rs", "stores::window::WindowStores.vod"),
     // Feature screens resolve per-window ParentalStore through WindowStores.
     (
         "library_ui/custom_groups.rs",
         "stores::window::WindowStores",
     ),
     (
+        "library_ui/custom_groups.rs",
+        "stores::window::WindowStores.parental",
+    ),
+    (
         "library_ui/epg_sources_view.rs",
         "stores::window::WindowStores",
+    ),
+    (
+        "library_ui/epg_sources_view.rs",
+        "stores::window::WindowStores.parental",
     ),
     // Guide Assign view reads fact projections and dispatches typed commands on its store.
     (
@@ -2336,6 +2366,10 @@ const STORE_ROOT_OPERATION_EDGES: &[(&str, &str)] = &[
         "library_ui/guide_repair_view.rs",
         "stores::window::WindowStores",
     ),
+    (
+        "library_ui/guide_repair_view.rs",
+        "stores::window::WindowStores.parental",
+    ),
     // Channel target resolution routes through the live-tune root coordinator.
     (
         "library_ui/organization_view.rs",
@@ -2349,6 +2383,9 @@ const STORE_ROOT_OPERATION_EDGES: &[(&str, &str)] = &[
         "playback/external_player.rs",
         "root::live_tune::live_target",
     ),
+    // On-demand playback progress and play-bar return label route through root::vod.
+    ("playback/on_demand.rs", "root::vod::observe"),
+    ("playback/play_bar.rs", "root::vod::returns_to"),
     (
         "playback/player.rs",
         "root::live_tune::admit_and_reserve_for_play",
@@ -2360,8 +2397,13 @@ const STORE_ROOT_OPERATION_EDGES: &[(&str, &str)] = &[
         "playback/player_windows.rs",
         "stores::parental::ParentalStore",
     ),
-    // Live-tune root coordinator resolves per-window ParentalStore through WindowStores.
+    // Root coordinators resolve per-window stores through WindowStores.
     ("root/live_tune.rs", "stores::window::WindowStores"),
+    ("root/live_tune.rs", "stores::window::WindowStores.parental"),
+    ("root/live_tune.rs", "stores::window::WindowStores.vod"),
+    ("root/vod.rs", "stores::vod::Watched"),
+    ("root/vod.rs", "stores::window::WindowStores"),
+    ("root/vod.rs", "stores::window::WindowStores.vod"),
     ("screens/casting.rs", "root::live_tune::live_target"),
     // Parental view reads fact projections and dispatches typed commands on its store.
     (
@@ -2378,28 +2420,73 @@ const STORE_ROOT_OPERATION_EDGES: &[(&str, &str)] = &[
     ),
     ("screens/parental_view.rs", "stores::parental::StatusFact"),
     ("screens/settings_view.rs", "stores::window::WindowStores"),
-    ("screens/vod_view.rs", "root::live_tune::enforce"),
-    ("screens/vod_view.rs", "stores::window::WindowStores"),
+    (
+        "screens/settings_view.rs",
+        "stores::window::WindowStores.parental",
+    ),
+    // VOD views read fact projections and dispatch typed commands on VodStore.
+    ("screens/vod_view.rs", "stores::vod::VodMessage"),
+    ("screens/vod_view.rs", "stores::vod::VodStatusFact"),
+    ("screens/vod_view.rs", "stores::vod::VodStore"),
+    ("screens/vod_view/browser.rs", "stores::vod::VodStore"),
+    ("screens/vod_view/empty.rs", "stores::vod::VodStore"),
     // Composition root wires stores with live ports, hooks, and per-window contexts.
     ("shell/app.rs", "root::live_tune::LiveTuneEpoch"),
     ("shell/app.rs", "root::live_tune::enforce"),
+    ("shell/app.rs", "root::vod::source_vods"),
+    ("shell/app.rs", "root::vod::where_watched"),
     ("shell/app.rs", "stores::guide_assign::GuideAssignStore"),
     ("shell/app.rs", "stores::parental::ParentalHooks"),
     ("shell/app.rs", "stores::parental::ParentalStore"),
+    ("shell/app.rs", "stores::vod::VodHooks"),
+    ("shell/app.rs", "stores::vod::VodStore"),
     ("shell/app.rs", "stores::window::WindowStores"),
+    ("shell/app.rs", "stores::window::WindowStores.parental"),
     // Shell dispatchers resolve the current window's stores through WindowStores.
+    ("shell/back.rs", "root::vod::return_from_player"),
     ("shell/back.rs", "stores::window::WindowStores"),
+    ("shell/back.rs", "stores::window::WindowStores.guide_assign"),
+    ("shell/back.rs", "stores::window::WindowStores.parental"),
+    ("shell/back.rs", "stores::window::WindowStores.vod"),
     ("shell/desktop.rs", "stores::window::WindowStores"),
+    ("shell/desktop.rs", "stores::window::WindowStores.parental"),
     ("shell/input.rs", "stores::parental::Prompt"),
     ("shell/input.rs", "stores::window::WindowStores"),
+    ("shell/input.rs", "stores::window::WindowStores.parental"),
     (
         "shell/input/modal_actions.rs",
         "stores::window::WindowStores",
     ),
+    (
+        "shell/input/modal_actions.rs",
+        "stores::window::WindowStores.guide_assign",
+    ),
+    (
+        "shell/input/modal_actions.rs",
+        "stores::window::WindowStores.parental",
+    ),
+    (
+        "shell/input/modal_actions.rs",
+        "stores::window::WindowStores.vod",
+    ),
     ("shell/menu_view.rs", "root::live_tune::live_target"),
     ("shell/menu_view/actions.rs", "root::live_tune::live_target"),
     ("shell/menu_view/actions.rs", "stores::window::WindowStores"),
+    (
+        "shell/menu_view/actions.rs",
+        "stores::window::WindowStores.guide_assign",
+    ),
+    (
+        "shell/menu_view/actions.rs",
+        "stores::window::WindowStores.parental",
+    ),
     ("shell/overlays.rs", "stores::window::WindowStores"),
+    (
+        "shell/overlays.rs",
+        "stores::window::WindowStores.guide_assign",
+    ),
+    ("shell/overlays.rs", "stores::window::WindowStores.parental"),
+    ("shell/overlays.rs", "stores::window::WindowStores.vod"),
     // Shared shell service ports implement the shared store port traits once.
     ("shell/ports.rs", "stores::ports::BoxFuture"),
     ("shell/ports.rs", "stores::ports::KeyboardPort"),
@@ -2423,6 +2510,10 @@ const STORE_ROOT_OPERATION_EDGES: &[(&str, &str)] = &[
     // Parental live port implements only its narrow runtime-area port.
     ("shell/ports/parental.rs", "stores::parental::ParentalPort"),
     ("shell/ports/parental.rs", "stores::ports::BoxFuture"),
+    // VOD live port implements only its narrow runtime-area port.
+    ("shell/ports/vod.rs", "stores::ports::BoxFuture"),
+    ("shell/ports/vod.rs", "stores::vod::CatalogResult"),
+    ("shell/ports/vod.rs", "stores::vod::VodPort"),
     // Converted stores consume the shared shell service port traits.
     ("stores/guide_assign.rs", "stores::ports::BoxFuture"),
     ("stores/guide_assign.rs", "stores::ports::KeyboardPort"),
@@ -2434,11 +2525,18 @@ const STORE_ROOT_OPERATION_EDGES: &[(&str, &str)] = &[
     ("stores/parental.rs", "stores::ports::NoticePort"),
     ("stores/parental.rs", "stores::ports::StoreNotice"),
     ("stores/parental.rs", "stores::ports::TaskPort"),
+    ("stores/vod.rs", "stores::ports::BoxFuture"),
+    ("stores/vod.rs", "stores::ports::TaskPort"),
     // WindowStores holds each window's converted stores.
     ("stores/window.rs", "stores::guide_assign::GuideAssignStore"),
     ("stores/window.rs", "stores::parental::ParentalStore"),
+    ("stores/window.rs", "stores::vod::VodStore"),
     // Navigation and runtime event bridges delegate to WindowStores and root::live_tune.
     ("wiring/navigation.rs", "stores::window::WindowStores"),
+    (
+        "wiring/navigation.rs",
+        "stores::window::WindowStores.parental",
+    ),
     ("wiring/runtime_events.rs", "root::live_tune::admitted"),
     ("wiring/runtime_events.rs", "root::live_tune::enforce"),
     ("wiring/runtime_wiring.rs", "root::live_tune::bind"),
@@ -2446,11 +2544,11 @@ const STORE_ROOT_OPERATION_EDGES: &[(&str, &str)] = &[
 
 /// Trend-only shrink-only total: shipped `.set(` / `.update(` / `.try_set(`
 /// writes through legacy `Ui` sub-handle paths outside the owning module.
-const EXTERNAL_SIGNAL_WRITE_LIMIT: usize = 513;
+const EXTERNAL_SIGNAL_WRITE_LIMIT: usize = 465;
 
 /// Trend-only shrink-only total: shipped runtime and settings references in
 /// drawing/view files.
-const VIEW_RUNTIME_SETTINGS_REF_LIMIT: usize = 553;
+const VIEW_RUNTIME_SETTINGS_REF_LIMIT: usize = 499;
 
 /// Resolve both `crate::...` and relative `super::...` paths to crate-rooted
 /// module paths (including intra-tree `super::sibling` references).
@@ -2735,7 +2833,7 @@ fn sibling_feature_imports(
         let exact_file = format!("{tree}/{target_module}.rs");
         let dir_prefix = format!("{tree}/{target_module}/");
         let is_self = (tree == "stores"
-            && (target_module == store_name || matches!(target_module, "ports" | "window")))
+            && (target_module == store_name || target_module == "ports"))
             || own_files
                 .iter()
                 .any(|own| own == &exact_file || own.starts_with(&dir_prefix));
@@ -2746,7 +2844,59 @@ fn sibling_feature_imports(
     violations
 }
 
-fn store_and_root_edges(source: &str, file: &str) -> BTreeSet<(String, String)> {
+fn names_window_stores(source: &str) -> bool {
+    rust_tokens(source).contains(&"WindowStores")
+}
+
+fn store_public_functions(source: &str) -> usize {
+    let tokens = rust_tokens(source);
+    let mut count = 0usize;
+    let mut i = 0usize;
+    while i < tokens.len() {
+        if tokens[i] != "pub" {
+            i += 1;
+            continue;
+        }
+        let mut j = i + 1;
+        if tokens.get(j) == Some(&"(") {
+            let mut depth = 1usize;
+            j += 1;
+            while j < tokens.len() && depth > 0 {
+                match tokens[j] {
+                    "(" => depth += 1,
+                    ")" => depth -= 1,
+                    _ => {}
+                }
+                j += 1;
+            }
+        }
+        while let Some(&qual) = tokens.get(j) {
+            if matches!(qual, "const" | "async" | "unsafe") {
+                j += 1;
+            } else if qual == "extern" {
+                j += 1;
+                if tokens.get(j) == Some(&"\"\"") {
+                    j += 1;
+                }
+            } else {
+                break;
+            }
+        }
+        if tokens.get(j) == Some(&"fn")
+            && tokens
+                .get(j + 1)
+                .is_some_and(|name| name.chars().next().is_some_and(is_word))
+        {
+            count += 1;
+            i = j + 2;
+            continue;
+        }
+        i += 1;
+    }
+    count
+}
+
+fn store_and_root_edges(source: &str, raw_source: &str, file: &str) -> BTreeSet<(String, String)> {
     let caller_stem = file
         .strip_suffix("/mod.rs")
         .or_else(|| file.strip_suffix(".rs"))
@@ -2774,6 +2924,40 @@ fn store_and_root_edges(source: &str, file: &str) -> BTreeSet<(String, String)> 
             path.join("::")
         );
         edges.insert((file.to_owned(), format!("{area}::{module}::{op}")));
+    }
+    // Also record which specific store fields a caller reaches through
+    // `WindowStores::of(...).<store>` so `WindowStores` never hides per-store coupling.
+    let tokens = rust_tokens(raw_source);
+    let mut i = 0usize;
+    while i + 3 < tokens.len() {
+        if tokens[i] == "WindowStores"
+            && tokens[i + 1] == "::"
+            && tokens[i + 2] == "of"
+            && tokens[i + 3] == "("
+        {
+            let mut j = i + 4;
+            let mut depth = 1usize;
+            while j < tokens.len() && depth > 0 {
+                match tokens[j] {
+                    "(" => depth += 1,
+                    ")" => depth -= 1,
+                    _ => {}
+                }
+                j += 1;
+            }
+            if tokens.get(j) == Some(&".")
+                && let Some(&field) = tokens.get(j + 1)
+                && field.chars().next().is_some_and(is_word)
+            {
+                edges.insert((
+                    file.to_owned(),
+                    format!("stores::window::WindowStores.{field}"),
+                ));
+            }
+            i = j;
+            continue;
+        }
+        i += 1;
     }
     edges
 }
@@ -2843,8 +3027,16 @@ fn converted_stores_stay_at_zero() {
         let page_files = expand_owned_files(&root, store.page_files);
         let port_files = expand_owned_files(&root, store.port_files);
         let own_files: BTreeSet<String> = store_files.union(&page_files).cloned().collect();
+        let mut public_fns = 0usize;
         for file in &store_files {
+            let raw = shipped(&std::fs::read_to_string(root.join(file)).unwrap());
             let source = shipped(&code(&root.join(file)));
+            assert!(
+                !names_window_stores(&raw),
+                "converted store `{}` ({file}) names `WindowStores`",
+                store.name
+            );
+            public_fns += store_public_functions(&raw);
             assert_eq!(
                 ui_parameter_functions(&source),
                 0,
@@ -2881,8 +3073,35 @@ fn converted_stores_stay_at_zero() {
                 ambient_service_calls(&source, file)
             );
         }
+        if let Some(&(_, limit)) = CONVERTED_STORE_PUBLIC_FN_EXCEPTIONS
+            .iter()
+            .find(|(name, _)| *name == store.name)
+        {
+            assert!(
+                limit > STORE_PUBLIC_FN_BUDGET,
+                "converted store `{}` exception ({limit}) is at or below budget ({STORE_PUBLIC_FN_BUDGET}); remove it from CONVERTED_STORE_PUBLIC_FN_EXCEPTIONS",
+                store.name
+            );
+            assert_eq!(
+                public_fns, limit,
+                "converted store `{}` public function count changed (actual={public_fns}, limit={limit}); lower CONVERTED_STORE_PUBLIC_FN_EXCEPTIONS or remove it once <= {STORE_PUBLIC_FN_BUDGET}",
+                store.name
+            );
+        } else {
+            assert!(
+                public_fns <= STORE_PUBLIC_FN_BUDGET,
+                "converted store `{}` has {public_fns} public functions (budget={STORE_PUBLIC_FN_BUDGET}); replace single-value getters with view structs",
+                store.name
+            );
+        }
         for file in &page_files {
+            let raw = shipped(&std::fs::read_to_string(root.join(file)).unwrap());
             let source = shipped(&code(&root.join(file)));
+            assert!(
+                !names_window_stores(&raw),
+                "converted store `{}` page ({file}) names `WindowStores`",
+                store.name
+            );
             assert_eq!(
                 ui_parameter_functions(&source),
                 0,
@@ -2964,6 +3183,43 @@ fn converted_stores_stay_at_zero() {
             );
         }
     }
+    for &(name, _) in CONVERTED_STORE_PUBLIC_FN_EXCEPTIONS {
+        assert!(
+            CONVERTED_STORES.iter().any(|store| store.name == name),
+            "unknown store `{name}` in CONVERTED_STORE_PUBLIC_FN_EXCEPTIONS"
+        );
+    }
+}
+
+#[test]
+fn window_stores_stays_in_shell_and_root() {
+    let (root, files) = app_sources();
+    let mut found = BTreeSet::new();
+    for file in files {
+        let name = file_name(&root, &file);
+        if name.ends_with("/tests.rs")
+            || name == "shell.rs"
+            || name.starts_with("shell/")
+            || name == "root.rs"
+            || name.starts_with("root/")
+            || name == "stores.rs"
+            || name.starts_with("stores/")
+        {
+            continue;
+        }
+        let raw = shipped(&std::fs::read_to_string(&file).unwrap());
+        if names_window_stores(&raw) {
+            found.insert(name);
+        }
+    }
+    let expected: BTreeSet<String> = WINDOW_STORES_OUTSIDE_SHELL_AND_ROOT
+        .iter()
+        .map(|file| (*file).to_owned())
+        .collect();
+    assert_eq!(
+        found, expected,
+        "files outside shell/, root/, and stores/ naming WindowStores changed; route cross-feature calls through root::* and shrink WINDOW_STORES_OUTSIDE_SHELL_AND_ROOT"
+    );
 }
 
 #[test]
@@ -2975,8 +3231,9 @@ fn store_and_root_operation_edges_match_checked_in_list() {
         if name.ends_with("/tests.rs") {
             continue;
         }
+        let raw = shipped(&std::fs::read_to_string(&file).unwrap());
         let source = shipped(&code(&file));
-        found.extend(store_and_root_edges(&source, &name));
+        found.extend(store_and_root_edges(&source, &raw, &name));
     }
     let expected: BTreeSet<_> = STORE_ROOT_OPERATION_EDGES
         .iter()
@@ -3136,10 +3393,13 @@ fn converted_store_detectors_catch_each_escape_hatch() {
         )
         .is_empty()
     );
-    // store_and_root_edges tracks operations through turbofish and excludes self-edges.
+    // store_and_root_edges tracks operations through turbofish, records
+    // `WindowStores::of(...).<field>` even after URL string literals, and excludes self-edges.
     assert_eq!(
         store_and_root_edges(
             "use crate::root::playback::tune; crate::stores::vod::load::<u32>();",
+            "const URL: &str = \"https://example.test/\"; \
+             let _ = crate::stores::window::WindowStores::of(owner).parental;",
             "screens/vod_view.rs"
         ),
         BTreeSet::from([
@@ -3151,9 +3411,48 @@ fn converted_store_detectors_catch_each_escape_hatch() {
                 "screens/vod_view.rs".to_owned(),
                 "stores::vod::load".to_owned()
             ),
+            (
+                "screens/vod_view.rs".to_owned(),
+                "stores::window::WindowStores.parental".to_owned()
+            ),
         ])
     );
-    assert!(store_and_root_edges("use super::State;", "stores/vod/sub.rs").is_empty());
+    assert!(
+        store_and_root_edges(
+            "use super::State;",
+            "use super::State;",
+            "stores/vod/sub.rs"
+        )
+        .is_empty()
+    );
+    // Check (7): names_window_stores catches WindowStores references and ignores comments/strings.
+    assert!(!names_window_stores(
+        "// WindowStores::of(owner)\nlet label = \"WindowStores\";"
+    ));
+    assert!(names_window_stores(
+        "use crate::stores::window::WindowStores;"
+    ));
+    assert!(names_window_stores(
+        "let s = WindowStores::of(owner).parental;"
+    ));
+    assert!(names_window_stores("fn take(s: WindowStores) {}"));
+    // Check (8): store_public_functions counts pub / pub(...) functions with qualifiers
+    // and ignores private functions, fn-pointer fields, comments, and strings.
+    assert_eq!(
+        store_public_functions(
+            "pub(crate) struct S { pub(crate) cb: fn() -> bool }\n\
+             // pub fn commented() {}\n\
+             const DOC: &str = \"pub(crate) fn in_string() {}\";\n\
+             impl S {\n\
+                 pub fn one(&self) {}\n\
+                 pub(crate) fn two(&self) {}\n\
+                 pub(in crate::stores) async fn three(&self) {}\n\
+                 pub(crate) const unsafe fn four() {}\n\
+                 fn private(&self) {}\n\
+             }"
+        ),
+        4
+    );
     // is_drawing_file does not misclassify `settings::text(...)`.
     assert!(!is_drawing_file("let v = settings::text(key);"));
     assert!(is_drawing_file("let el = text(\"hello\");"));

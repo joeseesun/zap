@@ -573,6 +573,10 @@ pub(crate) fn card_on(theme: Signal<crate::theme::Theme>, size: Scale, width: f3
 /// A full-screen screen (search, playlists, guide sources): the window's
 /// color, the safe area, the margins.
 pub fn screen(ui: Ui, size: Scale) -> View {
+    screen_kit(ui.kit(), size)
+}
+
+pub(crate) fn screen_kit(kit: crate::kit::facts::Kit, size: Scale) -> View {
     view()
         .absolute()
         .inset_0()
@@ -580,7 +584,7 @@ pub fn screen(ui: Ui, size: Scale) -> View {
         .px(move || size.px(MARGIN_X))
         .py(move || size.px(MARGIN_Y))
         .gap(move || size.px(12.0))
-        .bg(move || rgb(ui.app.theme.with(|t| t.background.window)))
+        .bg(move || rgb(kit.with_theme(|t| t.background.window)))
 }
 
 /// A screen's top line: its title and a Close button for touch and pointer use.
@@ -598,6 +602,24 @@ pub fn header(
         .child(when(
             move || ui.back_controls(),
             move || button(ui, size, move || tr("Close"), || false, move || close(ui)),
+        ))
+}
+
+pub(crate) fn header_kit(
+    kit: crate::kit::facts::Kit,
+    touch: crate::kit::facts::TouchHook,
+    size: Scale,
+    content: impl IntoReactive<SharedString>,
+    on_close: impl Fn() + Copy + 'static,
+) -> View {
+    view()
+        .flex_row()
+        .items_center()
+        .gap(move || size.px(12.0))
+        .child(title(size, content).flex_1())
+        .child(when(
+            move || kit.back_controls(),
+            move || button_kit(kit, touch, size, move || tr("Close"), || false, on_close),
         ))
 }
 

@@ -231,7 +231,6 @@ pub(crate) struct ScreensUi {
     pub description: Signal<Option<Origin>>,
     pub(crate) description_scroll: ui_kit::FocusScroll,
     pub recordings: Signal<iptv_presentation::recording::Screen>,
-    pub vod: Signal<iptv_presentation::vod::Screen>,
     pub recordings_open: Memo<bool>,
     /// The open chooser over the video (picture size, sleep timer).
     pub chooser: Signal<Option<chooser::Open>>,
@@ -400,7 +399,6 @@ impl Ui {
                 description: signal(None),
                 description_scroll: ui_kit::FocusScroll::new(),
                 recordings,
-                vod: signal(iptv_presentation::vod::Screen::default()),
                 recordings_open,
                 chooser: signal(None),
                 editor: signal(None),

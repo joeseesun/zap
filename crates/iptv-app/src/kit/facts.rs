@@ -30,6 +30,15 @@ impl Kit {
     pub(crate) fn keys_shown(self) -> bool {
         self.input.get().key_hints()
     }
+
+    pub(crate) fn back_controls(self) -> bool {
+        let _ = crate::kit::viewport::size();
+        let remote_back = matches!(
+            nsh_core::prelude::idiom(),
+            nsh_core::platform::Idiom::Tv | nsh_core::platform::Idiom::Terminal
+        );
+        self.input.get().back_controls(remote_back)
+    }
 }
 
 /// Per-view touch-policy hook handed explicitly by the composition root.

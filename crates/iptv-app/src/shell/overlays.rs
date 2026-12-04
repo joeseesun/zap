@@ -27,7 +27,9 @@ impl Overlay {
             Overlay::CastPairing => crate::screens::cast_pairing::is_open(ui.cast),
             Overlay::RestoreReview => crate::library_ui::backup::is_open(ui.screens),
             Overlay::Wizard => crate::library_ui::wizard_view::is_open(ui.screens),
-            Overlay::Vod => crate::screens::vod_view::is_open(ui.screens),
+            Overlay::Vod => crate::stores::window::WindowStores::of(ui.owner)
+                .vod
+                .is_some_and(|store| store.is_open()),
             Overlay::Recordings => crate::screens::recordings_view::is_open(ui.screens),
             Overlay::GuideRepair => crate::library_ui::guide_repair_view::is_open(ui.screens),
             Overlay::GuideInspection => crate::library_ui::guide_inspect_view::is_open(ui.screens),

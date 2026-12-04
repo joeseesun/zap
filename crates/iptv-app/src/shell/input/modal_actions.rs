@@ -12,7 +12,11 @@ pub(super) fn apply(ui: Ui, action: Action) -> bool {
         Some(Overlay::KeepPictureMode) => {
             crate::playback::rate_match::key(ui.app, ui.playback, action)
         }
-        Some(Overlay::Vod) => crate::screens::vod_view::key(ui, action),
+        Some(Overlay::Vod) => {
+            if let Some(store) = crate::stores::window::WindowStores::of(ui.owner).vod {
+                store.key(action);
+            }
+        }
         Some(Overlay::Parental) => {
             if let Some(store) = crate::stores::window::WindowStores::of(ui.owner).parental {
                 store.key(action);

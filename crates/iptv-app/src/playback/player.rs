@@ -662,7 +662,7 @@ pub fn play_recording(ui: Ui, job: iptv_core::recording::Job, source: PlaySource
         return;
     }
     crate::playback::seek::cancel(ui.playback);
-    crate::screens::vod_view::flush(ui);
+    crate::playback::on_demand::flush(ui, false);
     ui.playback.player.vod.set(None);
     crate::playback::multiview::close(ui);
     cancel_resolve(0);

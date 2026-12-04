@@ -232,27 +232,8 @@ fn prompt_for_tune(
 pub(crate) fn enforce(ui: Ui) {
     crate::playback::external_player::enforce(ui.cast);
     let owner = crate::wiring::runtime_owner::runtime();
-    let denied = ui.screens.vod.with_untracked(|s| {
-        s.cards
-            .iter()
-            .filter(|c| c.plot.is_some() || c.poster.is_some())
-            .map(|c| &c.key)
-            .chain(s.preview.iter().map(|d| &d.item.key))
-            .filter(|key| !owner.parental_allowed(&Runtime::vod_target(key)))
-            .cloned()
-            .collect::<Vec<_>>()
-    });
-    if !denied.is_empty() {
-        ui.screens.vod.update(|s| s.redact_metadata(&denied));
-    }
-    let blocked_details = ui.screens.vod.with_untracked(|s| {
-        s.details.as_ref().and_then(|d| {
-            let key = &d.item.key;
-            (!owner.parental_allowed(&Runtime::vod_target(key))).then(|| key.clone())
-        })
-    });
-    if let Some(key) = blocked_details {
-        ui.screens.vod.update(|s| s.close_blocked_details(&key));
+    if let Some(vod) = WindowStores::of(ui.owner).vod {
+        vod.enforce_parental(|key| owner.parental_allowed(&Runtime::vod_target(key)));
     }
 
     if let Some((playing, _)) = ui.playback.player.vod.get_untracked()

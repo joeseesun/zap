@@ -118,6 +118,11 @@ impl Scale {
         self.of(size) * crate::wiring::settings::text_factor().max(1.0)
     }
 
+    /// Effective text scale factor (including Small text < 1.0) for layout class checks.
+    pub(crate) fn text_factor_unit(self) -> f32 {
+        self.of(1.0) * crate::wiring::settings::text_factor()
+    }
+
     /// [`Self::of`] in whole px, for row pitches and boxes (rows the same
     /// height each, not alternating around a fraction).
     pub fn whole(self, size: f32) -> f32 {

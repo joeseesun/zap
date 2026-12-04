@@ -3,6 +3,7 @@
 
 pub(crate) mod guide_assign;
 pub(crate) mod parental;
+pub(crate) mod vod;
 
 use crate::kit::i18n::tr;
 use crate::stores::ports::{BoxFuture, KeyboardPort, NoticePort, StoreNotice, TaskPort};

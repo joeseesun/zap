@@ -194,7 +194,6 @@ const CARRIED_MESSAGES: &[(&str, &str)] = &[
     // footer translates only those fields, never a persisted/user value.
     ("iptv-app/src/screens/settings_view/view.rs", "st"),
     ("iptv-app/src/screens/settings_view/view.rs", "c"),
-    ("iptv-app/src/screens/vod_view.rs", "e"),
     // Core parental entry and native errors are checked MESSAGE_FILES.
     ("iptv-app/src/screens/parental_view.rs", "message"),
     // Record now's start notices: key-marked in presentation capabilities.rs.
