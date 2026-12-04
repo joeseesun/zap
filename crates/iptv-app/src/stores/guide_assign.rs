@@ -4,8 +4,6 @@
 //! NSH owner, talks to the runtime and shell through [`GuideAssignPort`], and
 //! exposes typed commands and read-only view projections.
 
-use std::future::Future;
-use std::pin::Pin;
 use std::rc::Rc;
 
 use iptv_nav::Action;
@@ -16,8 +14,7 @@ use iptv_runtime::model::{GuideChannel, SourceId};
 use nsh_core::prelude::{Signal, Stored, signal, stored};
 
 use crate::kit::i18n::{tr, trf};
-
-pub(crate) type BoxFuture<T> = Pin<Box<dyn Future<Output = T>>>;
+use crate::stores::ports::{BoxFuture, KeyboardPort, NoticePort, TaskPort};
 
 /// Resolved playlist channel for opening the guide-data chooser.
 pub(crate) struct ResolvedChannel {
@@ -33,7 +30,7 @@ pub(crate) struct LoadedGuideData {
     pub(crate) current: Current,
 }
 
-/// Narrow host/runtime boundary for [`GuideAssignStore`].
+/// Narrow runtime boundary for [`GuideAssignStore`].
 pub(crate) trait GuideAssignPort {
     fn resolve_channel(&self, channel: usize) -> Option<ResolvedChannel>;
     fn load(&self, playlist: SourceId, key: String) -> BoxFuture<LoadedGuideData>;
@@ -44,9 +41,13 @@ pub(crate) trait GuideAssignPort {
         choice: Choice,
         on_done: Box<dyn FnOnce(Applied)>,
     );
-    fn spawn(&self, task: BoxFuture<()>);
-    fn notify(&self, message: &'static str);
-    fn dismiss_keyboard(&self);
+}
+
+struct Ports {
+    runtime: Rc<dyn GuideAssignPort>,
+    tasks: Rc<dyn TaskPort>,
+    notices: Rc<dyn NoticePort>,
+    keyboard: Rc<dyn KeyboardPort>,
 }
 
 /// Feature store for the guide-data assignment modal.
@@ -54,15 +55,25 @@ pub(crate) trait GuideAssignPort {
 pub(crate) struct GuideAssignStore {
     picker: Signal<Option<Picker>>,
     epoch: Stored<Epoch>,
-    port: Stored<Rc<dyn GuideAssignPort>>,
+    ports: Stored<Ports>,
 }
 
 impl GuideAssignStore {
-    pub(crate) fn new(port: impl GuideAssignPort + 'static) -> Self {
+    pub(crate) fn new(
+        runtime: impl GuideAssignPort + 'static,
+        tasks: impl TaskPort + 'static,
+        notices: impl NoticePort + 'static,
+        keyboard: impl KeyboardPort + 'static,
+    ) -> Self {
         Self {
             picker: signal(None),
             epoch: stored(Epoch::default()),
-            port: stored(Rc::new(port) as Rc<dyn GuideAssignPort>),
+            ports: stored(Ports {
+                runtime: Rc::new(runtime),
+                tasks: Rc::new(tasks),
+                notices: Rc::new(notices),
+                keyboard: Rc::new(keyboard),
+            }),
         }
     }
 
@@ -73,12 +84,18 @@ impl GuideAssignStore {
     /// Opens the chooser for catalog channel `channel` of the playlist on
     /// screen, or shows a notice when none is available.
     pub(crate) fn open(self, channel: usize) {
-        let Some(port) = self.port_ref() else {
+        let Some((runtime, tasks, notices)) = self.ports.try_with(|ports| {
+            (
+                Rc::clone(&ports.runtime),
+                Rc::clone(&ports.tasks),
+                Rc::clone(&ports.notices),
+            )
+        }) else {
             return;
         };
-        let Some(resolved) = port.resolve_channel(channel) else {
+        let Some(resolved) = runtime.resolve_channel(channel) else {
             let _ = self.next_request();
-            port.notify(tr("No playlist on screen"));
+            notices.notify(tr("No playlist on screen"));
             return;
         };
         let request = self.next_request();
@@ -93,16 +110,16 @@ impl GuideAssignStore {
         let playlist = resolved.playlist;
         let key = resolved.key;
         let name = resolved.name;
-        let load_future = port.load(playlist, key.clone());
-        port.spawn(Box::pin(async move {
+        let load_future = runtime.load(playlist, key.clone());
+        tasks.spawn(Box::pin(async move {
             let mut loaded = load_future.await;
             if !self.is_current(request) {
                 return;
             }
             if loaded.channels.is_empty() {
                 self.close();
-                if let Some(port) = self.port_ref() {
-                    port.notify(tr("No guide data is stored yet: update the guide first"));
+                if let Some(notices) = self.notices_port() {
+                    notices.notify(tr("No guide data is stored yet: update the guide first"));
                 }
                 return;
             }
@@ -133,8 +150,8 @@ impl GuideAssignStore {
         let was_open = self.picker.with_untracked(Option::is_some);
         if was_open {
             self.picker.set(None);
-            if let Some(port) = self.port_ref() {
-                port.dismiss_keyboard();
+            if let Some(keyboard) = self.keyboard_port() {
+                keyboard.dismiss_keyboard();
             }
         }
     }
@@ -186,8 +203,8 @@ impl GuideAssignStore {
             picker.submit();
             None
         });
-        if let Some(port) = self.port_ref() {
-            port.dismiss_keyboard();
+        if let Some(keyboard) = self.keyboard_port() {
+            keyboard.dismiss_keyboard();
         }
     }
 
@@ -289,8 +306,16 @@ impl GuideAssignStore {
 
     // --- Private helpers ---------------------------------------------------
 
-    fn port_ref(self) -> Option<Rc<dyn GuideAssignPort>> {
-        self.port.try_with(|port| Rc::clone(port))
+    fn runtime_port(self) -> Option<Rc<dyn GuideAssignPort>> {
+        self.ports.try_with(|ports| Rc::clone(&ports.runtime))
+    }
+
+    fn notices_port(self) -> Option<Rc<dyn NoticePort>> {
+        self.ports.try_with(|ports| Rc::clone(&ports.notices))
+    }
+
+    fn keyboard_port(self) -> Option<Rc<dyn KeyboardPort>> {
+        self.ports.try_with(|ports| Rc::clone(&ports.keyboard))
     }
 
     fn next_request(self) -> u64 {
@@ -336,17 +361,17 @@ impl GuideAssignStore {
             Effect::Choose(choice) => {
                 log::info!("iptv guide choice: {}", choice_name(&choice));
                 let request = self.next_request();
-                let Some(port) = self.port_ref() else {
+                let Some(runtime) = self.runtime_port() else {
                     return;
                 };
-                port.choose(
+                runtime.choose(
                     playlist,
                     key,
                     choice,
                     Box::new(move |applied| {
                         if self.is_current(request) {
-                            if let Some(port) = self.port_ref() {
-                                port.notify(applied_words(applied));
+                            if let Some(notices) = self.notices_port() {
+                                notices.notify(applied_words(applied));
                             }
                             self.close();
                         }
@@ -501,19 +526,34 @@ mod tests {
             self.chosen.borrow_mut().push((playlist, key, choice));
             self.completions.borrow_mut().push(on_done);
         }
+    }
 
+    impl TaskPort for Rc<FakePort> {
         fn spawn(&self, task: BoxFuture<()>) {
             self.tasks.borrow_mut().push(task);
         }
+    }
 
+    impl NoticePort for Rc<FakePort> {
         fn notify(&self, message: &'static str) {
             self.notices.borrow_mut().push(message);
         }
+    }
 
+    impl KeyboardPort for Rc<FakePort> {
         fn dismiss_keyboard(&self) {
             self.keyboard_dismissals
                 .set(self.keyboard_dismissals.get() + 1);
         }
+    }
+
+    fn test_store(port: &Rc<FakePort>) -> GuideAssignStore {
+        GuideAssignStore::new(
+            Rc::clone(port),
+            Rc::clone(port),
+            Rc::clone(port),
+            Rc::clone(port),
+        )
     }
 
     fn sample_loaded() -> LoadedGuideData {
@@ -565,7 +605,7 @@ mod tests {
             port.push_channel(SourceId(1), "ch-3", "Test Channel Three");
             let load_tx = port.push_load();
 
-            let store = GuideAssignStore::new(Rc::clone(&port));
+            let store = test_store(&port);
             assert!(!store.is_open());
             store.open(2);
             assert!(store.is_open());
@@ -609,7 +649,7 @@ mod tests {
         let (owner, ()) = create_root(|| {
             let port = Rc::new(FakePort::default());
             port.push_missing_channel();
-            let store = GuideAssignStore::new(Rc::clone(&port));
+            let store = test_store(&port);
 
             store.open(0);
             assert!(!store.is_open());
@@ -647,7 +687,7 @@ mod tests {
             port.push_channel(SourceId(1), "ch-2", "Second Channel");
             let second_load = port.push_load();
 
-            let store = GuideAssignStore::new(Rc::clone(&port));
+            let store = test_store(&port);
             store.open(0);
             port.poll_tasks();
             assert_eq!(store.title(), "Guide data for First Channel");
@@ -691,7 +731,7 @@ mod tests {
             port.push_channel(SourceId(1), "ch-3", "Channel Three");
             let load2 = port.push_load();
 
-            let store = GuideAssignStore::new(Rc::clone(&port));
+            let store = test_store(&port);
             store.open(2);
             load1.send(sample_loaded()).ok();
             port.poll_tasks();
@@ -726,7 +766,7 @@ mod tests {
         let (owner, store) = create_root(|| {
             port.push_channel(SourceId(1), "ch-3", "Channel Three");
             let load = port.push_load();
-            let store = GuideAssignStore::new(Rc::clone(&port));
+            let store = test_store(&port);
             store.open(2);
             load.send(sample_loaded()).ok();
             port.poll_tasks();

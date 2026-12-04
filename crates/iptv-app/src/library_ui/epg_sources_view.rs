@@ -224,11 +224,6 @@ fn edit_name(edit: &crate::wiring::data::guides::Edit) -> String {
     }
 }
 
-/// A guide source's title (its name, else where it comes from).
-pub fn source_title(s: &iptv_runtime::model::GuideSource) -> String {
-    words::title(s)
-}
-
 // --- View ----------------------------------------------------------------------
 
 /// A row's or action's mark: the pill while focused with the keys shown.

@@ -6,20 +6,12 @@ use iptv_presentation::wizard::FieldError;
 use iptv_runtime::model::{GuideSource, ImportErrorKind};
 
 use super::state::{Act, EditKind, Notice};
-use crate::library_ui::playlists_view::masked_link;
+use crate::kit::guide_source::masked_link;
 use crate::wiring::data::stored::SourceLine;
 
 /// A source's title: its name, else where it comes from.
 pub fn title(s: &GuideSource) -> String {
-    match (&s.name, s.provider_index) {
-        (Some(name), _) => name.clone(),
-        (None, Some(0)) => tr("The provider's guide").to_owned(),
-        (None, Some(n)) => trf(
-            "The provider's guide {number}",
-            &[("number", (n + 1).into())],
-        ),
-        (None, None) => masked_link(s.url.expose()),
-    }
+    crate::kit::guide_source::title(s)
 }
 
 /// Second line: who added it and its address (accounts hidden).

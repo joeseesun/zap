@@ -24,12 +24,13 @@ use crate::screens::{
     vod_view,
 };
 use crate::shell::back::{bind_back, go_back};
+use crate::shell::ports::{
+    LiveKeyboardPort, LiveNoticePort, LiveTaskPort, guide_assign::LiveGuideAssignPort,
+};
 use crate::shell::{
     chooser, desktop, exit_confirmation, input, menu_view, remote_editor, startup_view,
 };
-use crate::stores::guide_assign::{
-    BoxFuture, GuideAssignPort, GuideAssignStore, LoadedGuideData, ResolvedChannel,
-};
+use crate::stores::guide_assign::GuideAssignStore;
 use crate::wiring::runtime_owner::{self, runtime};
 use crate::wiring::{data, device_wiring, runtime_wiring, settings, settings_wiring};
 #[cfg(feature = "test-support")]
@@ -157,7 +158,12 @@ fn ready_app(input: Stored<Option<input::InputScope>>) -> impl IntoElement {
     // Establish host-report signals before eager feature bindings subscribe.
     let device_bridge = device_wiring::bridge();
     let ui = Ui::new(SharedUi::new(), player::Player::new());
-    let guide_assign = GuideAssignStore::new(LiveGuideAssignPort(runtime()));
+    let guide_assign = GuideAssignStore::new(
+        LiveGuideAssignPort::new(runtime()),
+        LiveTaskPort,
+        LiveNoticePort,
+        LiveKeyboardPort,
+    );
     provide_context(guide_assign);
     let touch = TouchHook::new(move || ui.touched());
     settings_wiring::bind(ui);
@@ -561,76 +567,4 @@ pub(crate) fn pointer_moved(ui: Ui, e: &MouseEvent) {
         ui.touched();
     }
     play_bar::pointer_moved(ui);
-}
-
-struct LiveGuideAssignPort(Rc<iptv_runtime::Runtime>);
-
-impl GuideAssignPort for LiveGuideAssignPort {
-    fn resolve_channel(&self, channel: usize) -> Option<ResolvedChannel> {
-        let schedule = runtime_owner::schedule();
-        let (playlist, key) = schedule
-            .channel_key(channel)
-            .and_then(|key| data::combined::owner(&self.0, &key))?;
-        Some(ResolvedChannel {
-            playlist,
-            key,
-            name: schedule.channel_name(channel),
-        })
-    }
-
-    fn load(
-        &self,
-        playlist: iptv_runtime::model::SourceId,
-        key: String,
-    ) -> BoxFuture<LoadedGuideData> {
-        let rt = Rc::clone(&self.0);
-        Box::pin(async move {
-            let channels = data::assign::guide_channels(&rt, playlist).await;
-            if channels.is_empty() {
-                return LoadedGuideData {
-                    channels,
-                    feeds: Vec::new(),
-                    current: data::assign::Current::default(),
-                };
-            }
-            let feeds = rt
-                .source_lines(playlist)
-                .iter()
-                .map(|line| {
-                    (
-                        line.source.feed,
-                        epg_sources_view::source_title(&line.source),
-                    )
-                })
-                .collect();
-            let current = data::assign::current(&rt, playlist, &key).await;
-            LoadedGuideData {
-                channels,
-                feeds,
-                current,
-            }
-        })
-    }
-
-    fn choose(
-        &self,
-        playlist: iptv_runtime::model::SourceId,
-        key: String,
-        choice: data::assign::Choice,
-        on_done: Box<dyn FnOnce(data::assign::Applied)>,
-    ) {
-        data::assign::choose(&self.0, playlist, key, choice, on_done);
-    }
-
-    fn spawn(&self, task: BoxFuture<()>) {
-        crate::wiring::tasks::spawn_in_app(task);
-    }
-
-    fn notify(&self, message: &'static str) {
-        toast::notify(message);
-    }
-
-    fn dismiss_keyboard(&self) {
-        crate::kit::input::dismiss_keyboard();
-    }
 }
