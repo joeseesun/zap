@@ -140,31 +140,7 @@ pub fn status(p: &Playlist, activity: Option<&Activity>, now: i64) -> (String, b
 /// A guide link for display: the address without user info, query values
 /// hidden (accounts and tokens go there).
 pub fn masked_link(link: &str) -> String {
-    let (scheme, rest) = link.split_once("://").unwrap_or(("", link));
-    let end = rest.find(['/', '?', '#']).unwrap_or(rest.len());
-    let (authority, tail) = rest.split_at(end);
-    let host = authority.rsplit('@').next().unwrap_or("");
-    let (path, query) = tail.split_once('?').unwrap_or((tail, ""));
-    let path = path.split('#').next().unwrap_or("");
-    let mut shown = if scheme.is_empty() {
-        format!("{host}{path}")
-    } else {
-        format!("{scheme}://{host}{path}")
-    };
-    if !query.is_empty() {
-        let query = query.split('#').next().unwrap_or("");
-        let keys: Vec<String> = query
-            .split('&')
-            .filter(|p| !p.is_empty())
-            .map(|p| match p.split_once('=') {
-                Some((k, _)) => format!("{k}=•••"),
-                None => "•••".to_owned(),
-            })
-            .collect();
-        shown.push('?');
-        shown.push_str(&keys.join("&"));
-    }
-    shown
+    crate::kit::guide_source::masked_link(link)
 }
 
 /// Where the playlist's guide comes from.

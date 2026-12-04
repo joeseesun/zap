@@ -185,7 +185,8 @@ pub(crate) fn go_back(ui: Ui) -> bool {
             _ if top == Some(Overlay::Playlists) => playlists_view::back(ui),
             _ if top == Some(Overlay::Settings) => settings_view::back(ui),
             _ if top == Some(Overlay::GuideAssign) => {
-                crate::shell::overlays::guide_assign(ui.owner, ui.playback.player_surface)
+                crate::stores::window::WindowStores::of(ui.owner)
+                    .guide_assign
                     .is_some_and(|store| store.back())
             }
             _ if top == Some(Overlay::FavoritesEditor) => {

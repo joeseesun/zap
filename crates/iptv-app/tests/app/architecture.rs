@@ -2297,34 +2297,75 @@ struct ConvertedStore {
     name: &'static str,
     store_files: &'static [&'static str],
     page_files: &'static [&'static str],
+    port_files: &'static [&'static str],
 }
 
 const CONVERTED_STORES: &[ConvertedStore] = &[ConvertedStore {
     name: "guide_assign",
     store_files: &["stores/guide_assign.rs"],
     page_files: &["library_ui/guide_assign_view.rs"],
+    port_files: &["shell/ports/guide_assign.rs"],
 }];
 
 /// Checked-in `(caller_file, operation)` edges into `crate::stores::*` and
 /// `crate::root::*`. Every new edge requires a stated reason in the PR so a
 /// forwarding root cannot hide coupling.
 const STORE_ROOT_OPERATION_EDGES: &[(&str, &str)] = &[
-    // Guide Assign view reads projections and dispatches typed commands on its store.
+    // Guide Assign view reads fact projections and dispatches typed commands on its store.
     (
         "library_ui/guide_assign_view.rs",
         "stores::guide_assign::GuideAssignStore",
     ),
-    // Composition root constructs the store with its live runtime/shell port.
-    ("shell/app.rs", "stores::guide_assign::BoxFuture"),
-    ("shell/app.rs", "stores::guide_assign::GuideAssignPort"),
-    ("shell/app.rs", "stores::guide_assign::GuideAssignStore"),
-    ("shell/app.rs", "stores::guide_assign::LoadedGuideData"),
-    ("shell/app.rs", "stores::guide_assign::ResolvedChannel"),
-    // Shell overlay router resolves the main window's store for modal routing.
     (
-        "shell/overlays.rs",
-        "stores::guide_assign::GuideAssignStore",
+        "library_ui/guide_assign_view.rs",
+        "stores::guide_assign::NowFact",
     ),
+    (
+        "library_ui/guide_assign_view.rs",
+        "stores::guide_assign::RowFact",
+    ),
+    // Secondary player window roots install their own WindowStores so they never
+    // inherit main-window modal stores via NSH context ancestry.
+    ("playback/player_windows.rs", "stores::window::WindowStores"),
+    // Composition root wires the store with its live ports and installs WindowStores.
+    ("shell/app.rs", "stores::guide_assign::GuideAssignStore"),
+    ("shell/app.rs", "stores::window::WindowStores"),
+    // Shell dispatchers resolve the current window's stores through WindowStores.
+    ("shell/back.rs", "stores::window::WindowStores"),
+    (
+        "shell/input/modal_actions.rs",
+        "stores::window::WindowStores",
+    ),
+    ("shell/menu_view/actions.rs", "stores::window::WindowStores"),
+    ("shell/overlays.rs", "stores::window::WindowStores"),
+    // Shared shell service ports implement the shared store port traits once.
+    ("shell/ports.rs", "stores::ports::BoxFuture"),
+    ("shell/ports.rs", "stores::ports::KeyboardPort"),
+    ("shell/ports.rs", "stores::ports::NoticePort"),
+    ("shell/ports.rs", "stores::ports::StoreNotice"),
+    ("shell/ports.rs", "stores::ports::TaskPort"),
+    // Guide Assign live port implements only its narrow runtime-area port.
+    (
+        "shell/ports/guide_assign.rs",
+        "stores::guide_assign::GuideAssignPort",
+    ),
+    (
+        "shell/ports/guide_assign.rs",
+        "stores::guide_assign::LoadedGuideData",
+    ),
+    (
+        "shell/ports/guide_assign.rs",
+        "stores::guide_assign::ResolvedChannel",
+    ),
+    ("shell/ports/guide_assign.rs", "stores::ports::BoxFuture"),
+    // Guide Assign store consumes the shared shell service port traits.
+    ("stores/guide_assign.rs", "stores::ports::BoxFuture"),
+    ("stores/guide_assign.rs", "stores::ports::KeyboardPort"),
+    ("stores/guide_assign.rs", "stores::ports::NoticePort"),
+    ("stores/guide_assign.rs", "stores::ports::StoreNotice"),
+    ("stores/guide_assign.rs", "stores::ports::TaskPort"),
+    // WindowStores holds each window's converted stores.
+    ("stores/window.rs", "stores::guide_assign::GuideAssignStore"),
 ];
 
 /// Trend-only shrink-only total: shipped `.set(` / `.update(` / `.try_set(`
@@ -2333,7 +2374,7 @@ const EXTERNAL_SIGNAL_WRITE_LIMIT: usize = 533;
 
 /// Trend-only shrink-only total: shipped runtime and settings references in
 /// drawing/view files.
-const VIEW_RUNTIME_SETTINGS_REF_LIMIT: usize = 598;
+const VIEW_RUNTIME_SETTINGS_REF_LIMIT: usize = 592;
 
 /// Resolve both `crate::...` and relative `super::...` paths to crate-rooted
 /// module paths (including intra-tree `super::sibling` references).
@@ -2543,7 +2584,7 @@ fn ambient_service_calls(source: &str, file: &str) -> Vec<String> {
         if first == Some("wiring")
             && matches!(
                 second,
-                Some("runtime_owner" | "settings" | "settings_wiring" | "data") | None
+                Some("runtime_owner" | "settings" | "settings_wiring" | "data" | "*") | None
             )
         {
             violations.push(format!("crate::{}", path.join("::")));
@@ -2617,7 +2658,8 @@ fn sibling_feature_imports(
         }
         let exact_file = format!("{tree}/{target_module}.rs");
         let dir_prefix = format!("{tree}/{target_module}/");
-        let is_self = (tree == "stores" && target_module == store_name)
+        let is_self = (tree == "stores"
+            && (target_module == store_name || matches!(target_module, "ports" | "window")))
             || own_files
                 .iter()
                 .any(|own| own == &exact_file || own.starts_with(&dir_prefix));
@@ -2723,6 +2765,7 @@ fn converted_stores_stay_at_zero() {
     for store in CONVERTED_STORES {
         let store_files = expand_owned_files(&root, store.store_files);
         let page_files = expand_owned_files(&root, store.page_files);
+        let port_files = expand_owned_files(&root, store.port_files);
         let own_files: BTreeSet<String> = store_files.union(&page_files).cloned().collect();
         for file in &store_files {
             let source = shipped(&code(&root.join(file)));
@@ -2752,7 +2795,11 @@ fn converted_stores_stay_at_zero() {
                 generic_mutators(&source, false)
             );
             assert!(
-                ambient_service_calls(&source, file).is_empty(),
+                ambient_service_calls(&source, file).is_empty()
+                    && !resolved_paths(&source, file)
+                        .iter()
+                        .any(|p| p.first().map(String::as_str) == Some("wiring")
+                            && p.get(1).map(String::as_str) == Some("tasks")),
                 "converted store `{}` ({file}) calls ambient services: {:?}",
                 store.name,
                 ambient_service_calls(&source, file)
@@ -2784,6 +2831,51 @@ fn converted_stores_stay_at_zero() {
                 "converted store `{}` page ({file}) references runtime or settings: {:?}",
                 store.name,
                 page_runtime_or_settings_refs(&source, file)
+            );
+        }
+        for file in &port_files {
+            let source = shipped(&code(&root.join(file)));
+            assert_eq!(
+                ui_parameter_functions(&source),
+                0,
+                "converted store `{}` port ({file}) still takes whole `Ui`",
+                store.name
+            );
+            assert!(
+                !resolved_paths(&source, file).iter().any(|p| p == &["Ui"]
+                    || p == &["ui", "Ui"]
+                    || p == &["ui", "*"]
+                    || p == &["*"]),
+                "converted store `{}` port ({file}) names whole `Ui`",
+                store.name
+            );
+            assert!(
+                visible_signal_fields(&source).is_empty(),
+                "converted store `{}` port ({file}) exposes signal fields: {:?}",
+                store.name,
+                visible_signal_fields(&source)
+            );
+            assert!(
+                generic_mutators(&source, false).is_empty(),
+                "converted store `{}` port ({file}) exposes generic mutators: {:?}",
+                store.name,
+                generic_mutators(&source, false)
+            );
+            assert!(
+                ambient_service_calls(&source, file).is_empty()
+                    && !resolved_paths(&source, file)
+                        .iter()
+                        .any(|p| p.first().map(String::as_str) == Some("wiring")
+                            && p.get(1).map(String::as_str) == Some("tasks")),
+                "converted store `{}` port ({file}) calls ambient services: {:?}",
+                store.name,
+                ambient_service_calls(&source, file)
+            );
+            assert!(
+                sibling_feature_imports(&root, store.name, &store_files, file, &source).is_empty(),
+                "converted store `{}` port ({file}) imports feature pages or sibling stores: {:?}",
+                store.name,
+                sibling_feature_imports(&root, store.name, &store_files, file, &source)
             );
         }
         for file in &own_files {

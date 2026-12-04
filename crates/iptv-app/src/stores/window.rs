@@ -1,0 +1,111 @@
+//! Per-window collection of converted feature stores.
+//!
+//! Each window root (both the main window in `shell/app.rs` and secondary
+//! player windows in `playback/player_windows.rs`) provides its own
+//! [`WindowStores`] via NSH context so a secondary window never inherits the
+//! main window's modal stores. A store a window does not offer is `None`.
+
+use nsh_core::prelude::{Owner, provide_context, use_context};
+
+use crate::stores::guide_assign::GuideAssignStore;
+
+/// Feature stores available in one window.
+#[derive(Clone, Copy, Default)]
+pub(crate) struct WindowStores {
+    pub(crate) guide_assign: Option<GuideAssignStore>,
+}
+
+impl WindowStores {
+    /// Installs this window's stores on the current NSH owner.
+    pub(crate) fn provide(self) {
+        provide_context(self);
+    }
+
+    /// Resolves the stores installed for `owner`.
+    pub(crate) fn of(owner: Owner) -> Self {
+        owner.run(use_context::<Self>).unwrap_or_default()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use nsh_core::element::create_root;
+
+    use crate::stores::guide_assign::{GuideAssignPort, LoadedGuideData, ResolvedChannel};
+    use crate::stores::ports::{BoxFuture, KeyboardPort, NoticePort, StoreNotice, TaskPort};
+
+    struct DummyPort;
+    impl GuideAssignPort for DummyPort {
+        fn resolve_channel(&self, _channel: usize) -> Option<ResolvedChannel> {
+            None
+        }
+        fn load(
+            &self,
+            _playlist: iptv_runtime::model::SourceId,
+            _key: String,
+        ) -> BoxFuture<LoadedGuideData> {
+            Box::pin(async {
+                LoadedGuideData {
+                    channels: Vec::new(),
+                    feeds: Vec::new(),
+                    current: iptv_runtime::data::assign::Current::default(),
+                }
+            })
+        }
+        fn choose(
+            &self,
+            _playlist: iptv_runtime::model::SourceId,
+            _key: String,
+            _choice: iptv_runtime::data::assign::Choice,
+            _on_done: Box<dyn FnOnce(iptv_runtime::data::assign::Applied)>,
+        ) {
+        }
+    }
+    impl TaskPort for DummyPort {
+        fn spawn(&self, _task: BoxFuture<()>) {}
+    }
+    impl NoticePort for DummyPort {
+        fn notify(&self, _notice: StoreNotice) {}
+    }
+    impl KeyboardPort for DummyPort {
+        fn dismiss_keyboard(&self) {}
+    }
+
+    #[test]
+    fn secondary_window_context_shadows_main_window_stores() {
+        let rt = nsh_core::element::Runtime::default();
+        let _entered = rt.enter();
+        let (main_owner, ()) = create_root(|| {
+            let main = Owner::current();
+            let store = GuideAssignStore::new(DummyPort, DummyPort, DummyPort, DummyPort);
+            WindowStores {
+                guide_assign: Some(store),
+            }
+            .provide();
+            assert!(WindowStores::of(main).guide_assign.is_some());
+
+            // A child window root inherits main's context until it installs its own
+            // WindowStores::default(), which shadows guide_assign to None without
+            // affecting the main window.
+            let (child_owner, (inherited, shadowed)) = create_root(|| {
+                let child = Owner::current();
+                let inherited = WindowStores::of(child).guide_assign.is_some();
+                WindowStores::default().provide();
+                let shadowed = WindowStores::of(child).guide_assign.is_none();
+                (inherited, shadowed)
+            });
+            assert!(inherited, "unshadowed child owner inherits parent context");
+            assert!(
+                shadowed,
+                "secondary window WindowStores::default() shadows parent guide_assign"
+            );
+            assert!(
+                WindowStores::of(main).guide_assign.is_some(),
+                "main window retains its own GuideAssignStore"
+            );
+            child_owner.dispose();
+        });
+        main_owner.dispose();
+    }
+}

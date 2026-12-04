@@ -30,7 +30,6 @@ use nsh_core::prelude::*;
 pub use state::Only;
 pub use state::Screen as Open;
 use state::{Act, EditKind, Effect, Item, Key, Layer, Screen};
-pub(crate) use words::masked_link;
 
 use crate::kit::list_rows::{self, Mark};
 use crate::kit::scale::Scale;

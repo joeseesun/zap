@@ -291,8 +291,7 @@ fn dispatch(ui: Ui, item: MenuItem, selection: Selection) {
         // The chooser opens over the guide; the guide's focus stays.
         MenuItem::AssignEpg => {
             if let Some(channel) = channel
-                && let Some(store) =
-                    crate::shell::overlays::guide_assign(ui.owner, ui.playback.player_surface)
+                && let Some(store) = crate::stores::window::WindowStores::of(ui.owner).guide_assign
             {
                 store.open(channel);
             }

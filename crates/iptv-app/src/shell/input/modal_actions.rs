@@ -31,9 +31,7 @@ pub(super) fn apply(ui: Ui, action: Action) -> bool {
         Some(Overlay::AppUpdate) => crate::screens::settings_view::updates::key(ui, action),
         Some(Overlay::Settings) => crate::screens::settings_view::key(ui, action),
         Some(Overlay::GuideAssign) => {
-            if let Some(store) =
-                crate::shell::overlays::guide_assign(ui.owner, ui.playback.player_surface)
-            {
+            if let Some(store) = crate::stores::window::WindowStores::of(ui.owner).guide_assign {
                 store.key(action);
             }
         }

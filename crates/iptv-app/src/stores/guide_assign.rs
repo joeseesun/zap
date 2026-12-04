@@ -1,11 +1,9 @@
 //! Standalone store for "Choose guide data…" (`guide_assign_view`).
 //!
 //! Owns the modal picker state and request epoch privately under its window's
-//! NSH owner, talks to the runtime and shell through [`GuideAssignPort`], and
-//! exposes typed commands and read-only view projections.
+//! NSH owner, talks to the runtime and shell through narrow ports, and exposes
+//! typed commands and read-only fact projections (no localized wording).
 
-use std::future::Future;
-use std::pin::Pin;
 use std::rc::Rc;
 
 use iptv_nav::Action;
@@ -15,9 +13,7 @@ use iptv_runtime::data::assign::{Applied, Choice, Current};
 use iptv_runtime::model::{GuideChannel, SourceId};
 use nsh_core::prelude::{Signal, Stored, signal, stored};
 
-use crate::kit::i18n::{tr, trf};
-
-pub(crate) type BoxFuture<T> = Pin<Box<dyn Future<Output = T>>>;
+use crate::stores::ports::{BoxFuture, KeyboardPort, NoticePort, StoreNotice, TaskPort};
 
 /// Resolved playlist channel for opening the guide-data chooser.
 pub(crate) struct ResolvedChannel {
@@ -33,7 +29,38 @@ pub(crate) struct LoadedGuideData {
     pub(crate) current: Current,
 }
 
-/// Narrow host/runtime boundary for [`GuideAssignStore`].
+/// Read-only fact describing the channel's current guide binding.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) enum NowFact {
+    NoGuide,
+    Bound {
+        name: String,
+        source: String,
+        is_override: bool,
+    },
+    PendingOverride,
+    Unmatched,
+}
+
+/// Read-only fact describing a single row in the guide chooser list.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) enum RowFact {
+    Search,
+    Filter {
+        all: bool,
+        matches: usize,
+    },
+    Automatic,
+    NoGuide,
+    Channel {
+        name: String,
+        epg_channel: String,
+        source: String,
+        assigned: bool,
+    },
+}
+
+/// Narrow runtime boundary for [`GuideAssignStore`].
 pub(crate) trait GuideAssignPort {
     fn resolve_channel(&self, channel: usize) -> Option<ResolvedChannel>;
     fn load(&self, playlist: SourceId, key: String) -> BoxFuture<LoadedGuideData>;
@@ -44,9 +71,13 @@ pub(crate) trait GuideAssignPort {
         choice: Choice,
         on_done: Box<dyn FnOnce(Applied)>,
     );
-    fn spawn(&self, task: BoxFuture<()>);
-    fn notify(&self, message: &'static str);
-    fn dismiss_keyboard(&self);
+}
+
+struct Ports {
+    runtime: Rc<dyn GuideAssignPort>,
+    tasks: Rc<dyn TaskPort>,
+    notices: Rc<dyn NoticePort>,
+    keyboard: Rc<dyn KeyboardPort>,
 }
 
 /// Feature store for the guide-data assignment modal.
@@ -54,15 +85,25 @@ pub(crate) trait GuideAssignPort {
 pub(crate) struct GuideAssignStore {
     picker: Signal<Option<Picker>>,
     epoch: Stored<Epoch>,
-    port: Stored<Rc<dyn GuideAssignPort>>,
+    ports: Stored<Ports>,
 }
 
 impl GuideAssignStore {
-    pub(crate) fn new(port: impl GuideAssignPort + 'static) -> Self {
+    pub(crate) fn new(
+        runtime: impl GuideAssignPort + 'static,
+        tasks: impl TaskPort + 'static,
+        notices: impl NoticePort + 'static,
+        keyboard: impl KeyboardPort + 'static,
+    ) -> Self {
         Self {
             picker: signal(None),
             epoch: stored(Epoch::default()),
-            port: stored(Rc::new(port) as Rc<dyn GuideAssignPort>),
+            ports: stored(Ports {
+                runtime: Rc::new(runtime),
+                tasks: Rc::new(tasks),
+                notices: Rc::new(notices),
+                keyboard: Rc::new(keyboard),
+            }),
         }
     }
 
@@ -73,12 +114,18 @@ impl GuideAssignStore {
     /// Opens the chooser for catalog channel `channel` of the playlist on
     /// screen, or shows a notice when none is available.
     pub(crate) fn open(self, channel: usize) {
-        let Some(port) = self.port_ref() else {
+        let Some((runtime, tasks, notices)) = self.ports.try_with(|ports| {
+            (
+                Rc::clone(&ports.runtime),
+                Rc::clone(&ports.tasks),
+                Rc::clone(&ports.notices),
+            )
+        }) else {
             return;
         };
-        let Some(resolved) = port.resolve_channel(channel) else {
+        let Some(resolved) = runtime.resolve_channel(channel) else {
             let _ = self.next_request();
-            port.notify(tr("No playlist on screen"));
+            notices.notify(StoreNotice::NoPlaylistOnScreen);
             return;
         };
         let request = self.next_request();
@@ -93,27 +140,19 @@ impl GuideAssignStore {
         let playlist = resolved.playlist;
         let key = resolved.key;
         let name = resolved.name;
-        let load_future = port.load(playlist, key.clone());
-        port.spawn(Box::pin(async move {
-            let mut loaded = load_future.await;
+        let load_future = runtime.load(playlist, key.clone());
+        tasks.spawn(Box::pin(async move {
+            let loaded = load_future.await;
             if !self.is_current(request) {
                 return;
             }
             if loaded.channels.is_empty() {
                 self.close();
-                if let Some(port) = self.port_ref() {
-                    port.notify(tr("No guide data is stored yet: update the guide first"));
+                if let Some(notices) = self.notices_port() {
+                    notices.notify(StoreNotice::NoGuideDataStored);
                 }
                 return;
             }
-            // The sources in the user's order (the first one wins), each by name.
-            loaded.channels.sort_by_key(|c| {
-                loaded
-                    .feeds
-                    .iter()
-                    .position(|(f, _)| *f == c.feed)
-                    .unwrap_or(usize::MAX)
-            });
             let subject = Subject {
                 playlist,
                 current: loaded.current,
@@ -133,8 +172,8 @@ impl GuideAssignStore {
         let was_open = self.picker.with_untracked(Option::is_some);
         if was_open {
             self.picker.set(None);
-            if let Some(port) = self.port_ref() {
-                port.dismiss_keyboard();
+            if let Some(keyboard) = self.keyboard_port() {
+                keyboard.dismiss_keyboard();
             }
         }
     }
@@ -186,8 +225,8 @@ impl GuideAssignStore {
             picker.submit();
             None
         });
-        if let Some(port) = self.port_ref() {
-            port.dismiss_keyboard();
+        if let Some(keyboard) = self.keyboard_port() {
+            keyboard.dismiss_keyboard();
         }
     }
 
@@ -208,20 +247,14 @@ impl GuideAssignStore {
         }
     }
 
-    // --- Read-only view projections ----------------------------------------
+    // --- Read-only fact projections ----------------------------------------
 
-    pub(crate) fn title(self) -> String {
-        self.read(|picker| {
-            trf(
-                "Guide data for {channel}",
-                &[("channel", (&picker.subject().name).into())],
-            )
-        })
-        .unwrap_or_default()
+    pub(crate) fn channel_name(self) -> Option<String> {
+        self.read(|picker| picker.subject().name.clone())
     }
 
-    pub(crate) fn now_line(self) -> String {
-        self.read(format_now_line).unwrap_or_default()
+    pub(crate) fn now_fact(self) -> Option<NowFact> {
+        self.read(project_now_fact)
     }
 
     pub(crate) fn is_busy(self) -> bool {
@@ -250,47 +283,37 @@ impl GuideAssignStore {
             .unwrap_or(false)
     }
 
-    pub(crate) fn row_title(self, index: usize) -> String {
-        self.read(|picker| match picker.row(index) {
-            Some(Row::Filter) => {
-                if picker.all() {
-                    tr("Showing every guide channel").to_owned()
-                } else {
-                    tr("Showing only guide channels no channel uses").to_owned()
-                }
-            }
-            Some(Row::Automatic) => tr("Automatic").to_owned(),
-            Some(Row::NoGuide) => tr("No guide data").to_owned(),
-            Some(Row::Channel(..)) => picker
-                .channel(index)
-                .map(|c| c.name.clone().unwrap_or_else(|| c.epg_channel.clone()))
-                .unwrap_or_default(),
-            _ => String::new(),
+    pub(crate) fn row_fact(self, index: usize) -> Option<RowFact> {
+        self.read(|picker| match picker.row(index)? {
+            Row::Search => Some(RowFact::Search),
+            Row::Filter => Some(RowFact::Filter {
+                all: picker.all(),
+                matches: picker.matches(),
+            }),
+            Row::Automatic => Some(RowFact::Automatic),
+            Row::NoGuide => Some(RowFact::NoGuide),
+            Row::Channel(..) => picker.channel(index).map(|c| RowFact::Channel {
+                name: c.name.clone().unwrap_or_else(|| c.epg_channel.clone()),
+                epg_channel: c.epg_channel.clone(),
+                source: picker.feed_name(c.feed).to_owned(),
+                assigned: c.assigned,
+            }),
         })
-        .unwrap_or_default()
-    }
-
-    pub(crate) fn row_detail(self, index: usize) -> String {
-        self.read(|picker| match picker.row(index) {
-            Some(Row::Filter) => trf(
-                "{count} shown · OK to switch",
-                &[("count", picker.matches().into())],
-            ),
-            Some(Row::Automatic) => tr("Matched by its guide id and name").to_owned(),
-            Some(Row::NoGuide) => tr("The guide shows no programs for it").to_owned(),
-            Some(Row::Channel(..)) => picker
-                .channel(index)
-                .map(|c| format_channel_detail(picker, c))
-                .unwrap_or_default(),
-            _ => String::new(),
-        })
-        .unwrap_or_default()
+        .flatten()
     }
 
     // --- Private helpers ---------------------------------------------------
 
-    fn port_ref(self) -> Option<Rc<dyn GuideAssignPort>> {
-        self.port.try_with(|port| Rc::clone(port))
+    fn runtime_port(self) -> Option<Rc<dyn GuideAssignPort>> {
+        self.ports.try_with(|ports| Rc::clone(&ports.runtime))
+    }
+
+    fn notices_port(self) -> Option<Rc<dyn NoticePort>> {
+        self.ports.try_with(|ports| Rc::clone(&ports.notices))
+    }
+
+    fn keyboard_port(self) -> Option<Rc<dyn KeyboardPort>> {
+        self.ports.try_with(|ports| Rc::clone(&ports.keyboard))
     }
 
     fn next_request(self) -> u64 {
@@ -336,17 +359,17 @@ impl GuideAssignStore {
             Effect::Choose(choice) => {
                 log::info!("iptv guide choice: {}", choice_name(&choice));
                 let request = self.next_request();
-                let Some(port) = self.port_ref() else {
+                let Some(runtime) = self.runtime_port() else {
                     return;
                 };
-                port.choose(
+                runtime.choose(
                     playlist,
                     key,
                     choice,
                     Box::new(move |applied| {
                         if self.is_current(request) {
-                            if let Some(port) = self.port_ref() {
-                                port.notify(applied_words(applied));
+                            if let Some(notices) = self.notices_port() {
+                                notices.notify(applied_notice(applied));
                             }
                             self.close();
                         }
@@ -357,8 +380,7 @@ impl GuideAssignStore {
     }
 }
 
-/// What the channel's guide is now.
-fn format_now_line(picker: &Picker) -> String {
+fn project_now_fact(picker: &Picker) -> NowFact {
     let subject = picker.subject();
     let bound = subject.current.bound.as_ref().map(|(feed, id, kind)| {
         let name = subject
@@ -367,35 +389,17 @@ fn format_now_line(picker: &Picker) -> String {
             .find(|c| c.feed == *feed && c.epg_channel == *id)
             .and_then(|c| c.name.clone())
             .unwrap_or_else(|| id.clone());
-        let args = [
-            ("name", (&name).into()),
-            ("source", picker.feed_name(*feed).into()),
-        ];
-        match kind {
-            iptv_epg::MatchKind::Override => trf("Now: {name} ({source}, chosen by you)", &args),
-            _ => trf("Now: {name} ({source}, matched automatically)", &args),
+        NowFact::Bound {
+            name,
+            source: picker.feed_name(*feed).to_owned(),
+            is_override: matches!(kind, iptv_epg::MatchKind::Override),
         }
     });
     match (&subject.current.choice, bound) {
-        (Some(Choice::NoGuide), _) => tr("Now: no guide data (chosen by you)").to_owned(),
+        (Some(Choice::NoGuide), _) => NowFact::NoGuide,
         (_, Some(bound)) => bound,
-        (Some(Choice::Channel { .. }), None) => {
-            tr("Now: chosen by you; shows after the next guide update").to_owned()
-        }
-        _ => tr("Now: no guide channel matches it").to_owned(),
-    }
-}
-
-fn format_channel_detail(picker: &Picker, channel: &GuideChannel) -> String {
-    let feed = picker.feed_name(channel.feed);
-    let args = [
-        ("id", (&channel.epg_channel).into()),
-        ("source", feed.into()),
-    ];
-    if channel.assigned {
-        trf("{id} · {source} · in use", &args)
-    } else {
-        format!("{} · {feed}", channel.epg_channel)
+        (Some(Choice::Channel { .. }), None) => NowFact::PendingOverride,
+        _ => NowFact::Unmatched,
     }
 }
 
@@ -408,12 +412,12 @@ fn choice_name(choice: &Choice) -> &'static str {
     }
 }
 
-fn applied_words(applied: Applied) -> &'static str {
+fn applied_notice(applied: Applied) -> StoreNotice {
     match applied {
-        Applied::Now => tr("Guide data changed"),
-        Applied::Downloading => tr("Saved; the guide is downloading to show it"),
-        Applied::Later => tr("Saved; it shows after the next guide update"),
-        Applied::Failed => tr("The choice could not be saved"),
+        Applied::Now => StoreNotice::GuideDataChanged,
+        Applied::Downloading => StoreNotice::GuideDataDownloading,
+        Applied::Later => StoreNotice::GuideDataLater,
+        Applied::Failed => StoreNotice::GuideDataSaveFailed,
     }
 }
 
@@ -436,7 +440,7 @@ mod tests {
         tasks: RefCell<Vec<BoxFuture<()>>>,
         chosen: RefCell<Vec<(SourceId, String, Choice)>>,
         completions: RefCell<Vec<ChooseCallback>>,
-        notices: RefCell<Vec<&'static str>>,
+        notices: RefCell<Vec<StoreNotice>>,
         keyboard_dismissals: Cell<usize>,
     }
 
@@ -501,19 +505,34 @@ mod tests {
             self.chosen.borrow_mut().push((playlist, key, choice));
             self.completions.borrow_mut().push(on_done);
         }
+    }
 
+    impl TaskPort for Rc<FakePort> {
         fn spawn(&self, task: BoxFuture<()>) {
             self.tasks.borrow_mut().push(task);
         }
+    }
 
-        fn notify(&self, message: &'static str) {
-            self.notices.borrow_mut().push(message);
+    impl NoticePort for Rc<FakePort> {
+        fn notify(&self, notice: StoreNotice) {
+            self.notices.borrow_mut().push(notice);
         }
+    }
 
+    impl KeyboardPort for Rc<FakePort> {
         fn dismiss_keyboard(&self) {
             self.keyboard_dismissals
                 .set(self.keyboard_dismissals.get() + 1);
         }
+    }
+
+    fn test_store(port: &Rc<FakePort>) -> GuideAssignStore {
+        GuideAssignStore::new(
+            Rc::clone(port),
+            Rc::clone(port),
+            Rc::clone(port),
+            Rc::clone(port),
+        )
     }
 
     fn sample_loaded() -> LoadedGuideData {
@@ -541,7 +560,7 @@ mod tests {
     }
 
     #[test]
-    fn the_log_names_no_channel_and_every_outcome_has_words() {
+    fn the_log_names_no_channel_and_every_outcome_maps_to_a_notice() {
         let chosen = Choice::Channel {
             feed: iptv_epg::FeedId(1),
             epg_channel: "private.id".into(),
@@ -549,10 +568,15 @@ mod tests {
         assert_eq!(choice_name(&chosen), "a guide channel");
         assert_eq!(choice_name(&Choice::Automatic), "automatic");
         assert_eq!(choice_name(&Choice::NoGuide), "no guide");
-        assert_eq!(applied_words(Applied::Now), "Guide data changed");
+        assert_eq!(applied_notice(Applied::Now), StoreNotice::GuideDataChanged);
         assert_eq!(
-            applied_words(Applied::Failed),
-            "The choice could not be saved"
+            applied_notice(Applied::Downloading),
+            StoreNotice::GuideDataDownloading
+        );
+        assert_eq!(applied_notice(Applied::Later), StoreNotice::GuideDataLater);
+        assert_eq!(
+            applied_notice(Applied::Failed),
+            StoreNotice::GuideDataSaveFailed
         );
     }
 
@@ -565,30 +589,61 @@ mod tests {
             port.push_channel(SourceId(1), "ch-3", "Test Channel Three");
             let load_tx = port.push_load();
 
-            let store = GuideAssignStore::new(Rc::clone(&port));
+            let store = test_store(&port);
             assert!(!store.is_open());
             store.open(2);
             assert!(store.is_open());
-            assert_eq!(store.title(), "Guide data for Test Channel Three");
+            assert_eq!(store.channel_name().as_deref(), Some("Test Channel Three"));
+            assert_eq!(store.now_fact(), Some(NowFact::Unmatched));
 
             load_tx.send(sample_loaded()).ok();
             port.poll_tasks();
 
-            // Feed 1 ("Guide One") is sorted ahead of Feed 2 ("Alt News").
+            // Feed 1 ("Guide One") is sorted ahead of Feed 2 ("Alt News") by the holder.
             assert_eq!(store.row_count(), 6);
-            assert_eq!(store.row_title(4), "Guide One");
-            assert_eq!(store.row_detail(4), "one · Main Guide · in use");
-            assert_eq!(store.row_title(5), "Alt News");
-            assert_eq!(store.row_detail(5), "alt-news · Alt Guide");
+            assert_eq!(store.row_fact(0), Some(RowFact::Search));
+            assert_eq!(store.row_fact(2), Some(RowFact::Automatic));
+            assert_eq!(store.row_fact(3), Some(RowFact::NoGuide));
+            assert!(!store.row_is_current(2));
+            assert_eq!(store.row_fact(99), None);
+            assert_eq!(
+                store.row_fact(4),
+                Some(RowFact::Channel {
+                    name: "Guide One".into(),
+                    epg_channel: "one".into(),
+                    source: "Main Guide".into(),
+                    assigned: true,
+                })
+            );
+            assert_eq!(
+                store.row_fact(5),
+                Some(RowFact::Channel {
+                    name: "Alt News".into(),
+                    epg_channel: "alt-news".into(),
+                    source: "Alt Guide".into(),
+                    assigned: false,
+                })
+            );
 
             // Toggle unused-only filter (row 1).
             store.tap(1);
             assert_eq!(
-                store.row_title(1),
-                "Showing only guide channels no channel uses"
+                store.row_fact(1),
+                Some(RowFact::Filter {
+                    all: false,
+                    matches: 1,
+                })
             );
             assert_eq!(store.row_count(), 5);
-            assert_eq!(store.row_title(4), "Alt News");
+            assert_eq!(
+                store.row_fact(4),
+                Some(RowFact::Channel {
+                    name: "Alt News".into(),
+                    epg_channel: "alt-news".into(),
+                    source: "Alt Guide".into(),
+                    assigned: false,
+                })
+            );
 
             // Narrow by query and submit.
             store.set_typing(true);
@@ -609,11 +664,14 @@ mod tests {
         let (owner, ()) = create_root(|| {
             let port = Rc::new(FakePort::default());
             port.push_missing_channel();
-            let store = GuideAssignStore::new(Rc::clone(&port));
+            let store = test_store(&port);
 
             store.open(0);
             assert!(!store.is_open());
-            assert_eq!(*port.notices.borrow(), vec!["No playlist on screen"]);
+            assert_eq!(
+                *port.notices.borrow(),
+                vec![StoreNotice::NoPlaylistOnScreen]
+            );
 
             port.push_channel(SourceId(1), "ch-1", "Channel One");
             let empty_tx = port.push_load();
@@ -630,7 +688,7 @@ mod tests {
             assert!(!store.is_open());
             assert_eq!(
                 port.notices.borrow().last().copied(),
-                Some("No guide data is stored yet: update the guide first")
+                Some(StoreNotice::NoGuideDataStored)
             );
         });
         owner.dispose();
@@ -647,16 +705,16 @@ mod tests {
             port.push_channel(SourceId(1), "ch-2", "Second Channel");
             let second_load = port.push_load();
 
-            let store = GuideAssignStore::new(Rc::clone(&port));
+            let store = test_store(&port);
             store.open(0);
             port.poll_tasks();
-            assert_eq!(store.title(), "Guide data for First Channel");
+            assert_eq!(store.channel_name().as_deref(), Some("First Channel"));
 
             // Close and reopen for a different channel before the first load returns.
             store.close();
             store.open(1);
             port.poll_tasks();
-            assert_eq!(store.title(), "Guide data for Second Channel");
+            assert_eq!(store.channel_name().as_deref(), Some("Second Channel"));
 
             // Resolving the retired first load with empty data must not close or overwrite.
             first_load
@@ -668,7 +726,7 @@ mod tests {
                 .ok();
             port.poll_tasks();
             assert!(store.is_open());
-            assert_eq!(store.title(), "Guide data for Second Channel");
+            assert_eq!(store.channel_name().as_deref(), Some("Second Channel"));
             assert!(port.notices.borrow().is_empty());
 
             // Resolving the current second load populates the reopened dialog.
@@ -691,7 +749,7 @@ mod tests {
             port.push_channel(SourceId(1), "ch-3", "Channel Three");
             let load2 = port.push_load();
 
-            let store = GuideAssignStore::new(Rc::clone(&port));
+            let store = test_store(&port);
             store.open(2);
             load1.send(sample_loaded()).ok();
             port.poll_tasks();
@@ -726,7 +784,7 @@ mod tests {
         let (owner, store) = create_root(|| {
             port.push_channel(SourceId(1), "ch-3", "Channel Three");
             let load = port.push_load();
-            let store = GuideAssignStore::new(Rc::clone(&port));
+            let store = test_store(&port);
             store.open(2);
             load.send(sample_loaded()).ok();
             port.poll_tasks();
@@ -751,6 +809,130 @@ mod tests {
         store.set_query("ignored");
         store.set_typing(true);
         store.submit();
+        assert!(!store.is_open());
+        assert_eq!(store.channel_name(), None);
+        assert_eq!(store.now_fact(), None);
+        assert!(port.notices.borrow().is_empty());
+    }
+
+    #[test]
+    fn now_fact_variants_and_happy_path_save_completion() {
+        let rt = nsh_core::element::Runtime::default();
+        let _entered = rt.enter();
+        let (owner, ()) = create_root(|| {
+            let port = Rc::new(FakePort::default());
+            let store = test_store(&port);
+
+            // 1. Bound override with unnamed channel falls back to epg_channel id.
+            port.push_channel(SourceId(1), "ch-1", "Channel One");
+            let load1 = port.push_load();
+            store.open(0);
+            load1
+                .send(LoadedGuideData {
+                    channels: vec![GuideChannel {
+                        feed: iptv_epg::FeedId(1),
+                        epg_channel: "raw.id".into(),
+                        name: None,
+                        assigned: true,
+                    }],
+                    feeds: vec![(iptv_epg::FeedId(1), "Main Guide".into())],
+                    current: Current {
+                        choice: Some(Choice::Channel {
+                            feed: iptv_epg::FeedId(1),
+                            epg_channel: "raw.id".into(),
+                        }),
+                        bound: Some((
+                            iptv_epg::FeedId(1),
+                            "raw.id".into(),
+                            iptv_epg::MatchKind::Override,
+                        )),
+                    },
+                })
+                .ok();
+            port.poll_tasks();
+            assert_eq!(
+                store.now_fact(),
+                Some(NowFact::Bound {
+                    name: "raw.id".into(),
+                    source: "Main Guide".into(),
+                    is_override: true,
+                })
+            );
+            assert_eq!(
+                store.row_fact(4),
+                Some(RowFact::Channel {
+                    name: "raw.id".into(),
+                    epg_channel: "raw.id".into(),
+                    source: "Main Guide".into(),
+                    assigned: true,
+                })
+            );
+            assert!(store.row_is_current(4));
+            assert!(!store.row_is_current(2));
+
+            // 2. NoGuide choice and PendingOverride choice.
+            port.push_channel(SourceId(1), "ch-2", "Channel Two");
+            let load2 = port.push_load();
+            store.open(1);
+            load2
+                .send(LoadedGuideData {
+                    channels: sample_loaded().channels,
+                    feeds: sample_loaded().feeds,
+                    current: Current {
+                        choice: Some(Choice::NoGuide),
+                        bound: None,
+                    },
+                })
+                .ok();
+            port.poll_tasks();
+            assert_eq!(store.now_fact(), Some(NowFact::NoGuide));
+
+            port.push_channel(SourceId(1), "ch-3", "Channel Three");
+            let load3 = port.push_load();
+            store.open(2);
+            load3
+                .send(LoadedGuideData {
+                    channels: sample_loaded().channels,
+                    feeds: sample_loaded().feeds,
+                    current: Current {
+                        choice: Some(Choice::Channel {
+                            feed: iptv_epg::FeedId(9),
+                            epg_channel: "pending".into(),
+                        }),
+                        bound: None,
+                    },
+                })
+                .ok();
+            port.poll_tasks();
+            assert_eq!(store.now_fact(), Some(NowFact::PendingOverride));
+
+            // 3. Happy-path save completion emits notice, closes dialog, dismisses keyboard.
+            store.tap(3); // No guide data
+            assert!(store.is_busy());
+            port.complete_oldest_save(Applied::Now);
+            assert!(!store.is_open());
+            assert_eq!(*port.notices.borrow(), vec![StoreNotice::GuideDataChanged]);
+            assert_eq!(port.keyboard_dismissals.get(), 1);
+        });
+        owner.dispose();
+    }
+
+    #[test]
+    fn pending_load_resolving_after_owner_disposal_is_ignored() {
+        let rt = nsh_core::element::Runtime::default();
+        let _entered = rt.enter();
+        let port = Rc::new(FakePort::default());
+        let load_tx = port.push_load();
+        let (owner, store) = create_root(|| {
+            port.push_channel(SourceId(1), "ch-1", "Channel One");
+            let store = test_store(&port);
+            store.open(0);
+            port.poll_tasks();
+            store
+        });
+        owner.dispose();
+        load_tx.send(sample_loaded()).ok();
+        port.poll_tasks();
         assert!(!store.is_open());
         assert!(port.notices.borrow().is_empty());
     }
