@@ -31,7 +31,11 @@ pub(super) fn apply(ui: Ui, action: Action) -> bool {
         Some(Overlay::GuideSources) => crate::library_ui::epg_sources_view::key(ui, action),
         Some(Overlay::RemoteEditor) => crate::shell::remote_editor::key(ui, action),
         Some(Overlay::Organization) => crate::library_ui::organization_view::key(ui, action),
-        Some(Overlay::CustomGroups) => crate::library_ui::custom_groups::key(ui, action),
+        Some(Overlay::CustomGroups) => {
+            if let Some(store) = crate::stores::window::WindowStores::of(ui.owner).custom_groups {
+                store.key(action);
+            }
+        }
         Some(Overlay::Playlists) => crate::library_ui::playlists_view::key(ui, action),
         Some(Overlay::AppUpdateNotice) => {
             crate::screens::settings_view::updates::notice_key(ui, action)

@@ -1,6 +1,7 @@
 //! Live implementations of the shared shell service ports and per-store
 //! runtime ports.
 
+pub(crate) mod custom_groups;
 pub(crate) mod guide_assign;
 pub(crate) mod parental;
 pub(crate) mod vod;

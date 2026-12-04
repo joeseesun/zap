@@ -229,8 +229,14 @@ fn program_rows(ui: Ui, origin: Origin, program: crate::guide::Program, list: &L
             MenuItem::SortChannels => scope
                 .as_ref()
                 .is_some_and(|(_, kind)| *kind != Kind::Favorites),
-            MenuItem::CopyChannels => copy_scope(ui.app, list, scope.as_ref()).is_some(),
-            MenuItem::CreateGroup => management_source(ui.app, list, scope.as_ref()).is_some(),
+            MenuItem::CopyChannels => {
+                ui.playback.player_surface == 0
+                    && copy_scope(ui.app, list, scope.as_ref()).is_some()
+            }
+            MenuItem::CreateGroup => {
+                ui.playback.player_surface == 0
+                    && management_source(ui.app, list, scope.as_ref()).is_some()
+            }
             _ => implemented(item, ui.playback.player_surface),
         },
     );

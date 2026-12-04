@@ -14,9 +14,7 @@ use nsh_core::time::Instant;
 
 use crate::guide::{Focus, Program};
 use crate::kit::{mode, overlay::Overlay, ui_kit};
-use crate::library_ui::{
-    backup, custom_groups, epg_sources_view, organization_view, playlists_view, wizard_view,
-};
+use crate::library_ui::{backup, epg_sources_view, organization_view, playlists_view, wizard_view};
 use crate::playback::{
     browse_playback, external_player, media, multiview, multiview_picker, player, player_panels,
     touch_zap,
@@ -237,7 +235,6 @@ pub(crate) struct ScreensUi {
     /// The favorites editor, when open.
     pub editor: Signal<Option<FavoritesEditor>>,
     pub(crate) organization: request_ui::RequestUi<organization_view::Open>,
-    pub(crate) custom_groups: request_ui::RequestUi<custom_groups::Open>,
     pub remote_editor: Signal<Option<iptv_nav::remap::Editor>>,
     /// The search screen, while open (also while a result it chose plays).
     pub search: Signal<Option<search_view::Screen>>,
@@ -403,7 +400,6 @@ impl Ui {
                 chooser: signal(None),
                 editor: signal(None),
                 organization: request_ui::RequestUi::new(),
-                custom_groups: request_ui::RequestUi::new(),
                 remote_editor: signal(None),
                 search: signal(None),
                 search_history_revision: signal(0),

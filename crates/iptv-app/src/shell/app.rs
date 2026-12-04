@@ -26,12 +26,13 @@ use crate::screens::{
 };
 use crate::shell::back::{bind_back, go_back};
 use crate::shell::ports::{
-    LiveKeyboardPort, LiveNoticePort, LiveTaskPort, guide_assign::LiveGuideAssignPort,
-    parental::LiveParentalPort, vod::LiveVodPort,
+    LiveKeyboardPort, LiveNoticePort, LiveTaskPort, custom_groups::LiveCustomGroupsPort,
+    guide_assign::LiveGuideAssignPort, parental::LiveParentalPort, vod::LiveVodPort,
 };
 use crate::shell::{
     chooser, desktop, exit_confirmation, input, menu_view, remote_editor, startup_view,
 };
+use crate::stores::custom_groups::{CustomGroupsHooks, CustomGroupsStore};
 use crate::stores::guide_assign::GuideAssignStore;
 use crate::stores::parental::{ParentalHooks, ParentalStore};
 use crate::stores::vod::{VodHooks, VodStore};
@@ -163,14 +164,15 @@ fn ready_app(input: Stored<Option<input::InputScope>>) -> impl IntoElement {
     // Establish host-report signals before eager feature bindings subscribe.
     let device_bridge = device_wiring::bridge();
     let ui = Ui::new(SharedUi::new(), player::Player::new());
+    let rt = runtime();
     let guide_assign = GuideAssignStore::new(
-        LiveGuideAssignPort::new(runtime()),
+        LiveGuideAssignPort::new(Rc::clone(&rt)),
         LiveTaskPort,
         LiveNoticePort,
         LiveKeyboardPort,
     );
     let parental = ParentalStore::new(
-        LiveParentalPort::new(runtime()),
+        LiveParentalPort::new(Rc::clone(&rt)),
         LiveTaskPort,
         LiveNoticePort,
         LiveKeyboardPort,
@@ -187,7 +189,7 @@ fn ready_app(input: Stored<Option<input::InputScope>>) -> impl IntoElement {
         },
     );
     let vod = VodStore::new(
-        LiveVodPort::new(runtime()),
+        LiveVodPort::new(Rc::clone(&rt)),
         LiveTaskPort,
         VodHooks {
             request_parental: std::rc::Rc::new(move |target, current, done| {
@@ -252,7 +254,31 @@ fn ready_app(input: Stored<Option<input::InputScope>>) -> impl IntoElement {
             }),
         },
     );
+    let custom_groups = CustomGroupsStore::new(
+        LiveCustomGroupsPort::new(rt),
+        LiveTaskPort,
+        LiveKeyboardPort,
+        CustomGroupsHooks {
+            protected_settings: std::rc::Rc::new(move |done| {
+                parental.protected_settings(done);
+            }),
+            open_reorder: std::rc::Rc::new(move |source, group| {
+                organization_view::open_mode(
+                    ui,
+                    source,
+                    organization_view::Kind::CustomChannels(group),
+                    None,
+                    iptv_presentation::organization::Mode::Reorder,
+                );
+            }),
+        },
+    );
+    effect(move || {
+        ui.app.library.version.get();
+        untracked(|| custom_groups.reload());
+    });
     WindowStores {
+        custom_groups: Some(custom_groups),
         guide_assign: Some(guide_assign),
         parental: Some(parental),
         vod: Some(vod),
@@ -335,7 +361,14 @@ fn ready_app(input: Stored<Option<input::InputScope>>) -> impl IntoElement {
                 move || video::layer(ui, s),
             )
         }))
-        .child(ui_layers(ui, guide_assign, parental, vod, touch))
+        .child(ui_layers(
+            ui,
+            custom_groups,
+            guide_assign,
+            parental,
+            vod,
+            touch,
+        ))
         // The iPad's picture in picture: the video plays in the system's
         // window only; the app shows where it went.
         .child(when(
@@ -383,6 +416,7 @@ fn install_secondary_window_stores(local: Ui, parent: Ui) -> ParentalStore {
         local_parental = local_parental.with_fallback(main_parental);
     }
     WindowStores {
+        custom_groups: None,
         guide_assign: None,
         parental: Some(local_parental),
         vod: None,
@@ -423,6 +457,7 @@ pub(crate) fn guide_chrome_pointer_events(screens: crate::ScreensUi) -> PointerE
 
 fn ui_layers(
     ui: Ui,
+    custom_groups: CustomGroupsStore,
     guide_assign: GuideAssignStore,
     parental: ParentalStore,
     vod: VodStore,
@@ -483,7 +518,12 @@ fn ui_layers(
         // over both.
         .child(playlists_view::layer(ui))
         .child(remote_editor::layer(ui))
-        .child(custom_groups::layer(ui))
+        .child(custom_groups::layer(
+            custom_groups,
+            ui.kit(),
+            touch,
+            move || Overlay::CustomGroups.accessibility_covered(ui),
+        ))
         .child(organization_view::layer(ui))
         .child(epg_sources_view::layer(ui))
         .child(guide_inspect_view::layer(ui))

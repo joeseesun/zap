@@ -11,7 +11,6 @@ const UI_TOP_LEVEL_FIELDS: usize = 7;
 /// handles; listing `ScreensUi` fields lets parallel lanes delete different lines.
 const SCREENS_UI_FIELDS: &[&str] = &[
     "chooser",
-    "custom_groups",
     "description",
     "description_scroll",
     "editor",
@@ -1106,9 +1105,9 @@ const UI_PARAMETER_LIMITS: &[(&str, usize)] = &[
     ("guide", 64),
     ("host", 0),
     ("kit", 16),
-    ("library_ui", 169),
+    ("library_ui", 154),
     ("playback", 263),
-    ("root", 9),
+    ("root", 10),
     ("screens", 147),
     ("shell", 112),
     ("stores", 0),
@@ -2398,6 +2397,7 @@ const CONVERTED_STORE_PUBLIC_FN_EXCEPTIONS: &[(&str, usize)] = &[("parental", 43
 /// store introduces a legitimate need ending at it.
 const KNOWN_NEED_OWNERS: &[&str] = &[
     "guide",
+    "organization",
     "parental",
     "playback",
     "playlists",
@@ -2413,6 +2413,17 @@ const KNOWN_NEED_OWNERS: &[&str] = &[
 /// line under the same owner; a line leaves only when the store stops needing it.
 /// Kept strictly sorted by `(store_name, need)` so parallel lanes do not collide.
 const CONVERTED_STORE_NEEDS: &[(&str, &str, &str)] = &[
+    // CustomGroupsStore (2)
+    (
+        "custom_groups",
+        "CustomGroupsHooks::open_reorder",
+        "organization",
+    ),
+    (
+        "custom_groups",
+        "CustomGroupsHooks::protected_settings",
+        "parental",
+    ),
     // ParentalStore (3)
     ("parental", "ParentalHooks::on_abort", "playback"),
     (
@@ -2442,14 +2453,16 @@ const CONVERTED_STORE_NEEDS: &[(&str, &str, &str)] = &[
 
 /// Exact-match `(root_file, public_fn_count, ui_param_fn_count)` budget for
 /// every coordinator file under `src/root/`. Strictly sorted by file path.
-const ROOT_FILE_LIMITS: &[(&str, usize, usize)] =
-    &[("root/live_tune.rs", 11, 5), ("root/vod.rs", 5, 4)];
+const ROOT_FILE_LIMITS: &[(&str, usize, usize)] = &[
+    ("root/custom_groups.rs", 1, 1),
+    ("root/live_tune.rs", 11, 5),
+    ("root/vod.rs", 5, 4),
+];
 /// Shrink-only list of shipped files outside `shell/`, `root/`, and `stores/`
 /// that name `WindowStores`. Features that need another feature's store call a
 /// `root::*` operation instead so `WindowStores` never becomes the next `Ui`.
 const WINDOW_STORES_OUTSIDE_SHELL_AND_ROOT: &[&str] = &[
     "guide/lists.rs",
-    "library_ui/custom_groups.rs",
     "library_ui/epg_sources_view.rs",
     "library_ui/guide_repair_view.rs",
     "screens/settings_view.rs",
@@ -2457,6 +2470,12 @@ const WINDOW_STORES_OUTSIDE_SHELL_AND_ROOT: &[&str] = &[
 ];
 
 const CONVERTED_STORES: &[ConvertedStore] = &[
+    ConvertedStore {
+        name: "custom_groups",
+        store_files: &["stores/custom_groups.rs"],
+        page_files: &["library_ui/custom_groups.rs"],
+        port_files: &["shell/ports/custom_groups.rs"],
+    },
     ConvertedStore {
         name: "guide_assign",
         store_files: &["stores/guide_assign.rs"],
@@ -2488,14 +2507,22 @@ const STORE_ROOT_OPERATION_EDGES: &[(&str, &str)] = &[
     // Guide rail opens VOD shelves and catalogs through WindowStores.
     ("guide/lists.rs", "stores::window::WindowStores"),
     ("guide/lists.rs", "stores::window::WindowStores.vod"),
-    // Feature screens resolve per-window ParentalStore through WindowStores.
+    // Custom Groups view reads fact projections and dispatches typed commands on its store.
     (
         "library_ui/custom_groups.rs",
-        "stores::window::WindowStores",
+        "stores::custom_groups::ControlFact",
     ),
     (
         "library_ui/custom_groups.rs",
-        "stores::window::WindowStores.parental",
+        "stores::custom_groups::CustomGroupsStatus",
+    ),
+    (
+        "library_ui/custom_groups.rs",
+        "stores::custom_groups::CustomGroupsStore",
+    ),
+    (
+        "library_ui/custom_groups.rs",
+        "stores::custom_groups::CustomGroupsSummary",
     ),
     (
         "library_ui/epg_sources_view.rs",
@@ -2531,6 +2558,7 @@ const STORE_ROOT_OPERATION_EDGES: &[(&str, &str)] = &[
         "library_ui/organization_view.rs",
         "root::live_tune::live_target",
     ),
+    ("library_ui/playlists_view.rs", "root::custom_groups::open"),
     (
         "playback/archive_playback.rs",
         "root::live_tune::live_target",
@@ -2554,6 +2582,11 @@ const STORE_ROOT_OPERATION_EDGES: &[(&str, &str)] = &[
         "stores::parental::ParentalStore",
     ),
     // Root coordinators resolve per-window stores through WindowStores.
+    ("root/custom_groups.rs", "stores::window::WindowStores"),
+    (
+        "root/custom_groups.rs",
+        "stores::window::WindowStores.custom_groups",
+    ),
     ("root/live_tune.rs", "stores::window::WindowStores"),
     ("root/live_tune.rs", "stores::window::WindowStores.parental"),
     ("root/live_tune.rs", "stores::window::WindowStores.vod"),
@@ -2591,6 +2624,8 @@ const STORE_ROOT_OPERATION_EDGES: &[(&str, &str)] = &[
     ("shell/app.rs", "root::live_tune::enforce"),
     ("shell/app.rs", "root::vod::source_vods"),
     ("shell/app.rs", "root::vod::where_watched"),
+    ("shell/app.rs", "stores::custom_groups::CustomGroupsHooks"),
+    ("shell/app.rs", "stores::custom_groups::CustomGroupsStore"),
     ("shell/app.rs", "stores::guide_assign::GuideAssignStore"),
     ("shell/app.rs", "stores::parental::ParentalHooks"),
     ("shell/app.rs", "stores::parental::ParentalStore"),
@@ -2601,6 +2636,10 @@ const STORE_ROOT_OPERATION_EDGES: &[(&str, &str)] = &[
     // Shell dispatchers resolve the current window's stores through WindowStores.
     ("shell/back.rs", "root::vod::return_from_player"),
     ("shell/back.rs", "stores::window::WindowStores"),
+    (
+        "shell/back.rs",
+        "stores::window::WindowStores.custom_groups",
+    ),
     ("shell/back.rs", "stores::window::WindowStores.guide_assign"),
     ("shell/back.rs", "stores::window::WindowStores.parental"),
     ("shell/back.rs", "stores::window::WindowStores.vod"),
@@ -2612,6 +2651,10 @@ const STORE_ROOT_OPERATION_EDGES: &[(&str, &str)] = &[
     (
         "shell/input/modal_actions.rs",
         "stores::window::WindowStores",
+    ),
+    (
+        "shell/input/modal_actions.rs",
+        "stores::window::WindowStores.custom_groups",
     ),
     (
         "shell/input/modal_actions.rs",
@@ -2630,6 +2673,10 @@ const STORE_ROOT_OPERATION_EDGES: &[(&str, &str)] = &[
     ("shell/menu_view/actions.rs", "stores::window::WindowStores"),
     (
         "shell/menu_view/actions.rs",
+        "stores::window::WindowStores.custom_groups",
+    ),
+    (
+        "shell/menu_view/actions.rs",
         "stores::window::WindowStores.guide_assign",
     ),
     (
@@ -2637,6 +2684,10 @@ const STORE_ROOT_OPERATION_EDGES: &[(&str, &str)] = &[
         "stores::window::WindowStores.parental",
     ),
     ("shell/overlays.rs", "stores::window::WindowStores"),
+    (
+        "shell/overlays.rs",
+        "stores::window::WindowStores.custom_groups",
+    ),
     (
         "shell/overlays.rs",
         "stores::window::WindowStores.guide_assign",
@@ -2649,6 +2700,12 @@ const STORE_ROOT_OPERATION_EDGES: &[(&str, &str)] = &[
     ("shell/ports.rs", "stores::ports::NoticePort"),
     ("shell/ports.rs", "stores::ports::StoreNotice"),
     ("shell/ports.rs", "stores::ports::TaskPort"),
+    // Custom Groups live port implements only its narrow runtime-area port.
+    (
+        "shell/ports/custom_groups.rs",
+        "stores::custom_groups::CustomGroupsPort",
+    ),
+    ("shell/ports/custom_groups.rs", "stores::ports::BoxFuture"),
     // Guide Assign live port implements only its narrow runtime-area port.
     (
         "shell/ports/guide_assign.rs",
@@ -2671,6 +2728,9 @@ const STORE_ROOT_OPERATION_EDGES: &[(&str, &str)] = &[
     ("shell/ports/vod.rs", "stores::vod::CatalogResult"),
     ("shell/ports/vod.rs", "stores::vod::VodPort"),
     // Converted stores consume the shared shell service port traits.
+    ("stores/custom_groups.rs", "stores::ports::BoxFuture"),
+    ("stores/custom_groups.rs", "stores::ports::KeyboardPort"),
+    ("stores/custom_groups.rs", "stores::ports::TaskPort"),
     ("stores/guide_assign.rs", "stores::ports::BoxFuture"),
     ("stores/guide_assign.rs", "stores::ports::KeyboardPort"),
     ("stores/guide_assign.rs", "stores::ports::NoticePort"),
@@ -2684,6 +2744,10 @@ const STORE_ROOT_OPERATION_EDGES: &[(&str, &str)] = &[
     ("stores/vod.rs", "stores::ports::BoxFuture"),
     ("stores/vod.rs", "stores::ports::TaskPort"),
     // WindowStores holds each window's converted stores.
+    (
+        "stores/window.rs",
+        "stores::custom_groups::CustomGroupsStore",
+    ),
     ("stores/window.rs", "stores::guide_assign::GuideAssignStore"),
     ("stores/window.rs", "stores::parental::ParentalStore"),
     ("stores/window.rs", "stores::vod::VodStore"),
@@ -2706,7 +2770,7 @@ const EXTERNAL_SIGNAL_WRITE_LIMITS: &[(&str, usize)] = &[
     ("guide", 37),
     ("host", 0),
     ("kit", 0),
-    ("library_ui", 43),
+    ("library_ui", 42),
     ("playback", 162),
     ("root", 1),
     ("screens", 93),
@@ -2719,10 +2783,10 @@ const EXTERNAL_SIGNAL_WRITE_LIMITS: &[(&str, usize)] = &[
 /// references in drawing/view files.
 const VIEW_RUNTIME_SETTINGS_REF_LIMITS: &[(&str, usize)] = &[
     ("guide", 66),
-    ("library_ui", 195),
+    ("library_ui", 173),
     ("playback", 52),
     ("screens", 98),
-    ("shell", 88),
+    ("shell", 86),
 ];
 
 /// Resolve both `crate::...` and relative `super::...` paths to crate-rooted

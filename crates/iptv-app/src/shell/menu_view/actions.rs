@@ -261,13 +261,17 @@ fn dispatch(ui: Ui, item: MenuItem, selection: Selection) {
         }
         MenuItem::HideChannel => hide_channel(ui.app, channel),
         MenuItem::CreateGroup => {
-            if let Some(source) = management_source(ui.app, &list, scope.as_ref()) {
-                crate::library_ui::custom_groups::open(ui, source);
+            if let Some(source) = management_source(ui.app, &list, scope.as_ref())
+                && let Some(store) = crate::stores::window::WindowStores::of(ui.owner).custom_groups
+            {
+                store.open(source);
             }
         }
         MenuItem::CopyChannels => {
-            if let Some((source, channels)) = copy_scope(ui.app, &list, scope.as_ref()) {
-                crate::library_ui::custom_groups::open_copy(ui, source, channels);
+            if let Some((source, channels)) = copy_scope(ui.app, &list, scope.as_ref())
+                && let Some(store) = crate::stores::window::WindowStores::of(ui.owner).custom_groups
+            {
+                store.open_copy(source, channels);
             }
         }
         MenuItem::ChannelOptions => {

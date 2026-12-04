@@ -308,7 +308,7 @@ fn apply_effect(ui: Ui, effect: Effect) {
                 Ok(())
             }
             Effect::CustomGroups(id) => {
-                crate::library_ui::custom_groups::open(ui, id);
+                crate::root::custom_groups::open(ui, id);
                 Ok(())
             }
             Effect::Organize(id, groups) => {
