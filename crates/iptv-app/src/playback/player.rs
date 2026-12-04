@@ -39,10 +39,10 @@ use nsh_core::platform::Lifecycle;
 use nsh_core::prelude::*;
 
 use crate::guide::{ProgramSelection, Schedule};
+use crate::root::live_tune::{admit_and_reserve_for_play, admitted as live_admitted, live_target};
 use crate::wiring::runtime_owner::runtime;
 use crate::{
     Playback, Ui, ViewMode, guide::lists, playback::browse_playback, playback::external_player,
-    screens::parental_view,
 };
 use crate::{playback::seek, screens::recordings_view};
 use iptv_runtime::Runtime;
@@ -110,6 +110,15 @@ impl Ui {
 
     /// Starts `channel` live or from the archive.
     pub fn play(&self, channel: usize, playback: Playback) {
+        self.play_with_grant(channel, playback, None);
+    }
+
+    pub(crate) fn play_with_grant(
+        &self,
+        channel: usize,
+        playback: Playback,
+        grant: Option<iptv_runtime::parental::VerifiedGrant>,
+    ) {
         if self.cast.busy.get_untracked() {
             crate::kit::toast::notify(crate::kit::i18n::tr(
                 "Wait for the current cast request to finish.",
@@ -123,21 +132,13 @@ impl Ui {
         if !allow_guide_channel(channel) {
             return;
         }
-        if self.playback.player_surface == 0
-            && self
-                .playback
-                .playing
-                .get_untracked()
-                .is_some_and(|old| old != channel)
-            && let Some(old) = self
-                .playback
-                .playing
-                .get_untracked()
-                .and_then(|old| parental_view::live_target(self.app, old))
-        {
-            runtime().parental_content_left(&old);
-        }
-        if !parental_view::allow_play(*self, channel, playback) {
+        if !admit_and_reserve_for_play(
+            *self,
+            self.playback.player_surface,
+            channel,
+            playback,
+            grant,
+        ) {
             return;
         }
         if self.playback.player_surface == 0
@@ -148,26 +149,12 @@ impl Ui {
         }
         if self.playback.player_surface != 0 {
             self.playback.pending_zap.set(None);
-            // A stopped window holds no stream: playing again takes one.
-            if !crate::playback::player_windows::stream_fits(self.playback, channel) {
-                crate::kit::toast::notify_on(
-                    self.playback.player_surface,
-                    crate::kit::i18n::tr(
-                        "No provider connection available; stop another stream or check Streams at once",
-                    ),
-                );
-                return;
-            }
-            if start_surface(*self, self.playback.player_surface, channel) {
+            if start_surface_admitted(*self, self.playback.player_surface, channel) {
                 // Accepted: the viewer's playback now (`interruption.rs`).
                 crate::playback::interruption::viewer_acted(self.playback);
                 self.playback.playback.set(Playback::Live);
                 self.playback.paused.set(false);
             }
-            return;
-        }
-        if !recordings_view::reserve_viewing(*self, 0, channel, matches!(playback, Playback::Live))
-        {
             return;
         }
         // Accepted: the viewer's playback now (`interruption.rs`).
@@ -592,17 +579,22 @@ fn early_guide_blocked(early: &resume::Early) -> bool {
 /// session; the channel history is the full-screen player's only.
 /// Returns false when the provider connection cannot be reserved.
 pub fn start_surface(ui: Ui, surface: usize, channel: usize) -> bool {
-    if surface != 0
-        && (!allow_guide_channel(channel)
-            || !crate::screens::parental_view::allow_play(ui, channel, Playback::Live))
-    {
-        return false;
-    }
+    start_surface_with_grant(ui, surface, channel, None)
+}
+
+pub(crate) fn start_surface_with_grant(
+    ui: Ui,
+    surface: usize,
+    channel: usize,
+    grant: Option<iptv_runtime::parental::VerifiedGrant>,
+) -> bool {
     if surface == 0 {
-        ui.play(channel, Playback::Live);
+        ui.play_with_grant(channel, Playback::Live, grant);
         return ui.playback.playing.get_untracked() == Some(channel);
     }
-    if !crate::screens::recordings_view::reserve_viewing(ui, surface, channel, true) {
+    if !allow_guide_channel(channel)
+        || !admit_and_reserve_for_play(ui, surface, channel, Playback::Live, grant)
+    {
         let previous = ui.playback.player.stream(surface).channel.get_untracked();
         ui.playback.multiview.update(|m| {
             if let Some(m) = m {
@@ -621,6 +613,10 @@ pub fn start_surface(ui: Ui, surface: usize, channel: usize) -> bool {
         });
         return false;
     }
+    start_surface_admitted(ui, surface, channel)
+}
+
+fn start_surface_admitted(ui: Ui, surface: usize, channel: usize) -> bool {
     let stream = ui.playback.player.stream(surface);
     let now = ui.now_ms();
     let mut session = 0;
@@ -666,7 +662,7 @@ pub fn play_recording(ui: Ui, job: iptv_core::recording::Job, source: PlaySource
         return;
     }
     crate::playback::seek::cancel(ui.playback);
-    crate::screens::vod_view::flush(ui);
+    crate::playback::on_demand::flush(ui, false);
     ui.playback.player.vod.set(None);
     crate::playback::multiview::close(ui);
     cancel_resolve(0);
@@ -889,7 +885,7 @@ fn open(ui: Ui, surface: usize, session: u64) {
     }
 
     if let Some((channel, _)) = target(ui.playback, surface)
-        && let Some(target) = crate::screens::parental_view::live_target(ui.app, channel)
+        && let Some(target) = live_target(ui.app, channel)
     {
         crate::wiring::tasks::spawn_in_app(async move {
             let owner = crate::wiring::runtime_owner::runtime();
@@ -1152,8 +1148,7 @@ fn source_allowed(ui: Ui, surface: usize) -> bool {
     } else if let Some((channel, _)) = target(ui.playback, surface) {
         crate::wiring::runtime_owner::schedule().channel_block(channel)
             == iptv_core::organization::Block::None
-            && crate::screens::parental_view::live_target(ui.app, channel)
-                .is_none_or(|t| owner.parental_allowed(&t))
+            && live_target(ui.app, channel).is_none_or(|t| owner.parental_allowed(&t))
     } else if let Some(early) = resume::source(ui.playback) {
         !early_guide_blocked(&early)
             && owner.parental_allowed(&iptv_core::parental::Target::live(
@@ -1698,7 +1693,7 @@ pub fn source_ready(ui: Ui, refresh: bool) {
     // The guide's list follows only playback the parental lock admitted
     // (at once, or after its PIN): a canceled PIN leaves the guide as it
     // was.
-    crate::screens::parental_view::admitted(ui, channel, move || {
+    live_admitted(ui, channel, move || {
         ui.play(channel, Playback::Live);
         if ui.playback.playing.get_untracked() != Some(channel) {
             return;

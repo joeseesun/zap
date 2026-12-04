@@ -243,6 +243,46 @@ pub(crate) fn button_on(
     )
 }
 
+/// A button for converted views that hold read-only [`Kit`] and an explicit
+/// [`TouchHook`] instead of [`Ui`] or [`ChromeUi`].
+pub(crate) fn button_kit(
+    kit: crate::kit::facts::Kit,
+    touch: crate::kit::facts::TouchHook,
+    size: Scale,
+    label: impl IntoReactive<SharedString>,
+    focused: impl Fn() -> bool + Copy + 'static,
+    on_press: impl Fn() + 'static,
+) -> View {
+    let mark = move || Mark::of(focused() && kit.keys_shown(), false);
+    let label = label.into_reactive();
+    let spoken = label.clone();
+    view()
+        .role(AccessibilityRole::Button)
+        .accessible(true)
+        .label(move || spoken.get().to_string())
+        .min_h(move || px(size.whole(TOUCH)))
+        .max_w(percentage(1.0))
+        .px(move || size.px(20.0))
+        .items_center()
+        .justify_center()
+        .rounded(px(RADIUS))
+        .bg(move || match mark() {
+            Mark::Focused => Mark::Focused.bg(),
+            _ => tint(WHITE, BUTTON_ALPHA),
+        })
+        .on_press(move || {
+            touch.notify();
+            on_press();
+        })
+        .child(
+            styled(size, label, BUTTON)
+                .font_weight(MEDIUM)
+                .text_color(move || mark().text())
+                .max_w(percentage(1.0))
+                .text_center(),
+        )
+}
+
 /// The main action in a setup or recovery screen.
 pub(crate) fn primary_button(
     ui: Ui,
@@ -533,6 +573,10 @@ pub(crate) fn card_on(theme: Signal<crate::theme::Theme>, size: Scale, width: f3
 /// A full-screen screen (search, playlists, guide sources): the window's
 /// color, the safe area, the margins.
 pub fn screen(ui: Ui, size: Scale) -> View {
+    screen_kit(ui.kit(), size)
+}
+
+pub(crate) fn screen_kit(kit: crate::kit::facts::Kit, size: Scale) -> View {
     view()
         .absolute()
         .inset_0()
@@ -540,7 +584,7 @@ pub fn screen(ui: Ui, size: Scale) -> View {
         .px(move || size.px(MARGIN_X))
         .py(move || size.px(MARGIN_Y))
         .gap(move || size.px(12.0))
-        .bg(move || rgb(ui.app.theme.with(|t| t.background.window)))
+        .bg(move || rgb(kit.with_theme(|t| t.background.window)))
 }
 
 /// A screen's top line: its title and a Close button for touch and pointer use.
@@ -558,6 +602,24 @@ pub fn header(
         .child(when(
             move || ui.back_controls(),
             move || button(ui, size, move || tr("Close"), || false, move || close(ui)),
+        ))
+}
+
+pub(crate) fn header_kit(
+    kit: crate::kit::facts::Kit,
+    touch: crate::kit::facts::TouchHook,
+    size: Scale,
+    content: impl IntoReactive<SharedString>,
+    on_close: impl Fn() + Copy + 'static,
+) -> View {
+    view()
+        .flex_row()
+        .items_center()
+        .gap(move || size.px(12.0))
+        .child(title(size, content).flex_1())
+        .child(when(
+            move || kit.back_controls(),
+            move || button_kit(kit, touch, size, move || tr("Close"), || false, on_close),
         ))
 }
 

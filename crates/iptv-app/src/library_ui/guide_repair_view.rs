@@ -232,8 +232,8 @@ fn request_settings_pin(ui: Ui, retry: fn(Ui)) -> bool {
     let required = crate::wiring::settings::choice(iptv_settings::keys::PARENTAL_REQUIRE_PIN_FOR)
         == "blocked_content_and_settings"
         && !crate::wiring::runtime_owner::runtime().parental_settings_allowed();
-    if required {
-        crate::screens::parental_view::protected_settings(ui.screens, move || retry(ui));
+    if required && let Some(store) = crate::stores::window::WindowStores::of(ui.owner).parental {
+        store.protected_settings(move || retry(ui));
     }
     required
 }

@@ -28,7 +28,7 @@ pub fn perform(ui: Ui, item: MenuItem) {
     };
     if let Some(value) = playlist_order {
         ui.screens.menu.set(None);
-        crate::wiring::navigation::settings_guarded(ui.screens, move || {
+        crate::wiring::navigation::settings_guarded(ui.owner, move || {
             if let Err(error) = crate::screens::settings_view::save_setting(
                 iptv_settings::keys::PLAYLIST_SORT.as_str(),
                 iptv_settings::Value::Enum(value.to_owned()),
@@ -186,11 +186,17 @@ fn dispatch(ui: Ui, item: MenuItem, selection: Selection) {
             }
         }
         MenuItem::ProtectChannel | MenuItem::ProtectGroup => {
-            if let Some(target) = block_target(ui, item, channel, scope.as_ref()) {
-                crate::screens::parental_view::block(ui, target, true);
+            if let Some(target) = block_target(ui, item, channel, scope.as_ref())
+                && let Some(store) = crate::stores::window::WindowStores::of(ui.owner).parental
+            {
+                store.block(target, true);
             }
         }
-        MenuItem::ManageParentalBlocks => crate::screens::parental_view::manage(ui.screens),
+        MenuItem::ManageParentalBlocks => {
+            if let Some(store) = crate::stores::window::WindowStores::of(ui.owner).parental {
+                store.manage();
+            }
+        }
         MenuItem::ReorderChannels if scope.is_none() && super::all_favorites(&list) => {
             let focus =
                 channel.and_then(|ch| crate::wiring::runtime_owner::schedule().channel_key(ch));
@@ -208,7 +214,7 @@ fn dispatch(ui: Ui, item: MenuItem, selection: Selection) {
         MenuItem::ReorderChannels => {
             if let Some((source, kind)) = scope {
                 let focus = channel
-                    .and_then(|ch| crate::screens::parental_view::live_target(ui.app, ch))
+                    .and_then(|ch| crate::root::live_tune::live_target(ui.app, ch))
                     .filter(|target| target.source == source.0)
                     .map(|target| target.id);
                 organization_view::open_context_reorder(
@@ -386,8 +392,7 @@ fn open_child_program(
 }
 
 fn hide_channel(app: crate::SharedUi, channel: Option<usize>) {
-    if let Some(target) = channel.and_then(|ch| crate::screens::parental_view::live_target(app, ch))
-    {
+    if let Some(target) = channel.and_then(|ch| crate::root::live_tune::live_target(app, ch)) {
         let source = SourceId(target.source);
         let saved = iptv_runtime::commands::hide_channel(
             &crate::wiring::runtime_owner::runtime(),
@@ -451,7 +456,7 @@ fn group(
         }
         MenuItem::ReorderPlaylists => {
             let preferred = heading_playlist(&list);
-            crate::wiring::navigation::settings_guarded(ui.screens, move || {
+            crate::wiring::navigation::settings_guarded(ui.owner, move || {
                 organization_view::open_playlist_reorder(ui, preferred);
             });
         }

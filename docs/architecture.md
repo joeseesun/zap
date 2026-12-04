@@ -25,6 +25,7 @@ lists each difference and where the piece goes.
 - [How the boundaries are checked](#how-the-boundaries-are-checked)
 - [Sans-IO ports](#sans-io-ports)
 - [State, views and actions](#state-views-and-actions)
+  - [Feature stores, root coordinators, and port inventory](#feature-stores-root-coordinators-and-port-inventory)
 - [Recording, parental access and on-demand](#recording-parental-access-and-on-demand)
 - [The video layer](#the-video-layer)
 - [Shared live inputs](#shared-live-inputs)
@@ -502,6 +503,62 @@ saved the same way, by its content key.
 
 The scenario tests in `crates/iptv-app/tests/app/` run this whole loop
 headless, with the synthetic fixtures, each in its own process.
+
+### Feature stores, root coordinators, and port inventory
+
+Converted features in `iptv-app` follow a strict three-part boundary enforced
+by `crates/iptv-app/tests/app/architecture.rs` (`CONVERTED_STORES` and
+`STORE_ROOT_OPERATION_EDGES`):
+
+- **Feature store (`stores/*.rs`)**: owns all private reactive signals for the
+  feature, exposes read-only fact projections (no localized prose) and typed
+  commands, and talks to runtime/host services exclusively through narrow port
+  traits and root-wired hooks. Tested with plain `cargo test` under an NSH
+  `Owner` and fake ports.
+- **Live port (`shell/ports/*.rs`)**: implements one store's narrow runtime
+  port over `Rc<Runtime>` with zero `Ui`, zero ambient `runtime()` / `schedule()`
+  calls, and zero feature imports.
+- **Pure view (`screens/*_view.rs`, `library_ui/*_view.rs`)**: takes its store,
+  read-only `Kit`, and explicit `TouchHook`; holds no `Ui`, `ScreensUi`,
+  `PlaybackUi`, `iptv_runtime`, `iptv_settings`, or sibling-screen imports, and
+  formats store facts into localized text.
+- **Per-window container (`stores/window.rs`, `WindowStores`)**: installed once
+  per window root (`shell/app.rs` for the main window; secondary player windows
+  install their own `WindowStores` to shadow the parent NSH context so a
+  secondary window never inherits main-window modals).
+- **Root coordinators (`root/*.rs`)**: coordinate operations that span multiple
+  stores and runtime boundaries without coupling stores to one another.
+
+#### Shared shell service ports (`stores/ports.rs`, `shell/ports.rs`)
+
+| Port | Purpose | Live implementation |
+| --- | --- | --- |
+| `TaskPort` | Spawn local async work bound to the app task owner | `LiveTaskPort` (`wiring::tasks::spawn_in_app`) |
+| `NoticePort` | Deliver typed `StoreNotice` values as localized toasts | `LiveNoticePort` (`kit::toast::notify`) |
+| `KeyboardPort` | Dismiss platform IME / on-screen keyboard | `LiveKeyboardPort` (`kit::input::dismiss_keyboard`) |
+
+#### Converted stores and live ports
+
+| Store | Runtime port | Root hooks / coordinator | View files |
+| --- | --- | --- | --- |
+| `GuideAssignStore` (`stores/guide_assign.rs`) | `GuideAssignPort` (`shell/ports/guide_assign.rs`) | None (self-contained) | `library_ui/guide_assign_view.rs` |
+| `ParentalStore` (`stores/parental.rs`) | `ParentalPort` (`shell/ports/parental.rs`) | `ParentalHooks` + `root/live_tune.rs` (`admit_and_reserve_for_play` + `Runtime::admit_and_reserve_viewing`) | `screens/parental_view.rs` |
+| `VodStore` (`stores/vod.rs`) | `VodPort` (`shell/ports/vod.rs`) | `VodHooks` + `root/vod.rs` (`observe`, `return_from_player`, `returns_to`, `where_watched`, `source_vods`) | `screens/vod_view.rs`, `screens/vod_view/browser.rs`, `screens/vod_view/empty.rs` |
+
+#### Planned port inventory for remaining feature trees
+
+Each remaining feature tree will reuse the shared shell ports above and define
+one narrow runtime-area port in `shell/ports/`:
+
+| Feature tree | Planned runtime-area port | Cross-feature coordination (`root/`) |
+| --- | --- | --- |
+| Live playback & surfaces (`playback/player*`, `video.rs`, `seek.rs`, `archive_playback.rs`) | `LivePlaybackPort` (stream resolution, viewing reservation, watch-time, resume) | `root/live_tune.rs` (parental verify-then-grant + atomic `admit_and_reserve_viewing`) |
+| Multiview, PiP & secondary windows (`playback/multiview*`, `pip*`, `player_windows.rs`) | `WindowSurfacePort` (surface stream budget, window audio focus) | `root/live_tune.rs` + per-window `WindowStores` |
+| Recordings (`screens/recordings_view.rs`) | `RecordingsPort` (job snapshots, schedule/cancel/play recording) | `root/live_tune.rs` (parental enforcement on active recording playback) |
+| Channels & Search (`screens/channels_view.rs`, `screens/search_view.rs`) | `GuideCatalogPort` (channel/program queries, favorites, schedule lookup) | `root/live_tune.rs` (tune / archive play from search or channel list) |
+| Settings & Updates (`screens/settings_view*`) | `SettingsPort` (typed read/write settings, update check/apply) | `ParentalStore::protected_settings` / `change_pin` |
+| Casting & AirPlay (`screens/casting.rs`, `screens/airplay.rs`, `playback/external_player.rs`) | `CastPort` (receiver discovery, cast transfer, external handoff) | `root/live_tune.rs` (parental gate & enforcement) |
+| Library management (`library_ui/*`) | `LibraryPort` (playlist CRUD, EPG sources, guide inspect/repair, custom groups, backup) | `ParentalStore::protected_settings` |
 
 ## Recording, parental access and on-demand
 

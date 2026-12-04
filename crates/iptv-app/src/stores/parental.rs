@@ -1,0 +1,1344 @@
+//! Parental prompt store: owns per-window modal state, gate tickets, and PIN
+//! verification/credential-change orchestration through narrow ports.
+//!
+//! All reactive signals stay private to this store. Views read fact projections
+//! and dispatch typed commands; cross-feature coordination (live tuning,
+//! playback enforcement) lives in `crate::root`.
+
+use std::{cell::RefCell, rc::Rc};
+
+use iptv_core::parental::{Pin, Target};
+use iptv_presentation::parental::{Phase, PromptState, Submission};
+use iptv_runtime::parental::{CommittedCredential, Error, VerifiedGrant};
+use nsh_core::prelude::*;
+
+use crate::stores::ports::{BoxFuture, KeyboardPort, NoticePort, StoreNotice, TaskPort};
+
+/// Narrow runtime port for parental queries, verification, and policy updates.
+pub(crate) trait ParentalPort {
+    fn has_pin(&self) -> bool;
+    fn blocked_targets(&self) -> Vec<Target>;
+    fn target_name(&self, target: &Target) -> Option<String>;
+    fn lock(&self);
+    fn lock_settings(&self);
+    fn grant(&self, grant: VerifiedGrant) -> Result<(), Error>;
+    fn enable_protection(&self, target: &Target) -> Result<(), ()>;
+    fn refresh(&self) -> BoxFuture<Result<(), Error>>;
+    fn check(&self, target: Target) -> BoxFuture<Result<(), Error>>;
+    fn verify_pin(&self, target: Target, pin: Pin) -> BoxFuture<Result<VerifiedGrant, Error>>;
+    fn commit_change_pin(
+        &self,
+        old: Option<Pin>,
+        new: Pin,
+    ) -> BoxFuture<Result<CommittedCredential, Error>>;
+    fn commit_recover_pin(
+        &self,
+        code: zeroize::Zeroizing<String>,
+        new: Pin,
+    ) -> BoxFuture<Result<CommittedCredential, Error>>;
+    fn set_blocked(&self, target: Target, blocked: bool) -> BoxFuture<Result<(), Error>>;
+}
+
+/// Cross-feature callbacks wired by the composition root so the store never
+/// depends on playback, casting, or settings views directly.
+#[derive(Clone, Default)]
+pub(crate) struct ParentalHooks {
+    pub(crate) on_abort: Option<Rc<dyn Fn()>>,
+    pub(crate) on_policy_changed: Option<Rc<dyn Fn()>>,
+    pub(crate) on_settings_changed: Option<Rc<dyn Fn()>>,
+}
+
+/// Opaque ticket identifying one asynchronous parental gate check in a window.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct GateTicket(u64);
+
+enum Completion {
+    Granted(Box<dyn FnOnce()>),
+    Handoff(Box<dyn FnOnce(Option<VerifiedGrant>)>),
+}
+
+type UnlockSlot = RefCell<Option<Completion>>;
+type AfterUnlock = Rc<UnlockSlot>;
+
+/// Which prompt is open: equal for as long as it shows, unequal for any
+/// later one (the handle keeps its allocation, so no address is reused).
+#[derive(Clone)]
+pub(crate) struct Prompt(std::rc::Weak<UnlockSlot>);
+
+impl PartialEq for Prompt {
+    fn eq(&self, other: &Self) -> bool {
+        self.0.ptr_eq(&other.0)
+    }
+}
+
+/// Typed heading fact for the open parental modal.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum PromptHeading {
+    BlockedContent,
+    Unlock,
+    OldPin,
+    NewPin,
+    ConfirmPin,
+    RecoverPin,
+    SaveRecoveryCode,
+}
+
+/// Typed row fact for the blocked-content manager list.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) enum ManageRowFact {
+    Unblock { name: Option<String> },
+    LockNow,
+}
+
+/// Typed status fact for the credential prompt.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) enum StatusFact {
+    Checking,
+    Message(String),
+}
+
+#[derive(Clone)]
+struct Open {
+    state: PromptState,
+    done: AfterUnlock,
+    current: Rc<dyn Fn() -> bool>,
+}
+
+impl PartialEq for Open {
+    fn eq(&self, other: &Self) -> bool {
+        self.state == other.state && Rc::ptr_eq(&self.done, &other.done)
+    }
+}
+
+struct Deps {
+    port: Rc<dyn ParentalPort>,
+    tasks: Rc<dyn TaskPort>,
+    notices: Rc<dyn NoticePort>,
+    keyboard: Rc<dyn KeyboardPort>,
+    hooks: ParentalHooks,
+}
+
+/// Per-window parental modal store.
+///
+/// Created under the requesting window's [`Owner`], so closing a secondary
+/// window immediately invalidates [`Self::is_live`] and retires any in-flight
+/// check or PIN verification without affecting other windows.
+#[derive(Clone, Copy)]
+pub(crate) struct ParentalStore {
+    owner: Owner,
+    open: Signal<Option<Open>>,
+    recovery_focus_req: Signal<u64>,
+    gate_epoch: Stored<u64>,
+    deps: Stored<Rc<Deps>>,
+    fallback: Option<(Owner, Signal<Option<Open>>)>,
+}
+
+impl ParentalStore {
+    pub(crate) fn new(
+        port: impl ParentalPort + 'static,
+        tasks: impl TaskPort + 'static,
+        notices: impl NoticePort + 'static,
+        keyboard: impl KeyboardPort + 'static,
+        hooks: ParentalHooks,
+    ) -> Self {
+        Self {
+            owner: Owner::current(),
+            open: signal(None),
+            recovery_focus_req: signal(0),
+            gate_epoch: stored(0),
+            deps: stored(Rc::new(Deps {
+                port: Rc::new(port),
+                tasks: Rc::new(tasks),
+                notices: Rc::new(notices),
+                keyboard: Rc::new(keyboard),
+                hooks,
+            })),
+            fallback: None,
+        }
+    }
+
+    pub(crate) fn with_fallback(mut self, main: Self) -> Self {
+        self.fallback = Some((main.owner, main.open));
+        self
+    }
+
+    pub(crate) fn is_live(self) -> bool {
+        self.owner.is_live()
+    }
+
+    fn deps(self) -> Option<Rc<Deps>> {
+        self.deps.try_with(|d| Rc::clone(d))
+    }
+
+    fn begin_gate(self) -> GateTicket {
+        if !self.is_live() {
+            return GateTicket(0);
+        }
+        let next = self
+            .gate_epoch
+            .try_with(|epoch| {
+                *epoch = epoch.wrapping_add(1).max(1);
+                *epoch
+            })
+            .unwrap_or(0);
+        GateTicket(next)
+    }
+
+    pub(crate) fn retire_gate(self) {
+        if self.is_live() {
+            let _ = self.gate_epoch.try_with(|epoch| {
+                *epoch = epoch.wrapping_add(1).max(1);
+            });
+        }
+    }
+
+    fn is_gate_current(self, ticket: GateTicket) -> bool {
+        ticket.0 != 0
+            && self.is_live()
+            && self.gate_epoch.try_with(|epoch| *epoch) == Some(ticket.0)
+    }
+
+    fn deliver_held_notice_to_fallback(self, code: zeroize::Zeroizing<String>) {
+        let Some((owner, open)) = self.fallback else {
+            return;
+        };
+        if !owner.is_live() {
+            return;
+        }
+        let mut state = PromptState::new(Phase::Unlock, Target::settings(), None);
+        state.locked_on_hide = true;
+        state.dialog.hold_notice(code);
+        open.set(Some(Open {
+            state,
+            done: Rc::new(RefCell::new(None)),
+            current: Rc::new(|| true),
+        }));
+    }
+
+    // --- Tracked view projections ---
+
+    pub(crate) fn is_open(self) -> bool {
+        self.open.with(Option::is_some)
+    }
+
+    pub(crate) fn prompt(self) -> Option<Prompt> {
+        self.open
+            .with(|o| o.as_ref().map(|o| Prompt(Rc::downgrade(&o.done))))
+    }
+
+    pub(crate) fn phase(self) -> Option<Phase> {
+        self.open.with(|o| o.as_ref().map(|o| o.state.dialog.phase))
+    }
+
+    pub(crate) fn managing(self) -> bool {
+        self.open
+            .with(|o| o.as_ref().is_some_and(|o| o.state.blocks.is_some()))
+    }
+
+    pub(crate) fn busy(self) -> bool {
+        self.open
+            .with(|o| o.as_ref().is_some_and(|o| o.state.dialog.busy))
+    }
+
+    pub(crate) fn committing(self) -> bool {
+        self.busy() && self.phase() == Some(Phase::Confirm)
+    }
+
+    pub(crate) fn heading(self) -> Option<PromptHeading> {
+        self.open.with(|o| {
+            o.as_ref().map(|o| {
+                if o.state.blocks.is_some() {
+                    return PromptHeading::BlockedContent;
+                }
+                match o.state.dialog.phase {
+                    Phase::Unlock => PromptHeading::Unlock,
+                    Phase::Old => PromptHeading::OldPin,
+                    Phase::New => PromptHeading::NewPin,
+                    Phase::Confirm => PromptHeading::ConfirmPin,
+                    Phase::Recovery => PromptHeading::RecoverPin,
+                    Phase::RecoveryNotice => PromptHeading::SaveRecoveryCode,
+                }
+            })
+        })
+    }
+
+    pub(crate) fn focused(self, index: usize) -> bool {
+        self.open
+            .with(|o| o.as_ref().is_some_and(|o| o.state.dialog.focus == index))
+    }
+
+    pub(crate) fn focus_index(self) -> Option<usize> {
+        self.open.with(|o| o.as_ref().map(|o| o.state.dialog.focus))
+    }
+
+    pub(crate) fn cancel_focused(self) -> bool {
+        self.open.with(|o| {
+            o.as_ref().is_some_and(|o| {
+                let cancel = o.state.blocks.as_ref().map_or_else(
+                    || match o.state.dialog.phase {
+                        Phase::Recovery => 2,
+                        Phase::RecoveryNotice => 1,
+                        _ => 13,
+                    },
+                    |b| b.len() + 1,
+                );
+                o.state.dialog.focus == cancel
+            })
+        })
+    }
+
+    pub(crate) fn masked_input(self) -> String {
+        self.open.with(|o| {
+            o.as_ref()
+                .map_or(String::new(), |o| o.state.dialog.masked_input())
+        })
+    }
+
+    pub(crate) fn recovery_code(self) -> String {
+        self.open.with(|o| {
+            o.as_ref()
+                .map_or(String::new(), |o| o.state.dialog.recovery.to_string())
+        })
+    }
+
+    pub(crate) fn status_fact(self) -> Option<StatusFact> {
+        self.open.with(|o| {
+            o.as_ref().map(|o| {
+                if o.state.dialog.busy {
+                    StatusFact::Checking
+                } else {
+                    StatusFact::Message(o.state.dialog.message.clone())
+                }
+            })
+        })
+    }
+
+    pub(crate) fn manage_count(self) -> usize {
+        self.open.with(|o| {
+            o.as_ref()
+                .and_then(|o| o.state.blocks.as_ref())
+                .map_or(1, |b| b.len() + 1)
+        })
+    }
+
+    pub(crate) fn manage_row(self, index: usize) -> ManageRowFact {
+        let target = self.open.with(|o| {
+            o.as_ref()
+                .and_then(|o| o.state.blocks.as_ref())
+                .and_then(|blocks| blocks.get(index))
+                .cloned()
+        });
+        match target {
+            Some(target) => {
+                let name = self.deps().and_then(|d| d.port.target_name(&target));
+                ManageRowFact::Unblock { name }
+            }
+            None => ManageRowFact::LockNow,
+        }
+    }
+
+    pub(crate) fn recovery_focus_request(self) -> u64 {
+        self.recovery_focus_req.get()
+    }
+
+    pub(crate) fn has_pin(self) -> bool {
+        self.deps().is_some_and(|d| d.port.has_pin())
+    }
+
+    // --- Lifecycle & modal commands ---
+
+    pub(crate) fn close(self) {
+        if !self.is_live() || self.committing() {
+            return;
+        }
+        self.abort();
+    }
+
+    /// Lifecycle teardown must invalidate an in-flight authorization even when
+    /// user dismissal is temporarily disabled during a credential write.
+    pub(crate) fn abort(self) {
+        let Some(deps) = self.deps() else {
+            return;
+        };
+        if !self.is_live() {
+            deps.keyboard.dismiss_keyboard();
+            return;
+        }
+        if let Some(on_abort) = &deps.hooks.on_abort {
+            on_abort();
+        }
+        let revoke_settings = self.open.with_untracked(|open| {
+            open.as_ref().is_some_and(|open| {
+                open.state.blocks.is_some() || open.state.dialog.phase == Phase::RecoveryNotice
+            })
+        });
+        self.retire_gate();
+        self.recovery_focus_req.set(0);
+        self.open.set(None);
+        if revoke_settings {
+            deps.port.lock_settings();
+        }
+        deps.keyboard.dismiss_keyboard();
+    }
+
+    /// Hiding for background recordings retires verification immediately. A
+    /// credential write/notice keeps only its result dialog until the window returns.
+    pub(crate) fn hidden(self) {
+        let Some(deps) = self.deps() else {
+            return;
+        };
+        if !self.is_live() {
+            deps.keyboard.dismiss_keyboard();
+            return;
+        }
+        self.retire_gate();
+        let keep = self.committing()
+            || self.phase() == Some(Phase::RecoveryNotice)
+            || self
+                .open
+                .with_untracked(|o| o.as_ref().is_some_and(|o| o.state.dialog.has_held_notice()));
+        if keep {
+            self.open.update(|open| {
+                if let Some(open) = open {
+                    open.state.hide();
+                }
+            });
+            deps.port.lock_settings();
+            deps.keyboard.dismiss_keyboard();
+        } else {
+            self.abort();
+            deps.port.lock_settings();
+        }
+    }
+
+    pub(crate) fn finish(self) {
+        self.finish_with_grant(None);
+    }
+
+    fn finish_with_grant(self, grant: Option<VerifiedGrant>) {
+        if !self.is_live() {
+            return;
+        }
+        let mut done = None;
+        self.open.update(|open| {
+            done = open.take().and_then(|o| o.done.borrow_mut().take());
+        });
+        if let Some(deps) = self.deps() {
+            deps.keyboard.dismiss_keyboard();
+        }
+        match done {
+            Some(Completion::Granted(done)) => done(),
+            Some(Completion::Handoff(done)) => done(grant),
+            None => {}
+        }
+    }
+
+    fn show_completion(
+        self,
+        target: Target,
+        phase: Phase,
+        current: Rc<dyn Fn() -> bool>,
+        done: Completion,
+    ) {
+        if !self.is_live() || !current() {
+            return;
+        }
+        self.recovery_focus_req.set(0);
+        self.open.set(Some(Open {
+            state: PromptState::new(phase, target, None),
+            done: Rc::new(RefCell::new(Some(done))),
+            current,
+        }));
+    }
+
+    pub(crate) fn show(self, target: Target, phase: Phase, done: impl FnOnce() + 'static) {
+        self.show_if(target, phase, Rc::new(|| true), done);
+    }
+
+    pub(crate) fn show_if(
+        self,
+        target: Target,
+        phase: Phase,
+        current: Rc<dyn Fn() -> bool>,
+        done: impl FnOnce() + 'static,
+    ) {
+        self.show_completion(target, phase, current, Completion::Granted(Box::new(done)));
+    }
+
+    /// Always re-resolve durable ancestry before executing a content action.
+    pub(crate) fn request(self, target: Target, done: impl FnOnce() + 'static) {
+        self.request_if(target, || true, done);
+    }
+
+    /// A superseded content choice must not open a late PIN prompt or resume it.
+    pub(crate) fn request_if(
+        self,
+        target: Target,
+        current: impl Fn() -> bool + 'static,
+        done: impl FnOnce() + 'static,
+    ) {
+        let Some(deps) = self.deps() else {
+            return;
+        };
+        let ticket = self.begin_gate();
+        let current: Rc<dyn Fn() -> bool> = Rc::new(current);
+        let tasks = Rc::clone(&deps.tasks);
+        tasks.spawn(Box::pin(async move {
+            let result = deps.port.check(target.clone()).await;
+            if !self.is_gate_current(ticket) || !current() {
+                return;
+            }
+            let check = Rc::clone(&current);
+            let done = move || {
+                if self.is_live() && check() {
+                    done();
+                }
+            };
+            match result {
+                Ok(()) => done(),
+                Err(Error::Locked) => {
+                    let phase = if deps.port.has_pin() {
+                        Phase::Unlock
+                    } else {
+                        Phase::New
+                    };
+                    self.show_if(target, phase, current, done);
+                }
+                Err(_) => deps.notices.notify(StoreNotice::ParentalUnavailable),
+            }
+        }));
+    }
+
+    /// Like [`Self::request_if`], but on PIN verification hands the unconsumed
+    /// [`VerifiedGrant`] to `on_grant` instead of activating it immediately.
+    ///
+    /// Used by `root::live_tune` so the single runtime admission-and-reservation
+    /// operation can atomically consume the grant only when capacity succeeds.
+    pub(crate) fn request_grant_if(
+        self,
+        target: Target,
+        current: impl Fn() -> bool + 'static,
+        on_grant: impl FnOnce(Option<VerifiedGrant>) + 'static,
+    ) {
+        let Some(deps) = self.deps() else {
+            return;
+        };
+        let ticket = self.begin_gate();
+        let current: Rc<dyn Fn() -> bool> = Rc::new(current);
+        let tasks = Rc::clone(&deps.tasks);
+        tasks.spawn(Box::pin(async move {
+            let result = deps.port.check(target.clone()).await;
+            if !self.is_gate_current(ticket) || !current() {
+                return;
+            }
+            let check = Rc::clone(&current);
+            let on_grant = move |grant: Option<VerifiedGrant>| {
+                if self.is_live() && check() {
+                    on_grant(grant);
+                }
+            };
+            match result {
+                Ok(()) => on_grant(None),
+                Err(Error::Locked) => {
+                    let phase = if deps.port.has_pin() {
+                        Phase::Unlock
+                    } else {
+                        Phase::New
+                    };
+                    self.show_completion(
+                        target,
+                        phase,
+                        current,
+                        Completion::Handoff(Box::new(on_grant)),
+                    );
+                }
+                Err(_) => deps.notices.notify(StoreNotice::ParentalUnavailable),
+            }
+        }));
+    }
+
+    pub(crate) fn protected_settings(self, done: impl FnOnce() + 'static) {
+        self.protected_settings_if(|| true, done);
+    }
+
+    pub(crate) fn protected_settings_if(
+        self,
+        current: impl Fn() -> bool + 'static,
+        done: impl FnOnce() + 'static,
+    ) {
+        let current: Rc<dyn Fn() -> bool> = Rc::new(current);
+        let check = Rc::clone(&current);
+        self.request_if(
+            Target::settings(),
+            move || check(),
+            move || {
+                if self.has_pin() {
+                    done();
+                } else {
+                    let check = Rc::clone(&current);
+                    let done = move || {
+                        if self.is_live() && check() {
+                            done();
+                        }
+                    };
+                    self.show_if(Target::settings(), Phase::New, current, done);
+                }
+            },
+        );
+    }
+
+    pub(crate) fn change_pin(
+        self,
+        is_settings_open: impl Fn() -> bool + 'static,
+        on_done: impl FnOnce() + 'static,
+    ) {
+        let Some(deps) = self.deps() else {
+            return;
+        };
+        let ticket = self.begin_gate();
+        let is_open: Rc<dyn Fn() -> bool> = Rc::new(is_settings_open);
+        let tasks = Rc::clone(&deps.tasks);
+        tasks.spawn(Box::pin(async move {
+            if deps.port.refresh().await.is_err() {
+                if self.is_gate_current(ticket) {
+                    deps.notices.notify(StoreNotice::ParentalUnavailable);
+                }
+                return;
+            }
+            if !self.is_gate_current(ticket) || !is_open() {
+                return;
+            }
+            let phase = if deps.port.has_pin() {
+                Phase::Old
+            } else {
+                Phase::New
+            };
+            self.show_if(Target::settings(), phase, is_open, on_done);
+        }));
+    }
+
+    pub(crate) fn block(self, target: Target, blocked: bool) {
+        self.request(Target::settings(), move || {
+            let Some(deps) = self.deps() else {
+                return;
+            };
+            if !deps.port.has_pin() {
+                self.show(Target::settings(), Phase::New, move || {
+                    self.block(target, blocked)
+                });
+                return;
+            }
+            let tasks = Rc::clone(&deps.tasks);
+            tasks.spawn(Box::pin(async move {
+                if blocked && deps.port.enable_protection(&target).is_err() {
+                    deps.notices
+                        .notify(StoreNotice::ParentalUnlockSettingsFirst);
+                    return;
+                }
+                match deps.port.set_blocked(target, blocked).await {
+                    Ok(()) => {
+                        if let Some(on_settings) = &deps.hooks.on_settings_changed {
+                            on_settings();
+                        }
+                        deps.notices.notify(if blocked {
+                            StoreNotice::ParentalBlocked
+                        } else {
+                            StoreNotice::ParentalUnblocked
+                        });
+                        if self.is_live()
+                            && let Some(on_policy) = &deps.hooks.on_policy_changed
+                        {
+                            on_policy();
+                        }
+                    }
+                    Err(_) => deps.notices.notify(StoreNotice::ParentalBlockFailed),
+                }
+            }));
+        });
+    }
+
+    pub(crate) fn manage(self) {
+        self.request(Target::settings(), move || {
+            if !self.is_live() {
+                return;
+            }
+            let Some(deps) = self.deps() else {
+                return;
+            };
+            let blocks = deps.port.blocked_targets();
+            self.open.set(Some(Open {
+                state: PromptState::new(Phase::Unlock, Target::settings(), Some(blocks)),
+                done: Rc::new(RefCell::new(None)),
+                current: Rc::new(|| true),
+            }));
+        });
+    }
+
+    pub(crate) fn manage_pick(self, index: usize) {
+        if !self.is_live() {
+            return;
+        }
+        if self.open.with_untracked(|o| {
+            o.as_ref()
+                .and_then(|o| o.state.blocks.as_ref())
+                .is_some_and(|blocks| index == blocks.len() + 1)
+        }) {
+            self.close();
+            return;
+        }
+        let target = self
+            .open
+            .with_untracked(|o| o.as_ref()?.state.blocks.as_ref()?.get(index).cloned());
+        if let Some(target) = target {
+            self.finish();
+            self.block(target, false);
+        } else if let Some(deps) = self.deps() {
+            deps.port.lock();
+            self.close();
+            if let Some(on_policy) = &deps.hooks.on_policy_changed {
+                on_policy();
+            }
+            deps.notices.notify(StoreNotice::ParentalLocked);
+        }
+    }
+
+    // --- Input & submission commands ---
+
+    pub(crate) fn key(self, action: iptv_nav::Action) {
+        if !self.is_live() {
+            return;
+        }
+        use iptv_nav::Action;
+        match action {
+            Action::Back => self.close(),
+            Action::MoveUp => self.move_focus(-self.vertical_step()),
+            Action::MoveDown => self.move_focus(self.vertical_step()),
+            Action::MoveLeft => self.move_focus(-1),
+            Action::MoveRight => self.move_focus(1),
+            Action::Select => {
+                let at = self
+                    .open
+                    .with_untracked(|o| o.as_ref().map_or(0, |o| o.state.dialog.focus));
+                self.activate(at);
+            }
+            _ => {}
+        }
+    }
+
+    pub(crate) fn remote(self, key: iptv_nav::RemoteKey) {
+        if !self.is_live() {
+            return;
+        }
+        use iptv_nav::{Action, RemoteKey};
+        if self.committing() && key != RemoteKey::Back {
+            return;
+        }
+        if self
+            .open
+            .with_untracked(|o| o.as_ref().is_some_and(|o| o.state.blocks.is_some()))
+        {
+            match key {
+                RemoteKey::Up => self.move_focus(-1),
+                RemoteKey::Down => self.move_focus(1),
+                RemoteKey::Ok => {
+                    let at = self
+                        .open
+                        .with_untracked(|o| o.as_ref().map_or(0, |o| o.state.dialog.focus));
+                    self.manage_pick(at);
+                }
+                RemoteKey::Back => self.close(),
+                _ => {}
+            }
+            return;
+        }
+        match key {
+            RemoteKey::Digit(d) => self.open.update(|o| {
+                if let Some(o) = o {
+                    o.state.dialog.key_digit(d);
+                }
+            }),
+            RemoteKey::Up => self.key(Action::MoveUp),
+            RemoteKey::Down => self.key(Action::MoveDown),
+            RemoteKey::Left => self.key(Action::MoveLeft),
+            RemoteKey::Right => self.key(Action::MoveRight),
+            RemoteKey::Ok => {
+                if self.cancel_focused() {
+                    self.close();
+                } else if self
+                    .phase()
+                    .is_some_and(|p| matches!(p, Phase::Recovery | Phase::RecoveryNotice))
+                {
+                    let at = self
+                        .open
+                        .with_untracked(|o| o.as_ref().map_or(0, |o| o.state.dialog.focus));
+                    self.activate(at);
+                } else if self.open.with_untracked(|o| {
+                    o.as_ref().is_some_and(|o| {
+                        matches!(o.state.dialog.focus, 0..=8 | 10) && o.state.dialog.ok_submits()
+                    })
+                }) {
+                    self.submit();
+                } else {
+                    let at = self
+                        .open
+                        .with_untracked(|o| o.as_ref().map_or(0, |o| o.state.dialog.focus));
+                    self.activate(at);
+                }
+            }
+            RemoteKey::Back => self.close(),
+            _ => {}
+        }
+    }
+
+    pub(crate) fn set_recovery_focus(self) {
+        if !self.is_live() {
+            return;
+        }
+        self.open.update(|o| {
+            if let Some(o) = o {
+                o.state.dialog.focus = 0;
+            }
+        });
+    }
+
+    pub(crate) fn set_recovery_text(self, text: &str) {
+        if !self.is_live() {
+            return;
+        }
+        self.open.update(|o| {
+            if let Some(o) = o {
+                o.state.dialog.recovery.clear();
+                o.state.dialog.recovery.push_str(&text.to_ascii_lowercase());
+            }
+        });
+    }
+
+    pub(crate) fn submit_recovery_input(self) {
+        if !self.is_live() {
+            return;
+        }
+        self.submit();
+        if let Some(deps) = self.deps() {
+            deps.keyboard.dismiss_keyboard();
+        }
+    }
+
+    fn vertical_step(self) -> isize {
+        if self.managing()
+            || self
+                .phase()
+                .is_some_and(|p| matches!(p, Phase::Recovery | Phase::RecoveryNotice))
+        {
+            1
+        } else {
+            3
+        }
+    }
+
+    fn move_focus(self, step: isize) {
+        self.open.update(|o| {
+            if let Some(o) = o {
+                let count = o.state.blocks.as_ref().map_or_else(
+                    || match o.state.dialog.phase {
+                        Phase::Recovery => 3,
+                        Phase::RecoveryNotice => 2,
+                        _ => 14,
+                    },
+                    |b| b.len() + 2,
+                );
+                o.state.dialog.move_focus(step, count);
+            }
+        });
+        if self.phase() == Some(Phase::Recovery)
+            && !self.focused(0)
+            && let Some(deps) = self.deps()
+        {
+            deps.keyboard.dismiss_keyboard();
+        }
+    }
+
+    pub(crate) fn activate(self, index: usize) {
+        if !self.is_live() {
+            return;
+        }
+        if self.busy() {
+            if self.cancel_focused() {
+                self.close();
+            }
+            return;
+        }
+        if self
+            .open
+            .with_untracked(|o| o.as_ref().is_some_and(|o| o.state.blocks.is_some()))
+        {
+            self.manage_pick(index);
+            return;
+        }
+        if self
+            .phase()
+            .is_some_and(|phase| matches!(phase, Phase::Recovery | Phase::RecoveryNotice))
+        {
+            if self.phase() == Some(Phase::Recovery) && index == 0 {
+                self.recovery_focus_req
+                    .update(|n| *n = n.wrapping_add(1).max(1));
+            } else if self.cancel_focused() {
+                self.close();
+            } else {
+                self.submit();
+            }
+            return;
+        }
+        match index {
+            0..=8 => self.open.update(|o| {
+                if let Some(o) = o {
+                    o.state.dialog.digit(index as u8 + 1);
+                }
+            }),
+            9 => self.open.update(|o| {
+                if let Some(o) = o {
+                    o.state.dialog.erase();
+                }
+            }),
+            10 => self.open.update(|o| {
+                if let Some(o) = o {
+                    o.state.dialog.digit(0);
+                }
+            }),
+            11 => self.submit(),
+            12 => self.open.update(|o| {
+                if let Some(o) = o {
+                    o.state.dialog.recover();
+                }
+            }),
+            _ => self.close(),
+        }
+    }
+
+    pub(crate) fn submit(self) {
+        if !self.is_live() {
+            return;
+        }
+        let Some(deps) = self.deps() else {
+            return;
+        };
+        let mut submission = Submission::None;
+        let mut target = Target::settings();
+        let token = self
+            .open
+            .with_untracked(|o| o.as_ref().map(|o| o.state.request()));
+        self.open.update(|o| {
+            if let Some(o) = o {
+                // Re-authenticating for a held recovery code must verify
+                // settings authority rather than the original content target.
+                target = if o.state.dialog.has_held_notice() {
+                    Target::settings()
+                } else {
+                    o.state.target.clone()
+                };
+                submission = o.state.dialog.submit();
+            }
+        });
+        match submission {
+            Submission::None => {}
+            Submission::Done => self.finish(),
+            submission => {
+                let tasks = Rc::clone(&deps.tasks);
+                tasks.spawn(Box::pin(async move {
+                    enum Reply {
+                        Verified(VerifiedGrant),
+                        Committed(CommittedCredential),
+                    }
+                    let result = match submission {
+                        Submission::Verify(pin) => {
+                            deps.port.verify_pin(target, pin).await.map(Reply::Verified)
+                        }
+                        Submission::Change { old, new } => deps
+                            .port
+                            .commit_change_pin(old, new)
+                            .await
+                            .map(Reply::Committed),
+                        Submission::Recover { code, new } => deps
+                            .port
+                            .commit_recover_pin(code, new)
+                            .await
+                            .map(Reply::Committed),
+                        _ => return,
+                    };
+                    if !self.is_live() {
+                        if let Ok(Reply::Committed(committed)) = result {
+                            let (code, _grant) = committed.into_parts();
+                            self.deliver_held_notice_to_fallback(code);
+                        }
+                        return;
+                    }
+                    if !self.open.with_untracked(|o| {
+                        o.as_ref()
+                            .zip(token.as_ref())
+                            .is_some_and(|(o, token)| o.state.matches_request(token))
+                    }) {
+                        self.open.update(|o| {
+                            if let (Some(o), Some(token)) = (o, token.as_ref()) {
+                                o.state.acknowledge_retired(token);
+                            }
+                        });
+                        return;
+                    }
+                    let locked = self
+                        .open
+                        .with_untracked(|o| o.as_ref().is_some_and(|o| o.state.locked_on_hide));
+                    match result {
+                        Ok(Reply::Verified(grant)) => {
+                            let still_current = self.open.with_untracked(|o| {
+                                o.as_ref().is_some_and(|o| {
+                                    o.state.dialog.has_held_notice() || (o.current)()
+                                })
+                            });
+                            if !still_current {
+                                self.open.set(None);
+                                deps.keyboard.dismiss_keyboard();
+                                return;
+                            }
+                            let is_handoff = self.open.with_untracked(|o| {
+                                o.as_ref().is_some_and(|o| {
+                                    !o.state.dialog.has_held_notice()
+                                        && matches!(&*o.done.borrow(), Some(Completion::Handoff(_)))
+                                })
+                            });
+                            if is_handoff {
+                                self.finish_with_grant(Some(grant));
+                                return;
+                            }
+                            if let Err(error) = deps.port.grant(grant) {
+                                self.open.update(|o| {
+                                    if let Some(o) = o {
+                                        o.state.dialog.fail(error.to_string());
+                                    }
+                                });
+                                return;
+                            }
+                            let mut resumed = false;
+                            self.open.update(|o| {
+                                if let Some(o) = o {
+                                    resumed = o.state.dialog.resume_notice();
+                                    if resumed {
+                                        o.state.locked_on_hide = false;
+                                    }
+                                }
+                            });
+                            if !resumed {
+                                self.finish();
+                            }
+                        }
+                        Ok(Reply::Committed(committed)) => {
+                            let (code, grant) = committed.into_parts();
+                            let show_notice = !locked && deps.port.grant(grant).is_ok();
+                            self.open.update(|o| {
+                                if let Some(o) = o {
+                                    if show_notice {
+                                        o.state.dialog.notice(code);
+                                    } else {
+                                        o.state.dialog.hold_notice(code);
+                                    }
+                                }
+                            });
+                        }
+                        Err(error) => self.open.update(|o| {
+                            if let Some(o) = o {
+                                if !o.state.dialog.has_held_notice() {
+                                    o.state.locked_on_hide = false;
+                                }
+                                o.state.dialog.fail(error.to_string());
+                            }
+                        }),
+                    }
+                }));
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use nsh_core::element::create_root;
+    use std::cell::Cell;
+    use std::task::{Context, Poll, Waker};
+
+    #[derive(Default)]
+    struct TestQueue {
+        tasks: RefCell<Vec<BoxFuture<()>>>,
+    }
+
+    impl TestQueue {
+        fn pump(&self) {
+            let waker = Waker::noop();
+            let mut cx = Context::from_waker(waker);
+            loop {
+                let pending: Vec<_> = self.tasks.borrow_mut().drain(..).collect();
+                if pending.is_empty() {
+                    break;
+                }
+                let mut progressed = false;
+                let mut remaining = Vec::new();
+                for mut fut in pending {
+                    match fut.as_mut().poll(&mut cx) {
+                        Poll::Ready(()) => progressed = true,
+                        Poll::Pending => remaining.push(fut),
+                    }
+                }
+                self.tasks.borrow_mut().extend(remaining);
+                if !progressed {
+                    break;
+                }
+            }
+        }
+    }
+
+    #[derive(Clone)]
+    struct QueuePort(Rc<TestQueue>);
+    impl TaskPort for QueuePort {
+        fn spawn(&self, task: BoxFuture<()>) {
+            self.0.tasks.borrow_mut().push(task);
+        }
+    }
+
+    #[derive(Clone, Default)]
+    struct FakeNotices(Rc<RefCell<Vec<StoreNotice>>>);
+    impl NoticePort for FakeNotices {
+        fn notify(&self, notice: StoreNotice) {
+            self.0.borrow_mut().push(notice);
+        }
+    }
+
+    #[derive(Clone, Default)]
+    struct FakeKeyboard(Rc<Cell<usize>>);
+    impl KeyboardPort for FakeKeyboard {
+        fn dismiss_keyboard(&self) {
+            self.0.set(self.0.get() + 1);
+        }
+    }
+
+    #[derive(Default)]
+    struct FakeState {
+        has_pin: bool,
+        check_locked: bool,
+        locks: usize,
+        settings_locks: usize,
+        grants: usize,
+        blocks: Vec<Target>,
+    }
+
+    #[derive(Clone)]
+    struct FakeParental(Rc<RefCell<FakeState>>);
+    impl ParentalPort for FakeParental {
+        fn has_pin(&self) -> bool {
+            self.0.borrow().has_pin
+        }
+        fn blocked_targets(&self) -> Vec<Target> {
+            self.0.borrow().blocks.clone()
+        }
+        fn target_name(&self, target: &Target) -> Option<String> {
+            Some(format!("name:{}", target.id))
+        }
+        fn lock(&self) {
+            self.0.borrow_mut().locks += 1;
+        }
+        fn lock_settings(&self) {
+            self.0.borrow_mut().settings_locks += 1;
+        }
+        fn grant(&self, _grant: VerifiedGrant) -> Result<(), Error> {
+            self.0.borrow_mut().grants += 1;
+            Ok(())
+        }
+        fn enable_protection(&self, _target: &Target) -> Result<(), ()> {
+            Ok(())
+        }
+        fn refresh(&self) -> BoxFuture<Result<(), Error>> {
+            Box::pin(async { Ok(()) })
+        }
+        fn check(&self, _target: Target) -> BoxFuture<Result<(), Error>> {
+            let locked = self.0.borrow().check_locked;
+            Box::pin(async move { if locked { Err(Error::Locked) } else { Ok(()) } })
+        }
+        fn verify_pin(
+            &self,
+            _target: Target,
+            _pin: Pin,
+        ) -> BoxFuture<Result<VerifiedGrant, Error>> {
+            Box::pin(async { Err(Error::Locked) })
+        }
+        fn commit_change_pin(
+            &self,
+            _old: Option<Pin>,
+            _new: Pin,
+        ) -> BoxFuture<Result<CommittedCredential, Error>> {
+            Box::pin(async { Err(Error::Locked) })
+        }
+        fn commit_recover_pin(
+            &self,
+            _code: zeroize::Zeroizing<String>,
+            _new: Pin,
+        ) -> BoxFuture<Result<CommittedCredential, Error>> {
+            Box::pin(async { Err(Error::Locked) })
+        }
+        fn set_blocked(&self, _target: Target, _blocked: bool) -> BoxFuture<Result<(), Error>> {
+            Box::pin(async { Ok(()) })
+        }
+    }
+
+    #[test]
+    fn request_opens_unlock_prompt_and_abort_revokes_only_settings_when_applicable() {
+        let rt = nsh_core::element::Runtime::default();
+        let _entered = rt.enter();
+        let queue = Rc::new(TestQueue::default());
+        let notices = FakeNotices::default();
+        let keyboard = FakeKeyboard::default();
+        let state = Rc::new(RefCell::new(FakeState {
+            has_pin: true,
+            check_locked: true,
+            ..Default::default()
+        }));
+        let aborts = Rc::new(Cell::new(0usize));
+
+        let (owner, store) = create_root(|| {
+            ParentalStore::new(
+                FakeParental(Rc::clone(&state)),
+                QueuePort(Rc::clone(&queue)),
+                notices.clone(),
+                keyboard.clone(),
+                ParentalHooks {
+                    on_abort: Some(Rc::new({
+                        let aborts = Rc::clone(&aborts);
+                        move || aborts.set(aborts.get() + 1)
+                    })),
+                    ..Default::default()
+                },
+            )
+        });
+
+        let ran = Rc::new(Cell::new(false));
+        store.request(Target::live(1, "ch-1"), {
+            let ran = Rc::clone(&ran);
+            move || ran.set(true)
+        });
+        queue.pump();
+
+        assert!(store.is_open());
+        assert_eq!(store.heading(), Some(PromptHeading::Unlock));
+        assert!(!ran.get());
+
+        // Cancelling a content prompt must NOT revoke settings access.
+        store.close();
+        assert!(!store.is_open());
+        assert_eq!(aborts.get(), 1);
+        assert_eq!(state.borrow().settings_locks, 0);
+        assert_eq!(keyboard.0.get(), 1);
+
+        // Cancelling a blocked-content manager MUST revoke settings access.
+        state.borrow_mut().check_locked = false;
+        store.manage();
+        queue.pump();
+        assert!(store.managing());
+        store.close();
+        assert_eq!(state.borrow().settings_locks, 1);
+
+        owner.dispose();
+        // Post-disposal calls are safe no-ops.
+        store.close();
+        store.key(iptv_nav::Action::Back);
+        store.remote(iptv_nav::RemoteKey::Back);
+        store.activate(0);
+    }
+
+    #[test]
+    fn superseded_request_does_not_open_late_prompt() {
+        let rt = nsh_core::element::Runtime::default();
+        let _entered = rt.enter();
+        let queue = Rc::new(TestQueue::default());
+        let state = Rc::new(RefCell::new(FakeState {
+            has_pin: true,
+            check_locked: true,
+            ..Default::default()
+        }));
+
+        let (owner, store) = create_root(|| {
+            ParentalStore::new(
+                FakeParental(Rc::clone(&state)),
+                QueuePort(Rc::clone(&queue)),
+                FakeNotices::default(),
+                FakeKeyboard::default(),
+                ParentalHooks::default(),
+            )
+        });
+
+        let still_current = Rc::new(Cell::new(true));
+        store.request_if(
+            Target::live(1, "ch-old"),
+            {
+                let still_current = Rc::clone(&still_current);
+                move || still_current.get()
+            },
+            || {},
+        );
+        // Supersede before the async check completes.
+        still_current.set(false);
+        queue.pump();
+        assert!(!store.is_open());
+
+        owner.dispose();
+    }
+
+    #[test]
+    fn manage_projects_facts_and_lock_now_triggers_policy_hook() {
+        let rt = nsh_core::element::Runtime::default();
+        let _entered = rt.enter();
+        let queue = Rc::new(TestQueue::default());
+        let notices = FakeNotices::default();
+        let state = Rc::new(RefCell::new(FakeState {
+            has_pin: true,
+            check_locked: false,
+            blocks: vec![Target::live(1, "ch-blocked")],
+            ..Default::default()
+        }));
+        let enforced = Rc::new(Cell::new(0usize));
+
+        let (owner, store) = create_root(|| {
+            ParentalStore::new(
+                FakeParental(Rc::clone(&state)),
+                QueuePort(Rc::clone(&queue)),
+                notices.clone(),
+                FakeKeyboard::default(),
+                ParentalHooks {
+                    on_policy_changed: Some(Rc::new({
+                        let enforced = Rc::clone(&enforced);
+                        move || enforced.set(enforced.get() + 1)
+                    })),
+                    ..Default::default()
+                },
+            )
+        });
+
+        store.manage();
+        queue.pump();
+
+        assert!(store.managing());
+        assert_eq!(store.heading(), Some(PromptHeading::BlockedContent));
+        assert_eq!(store.manage_count(), 2);
+        assert_eq!(
+            store.manage_row(0),
+            ManageRowFact::Unblock {
+                name: Some("name:ch-blocked".into())
+            }
+        );
+        assert_eq!(store.manage_row(1), ManageRowFact::LockNow);
+
+        // Pick "Lock now".
+        store.manage_pick(1);
+        assert!(!store.is_open());
+        assert_eq!(state.borrow().locks, 1);
+        assert_eq!(enforced.get(), 1);
+        assert_eq!(*notices.0.borrow(), vec![StoreNotice::ParentalLocked]);
+
+        owner.dispose();
+    }
+}

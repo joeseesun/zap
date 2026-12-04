@@ -526,7 +526,7 @@ fn row_view(
                         move || {
                             ui.touched();
                             if let Some(playlist) = playlist() {
-                                settings_guarded(ui.screens, move || {
+                                settings_guarded(ui.owner, move || {
                                     crate::library_ui::playlists_view::open_only(
                                         ui.screens,
                                         iptv_runtime::model::SourceId(playlist.id),

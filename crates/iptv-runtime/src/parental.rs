@@ -3,7 +3,7 @@
 pub(crate) mod gate;
 
 use crate::Runtime;
-pub use gate::{CommittedCredential, Error, VerifiedGrant};
+pub use gate::{CommittedCredential, Error, VerifiedGrant, ViewingAdmission};
 pub(crate) use gate::{Snapshot, TransferredGroups, now_ms, policy_settings};
 use iptv_core::parental::{Access, ContentKind, Pin, Policy, Target, UnlockWindow};
 use iptv_library::SourceId;
@@ -329,6 +329,87 @@ impl Runtime {
         }
         state.access.unlock(grant.target, now_ms());
         Ok(())
+    }
+
+    /// Synchronously checks parental admission, reserves viewing capacity on
+    /// `surface` for `(source, channel_key)`, and only when both succeed
+    /// activates `grant` (if supplied) and leaves `leaving` (if different from
+    /// `target`).
+    ///
+    /// On [`ViewingAdmission::ParentalRequired`] or
+    /// [`ViewingAdmission::CapacityFull`], neither the prior channel's parental
+    /// unlock nor existing capacity reservations are disturbed.
+    pub fn admit_and_reserve_viewing(
+        &self,
+        surface: usize,
+        source: Option<(iptv_library::SourceId, &str)>,
+        live: bool,
+        target: Option<&Target>,
+        leaving: Option<&Target>,
+        grant: Option<VerifiedGrant>,
+    ) -> ViewingAdmission {
+        let verified = if let Some(target) = target {
+            if let Some(grant) = grant {
+                if grant.target() == target && self.grant_is_current(&grant) {
+                    Some(grant)
+                } else if self.parental_allowed(target) {
+                    None
+                } else {
+                    return ViewingAdmission::ParentalRequired(target.clone());
+                }
+            } else if !self.parental_allowed(target) {
+                return ViewingAdmission::ParentalRequired(target.clone());
+            } else {
+                None
+            }
+        } else {
+            None
+        };
+
+        if let Some((source_id, channel_key)) = source {
+            let reserved = if live {
+                self.reserve_live_viewing(surface, source_id, channel_key)
+            } else {
+                self.reserve_viewing(surface, source_id)
+            };
+            if !reserved {
+                return ViewingAdmission::CapacityFull;
+            }
+        }
+
+        if let Some(grant) = verified
+            && self.parental_grant(grant).is_err()
+            && let Some(target) = target
+        {
+            if source.is_some() {
+                self.release_viewing(surface);
+            }
+            return ViewingAdmission::ParentalRequired(target.clone());
+        }
+        if let Some(old) = leaving
+            && Some(old) != target
+        {
+            self.parental_content_left(old);
+        }
+        if live
+            && let Some(target) = target
+            && !self.parental_is_blocked(target)
+        {
+            self.parental_unblocked_channel_played();
+        }
+        ViewingAdmission::Admitted
+    }
+
+    fn grant_is_current(&self, grant: &VerifiedGrant) -> bool {
+        if !self.services().is_current() {
+            return false;
+        }
+        let mut state = self.parental.borrow_mut();
+        apply_policy(&mut state, policy(self));
+        let is_settings = grant.target.kind == ContentKind::Settings;
+        let epoch_moved = state.epoch.load(Ordering::SeqCst) != grant.epoch
+            || (is_settings && state.settings_epoch.load(Ordering::SeqCst) != grant.settings_epoch);
+        !epoch_moved && state.policy_revision.load(Ordering::SeqCst) == grant.policy_revision
     }
 
     pub async fn parental_authorize(&self, target: Target, pin: Pin) -> Result<(), Error> {
@@ -1669,6 +1750,171 @@ mod source_tests {
         assert!(!owner.parental_settings_allowed());
         drop(recovered);
         assert!(!owner.parental_settings_allowed());
+        assert!(owner.drain_services());
+    }
+
+    #[tokio::test(flavor = "current_thread")]
+    async fn admit_and_reserve_viewing_is_atomic_across_denied_stale_and_admitted_paths() {
+        let dir = tempfile::tempdir().unwrap();
+        let owner = std::rc::Rc::new(Runtime::new(crate::Ports::new(
+            dir.path().to_owned(),
+            |_| Ok(iptv_store_sqlite::DatabaseKey::from_bytes([0x66; 32])),
+        )));
+        owner.start_services();
+        let source_id = owner
+            .services()
+            .call(|store| store.add_source(&source("generated-admit")))
+            .await
+            .unwrap();
+        owner
+            .parental_change_pin(None, Pin::parse("2468").unwrap())
+            .await
+            .unwrap();
+        owner
+            .set_setting("parental.live_enabled", iptv_settings::Value::Bool(true))
+            .unwrap();
+        owner
+            .set_setting(
+                "parental.unlock_window",
+                iptv_settings::Value::Enum("every_time".into()),
+            )
+            .unwrap();
+        let chan_a = Target::live(source_id.0, "chan-a");
+        let chan_b = Target::live(source_id.0, "chan-b");
+        owner
+            .parental_set_blocked(chan_a.clone(), true)
+            .await
+            .unwrap();
+        owner
+            .parental_set_blocked(chan_b.clone(), true)
+            .await
+            .unwrap();
+        owner.parental_lock();
+
+        // Unlock chan_a first.
+        let grant_a = owner
+            .parental_verify_pin(chan_a.clone(), Pin::parse("2468").unwrap())
+            .await
+            .unwrap();
+        assert_eq!(
+            owner.admit_and_reserve_viewing(
+                0,
+                Some((source_id, "chan-a")),
+                true,
+                Some(&chan_a),
+                None,
+                Some(grant_a),
+            ),
+            ViewingAdmission::Admitted
+        );
+        assert!(owner.parental_allowed(&chan_a));
+
+        // Denied tune to chan_b must NOT leave chan_a's unlock.
+        assert_eq!(
+            owner.admit_and_reserve_viewing(
+                0,
+                Some((source_id, "chan-b")),
+                true,
+                Some(&chan_b),
+                Some(&chan_a),
+                None,
+            ),
+            ViewingAdmission::ParentalRequired(chan_b.clone())
+        );
+        assert!(
+            owner.parental_allowed(&chan_a),
+            "denied tune must preserve the prior channel's parental unlock"
+        );
+
+        // Mismatched VerifiedGrant target must be rejected without touching chan_a.
+        let wrong_grant = owner
+            .parental_verify_pin(chan_a.clone(), Pin::parse("2468").unwrap())
+            .await
+            .unwrap();
+        assert_eq!(
+            owner.admit_and_reserve_viewing(
+                0,
+                Some((source_id, "chan-b")),
+                true,
+                Some(&chan_b),
+                Some(&chan_a),
+                Some(wrong_grant),
+            ),
+            ViewingAdmission::ParentalRequired(chan_b.clone())
+        );
+        assert!(owner.parental_allowed(&chan_a));
+
+        // Capacity-full must reject without leaving chan_a or consuming chan_b's unlock.
+        let cast_lease = owner.reserve_cast_viewing(source_id).unwrap();
+        owner
+            .set_setting("playlists.max_connections", iptv_settings::Value::Int(1))
+            .unwrap();
+        let grant_b_full = owner
+            .parental_verify_pin(chan_b.clone(), Pin::parse("2468").unwrap())
+            .await
+            .unwrap();
+        assert_eq!(
+            owner.admit_and_reserve_viewing(
+                0,
+                Some((source_id, "chan-b")),
+                true,
+                Some(&chan_b),
+                Some(&chan_a),
+                Some(grant_b_full),
+            ),
+            ViewingAdmission::CapacityFull
+        );
+        assert!(
+            owner.parental_allowed(&chan_a),
+            "capacity-full rejection must preserve the prior channel's parental unlock"
+        );
+        assert!(
+            !owner.parental_allowed(&chan_b),
+            "capacity-full rejection must not activate the denied target's parental unlock"
+        );
+        drop(cast_lease);
+
+        // Admitted tune to chan_b with valid VerifiedGrant activates chan_b and leaves chan_a.
+        let grant_b = owner
+            .parental_verify_pin(chan_b.clone(), Pin::parse("2468").unwrap())
+            .await
+            .unwrap();
+        assert_eq!(
+            owner.admit_and_reserve_viewing(
+                0,
+                Some((source_id, "chan-b")),
+                true,
+                Some(&chan_b),
+                Some(&chan_a),
+                Some(grant_b),
+            ),
+            ViewingAdmission::Admitted
+        );
+        assert!(owner.parental_allowed(&chan_b));
+        assert!(
+            !owner.parental_allowed(&chan_a),
+            "admitted tune must release the prior channel's until_closed unlock"
+        );
+
+        // A VerifiedGrant whose lock epoch moved (via parental_lock) must be rejected.
+        let stale_grant = owner
+            .parental_verify_pin(chan_a.clone(), Pin::parse("2468").unwrap())
+            .await
+            .unwrap();
+        owner.parental_lock();
+        assert_eq!(
+            owner.admit_and_reserve_viewing(
+                0,
+                Some((source_id, "chan-a")),
+                true,
+                Some(&chan_a),
+                Some(&chan_b),
+                Some(stale_grant),
+            ),
+            ViewingAdmission::ParentalRequired(chan_a.clone())
+        );
+        assert!(!owner.parental_allowed(&chan_a));
+
         assert!(owner.drain_services());
     }
 }

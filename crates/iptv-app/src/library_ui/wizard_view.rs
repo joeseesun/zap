@@ -89,7 +89,7 @@ pub fn open_add(ui: Ui) {
         && !crate::wiring::runtime_owner::runtime().parental_settings_allowed()
     {
         crate::wiring::navigation::request(
-            ui.screens,
+            ui.owner,
             iptv_core::parental::Target::settings(),
             move || open_add(ui),
         );
@@ -118,7 +118,7 @@ pub fn send(ui: Ui, event: WizardEvent) {
         && !crate::wiring::runtime_owner::runtime().parental_settings_allowed()
     {
         crate::wiring::navigation::request(
-            ui.screens,
+            ui.owner,
             iptv_core::parental::Target::settings(),
             move || send(ui, event),
         );

@@ -2,6 +2,8 @@
 //! runtime ports.
 
 pub(crate) mod guide_assign;
+pub(crate) mod parental;
+pub(crate) mod vod;
 
 use crate::kit::i18n::tr;
 use crate::stores::ports::{BoxFuture, KeyboardPort, NoticePort, StoreNotice, TaskPort};
@@ -31,6 +33,12 @@ impl NoticePort for LiveNoticePort {
             StoreNotice::GuideDataDownloading => tr("Saved; the guide is downloading to show it"),
             StoreNotice::GuideDataLater => tr("Saved; it shows after the next guide update"),
             StoreNotice::GuideDataSaveFailed => tr("The choice could not be saved"),
+            StoreNotice::ParentalUnavailable => tr("Parental settings are unavailable"),
+            StoreNotice::ParentalUnlockSettingsFirst => tr("Unlock parental settings first"),
+            StoreNotice::ParentalBlocked => tr("Content blocked"),
+            StoreNotice::ParentalUnblocked => tr("Content unblocked"),
+            StoreNotice::ParentalBlockFailed => tr("Could not change parental protection"),
+            StoreNotice::ParentalLocked => tr("Parental controls locked"),
         };
         crate::kit::toast::notify(message);
     }

@@ -324,7 +324,9 @@ pub fn layer(ui: Ui) -> impl IntoElement {
                         let size = crate::kit::scale::Scale::new();
                         crate::kit::ui_kit::card(ui, size, 620.0)
                             .child(crate::kit::ui_kit::title(size, move || {
-                                if let Some(title) = crate::screens::vod_view::title(ui.playback) {
+                                if let Some(title) =
+                                    crate::playback::on_demand::vod_title(ui.playback)
+                                {
                                     return title;
                                 }
                                 ui.playback.player.recorded.with(|r| {

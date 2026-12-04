@@ -442,7 +442,7 @@ fn block_target(
 ) -> Option<iptv_core::parental::Target> {
     match item {
         MenuItem::BlockChannel | MenuItem::ProtectChannel => {
-            crate::screens::parental_view::live_target(ui.app, channel?)
+            crate::root::live_tune::live_target(ui.app, channel?)
         }
         MenuItem::BlockGroup | MenuItem::ProtectGroup => group_target(scope),
         _ => None,
@@ -542,7 +542,7 @@ fn can_reorder_channels(list: &ListId, scope: Option<&(SourceId, Kind)>) -> bool
 }
 
 fn open_channel_editor(ui: Ui, channel: usize, mode: Mode, scope: Option<(SourceId, Kind)>) {
-    let Some(target) = crate::screens::parental_view::live_target(ui.app, channel) else {
+    let Some(target) = crate::root::live_tune::live_target(ui.app, channel) else {
         return;
     };
     let scope = scope.filter(|(source, _)| source.0 == target.source);
@@ -629,7 +629,7 @@ fn show_group_options(ui: Ui, list: ListId, entry: GroupMenuEntry) -> bool {
         if playlist_by_id(id).is_none() {
             return false;
         }
-        crate::wiring::navigation::settings_guarded(ui.screens, move || {
+        crate::wiring::navigation::settings_guarded(ui.owner, move || {
             crate::library_ui::playlists_view::open_only(
                 ui.screens,
                 id,

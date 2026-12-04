@@ -175,7 +175,7 @@ pub(crate) fn available() -> bool {
 pub(crate) fn request_restore(ui: crate::Ui) {
     if available() {
         crate::wiring::navigation::request(
-            ui.screens,
+            ui.owner,
             iptv_core::parental::Target::settings(),
             move || restore_ui(ui),
         );

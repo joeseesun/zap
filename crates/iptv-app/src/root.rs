@@ -1,0 +1,9 @@
+//! Cross-feature root coordinators.
+//!
+//! Each coordinator in `root/` orchestrates operations that span multiple
+//! feature stores and runtime boundaries (such as live tuning across parental
+//! admission, capacity reservation, and playback) while keeping feature stores
+//! independent of each other.
+
+pub(crate) mod live_tune;
+pub(crate) mod vod;

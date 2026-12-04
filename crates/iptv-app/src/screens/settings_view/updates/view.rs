@@ -313,7 +313,7 @@ fn acknowledge(screens: crate::ScreensUi) {
 }
 
 fn accept_notice(ui: Ui) {
-    crate::wiring::navigation::settings_guarded(ui.screens, move || {
+    crate::wiring::navigation::settings_guarded(ui.owner, move || {
         let use_panel = host::automatic_install_supported(metadata())
             || host::verified_instructions_supported();
         if accept_notice_unlocked(ui.screens, use_panel) {

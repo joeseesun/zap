@@ -213,8 +213,8 @@ pub(crate) fn select(
             }
         }
     };
-    if let Some(target) = crate::screens::parental_view::live_target(ui.app, channel) {
-        crate::wiring::navigation::request_if(ui.screens, target, current, play);
+    if let Some(target) = crate::root::live_tune::live_target(ui.app, channel) {
+        crate::wiring::navigation::request_if(ui.owner, target, current, play);
     } else {
         // The built-in generated guide has no provider or protected target.
         play();

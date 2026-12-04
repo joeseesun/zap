@@ -514,7 +514,7 @@ fn resolve_order(ui: Ui, choice: LeaveChoice) {
 fn save_order(ui: Ui) {
     if state(ui.screens, |s| s.scope.is_none()) == Some(true) {
         let generation = ui.screens.organization.epoch();
-        crate::wiring::navigation::settings_guarded(ui.screens, move || {
+        crate::wiring::navigation::settings_guarded(ui.owner, move || {
             if !still_open(ui.screens, generation) {
                 return;
             }
@@ -1507,7 +1507,7 @@ pub(crate) fn guide_order_keys(ui: Ui, scope: &Scope, list: &ListId) -> HashMap<
             .iter()
             .filter_map(|&ch| match scope {
                 Scope::Playlist(source, _) => {
-                    let target = crate::screens::parental_view::live_target(ui.app, ch)?;
+                    let target = crate::root::live_tune::live_target(ui.app, ch)?;
                     (target.source == source.0).then_some((target.id, ch))
                 }
                 Scope::AllFavorites => Some((catalog.channel_key(ch)?, ch)),

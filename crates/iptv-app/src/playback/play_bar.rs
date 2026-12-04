@@ -303,7 +303,7 @@ fn back(ui: Ui, back_action: fn(Ui) -> bool) -> impl IntoElement {
                         tr("Multiview")
                     } else if ui.playback.player.recorded.with(Option::is_some) {
                         tr("Recordings")
-                    } else if let Some(kind) = crate::screens::vod_view::returns_to(ui) {
+                    } else if let Some(kind) = crate::root::vod::returns_to(ui) {
                         if kind == iptv_core::vod::Kind::Movie {
                             tr("Movies")
                         } else {

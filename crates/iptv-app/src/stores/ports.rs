@@ -18,6 +18,12 @@ pub(crate) enum StoreNotice {
     GuideDataDownloading,
     GuideDataLater,
     GuideDataSaveFailed,
+    ParentalUnavailable,
+    ParentalUnlockSettingsFirst,
+    ParentalBlocked,
+    ParentalUnblocked,
+    ParentalBlockFailed,
+    ParentalLocked,
 }
 
 /// Spawns local async work bound to the app's UI task owner.

@@ -68,33 +68,7 @@ fn label(item: RailItem) -> &'static str {
 
 /// A 24-unit line drawing in the text color.
 pub(crate) fn icon(item: RailItem) -> ImageSrc {
-    let body = match item {
-        RailItem::Search => "<circle cx='10.5' cy='10.5' r='6'/><path d='M15 15l5.5 5.5'/>",
-        RailItem::Tv => "<rect x='3' y='5' width='18' height='12' rx='2'/><path d='M8 21h8'/>",
-        // A play mark inside an unfinished ring.
-        RailItem::Continue => "<path d='M12 3a9 9 0 1 1-8.5 6'/><path d='M10 8.5v7l5.5-3.5z'/>",
-        // A title card with a new mark beside it.
-        RailItem::Recent => {
-            "<rect x='3' y='7' width='13' height='13' rx='2'/><path d='M19 2v7M15.5 5.5h7'/>"
-        }
-        RailItem::Movies => {
-            "<rect x='3' y='9' width='18' height='12' rx='1.5'/><path d='M3 9l2-6h17l-2 6M7 3l4 6M14 3l4 6M3 14h18'/>"
-        }
-        RailItem::Shows => {
-            "<rect x='3' y='7' width='18' height='13' rx='2'/><path d='M8 3l4 4 4-4'/>"
-        }
-        RailItem::Recordings => {
-            "<circle cx='12' cy='12' r='8'/><circle cx='12' cy='12' r='3' fill='currentColor'/>"
-        }
-        RailItem::Settings => {
-            "<circle cx='12' cy='12' r='3.5'/><path d='M12 2v4M12 18v4M2 12h4M18 12h4M4.9 4.9l2.8 2.8M16.3 16.3l2.8 2.8M4.9 19.1l2.8-2.8M16.3 7.7l2.8-2.8'/>"
-        }
-    };
-    ImageSrc::svg_markup(&format!(
-        "<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' width='24' height='24' \
-         fill='none' stroke='currentColor' stroke-width='1.8' stroke-linecap='round' \
-         stroke-linejoin='round'>{body}</svg>"
-    ))
+    crate::kit::ui_kit::icons::rail(item)
 }
 
 fn item_view(ui: Ui, size: Scale, item: RailItem) -> impl IntoElement {

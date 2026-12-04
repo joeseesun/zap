@@ -144,7 +144,7 @@ pub fn open(ui: Ui) {
         && !crate::wiring::runtime_owner::runtime().parental_settings_allowed()
     {
         request(
-            ui.screens,
+            ui.owner,
             iptv_core::parental::Target::settings(),
             move || open(ui),
         );
@@ -233,7 +233,7 @@ pub(crate) fn playlists_changed(ui: Ui) {
 
 /// Changes playlist visibility from a checkbox after the settings PIN check.
 pub(crate) fn set_playlist_visibility(ui: Ui, id: iptv_runtime::model::SourceId, show: bool) {
-    settings_guarded(ui.screens, move || show_playlist(ui, id, show));
+    settings_guarded(ui.owner, move || show_playlist(ui, id, show));
 }
 
 fn show_playlist(ui: Ui, id: iptv_runtime::model::SourceId, show: bool) {
@@ -304,9 +304,9 @@ fn update(ui: Ui, f: impl FnOnce(&mut Screen, &Ctx) -> Effect) {
                 && (!crate::wiring::runtime_owner::runtime().parental_has_pin()
                     || !crate::wiring::runtime_owner::runtime().parental_settings_allowed())
             {
-                crate::screens::parental_view::protected_settings(ui.screens, move || {
-                    store(ui.cast, key, value)
-                });
+                if let Some(parental) = crate::stores::window::WindowStores::of(ui.owner).parental {
+                    parental.protected_settings(move || store(ui.cast, key, value));
+                }
             } else {
                 store(ui.cast, key, value);
             }
@@ -316,7 +316,7 @@ fn update(ui: Ui, f: impl FnOnce(&mut Screen, &Ctx) -> Effect) {
         Effect::ShowPlaylist(id, show) => {
             set_playlist_visibility(ui, iptv_runtime::model::SourceId(id), show);
         }
-        Effect::PlaylistActions(id) => settings_guarded(ui.screens, move || {
+        Effect::PlaylistActions(id) => settings_guarded(ui.owner, move || {
             crate::wiring::navigation::open_playlist_options(
                 ui.screens,
                 iptv_runtime::model::SourceId(id),
@@ -372,7 +372,9 @@ fn run(ui: Ui, key: &'static str) {
             == "blocked_content_and_settings"
         && !crate::wiring::runtime_owner::runtime().parental_settings_allowed()
     {
-        crate::screens::parental_view::protected_settings(ui.screens, move || run(ui, key));
+        if let Some(store) = crate::stores::window::WindowStores::of(ui.owner).parental {
+            store.protected_settings(move || run(ui, key));
+        }
         return;
     }
     match key {
@@ -394,7 +396,14 @@ fn run(ui: Ui, key: &'static str) {
             });
         }
         "search.clear_history" => crate::screens::search_view::clear_history(ui),
-        "parental.change_pin" => crate::screens::parental_view::change_pin(ui),
+        "parental.change_pin" => {
+            if let Some(store) = crate::stores::window::WindowStores::of(ui.owner).parental {
+                store.change_pin(
+                    move || ui.screens.settings_screen.with_untracked(Option::is_some),
+                    move || crate::wiring::settings_wiring::refresh(ui.app),
+                );
+            }
+        }
         "general.check_updates" => updates::run(ui),
         "about.privacy_policy" => {
             let opened = open_url(PRIVACY_POLICY_URL);
@@ -405,7 +414,7 @@ fn run(ui: Ui, key: &'static str) {
             });
         }
         "general.backup" => request(
-            ui.screens,
+            ui.owner,
             iptv_core::parental::Target::settings(),
             crate::library_ui::backup::export_ui,
         ),

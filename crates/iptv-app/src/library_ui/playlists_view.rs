@@ -215,7 +215,7 @@ fn cancel(ui: Ui) {
 
 fn perform(ui: Ui, effect: Effect) {
     if matches!(effect, Effect::Policy(..)) {
-        crate::wiring::navigation::settings_guarded(ui.screens, move || apply_effect(ui, effect));
+        crate::wiring::navigation::settings_guarded(ui.owner, move || apply_effect(ui, effect));
         return;
     }
     if matches!(
@@ -231,7 +231,7 @@ fn perform(ui: Ui, effect: Effect) {
         && !crate::wiring::runtime_owner::runtime().parental_settings_allowed()
     {
         crate::wiring::navigation::request(
-            ui.screens,
+            ui.owner,
             iptv_core::parental::Target::settings(),
             move || perform(ui, effect),
         );

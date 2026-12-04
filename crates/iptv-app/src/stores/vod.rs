@@ -1,0 +1,1794 @@
+//! On-demand (Movies, Shows, Continue watching, Recently added) feature store.
+//!
+//! Owns the private `Signal<Screen>` for the VOD browser, shelves, and details
+//! screen, talks to the runtime through [`VodPort`], and delegates cross-feature
+//! operations (parental prompts, playback handoff, rail navigation, empty-state
+//! library actions) through [`VodHooks`] wired by the composition root.
+
+use std::{cell::Cell, rc::Rc};
+
+use iptv_core::parental::Target;
+use iptv_core::playback::PlaySource;
+use iptv_core::vod::{
+    Card, Category, Details, DiscoveryPage, DiscoveryQuery, Episode, Key, Kind, Playing, Query,
+    Shelf, Sort, Source,
+};
+use iptv_nav::Action;
+use iptv_presentation::vod::{
+    BackOutcome, CatalogGroup, Control, Destination, EmptyAction, Operation, Screen, SourceVod,
+    VodState,
+};
+use iptv_runtime::model::SourceId;
+use nsh_core::prelude::*;
+
+use crate::stores::ports::{BoxFuture, TaskPort};
+
+/// Result of a catalog query (cards, has_more, sources, categories).
+pub(crate) type CatalogResult = (Vec<Card>, bool, Vec<Source>, Vec<Category>);
+
+/// Where the viewer is when a playing episode of a series ends.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Watched {
+    FullScreen,
+    Details,
+    Elsewhere,
+}
+
+/// Typed status/error message emitted by [`VodStore`]; the view translates each
+/// variant into localized text.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum VodMessage {
+    LoadFailed,
+    DetailsUnavailable,
+    PlaybackUnavailable,
+    CapacityFull,
+    ReadyForNext,
+}
+
+impl VodMessage {
+    const fn tag(self) -> &'static str {
+        match self {
+            Self::LoadFailed => "vod.load_failed",
+            Self::DetailsUnavailable => "vod.details_unavailable",
+            Self::PlaybackUnavailable => "vod.playback_unavailable",
+            Self::CapacityFull => "vod.capacity_full",
+            Self::ReadyForNext => "vod.ready_for_next",
+        }
+    }
+
+    fn from_tag(tag: &str) -> Option<Self> {
+        match tag {
+            "vod.load_failed" => Some(Self::LoadFailed),
+            "vod.details_unavailable" => Some(Self::DetailsUnavailable),
+            "vod.playback_unavailable" => Some(Self::PlaybackUnavailable),
+            "vod.capacity_full" => Some(Self::CapacityFull),
+            "vod.ready_for_next" => Some(Self::ReadyForNext),
+            _ => None,
+        }
+    }
+}
+
+/// Typed status fact for the VOD screen header/details footer.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum VodStatusFact {
+    Error(VodMessage),
+    Loading,
+    Notice(VodMessage),
+    Idle,
+}
+
+/// Top-level chrome, navigation, and status facts for the VOD screen.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct VodChrome {
+    pub(crate) in_browser: bool,
+    pub(crate) has_details: bool,
+    pub(crate) is_shelf: bool,
+    pub(crate) shelf: Option<Shelf>,
+    pub(crate) kind: Kind,
+    pub(crate) sort: Sort,
+    pub(crate) control: Control,
+    pub(crate) busy: bool,
+    pub(crate) one_pane: bool,
+    pub(crate) shows_navigation: bool,
+    pub(crate) shows_categories: bool,
+    pub(crate) destination: Destination,
+    pub(crate) destinations: Vec<Destination>,
+    pub(crate) can_retry: bool,
+    pub(crate) error: Option<VodMessage>,
+    pub(crate) notice: Option<VodMessage>,
+    pub(crate) status: VodStatusFact,
+    pub(crate) show_empty: bool,
+    pub(crate) empty_state: Option<VodState>,
+    pub(crate) empty_action: Option<EmptyAction>,
+}
+
+/// Catalog, search, and category-pane facts for the VOD browser and shelves.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct VodCatalogView {
+    pub(crate) cards_len: usize,
+    pub(crate) columns: usize,
+    pub(crate) has_more: bool,
+    pub(crate) has_previous: bool,
+    pub(crate) focused_key: Option<Key>,
+    pub(crate) focused_index: Option<usize>,
+    pub(crate) search_visible: bool,
+    pub(crate) search_focused: bool,
+    pub(crate) search_text: String,
+    pub(crate) source_name: Option<String>,
+    pub(crate) category_count: usize,
+    pub(crate) chosen_category_index: usize,
+    pub(crate) active_category_name: Option<String>,
+    pub(crate) continue_watching: bool,
+}
+
+/// Focused hero/preview card and season count.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct VodHeroView {
+    pub(crate) card: Option<Card>,
+    pub(crate) seasons_count: Option<usize>,
+}
+
+/// Details-screen and episode-list facts.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct VodDetailsView {
+    pub(crate) is_series: bool,
+    pub(crate) episodes_empty: bool,
+    pub(crate) season: u32,
+    pub(crate) season_episodes_len: usize,
+    pub(crate) chosen_episode_index: Option<usize>,
+    pub(crate) selected_episode: Option<Key>,
+    pub(crate) resumes: bool,
+    pub(crate) has_next_episode: bool,
+    pub(crate) is_blocked: bool,
+}
+
+/// Narrow runtime and settings port for [`VodStore`].
+pub(crate) trait VodPort {
+    fn sort_choice(&self) -> Sort;
+    fn set_sort_choice(&self, sort: Sort);
+    fn autoplay_next_episode(&self) -> bool;
+    fn discovery_cancel(&self);
+    fn parental_content_closed(&self);
+    fn parental_allowed(&self, key: &Key) -> bool;
+    fn parental_explicitly_blocked(&self, key: &Key) -> bool;
+    fn parental_check(&self, key: Key) -> BoxFuture<bool>;
+    fn reserve_viewing(&self, surface: usize, source: SourceId) -> bool;
+    fn vod_discovery_around(&self, shelf: Shelf, key: Key) -> BoxFuture<Result<DiscoveryPage, ()>>;
+    fn vod_discovery(&self, query: DiscoveryQuery) -> BoxFuture<Result<DiscoveryPage, ()>>;
+    fn vod_catalog_through(
+        &self,
+        query: Query,
+        through: u32,
+    ) -> BoxFuture<Result<CatalogResult, ()>>;
+    fn vod_catalog(&self, query: Query, offset: u32) -> BoxFuture<Result<CatalogResult, ()>>;
+    fn vod_details(&self, key: Key) -> BoxFuture<Result<Details, ()>>;
+    fn vod_preview(
+        &self,
+        key: Key,
+        cancel: iptv_import::CancelToken,
+    ) -> BoxFuture<Result<Details, ()>>;
+    fn vod_is_incarnation(&self, source: i64, incarnation: String) -> BoxFuture<Result<bool, ()>>;
+    fn vod_retry_details(&self, key: Key, incarnation: String) -> BoxFuture<Result<Details, ()>>;
+    fn vod_play(
+        &self,
+        details: Details,
+        key: Key,
+        restart: bool,
+    ) -> BoxFuture<Result<(Playing, PlaySource), ()>>;
+    fn vod_target(&self, key: &Key) -> Target;
+}
+
+type ParentalRequestFn = Rc<dyn Fn(Target, Box<dyn Fn() -> bool>, Box<dyn FnOnce()>)>;
+
+/// Cross-feature callbacks wired by the composition root so [`VodStore`] never
+/// depends on playback, parental, recordings, guide, or library screens directly.
+#[derive(Clone)]
+pub(crate) struct VodHooks {
+    pub(crate) request_parental: ParentalRequestFn,
+    pub(crate) block_parental: Rc<dyn Fn(Target, bool)>,
+    pub(crate) enforce_parental: Rc<dyn Fn()>,
+    pub(crate) vod_playing_none: Rc<dyn Fn() -> bool>,
+    pub(crate) vod_playing_item_is: Rc<dyn Fn(&Key) -> bool>,
+    pub(crate) vod_playing_key_is: Rc<dyn Fn(&Key) -> bool>,
+    pub(crate) vod_playing_ended_is: Rc<dyn Fn(&Key) -> bool>,
+    pub(crate) where_watched: Rc<dyn Fn(&Key) -> Watched>,
+    pub(crate) play_vod: Rc<dyn Fn(Playing, PlaySource, bool)>,
+    pub(crate) stop_playback: Rc<dyn Fn()>,
+    pub(crate) open_recordings: Rc<dyn Fn()>,
+    pub(crate) open_add_playlist: Rc<dyn Fn()>,
+    pub(crate) open_playlist_on_demand: Rc<dyn Fn(SourceId)>,
+    pub(crate) refresh_playlist: Rc<dyn Fn(SourceId)>,
+    pub(crate) source_vods: Rc<dyn Fn(Kind) -> Vec<SourceVod>>,
+    pub(crate) navigation_offered: Rc<dyn Fn() -> (bool, bool)>,
+}
+
+impl Default for VodHooks {
+    fn default() -> Self {
+        Self {
+            request_parental: Rc::new(|_, current, done| {
+                if current() {
+                    done();
+                }
+            }),
+            block_parental: Rc::new(|_, _| {}),
+            enforce_parental: Rc::new(|| {}),
+            vod_playing_none: Rc::new(|| true),
+            vod_playing_item_is: Rc::new(|_| false),
+            vod_playing_key_is: Rc::new(|_| false),
+            vod_playing_ended_is: Rc::new(|_| false),
+            where_watched: Rc::new(|_| Watched::Elsewhere),
+            play_vod: Rc::new(|_, _, _| {}),
+            stop_playback: Rc::new(|| {}),
+            open_recordings: Rc::new(|| {}),
+            open_add_playlist: Rc::new(|| {}),
+            open_playlist_on_demand: Rc::new(|_| {}),
+            refresh_playlist: Rc::new(|_| {}),
+            source_vods: Rc::new(|_| Vec::new()),
+            navigation_offered: Rc::new(|| (true, false)),
+        }
+    }
+}
+
+struct Deps {
+    port: Rc<dyn VodPort>,
+    tasks: Rc<dyn TaskPort>,
+    hooks: VodHooks,
+}
+
+#[derive(Clone, Copy)]
+pub(crate) struct VodStore {
+    owner: Owner,
+    screen: Signal<Screen>,
+    deps: Stored<Rc<Deps>>,
+}
+
+impl VodStore {
+    pub(crate) fn new(
+        port: impl VodPort + 'static,
+        tasks: impl TaskPort + 'static,
+        hooks: VodHooks,
+    ) -> Self {
+        Self {
+            owner: Owner::current(),
+            screen: signal(Screen::default()),
+            deps: stored(Rc::new(Deps {
+                port: Rc::new(port),
+                tasks: Rc::new(tasks),
+                hooks,
+            })),
+        }
+    }
+
+    pub(crate) fn is_live(self) -> bool {
+        self.owner.is_live()
+    }
+
+    fn deps(self) -> Option<Rc<Deps>> {
+        self.deps.try_with(|d| Rc::clone(d))
+    }
+
+    fn edit<R>(self, f: impl FnOnce(&mut Screen) -> R) -> R {
+        let mut result = None;
+        self.screen.update(|s| result = Some(f(s)));
+        result.unwrap()
+    }
+
+    // --- Tracked view projections ---
+
+    pub(crate) fn is_open(self) -> bool {
+        self.screen.with(|s| s.open)
+    }
+
+    pub(crate) fn chrome(self) -> VodChrome {
+        self.screen.with(|s| {
+            let error = s.error.as_deref().and_then(VodMessage::from_tag);
+            let notice = s.notice.as_deref().and_then(VodMessage::from_tag);
+            let status = if let Some(msg) = error {
+                VodStatusFact::Error(msg)
+            } else if s.busy {
+                VodStatusFact::Loading
+            } else if let Some(msg) = notice {
+                VodStatusFact::Notice(msg)
+            } else {
+                VodStatusFact::Idle
+            };
+            VodChrome {
+                in_browser: !s.is_shelf() && s.details.is_none(),
+                has_details: s.details.is_some(),
+                is_shelf: s.is_shelf(),
+                shelf: s.shelf,
+                kind: s.query.kind,
+                sort: s.query.sort,
+                control: s.control,
+                busy: s.busy,
+                one_pane: s.one_pane(),
+                shows_navigation: s.shows_navigation(),
+                shows_categories: s.shows_categories(),
+                destination: s.destination,
+                destinations: s.destinations().to_vec(),
+                can_retry: s.retry.is_some() && !s.busy,
+                error,
+                notice,
+                status,
+                show_empty: s.cards.is_empty() && !s.busy && s.error.is_none(),
+                empty_state: s.empty_state(),
+                empty_action: s.empty_action(),
+            }
+        })
+    }
+
+    pub(crate) fn catalog(self) -> VodCatalogView {
+        self.screen.with(|s| {
+            let source_name = s
+                .query
+                .source
+                .and_then(|id| s.sources.iter().find(|src| src.id == id))
+                .map(|src| src.name.clone());
+            let chosen_category_index = if s.query.continue_watching {
+                0
+            } else {
+                s.query
+                    .category
+                    .as_ref()
+                    .and_then(|key| {
+                        s.categories
+                            .iter()
+                            .position(|c| (c.source, c.id.clone()) == *key)
+                    })
+                    .map_or(1, |at| at + 2)
+            };
+            let active_category_name = s.query.category.as_ref().and_then(|(source, id)| {
+                s.categories
+                    .iter()
+                    .find(|c| c.source == *source && c.id == *id)
+                    .map(|c| c.name.clone())
+            });
+            VodCatalogView {
+                cards_len: s.cards.len(),
+                columns: s.columns.max(1),
+                has_more: s.has_more,
+                has_previous: s.has_previous(),
+                focused_key: s.focused.clone(),
+                focused_index: s.focused_index(),
+                search_visible: s.search_open || !s.query.text.is_empty(),
+                search_focused: s.control == Control::Search && s.search_open,
+                search_text: s.query.text.clone(),
+                source_name,
+                category_count: s.categories.len() + 2,
+                chosen_category_index,
+                active_category_name,
+                continue_watching: s.query.continue_watching,
+            }
+        })
+    }
+
+    pub(crate) fn hero(self) -> VodHeroView {
+        self.screen.with(|s| {
+            let card = if let Some(details) = &s.details {
+                Some(details.item.clone())
+            } else if let Some(preview) = &s.preview
+                && s.focused.as_ref() == Some(&preview.item.key)
+            {
+                Some(preview.item.clone())
+            } else {
+                s.focused
+                    .as_ref()
+                    .and_then(|key| s.cards.iter().find(|c| &c.key == key))
+                    .cloned()
+            };
+            let seasons_count = s
+                .details
+                .as_ref()
+                .or_else(|| {
+                    s.preview
+                        .as_ref()
+                        .filter(|d| s.focused.as_ref() == Some(&d.item.key))
+                })
+                .filter(|d| d.item.key.kind == Kind::Series)
+                .map(|d| d.seasons().len());
+            VodHeroView {
+                card,
+                seasons_count,
+            }
+        })
+    }
+
+    pub(crate) fn details(self) -> VodDetailsView {
+        let deps = self.deps();
+        self.screen.with(|s| {
+            let is_series = s
+                .details
+                .as_ref()
+                .is_some_and(|d| d.item.key.kind == Kind::Series);
+            let episodes_empty = s.details.as_ref().is_some_and(|d| d.episodes.is_empty());
+            let season_episodes_len = s
+                .details
+                .as_ref()
+                .map(|d| {
+                    d.episodes
+                        .iter()
+                        .filter(|e| Some(e.season) == s.season)
+                        .count()
+                })
+                .unwrap_or(0);
+            let chosen_episode_index = s.details.as_ref().and_then(|d| {
+                d.episodes
+                    .iter()
+                    .filter(|e| Some(e.season) == s.season)
+                    .position(|e| Some(&e.key) == s.episode.as_ref())
+            });
+            let has_next_episode = s.details.as_ref().is_some_and(|d| {
+                s.episode
+                    .as_ref()
+                    .is_some_and(|key| d.next_episode(key).is_some())
+            });
+            let is_blocked = deps.as_ref().is_some_and(|deps| {
+                s.details
+                    .as_ref()
+                    .is_some_and(|d| deps.port.parental_explicitly_blocked(&d.item.key))
+            });
+            VodDetailsView {
+                is_series,
+                episodes_empty,
+                season: s.season.unwrap_or(1),
+                season_episodes_len,
+                chosen_episode_index,
+                selected_episode: s.episode.clone(),
+                resumes: s.resumes(),
+                has_next_episode,
+                is_blocked,
+            }
+        })
+    }
+
+    pub(crate) fn card_at(self, index: usize) -> Option<Card> {
+        self.screen.with(|s| s.cards.get(index).cloned())
+    }
+
+    pub(crate) fn episode_at(self, index: usize) -> Option<Episode> {
+        self.screen.with(|s| {
+            s.details
+                .as_ref()
+                .and_then(|d| {
+                    d.episodes
+                        .iter()
+                        .filter(|e| Some(e.season) == s.season)
+                        .nth(index)
+                })
+                .cloned()
+        })
+    }
+
+    pub(crate) fn category_at(self, index: usize) -> Option<Category> {
+        self.screen.with(|s| {
+            index
+                .checked_sub(2)
+                .and_then(|i| s.categories.get(i))
+                .cloned()
+        })
+    }
+
+    pub(crate) fn is_category_selected(self, index: usize) -> bool {
+        self.screen.with(|s| match index {
+            0 => s.query.continue_watching,
+            1 => !s.query.continue_watching && s.query.category.is_none(),
+            _ => index
+                .checked_sub(2)
+                .and_then(|i| s.categories.get(i))
+                .is_some_and(|c| s.query.category.as_ref() == Some(&(c.source, c.id.clone()))),
+        })
+    }
+
+    pub(crate) fn focused_index_untracked(self) -> Option<usize> {
+        self.screen.with_untracked(|s| s.focused_index())
+    }
+
+    // --- Cross-store queries/mutations used by root coordinators ---
+
+    pub(crate) fn returns_to(self, key: &Key) -> bool {
+        self.screen.with(|s| s.returns_to(key))
+    }
+
+    pub(crate) fn returns_to_untracked(self, key: &Key) -> bool {
+        self.is_live() && self.screen.with_untracked(|s| s.returns_to(key))
+    }
+
+    pub(crate) fn details_item_is(self, series: &Key) -> bool {
+        self.is_live()
+            && self
+                .screen
+                .with_untracked(|s| s.details.as_ref().is_some_and(|d| &d.item.key == series))
+    }
+
+    pub(crate) fn return_from_player(self, details: Details, played: &Key, saved: bool) {
+        if !self.is_live() {
+            return;
+        }
+        self.screen
+            .update(|s| s.return_from_player(details, played, saved));
+    }
+
+    pub(crate) fn mark_watched(self, details: &mut Details, key: &Key, saved: bool) {
+        if !self.is_live() {
+            return;
+        }
+        self.screen.update(|s| s.watched(details, key, saved));
+    }
+
+    pub(crate) fn enforce_parental(self, allowed: impl Fn(&Key) -> bool) {
+        if !self.is_live() {
+            return;
+        }
+        let denied = self.screen.with_untracked(|s| {
+            s.cards
+                .iter()
+                .filter(|c| c.plot.is_some() || c.poster.is_some())
+                .map(|c| &c.key)
+                .chain(s.preview.iter().map(|d| &d.item.key))
+                .filter(|key| !allowed(key))
+                .cloned()
+                .collect::<Vec<_>>()
+        });
+        if !denied.is_empty() {
+            self.screen.update(|s| s.redact_metadata(&denied));
+        }
+        let blocked_details = self.screen.with_untracked(|s| {
+            s.details
+                .as_ref()
+                .and_then(|d| (!allowed(&d.item.key)).then(|| d.item.key.clone()))
+        });
+        if let Some(key) = blocked_details {
+            self.screen.update(|s| s.close_blocked_details(&key));
+        }
+    }
+
+    // --- Reactive browser effects (empty state, navigation, preview) ---
+
+    pub(crate) fn bind_browser_effects(self) {
+        let Some(deps) = self.deps() else {
+            return;
+        };
+        // 1. Empty-state VodState tracker.
+        let kind = computed(move || self.screen.with(|s| s.query.kind));
+        let source_vods = Rc::clone(&deps.hooks.source_vods);
+        let state = computed(move || VodState::of(&source_vods(kind.get())));
+        let first = Cell::new(true);
+        effect(move || {
+            let state = state.get();
+            let Some(untitled) = self.screen.with_untracked(|s| {
+                (s.library != state).then(|| s.cards.is_empty() && s.details.is_none())
+            }) else {
+                first.set(false);
+                return;
+            };
+            self.screen.update(|s| s.set_library(state));
+            if untitled && !first.replace(false) {
+                self.reload(false);
+            }
+        });
+
+        // 2. Offered navigation destinations.
+        let nav_offered = Rc::clone(&deps.hooks.navigation_offered);
+        let offered = computed(move || nav_offered());
+        effect(move || {
+            let (catalogs, recordings) = offered.get();
+            self.screen
+                .update(|s| s.set_navigation(catalogs, recordings));
+        });
+
+        // 3. Debounced focused-card preview fetch (only while browser is open without details).
+        let preview = computed(move || {
+            self.screen.with(|s| {
+                (s.open && s.details.is_none())
+                    .then(|| s.focused.clone().map(|key| (key, s.generation)))
+                    .flatten()
+            })
+        });
+        effect(move || {
+            let Some((key, generation)) = preview.get() else {
+                return;
+            };
+            let Some(deps) = self.deps() else {
+                return;
+            };
+            let cancel = iptv_import::CancelToken::new();
+            let on_drop = cancel.clone();
+            cleanup(move || on_drop.cancel());
+            let tasks = Rc::clone(&deps.tasks);
+            tasks.spawn(Box::pin(async move {
+                timer(std::time::Duration::from_millis(250)).await;
+                if !self.is_live()
+                    || cancel.is_canceled()
+                    || !self.screen.with_untracked(|s| {
+                        s.open
+                            && s.details.is_none()
+                            && s.generation == generation
+                            && s.focused.as_ref() == Some(&key)
+                    })
+                {
+                    return;
+                }
+                if let Ok(details) = deps.port.vod_preview(key, cancel.clone()).await
+                    && self.is_live()
+                    && !cancel.is_canceled()
+                    && deps.port.parental_allowed(&details.item.key)
+                {
+                    self.screen.update(|s| {
+                        s.publish_preview(generation, details);
+                    });
+                }
+            }));
+        });
+    }
+
+    // --- Commands ---
+
+    pub(crate) fn set_compact(self, compact: bool) {
+        if self.is_live() {
+            self.screen.update(|s| s.set_compact(compact));
+        }
+    }
+
+    pub(crate) fn set_columns(self, columns: usize) {
+        if self.is_live() && self.screen.with_untracked(|s| s.columns != columns) {
+            self.screen.update(|s| s.columns = columns);
+        }
+    }
+
+    pub(crate) fn set_control(self, control: Control) {
+        if self.is_live() {
+            self.screen.update(|s| s.control = control);
+        }
+    }
+
+    pub(crate) fn activate_control(self, control: Control) {
+        if !self.is_live() {
+            return;
+        }
+        self.screen.update(|s| s.control = control);
+        self.activate();
+    }
+
+    pub(crate) fn open_categories(self) {
+        if self.is_live() {
+            self.screen.update(|s| s.open_categories());
+        }
+    }
+
+    pub(crate) fn choose_category_group(self, group: CatalogGroup) {
+        if !self.is_live() {
+            return;
+        }
+        self.screen.update(|s| s.choose_catalog_group(group));
+        self.reload(false);
+    }
+
+    pub(crate) fn set_search_text(self, text: &str) {
+        if !self.is_live() {
+            return;
+        }
+        self.screen.update(|s| s.query.text = text.into());
+        self.reload(false);
+    }
+
+    pub(crate) fn close_search(self) {
+        if self.is_live() {
+            self.screen.update(|s| s.close_search());
+        }
+    }
+
+    pub(crate) fn cycle_season(self, step: isize) {
+        if self.is_live() {
+            self.screen.update(|s| s.cycle_season(step));
+        }
+    }
+
+    pub(crate) fn select_and_play_episode(self, key: Key) {
+        if !self.is_live() {
+            return;
+        }
+        self.screen.update(|s| s.select_episode(key));
+        self.play(false);
+    }
+
+    pub(crate) fn open(self, kind: Kind) {
+        let Some(deps) = self.deps() else {
+            return;
+        };
+        if !self.is_live() {
+            return;
+        }
+        let sort = deps.port.sort_choice();
+        self.screen.update(|s| {
+            s.begin_sorted(kind, sort);
+        });
+        self.reload(false);
+    }
+
+    pub(crate) fn open_shelf(self, shelf: Shelf) {
+        if !self.is_live() {
+            return;
+        }
+        self.screen.update(|s| {
+            s.begin_shelf(shelf);
+        });
+        self.reload(false);
+    }
+
+    pub(crate) fn close(self) {
+        let Some(deps) = self.deps() else {
+            return;
+        };
+        if (deps.hooks.vod_playing_none)() {
+            deps.port.parental_content_closed();
+        }
+        deps.port.discovery_cancel();
+        self.screen.update(Screen::close);
+    }
+
+    pub(crate) fn back(self) -> bool {
+        let Some(deps) = self.deps() else {
+            return true;
+        };
+        if (deps.hooks.vod_playing_none)() {
+            deps.port.parental_content_closed();
+        }
+        let outcome = self.edit(Screen::back);
+        (deps.hooks.enforce_parental)();
+        match outcome {
+            BackOutcome::Closed => deps.port.discovery_cancel(),
+            BackOutcome::Reload { through } => self.load(false, Some(through)),
+            BackOutcome::Stay => {}
+        }
+        true
+    }
+
+    pub(crate) fn cycle_sort(self) {
+        let Some(deps) = self.deps() else {
+            return;
+        };
+        let sort = self.edit(|s| {
+            s.cycle_sort();
+            s.query.sort
+        });
+        self.reload(false);
+        deps.port.set_sort_choice(sort);
+    }
+
+    pub(crate) fn cycle_source(self) {
+        self.screen.update(Screen::cycle_source);
+        self.reload(false);
+    }
+
+    pub(crate) fn cycle_category(self) {
+        self.screen.update(Screen::cycle_category);
+        self.reload(false);
+    }
+
+    pub(crate) fn choose_destination(self, destination: Destination) {
+        self.screen.update(|s| s.destination = destination);
+        self.activate_navigation();
+    }
+
+    pub(crate) fn activate_navigation(self) {
+        let Some(deps) = self.deps() else {
+            return;
+        };
+        match self.screen.with_untracked(|s| s.destination) {
+            Destination::Live => self.close(),
+            Destination::Movies | Destination::Shows => {
+                let kind = if self
+                    .screen
+                    .with_untracked(|s| s.destination == Destination::Shows)
+                {
+                    Kind::Series
+                } else {
+                    Kind::Movie
+                };
+                if self.screen.with_untracked(|s| s.query.kind == kind) {
+                    self.screen.update(|s| s.open_categories());
+                } else {
+                    self.open(kind);
+                }
+            }
+            Destination::Recordings => {
+                self.close();
+                (deps.hooks.open_recordings)();
+            }
+        }
+    }
+
+    pub(crate) fn run_empty_action(self) {
+        let Some(deps) = self.deps() else {
+            return;
+        };
+        let Some(action) = self.screen.with_untracked(|s| s.empty_action()) else {
+            return;
+        };
+        match action {
+            EmptyAction::AddPlaylist => {
+                self.close();
+                (deps.hooks.open_add_playlist)();
+            }
+            EmptyAction::PlaylistSettings(id) => {
+                self.close();
+                (deps.hooks.open_playlist_on_demand)(SourceId(id));
+            }
+            EmptyAction::Retry(id) | EmptyAction::Refresh(id) => {
+                (deps.hooks.refresh_playlist)(SourceId(id));
+            }
+        }
+    }
+
+    pub(crate) fn reload(self, append: bool) {
+        self.load(append, None);
+    }
+
+    pub(crate) fn load_more_if_idle(self) {
+        if !self.screen.with_untracked(|s| s.busy) {
+            self.reload(true);
+        }
+    }
+
+    pub(crate) fn load_previous_if_idle(self) {
+        if !self.screen.with_untracked(|s| s.busy) {
+            self.load_previous(false);
+        }
+    }
+
+    fn load(self, append: bool, keep: Option<u32>) {
+        let Some(deps) = self.deps() else {
+            return;
+        };
+        let (query, shelf, generation, offset, anchor, through) = self.edit(|s| {
+            let through = match keep {
+                Some(end) if !append && !s.is_shelf() => end,
+                _ => 0,
+            };
+            let offset = if append {
+                s.begin_more()
+            } else {
+                s.reload();
+                0
+            };
+            let anchor = if append {
+                None
+            } else {
+                s.shelf.and(s.focused.clone())
+            };
+            (
+                s.query.clone(),
+                s.shelf,
+                s.generation,
+                offset,
+                anchor,
+                through,
+            )
+        });
+        let tasks = Rc::clone(&deps.tasks);
+        tasks.spawn(Box::pin(async move {
+            if !self.is_live() || !self.screen.with_untracked(|s| s.accepts_reply(generation)) {
+                return;
+            }
+            let result = match (shelf, anchor) {
+                (Some(shelf), Some(key)) => deps
+                    .port
+                    .vod_discovery_around(shelf, key)
+                    .await
+                    .map(|page| (page, None)),
+                (Some(shelf), None) => deps
+                    .port
+                    .vod_discovery(DiscoveryQuery::after(shelf, offset as usize))
+                    .await
+                    .map(|page| (page, None)),
+                (None, _) if through > 0 => {
+                    deps.port.vod_catalog_through(query, through).await.map(
+                        |(cards, more, sources, categories)| {
+                            (
+                                DiscoveryPage {
+                                    cards,
+                                    more,
+                                    start: 0,
+                                },
+                                Some((sources, categories)),
+                            )
+                        },
+                    )
+                }
+                (None, _) => deps.port.vod_catalog(query, offset).await.map(
+                    |(cards, more, sources, categories)| {
+                        (
+                            DiscoveryPage {
+                                cards,
+                                more,
+                                start: offset,
+                            },
+                            Some((sources, categories)),
+                        )
+                    },
+                ),
+            };
+            if !self.is_live() {
+                return;
+            }
+            self.screen.update(|s| {
+                if !s.accepts_reply(generation) {
+                    return;
+                }
+                match result {
+                    Ok((page, filters)) => {
+                        if let Some((sources, categories)) = filters {
+                            s.publish_catalog(generation, page, sources, categories, append);
+                        } else if append {
+                            s.publish(generation, page.cards, page.more, true);
+                        } else {
+                            s.publish_window(generation, page);
+                        }
+                    }
+                    Err(()) => s.fail(
+                        VodMessage::LoadFailed.tag(),
+                        if append {
+                            Operation::More { offset }
+                        } else if through > 0 {
+                            Operation::Through { through }
+                        } else {
+                            Operation::List
+                        },
+                    ),
+                }
+            });
+        }));
+    }
+
+    fn load_previous(self, step_up: bool) {
+        let Some(deps) = self.deps() else {
+            return;
+        };
+        let Some((query, start, generation)) = self.edit(|s| {
+            let start = s.start;
+            s.begin_previous().map(|query| (query, start, s.generation))
+        }) else {
+            return;
+        };
+        let tasks = Rc::clone(&deps.tasks);
+        tasks.spawn(Box::pin(async move {
+            if !self.is_live()
+                || !self
+                    .screen
+                    .with_untracked(|s| s.accepts_reply(generation) && s.start == start)
+            {
+                return;
+            }
+            let result = deps.port.vod_discovery(query).await;
+            if !self.is_live() {
+                return;
+            }
+            self.screen.update(|s| {
+                if !s.accepts_reply(generation) {
+                    return;
+                }
+                match result {
+                    Ok(page) => s.finish_previous(generation, start, page, step_up),
+                    Err(()) => s.fail(
+                        VodMessage::LoadFailed.tag(),
+                        Operation::Previous { start, step_up },
+                    ),
+                }
+            });
+        }));
+    }
+
+    pub(crate) fn retry(self) {
+        if !self.is_live() {
+            return;
+        }
+        let Some(operation) = self.screen.with_untracked(|s| s.retry_operation()) else {
+            return;
+        };
+        match operation {
+            Operation::List => self.reload(false),
+            Operation::Through { through } => self.load(false, Some(through)),
+            Operation::More { .. } => self.reload(true),
+            Operation::Previous { step_up, .. } => self.load_previous(step_up),
+            Operation::Details(key) => self.retry_details(key),
+            Operation::Play {
+                item,
+                key,
+                restart,
+                incarnation,
+            } => self.retry_play(item, key, restart, incarnation),
+        }
+    }
+
+    fn retry_details(self, key: Key) {
+        let Some(deps) = self.deps() else {
+            return;
+        };
+        let generation = self.screen.with_untracked(|s| s.generation);
+        let target = deps.port.vod_target(&key);
+        let current = Box::new(move || {
+            self.is_live() && self.screen.with_untracked(|s| s.accepts_reply(generation))
+        });
+        (deps.hooks.request_parental)(
+            target,
+            current,
+            Box::new(move || {
+                if self.is_live() && self.screen.with_untracked(|s| s.accepts_reply(generation)) {
+                    self.select_authorized(key);
+                }
+            }),
+        );
+    }
+
+    fn retry_play(self, item: Key, key: Key, restart: bool, incarnation: String) {
+        let Some(deps) = self.deps() else {
+            return;
+        };
+        let generation = self.screen.with_untracked(|s| s.generation);
+        let target = deps.port.vod_target(&item);
+        let current = Box::new(move || {
+            self.is_live() && self.screen.with_untracked(|s| s.accepts_reply(generation))
+        });
+        (deps.hooks.request_parental)(
+            target,
+            current,
+            Box::new(move || {
+                if !self.is_live() || !self.screen.with_untracked(|s| s.accepts_reply(generation)) {
+                    return;
+                }
+                let Some(deps) = self.deps() else {
+                    return;
+                };
+                let generation = self.edit(|s| s.begin_operation());
+                let tasks = Rc::clone(&deps.tasks);
+                tasks.spawn(Box::pin(async move {
+                    let result = match deps
+                        .port
+                        .vod_is_incarnation(item.source, incarnation.clone())
+                        .await
+                    {
+                        Ok(true) => {
+                            deps.port
+                                .vod_retry_details(item.clone(), incarnation.clone())
+                                .await
+                        }
+                        Ok(false) => {
+                            if self.is_live() {
+                                self.screen.update(|s| {
+                                    s.reject_replaced_playlist(
+                                        generation,
+                                        VodMessage::PlaybackUnavailable.tag(),
+                                    );
+                                });
+                            }
+                            return;
+                        }
+                        Err(()) => Err(()),
+                    };
+                    if !self.is_live() {
+                        return;
+                    }
+                    let ready = self.edit(|s| {
+                        if !s.finish_operation(generation) {
+                            return None;
+                        }
+                        match result {
+                            Ok(details) => s.accept_retried_details(
+                                details,
+                                &key,
+                                &incarnation,
+                                VodMessage::PlaybackUnavailable.tag(),
+                            ),
+                            Err(()) => {
+                                s.fail(
+                                    VodMessage::PlaybackUnavailable.tag(),
+                                    Operation::Play {
+                                        item: item.clone(),
+                                        key: key.clone(),
+                                        restart,
+                                        incarnation: incarnation.clone(),
+                                    },
+                                );
+                                None
+                            }
+                        }
+                    });
+                    if let Some(details) = ready {
+                        self.play_key(details, key, restart);
+                    }
+                }));
+            }),
+        );
+    }
+
+    pub(crate) fn select(self, key: Key) {
+        let Some(deps) = self.deps() else {
+            return;
+        };
+        if !(deps.hooks.vod_playing_item_is)(&key) {
+            deps.port.parental_content_closed();
+        }
+        let generation = self.screen.with_untracked(|s| s.generation);
+        let target = deps.port.vod_target(&key);
+        let current = Box::new(move || {
+            self.is_live() && self.screen.with_untracked(|s| s.accepts_reply(generation))
+        });
+        (deps.hooks.request_parental)(
+            target,
+            current,
+            Box::new(move || {
+                if self.is_live() && self.screen.with_untracked(|s| s.accepts_reply(generation)) {
+                    self.select_authorized(key);
+                }
+            }),
+        );
+    }
+
+    fn select_authorized(self, key: Key) {
+        let Some(deps) = self.deps() else {
+            return;
+        };
+        let generation = self.edit(|s| s.begin_details(key.clone()));
+        let tasks = Rc::clone(&deps.tasks);
+        tasks.spawn(Box::pin(async move {
+            let result = deps.port.vod_details(key.clone()).await;
+            if !self.is_live() {
+                return;
+            }
+            self.screen.update(|s| {
+                if !s.finish_operation(generation) {
+                    return;
+                }
+                match result {
+                    Ok(details) => s.show_details(details),
+                    Err(()) => s.fail(
+                        VodMessage::DetailsUnavailable.tag(),
+                        Operation::Details(key),
+                    ),
+                }
+            });
+        }));
+    }
+
+    pub(crate) fn play(self, restart: bool) {
+        let target = self.screen.with_untracked(|s| {
+            s.details.clone().map(|d| {
+                let key = if d.item.key.kind == Kind::Movie {
+                    Some(d.item.key.clone())
+                } else {
+                    s.episode.clone()
+                };
+                (d, key)
+            })
+        });
+        if let Some((details, Some(key))) = target {
+            self.play_key(details, key, restart);
+        }
+    }
+
+    fn play_key(self, details: Details, key: Key, restart: bool) {
+        let Some(deps) = self.deps() else {
+            return;
+        };
+        let generation = self.edit(Screen::supersede_operation);
+        let parent = (key.kind == Kind::Episode).then(|| details.item.key.clone());
+        let key_target = deps.port.vod_target(&key);
+        let run = {
+            let request = Rc::clone(&deps.hooks.request_parental);
+            move || {
+                if !self.is_live() || self.screen.with_untracked(|s| s.generation != generation) {
+                    return;
+                }
+                let current = Box::new(move || {
+                    self.is_live() && self.screen.with_untracked(|s| s.generation == generation)
+                });
+                request(
+                    key_target,
+                    current,
+                    Box::new(move || {
+                        if self.is_live()
+                            && self.screen.with_untracked(|s| s.generation == generation)
+                        {
+                            self.play_authorized(details, key, restart, true, None);
+                        }
+                    }),
+                );
+            }
+        };
+        if let Some(parent) = parent {
+            let parent_target = deps.port.vod_target(&parent);
+            let current = Box::new(move || {
+                self.is_live() && self.screen.with_untracked(|s| s.generation == generation)
+            });
+            (deps.hooks.request_parental)(parent_target, current, Box::new(run));
+        } else {
+            run();
+        }
+    }
+
+    fn play_authorized(
+        self,
+        details: Details,
+        key: Key,
+        restart: bool,
+        full_screen: bool,
+        after: Option<Key>,
+    ) {
+        let Some(deps) = self.deps() else {
+            return;
+        };
+        let generation = self.edit(|s| s.begin_operation());
+        let failed = Operation::Play {
+            item: details.item.key.clone(),
+            key: key.clone(),
+            restart,
+            incarnation: details.incarnation.clone(),
+        };
+        let series = details.item.key.clone();
+        let tasks = Rc::clone(&deps.tasks);
+        tasks.spawn(Box::pin(async move {
+            let result = deps.port.vod_play(details, key, restart).await;
+            let not_played = {
+                let after = after.clone();
+                let deps = Rc::clone(&deps);
+                move || {
+                    if let Some(ended) = &after
+                        && (deps.hooks.vod_playing_ended_is)(ended)
+                    {
+                        (deps.hooks.stop_playback)();
+                    }
+                }
+            };
+            if !self.is_live() {
+                return;
+            }
+            if self.screen.with_untracked(|s| s.generation != generation) {
+                not_played();
+                return;
+            }
+            self.screen.update(|s| s.busy = false);
+            if let Some(ended) = &after {
+                let held = (deps.hooks.vod_playing_key_is)(ended);
+                let there = matches!(
+                    ((deps.hooks.where_watched)(&series), full_screen),
+                    (Watched::FullScreen, true) | (Watched::Details, false)
+                );
+                if !held || !there {
+                    not_played();
+                    return;
+                }
+            }
+            match result {
+                Ok((playing, source)) => {
+                    if !deps.port.reserve_viewing(0, SourceId(playing.key.source)) {
+                        self.screen.update(|s| {
+                            s.fail(VodMessage::CapacityFull.tag(), failed);
+                        });
+                        not_played();
+                        return;
+                    }
+                    (deps.hooks.play_vod)(playing, source, full_screen);
+                    if full_screen {
+                        deps.port.discovery_cancel();
+                        self.screen.update(|s| s.hand_to_player());
+                    }
+                }
+                Err(()) => {
+                    self.screen.update(|s| {
+                        s.fail(VodMessage::PlaybackUnavailable.tag(), failed);
+                    });
+                    not_played();
+                }
+            }
+        }));
+    }
+
+    pub(crate) fn on_episode_ended(
+        self,
+        ended: Key,
+        mut details: Details,
+        next_key: Key,
+        next_season: u32,
+    ) {
+        let Some(deps) = self.deps() else {
+            return;
+        };
+        self.mark_watched(&mut details, &ended, true);
+        let autoplay = deps.port.autoplay_next_episode();
+        match (deps.hooks.where_watched)(&details.item.key) {
+            Watched::FullScreen | Watched::Details if autoplay => {
+                self.autoplay_next(ended, details, next_key, next_season)
+            }
+            watched => self.wait_for_next(watched, details, next_key, next_season),
+        }
+    }
+
+    fn select_next(self, details: Details, key: &Key, season: u32, ready: bool) {
+        let notice = ready.then_some(VodMessage::ReadyForNext.tag());
+        self.screen
+            .update(|s| s.select_next_episode(details, key.clone(), season, notice));
+    }
+
+    fn wait_for_next(self, watched: Watched, details: Details, key: Key, season: u32) {
+        let Some(deps) = self.deps() else {
+            return;
+        };
+        match watched {
+            Watched::FullScreen => self.screen.update(|s| {
+                s.reopen_for_next_episode(details, key, season, VodMessage::ReadyForNext.tag());
+            }),
+            Watched::Details => {
+                (deps.hooks.stop_playback)();
+                self.select_next(details, &key, season, true);
+            }
+            Watched::Elsewhere => (deps.hooks.stop_playback)(),
+        }
+    }
+
+    fn autoplay_next(self, ended: Key, details: Details, key: Key, season: u32) {
+        let Some(deps) = self.deps() else {
+            return;
+        };
+        let series = details.item.key.clone();
+        let generation = self.screen.with_untracked(|s| s.generation);
+        let tasks = Rc::clone(&deps.tasks);
+        tasks.spawn(Box::pin(async move {
+            let series_allowed = deps.port.parental_check(series.clone()).await;
+            let next_allowed = series_allowed && deps.port.parental_check(key.clone()).await;
+            if !self.is_live() || !(deps.hooks.vod_playing_key_is)(&ended) {
+                return;
+            }
+            let generation_current = self.screen.with_untracked(|s| s.generation) == generation;
+            if !series_allowed || !generation_current {
+                (deps.hooks.stop_playback)();
+                return;
+            }
+            match (deps.hooks.where_watched)(&series) {
+                Watched::FullScreen if next_allowed => {
+                    self.play_authorized(details, key, false, true, Some(ended))
+                }
+                Watched::Details if next_allowed => {
+                    self.select_next(details.clone(), &key, season, false);
+                    self.play_authorized(details, key, false, false, Some(ended));
+                }
+                watched => self.wait_for_next(watched, details, key, season),
+            }
+        }));
+    }
+
+    pub(crate) fn next_episode(self) {
+        let target = self.screen.with_untracked(|s| {
+            s.details.as_ref().and_then(|d| {
+                s.episode
+                    .as_ref()
+                    .and_then(|key| d.next_episode(key))
+                    .map(|e| (d.clone(), e.key.clone()))
+            })
+        });
+        if let Some((details, key)) = target {
+            self.play_key(details, key, false);
+        }
+    }
+
+    pub(crate) fn toggle_block(self) {
+        let Some(deps) = self.deps() else {
+            return;
+        };
+        if let Some(key) = self
+            .screen
+            .with_untracked(|s| s.details.as_ref().map(|d| d.item.key.clone()))
+        {
+            let blocked = !deps.port.parental_explicitly_blocked(&key);
+            let target = deps.port.vod_target(&key);
+            (deps.hooks.block_parental)(target, blocked);
+        }
+    }
+
+    fn activate(self) {
+        let control = self.screen.with_untracked(|s| s.control);
+        match control {
+            Control::Navigation => self.activate_navigation(),
+            Control::Catalog => {
+                if let Some(key) = self.screen.with_untracked(|s| s.focused.clone()) {
+                    self.select(key);
+                } else {
+                    self.run_empty_action();
+                }
+            }
+            Control::Source => self.cycle_source(),
+            Control::Category
+                if self
+                    .screen
+                    .with_untracked(|s| !s.is_shelf() && s.details.is_none()) =>
+            {
+                self.screen.update(|s| s.enter_catalog());
+            }
+            Control::Category => self.cycle_category(),
+            Control::Sort => self.cycle_sort(),
+            Control::Continue => {
+                self.screen
+                    .update(|s| s.query.continue_watching = !s.query.continue_watching);
+                self.reload(false);
+            }
+            Control::Play | Control::Episodes => self.play(false),
+            Control::Restart => self.play(true),
+            Control::Seasons => self.screen.update(|s| s.cycle_season(1)),
+            Control::Next => self.next_episode(),
+            Control::Block => self.toggle_block(),
+            Control::Retry => self.retry(),
+            Control::Search => self.screen.update(|s| s.open_search()),
+        }
+    }
+
+    pub(crate) fn key(self, action: Action) {
+        if !self.is_live() {
+            return;
+        }
+        if action == Action::Back {
+            self.back();
+            return;
+        }
+        if self.screen.with_untracked(|s| s.busy) {
+            return;
+        }
+        let control = self.screen.with_untracked(|s| s.control);
+        if self
+            .screen
+            .with_untracked(|s| !s.is_shelf() && s.details.is_none())
+        {
+            match action {
+                Action::MoveLeft | Action::MoveRight => self.screen.update(|s| {
+                    s.browse_horizontal(if action == Action::MoveLeft { -1 } else { 1 })
+                }),
+                Action::MoveUp | Action::MoveDown => {
+                    let changed = self
+                        .edit(|s| s.browse_vertical(if action == Action::MoveUp { -1 } else { 1 }));
+                    if changed {
+                        self.reload(false);
+                    } else if self.screen.with_untracked(|s| {
+                        s.control == Control::Catalog
+                            && s.has_more
+                            && s.focused_index()
+                                .is_some_and(|at| at + s.columns.max(1) >= s.cards.len())
+                    }) {
+                        self.reload(true);
+                    }
+                }
+                Action::Select => self.activate(),
+                _ => {}
+            }
+            return;
+        }
+        if self.screen.with_untracked(|s| s.details.is_some()) {
+            match action {
+                Action::MoveLeft | Action::MoveRight => self.screen.update(|s| {
+                    s.detail_horizontal(if action == Action::MoveLeft { -1 } else { 1 })
+                }),
+                Action::MoveUp | Action::MoveDown => self
+                    .screen
+                    .update(|s| s.detail_vertical(if action == Action::MoveUp { -1 } else { 1 })),
+                Action::Select => self.activate(),
+                _ => {}
+            }
+            return;
+        }
+        match action {
+            Action::MoveLeft => self.screen.update(|s| {
+                if control == Control::Seasons {
+                    s.cycle_season(-1)
+                } else if control == Control::Episodes {
+                    s.move_episode(-1)
+                } else {
+                    s.move_control(-1)
+                }
+            }),
+            Action::MoveRight => self.screen.update(|s| {
+                if control == Control::Seasons {
+                    s.cycle_season(1)
+                } else if control == Control::Episodes {
+                    s.move_episode(1)
+                } else {
+                    s.move_control(1)
+                }
+            }),
+            Action::MoveUp => {
+                let at_top = self.screen.with_untracked(|s| {
+                    control == Control::Catalog
+                        && s.cards
+                            .first()
+                            .is_some_and(|c| Some(&c.key) == s.focused.as_ref())
+                });
+                if at_top && self.screen.with_untracked(|s| s.has_previous()) {
+                    self.load_previous(true);
+                    return;
+                }
+                self.screen.update(|s| match control {
+                    Control::Catalog if s.cards.is_empty() => s.move_control(-1),
+                    Control::Catalog if at_top => s.move_control(-1),
+                    Control::Catalog => s.move_focus(-1),
+                    Control::Episodes => s.control = Control::Seasons,
+                    _ => s.move_control(-1),
+                })
+            }
+            Action::MoveDown => {
+                self.screen.update(|s| match control {
+                    Control::Catalog if s.cards.is_empty() => s.move_control(1),
+                    Control::Catalog => s.move_focus(1),
+                    Control::Episodes => s.move_control(1),
+                    _ => s.move_control(1),
+                });
+                let more = self.screen.with_untracked(|s| {
+                    s.control == Control::Catalog
+                        && s.has_more
+                        && s.cards
+                            .last()
+                            .is_some_and(|c| Some(&c.key) == s.focused.as_ref())
+                });
+                if more {
+                    self.reload(true);
+                }
+            }
+            Action::Select => self.activate(),
+            _ => {}
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use iptv_core::vod::Progress;
+    use nsh_core::element::create_root;
+    use std::cell::RefCell;
+    use std::task::{Context, Poll, Waker};
+
+    #[derive(Default)]
+    struct TestQueue(RefCell<Vec<BoxFuture<()>>>);
+    impl TestQueue {
+        fn pump(&self) {
+            let waker = Waker::noop();
+            let mut cx = Context::from_waker(waker);
+            loop {
+                let pending: Vec<_> = self.0.borrow_mut().drain(..).collect();
+                if pending.is_empty() {
+                    break;
+                }
+                let mut progressed = false;
+                let mut remaining = Vec::new();
+                for mut fut in pending {
+                    match fut.as_mut().poll(&mut cx) {
+                        Poll::Ready(()) => progressed = true,
+                        Poll::Pending => remaining.push(fut),
+                    }
+                }
+                self.0.borrow_mut().extend(remaining);
+                if !progressed {
+                    break;
+                }
+            }
+        }
+    }
+
+    #[derive(Clone)]
+    struct QueuePort(Rc<TestQueue>);
+    impl TaskPort for QueuePort {
+        fn spawn(&self, task: BoxFuture<()>) {
+            self.0.0.borrow_mut().push(task);
+        }
+    }
+
+    #[derive(Default)]
+    struct FakeVodState {
+        sort: Sort,
+        cancels: usize,
+        closed_parental: usize,
+        fail_catalog: bool,
+        cards: Vec<Card>,
+    }
+
+    #[derive(Clone)]
+    struct FakeVodPort(Rc<RefCell<FakeVodState>>);
+    impl VodPort for FakeVodPort {
+        fn sort_choice(&self) -> Sort {
+            self.0.borrow().sort
+        }
+        fn set_sort_choice(&self, sort: Sort) {
+            self.0.borrow_mut().sort = sort;
+        }
+        fn autoplay_next_episode(&self) -> bool {
+            false
+        }
+        fn discovery_cancel(&self) {
+            self.0.borrow_mut().cancels += 1;
+        }
+        fn parental_content_closed(&self) {
+            self.0.borrow_mut().closed_parental += 1;
+        }
+        fn parental_allowed(&self, _key: &Key) -> bool {
+            true
+        }
+        fn parental_explicitly_blocked(&self, _key: &Key) -> bool {
+            false
+        }
+        fn parental_check(&self, _key: Key) -> BoxFuture<bool> {
+            Box::pin(async { true })
+        }
+        fn reserve_viewing(&self, _surface: usize, _source: SourceId) -> bool {
+            true
+        }
+        fn vod_discovery_around(
+            &self,
+            _shelf: Shelf,
+            _key: Key,
+        ) -> BoxFuture<Result<DiscoveryPage, ()>> {
+            Box::pin(async { Err(()) })
+        }
+        fn vod_discovery(&self, _query: DiscoveryQuery) -> BoxFuture<Result<DiscoveryPage, ()>> {
+            Box::pin(async { Err(()) })
+        }
+        fn vod_catalog_through(
+            &self,
+            _query: Query,
+            _through: u32,
+        ) -> BoxFuture<Result<CatalogResult, ()>> {
+            Box::pin(async { Err(()) })
+        }
+        fn vod_catalog(&self, _query: Query, _offset: u32) -> BoxFuture<Result<CatalogResult, ()>> {
+            let state = self.0.borrow();
+            let fail = state.fail_catalog;
+            let cards = state.cards.clone();
+            Box::pin(async move {
+                if fail {
+                    Err(())
+                } else {
+                    Ok((cards, false, Vec::new(), Vec::new()))
+                }
+            })
+        }
+        fn vod_details(&self, _key: Key) -> BoxFuture<Result<Details, ()>> {
+            Box::pin(async { Err(()) })
+        }
+        fn vod_preview(
+            &self,
+            _key: Key,
+            _cancel: iptv_import::CancelToken,
+        ) -> BoxFuture<Result<Details, ()>> {
+            Box::pin(async { Err(()) })
+        }
+        fn vod_is_incarnation(
+            &self,
+            _source: i64,
+            _incarnation: String,
+        ) -> BoxFuture<Result<bool, ()>> {
+            Box::pin(async { Ok(true) })
+        }
+        fn vod_retry_details(
+            &self,
+            _key: Key,
+            _incarnation: String,
+        ) -> BoxFuture<Result<Details, ()>> {
+            Box::pin(async { Err(()) })
+        }
+        fn vod_play(
+            &self,
+            _details: Details,
+            _key: Key,
+            _restart: bool,
+        ) -> BoxFuture<Result<(Playing, PlaySource), ()>> {
+            Box::pin(async { Err(()) })
+        }
+        fn vod_target(&self, key: &Key) -> Target {
+            Target::live(key.source, key.id.as_str())
+        }
+    }
+
+    fn card(id: &str) -> Card {
+        Card {
+            key: Key {
+                source: 1,
+                kind: Kind::Movie,
+                id: id.into(),
+            },
+            name: format!("Title {id}"),
+            source_name: "Generated".into(),
+            year: Some(2024),
+            rating_x10: None,
+            duration_secs: None,
+            poster: Some("poster".into()),
+            plot: Some("plot".into()),
+            categories: Vec::new(),
+            progress: Progress::default(),
+        }
+    }
+
+    #[test]
+    fn open_loads_catalog_persists_sort_and_enforces_parental_redaction() {
+        let rt = nsh_core::element::Runtime::default();
+        let _entered = rt.enter();
+        let queue = Rc::new(TestQueue::default());
+        let state = Rc::new(RefCell::new(FakeVodState {
+            sort: Sort::Year,
+            cards: vec![card("a"), card("b")],
+            ..Default::default()
+        }));
+
+        let (owner, store) = create_root(|| {
+            VodStore::new(
+                FakeVodPort(Rc::clone(&state)),
+                QueuePort(Rc::clone(&queue)),
+                VodHooks::default(),
+            )
+        });
+
+        store.open(Kind::Movie);
+        queue.pump();
+
+        assert!(store.is_open());
+        assert_eq!(store.chrome().sort, Sort::Year);
+        assert_eq!(store.catalog().cards_len, 2);
+
+        // Redacting blocked card strips plot and poster without dropping the card.
+        let key_a = card("a").key;
+        store.enforce_parental(|k| k != &key_a);
+        assert!(store.card_at(0).unwrap().plot.is_none());
+        assert!(store.card_at(1).unwrap().plot.is_some());
+
+        // Cycling sort persists the new sort choice through the port.
+        store.cycle_sort();
+        queue.pump();
+        assert_eq!(state.borrow().sort, store.chrome().sort);
+
+        // Closing cancels in-flight discovery and notifies parental_content_closed.
+        store.close();
+        assert!(!store.is_open());
+        assert_eq!(state.borrow().cancels, 1);
+        assert_eq!(state.borrow().closed_parental, 1);
+
+        owner.dispose();
+        // Post-disposal calls are safe no-ops.
+        store.key(Action::Back);
+        store.close();
+        store.enforce_parental(|_| false);
+        assert!(!store.returns_to_untracked(&key_a));
+    }
+
+    #[test]
+    fn failed_load_projects_typed_error_fact_and_retry_recovers() {
+        let rt = nsh_core::element::Runtime::default();
+        let _entered = rt.enter();
+        let queue = Rc::new(TestQueue::default());
+        let state = Rc::new(RefCell::new(FakeVodState {
+            fail_catalog: true,
+            cards: vec![card("x")],
+            ..Default::default()
+        }));
+
+        let (owner, store) = create_root(|| {
+            VodStore::new(
+                FakeVodPort(Rc::clone(&state)),
+                QueuePort(Rc::clone(&queue)),
+                VodHooks::default(),
+            )
+        });
+
+        store.open(Kind::Movie);
+        queue.pump();
+
+        let chrome = store.chrome();
+        assert_eq!(chrome.error, Some(VodMessage::LoadFailed));
+        assert_eq!(chrome.status, VodStatusFact::Error(VodMessage::LoadFailed));
+        assert!(chrome.can_retry);
+
+        // Retry recovers once the port succeeds.
+        state.borrow_mut().fail_catalog = false;
+        store.retry();
+        queue.pump();
+
+        let chrome = store.chrome();
+        assert_eq!(chrome.error, None);
+        assert_eq!(chrome.status, VodStatusFact::Idle);
+        assert_eq!(store.catalog().cards_len, 1);
+
+        owner.dispose();
+    }
+}
