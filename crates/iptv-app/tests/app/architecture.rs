@@ -8,7 +8,7 @@ const UI_TOP_LEVEL_FIELDS: usize = 7;
 
 /// Shrink-only field counts for the legacy composite handles in `ui.rs`.
 /// New features belong in their own store rather than growing these handles.
-const SCREENS_UI_FIELDS: usize = 26;
+const SCREENS_UI_FIELDS: usize = 25;
 const PLAYBACK_UI_FIELDS: usize = 24;
 
 fn struct_fields(source: &str, header: &str) -> BTreeSet<String> {
@@ -1034,7 +1034,7 @@ fn host_cannot_reach_views_through_root_imports() {
 /// Shrink-only count of shipped functions in `crates/iptv-app/src/**` taking
 /// the whole `Ui` (`: Ui` or `: &Ui`). Lower this as more functions move to
 /// narrower `Ui` sub-handles.
-const UI_PARAMETER_LIMIT: usize = 864;
+const UI_PARAMETER_LIMIT: usize = 855;
 
 fn ui_parameter_functions(source: &str) -> usize {
     let tokens: Vec<_> = tokens(source).collect();
@@ -2299,20 +2299,50 @@ struct ConvertedStore {
     page_files: &'static [&'static str],
 }
 
-const CONVERTED_STORES: &[ConvertedStore] = &[];
+const CONVERTED_STORES: &[ConvertedStore] = &[ConvertedStore {
+    name: "guide_assign",
+    store_files: &["stores/guide_assign.rs"],
+    page_files: &["library_ui/guide_assign_view.rs"],
+}];
 
 /// Checked-in `(caller_file, operation)` edges into `crate::stores::*` and
 /// `crate::root::*`. Every new edge requires a stated reason in the PR so a
 /// forwarding root cannot hide coupling.
-const STORE_ROOT_OPERATION_EDGES: &[(&str, &str)] = &[];
+const STORE_ROOT_OPERATION_EDGES: &[(&str, &str)] = &[
+    // Guide Assign view reads projections and dispatches typed commands on its store.
+    (
+        "library_ui/guide_assign_view.rs",
+        "stores::guide_assign::GuideAssignStore",
+    ),
+    // Composition root constructs the store with its live runtime/shell port.
+    ("shell/app.rs", "stores::guide_assign::BoxFuture"),
+    ("shell/app.rs", "stores::guide_assign::GuideAssignPort"),
+    ("shell/app.rs", "stores::guide_assign::GuideAssignStore"),
+    ("shell/app.rs", "stores::guide_assign::LoadedGuideData"),
+    ("shell/app.rs", "stores::guide_assign::ResolvedChannel"),
+    // Shell input, back, menu, and overlay routing dispatch to the store.
+    ("shell/back.rs", "stores::guide_assign::GuideAssignStore"),
+    (
+        "shell/input/modal_actions.rs",
+        "stores::guide_assign::GuideAssignStore",
+    ),
+    (
+        "shell/menu_view/actions.rs",
+        "stores::guide_assign::GuideAssignStore",
+    ),
+    (
+        "shell/overlays.rs",
+        "stores::guide_assign::GuideAssignStore",
+    ),
+];
 
 /// Trend-only shrink-only total: shipped `.set(` / `.update(` / `.try_set(`
 /// writes through legacy `Ui` sub-handle paths outside the owning module.
-const EXTERNAL_SIGNAL_WRITE_LIMIT: usize = 535;
+const EXTERNAL_SIGNAL_WRITE_LIMIT: usize = 533;
 
 /// Trend-only shrink-only total: shipped runtime and settings references in
 /// drawing/view files.
-const VIEW_RUNTIME_SETTINGS_REF_LIMIT: usize = 604;
+const VIEW_RUNTIME_SETTINGS_REF_LIMIT: usize = 598;
 
 /// Resolve both `crate::...` and relative `super::...` paths to crate-rooted
 /// module paths (including intra-tree `super::sibling` references).
