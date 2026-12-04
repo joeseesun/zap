@@ -2320,16 +2320,7 @@ const STORE_ROOT_OPERATION_EDGES: &[(&str, &str)] = &[
     ("shell/app.rs", "stores::guide_assign::GuideAssignStore"),
     ("shell/app.rs", "stores::guide_assign::LoadedGuideData"),
     ("shell/app.rs", "stores::guide_assign::ResolvedChannel"),
-    // Shell input, back, menu, and overlay routing dispatch to the store.
-    ("shell/back.rs", "stores::guide_assign::GuideAssignStore"),
-    (
-        "shell/input/modal_actions.rs",
-        "stores::guide_assign::GuideAssignStore",
-    ),
-    (
-        "shell/menu_view/actions.rs",
-        "stores::guide_assign::GuideAssignStore",
-    ),
+    // Shell overlay router resolves the main window's store for modal routing.
     (
         "shell/overlays.rs",
         "stores::guide_assign::GuideAssignStore",

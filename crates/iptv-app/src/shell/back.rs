@@ -184,12 +184,10 @@ pub(crate) fn go_back(ui: Ui) -> bool {
             _ if top == Some(Overlay::CustomGroups) => custom_groups::back(ui.screens),
             _ if top == Some(Overlay::Playlists) => playlists_view::back(ui),
             _ if top == Some(Overlay::Settings) => settings_view::back(ui),
-            _ if top == Some(Overlay::GuideAssign) => ui
-                .owner
-                .run(
-                    nsh_core::prelude::use_context::<crate::stores::guide_assign::GuideAssignStore>,
-                )
-                .is_some_and(crate::stores::guide_assign::GuideAssignStore::back),
+            _ if top == Some(Overlay::GuideAssign) => {
+                crate::shell::overlays::guide_assign(ui.owner, ui.playback.player_surface)
+                    .is_some_and(|store| store.back())
+            }
             _ if top == Some(Overlay::FavoritesEditor) => {
                 fav_editor::key(ui, iptv_nav::Action::Back);
                 true

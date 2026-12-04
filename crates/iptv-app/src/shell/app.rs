@@ -8,6 +8,7 @@ use nsh_core::prelude::*;
 
 use crate::guide::{fav_editor, favorites, grid, guide_clock, header, lists, rail};
 use crate::host;
+use crate::kit::facts::TouchHook;
 use crate::kit::i18n::{self, tr};
 use crate::kit::{fonts, keyboard, overlay::Overlay, startup, toast};
 use crate::library_ui::{
@@ -158,6 +159,7 @@ fn ready_app(input: Stored<Option<input::InputScope>>) -> impl IntoElement {
     let ui = Ui::new(SharedUi::new(), player::Player::new());
     let guide_assign = GuideAssignStore::new(LiveGuideAssignPort(runtime()));
     provide_context(guide_assign);
+    let touch = TouchHook::new(move || ui.touched());
     settings_wiring::bind(ui);
     browse_playback::bind(ui);
     crate::playback::rate_match::bind(ui);
@@ -233,7 +235,7 @@ fn ready_app(input: Stored<Option<input::InputScope>>) -> impl IntoElement {
                 move || video::layer(ui, s),
             )
         }))
-        .child(ui_layers(ui, guide_assign))
+        .child(ui_layers(ui, guide_assign, touch))
         // The iPad's picture in picture: the video plays in the system's
         // window only; the app shows where it went.
         .child(when(
@@ -284,7 +286,7 @@ pub(crate) fn guide_chrome_pointer_events(screens: crate::ScreensUi) -> PointerE
     }
 }
 
-fn ui_layers(ui: Ui, guide_assign: GuideAssignStore) -> View {
+fn ui_layers(ui: Ui, guide_assign: GuideAssignStore, touch: TouchHook) -> View {
     let shown = move || pip::ui_shown(ui.playback);
     let gesture = touch_zap::Gesture::new();
     view()
@@ -331,7 +333,7 @@ fn ui_layers(ui: Ui, guide_assign: GuideAssignStore) -> View {
         .child(guide_assign_view::layer(
             guide_assign,
             ui.kit(),
-            ui.touch_hook(),
+            touch,
             move || Overlay::GuideAssign.accessibility_covered(ui),
         ))
         // The playlists screen opens over settings, a guide sources screen
@@ -584,6 +586,13 @@ impl GuideAssignPort for LiveGuideAssignPort {
         let rt = Rc::clone(&self.0);
         Box::pin(async move {
             let channels = data::assign::guide_channels(&rt, playlist).await;
+            if channels.is_empty() {
+                return LoadedGuideData {
+                    channels,
+                    feeds: Vec::new(),
+                    current: data::assign::Current::default(),
+                };
+            }
             let feeds = rt
                 .source_lines(playlist)
                 .iter()

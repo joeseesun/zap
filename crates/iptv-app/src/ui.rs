@@ -492,12 +492,6 @@ impl Ui {
         crate::kit::facts::Kit::new(self.app.theme, self.chrome.input)
     }
 
-    /// Per-view touch-policy hook that runs this window's touch policy.
-    pub(crate) fn touch_hook(&self) -> crate::kit::facts::TouchHook {
-        let chrome = self.chrome;
-        crate::kit::facts::TouchHook::new(move || chrome.touched())
-    }
-
     /// A touch or a click on any control: touch or pointer mode, whichever
     /// made the press.
     pub fn touched(&self) {

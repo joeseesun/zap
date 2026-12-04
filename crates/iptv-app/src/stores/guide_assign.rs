@@ -67,7 +67,7 @@ impl GuideAssignStore {
     }
 
     pub(crate) fn is_open(self) -> bool {
-        self.picker.with(Option::is_some)
+        self.is_alive() && self.picker.with(Option::is_some)
     }
 
     /// Opens the chooser for catalog channel `channel` of the playlist on
@@ -122,14 +122,14 @@ impl GuideAssignStore {
                 channels: loaded.channels,
                 feeds: loaded.feeds,
             };
-            if self.is_current(request) {
-                self.picker.set(Some(Picker::new(subject)));
-            }
+            self.picker.set(Some(Picker::new(subject)));
         }));
     }
 
     pub(crate) fn close(self) {
-        let _ = self.next_request();
+        let Some(_) = self.epoch.try_with(Epoch::advance) else {
+            return;
+        };
         let was_open = self.picker.with_untracked(Option::is_some);
         if was_open {
             self.picker.set(None);
@@ -164,7 +164,12 @@ impl GuideAssignStore {
     }
 
     pub(crate) fn set_query(self, text: &str) {
-        let changed = self.read(|picker| picker.query() != text).unwrap_or(false);
+        if !self.is_alive() {
+            return;
+        }
+        let changed = self
+            .picker
+            .with_untracked(|state| state.as_ref().is_some_and(|picker| picker.query() != text));
         if changed {
             self.apply(|picker| {
                 picker.set_query(text);
@@ -174,6 +179,9 @@ impl GuideAssignStore {
     }
 
     pub(crate) fn submit(self) {
+        if !self.is_alive() || self.picker.with_untracked(Option::is_none) {
+            return;
+        }
         self.apply(|picker| {
             picker.submit();
             None
@@ -184,9 +192,14 @@ impl GuideAssignStore {
     }
 
     pub(crate) fn set_typing(self, typing: bool) {
-        let changed = self
-            .read(|picker| picker.typing() != typing)
-            .unwrap_or(false);
+        if !self.is_alive() {
+            return;
+        }
+        let changed = self.picker.with_untracked(|state| {
+            state
+                .as_ref()
+                .is_some_and(|picker| picker.typing() != typing)
+        });
         if changed {
             self.apply(|picker| {
                 picker.set_typing(typing);
@@ -288,11 +301,21 @@ impl GuideAssignStore {
         self.epoch.try_with(|current| current.current()) == Some(request)
     }
 
+    fn is_alive(self) -> bool {
+        self.epoch.try_with(|_| ()).is_some()
+    }
+
     fn read<R>(self, read: impl FnOnce(&Picker) -> R) -> Option<R> {
+        if !self.is_alive() {
+            return None;
+        }
         self.picker.with(|state| state.as_ref().map(read))
     }
 
     fn apply(self, edit: impl FnOnce(&mut Picker) -> Option<Effect>) {
+        if !self.is_alive() || self.picker.with_untracked(Option::is_none) {
+            return;
+        }
         let mut pending = None;
         self.picker.update(|state| {
             if let Some(picker) = state.as_mut() {
@@ -721,9 +744,14 @@ mod tests {
         });
 
         owner.dispose();
-        // Late callback after owner disposal must be a safe no-op.
+        // Late callback and direct store calls after owner disposal must be safe no-ops.
         port.complete_oldest_save(Applied::Now);
+        store.close();
+        store.tap(1);
+        store.set_query("ignored");
+        store.set_typing(true);
+        store.submit();
+        assert!(!store.is_open());
         assert!(port.notices.borrow().is_empty());
-        let _ = store;
     }
 }

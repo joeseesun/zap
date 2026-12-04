@@ -427,6 +427,8 @@ fn guide_assign_handoff_held_key_cover_ime_and_accessibility() {
         tap(t, RemoteKey::Menu);
         t.press("text:Choose guide data…");
         t.wait(TITLE, 2);
+        // Wait for the async load to populate the guide channels before asserting rows.
+        t.wait("text:5 shown · OK to switch", 5);
     };
     let back_to_one_remote = |t: &mut T| {
         t.gone(TITLE, 5);
@@ -505,8 +507,8 @@ fn guide_assign_handoff_held_key_cover_ime_and_accessibility() {
     let r = t.app.remote_phase(RemoteKey::Ok, KeyPhase::Up);
     t.ok("release after blur", r);
     assert!(
-        t.shows(TITLE),
-        "held key across blur/focus-loss must leave Guide Assign intact"
+        t.shows(TITLE) && t.shows("text:5 shown · OK to switch"),
+        "held key across blur/focus-loss must leave Guide Assign intact and filter unchanged"
     );
 
     // Hold OK while closing Guide Assign via backdrop tap (uncovering the guide);
@@ -521,14 +523,16 @@ fn guide_assign_handoff_held_key_cover_ime_and_accessibility() {
     t.ok("release after uncover", r);
 
     // 4. Reopening while a save is pending drops retired completion while save completes.
-    // Opening the menu immediately also verifies the held Down above did not leak.
+    // Opening the menu immediately also verifies the held Ok above did not leak.
     let database = home.data_dir().join("iptv.sqlite");
     tap(&mut t, RemoteKey::Menu);
     t.press("text:Choose guide data…");
     t.wait(TITLE, 2);
+    t.wait("text:5 shown · OK to switch", 5);
     let held = iptv_app::hold_writer();
     assert!(held.wait_entered(Duration::from_secs(5)));
     t.press("text:No guide data");
+    t.wait("text:Applying…", 2);
     let r = t.app.back();
     t.ok("close during pending save", r);
     t.gone(TITLE, 5);
@@ -554,9 +558,14 @@ fn guide_assign_handoff_held_key_cover_ime_and_accessibility() {
         },
     );
     t.ok("pending guide choice committed", committed);
+    t.wait("text:5 shown · OK to switch", 5);
     assert!(
         t.shows(TITLE),
         "retired save completion must not close the reopened dialog"
+    );
+    assert!(
+        !t.shows("text:Guide data changed"),
+        "retired save completion must not show a stale toast"
     );
     let r = t.app.back();
     t.ok("final back", r);

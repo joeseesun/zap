@@ -63,7 +63,7 @@ mod tests {
     fn kit_reads_theme_and_input_facts_and_touch_hook_runs() {
         let runtime = nsh_core::element::Runtime::default();
         let _entered = runtime.enter();
-        let (owner, ()) = create_root(|| {
+        let (owner, result) = create_root(|| {
             let theme = signal(Theme::default());
             let input = signal(Input::Keys);
             let kit = Kit::new(theme, input);
@@ -83,7 +83,12 @@ mod tests {
             hook.notify();
             hook.notify();
             assert_eq!(hits.get(), 2);
+            (hook, hits)
         });
         owner.dispose();
+        // Calling TouchHook::notify after owner disposal must be a safe no-op.
+        let (hook, hits) = result;
+        hook.notify();
+        assert_eq!(hits.get(), 2);
     }
 }
