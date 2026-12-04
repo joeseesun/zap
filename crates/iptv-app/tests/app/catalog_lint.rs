@@ -197,7 +197,6 @@ const CARRIED_MESSAGES: &[(&str, &str)] = &[
     ("iptv-app/src/screens/vod_view.rs", "e"),
     // Core parental entry and native errors are checked MESSAGE_FILES.
     ("iptv-app/src/screens/parental_view.rs", "message"),
-    ("iptv-app/src/screens/parental_view.rs", "title"),
     // Record now's start notices: key-marked in presentation capabilities.rs.
     ("iptv-app/src/screens/capture_limits.rs", "notice"),
     // Recording keys originate in the checked recording MESSAGE_FILES. Transport

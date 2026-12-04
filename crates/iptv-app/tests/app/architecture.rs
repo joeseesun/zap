@@ -8,7 +8,7 @@ const UI_TOP_LEVEL_FIELDS: usize = 7;
 
 /// Shrink-only field counts for the legacy composite handles in `ui.rs`.
 /// New features belong in their own store rather than growing these handles.
-const SCREENS_UI_FIELDS: usize = 25;
+const SCREENS_UI_FIELDS: usize = 24;
 const PLAYBACK_UI_FIELDS: usize = 24;
 
 fn struct_fields(source: &str, header: &str) -> BTreeSet<String> {
@@ -488,13 +488,10 @@ const CROSS_SCREEN_IMPORTS: &[(&str, &str)] = &[
     ),
     ("guide/rail.rs", "playback::panels"),
     ("library_ui/backup.rs", "guide::favorites"),
-    ("library_ui/custom_groups.rs", "screens::parental_view"),
     ("library_ui/epg_sources_view.rs", "guide::clock"),
-    ("library_ui/epg_sources_view.rs", "screens::parental_view"),
     ("library_ui/epg_sources_view.rs", "screens::settings_view"),
     ("library_ui/guide_inspect_view.rs", "guide::clock"),
     ("library_ui/guide_repair_view.rs", "guide::clock"),
-    ("library_ui/guide_repair_view.rs", "screens::parental_view"),
     ("library_ui/organization_view.rs", "guide::favorites"),
     ("library_ui/organization_view.rs", "guide::lists"),
     ("library_ui/organization_view.rs", "guide::rail"),
@@ -504,7 +501,6 @@ const CROSS_SCREEN_IMPORTS: &[(&str, &str)] = &[
     ),
     ("library_ui/organization_view.rs", "playback::panels"),
     ("library_ui/organization_view.rs", "screens::channels_view"),
-    ("library_ui/organization_view.rs", "screens::parental_view"),
     ("library_ui/organization_view.rs", "screens::settings_view"),
     ("library_ui/playlists_view.rs", "guide::clock"),
     ("library_ui/playlists_view.rs", "screens::settings_view"),
@@ -512,7 +508,6 @@ const CROSS_SCREEN_IMPORTS: &[(&str, &str)] = &[
     ("library_ui/wizard_view.rs", "screens::settings_view"),
     ("playback/archive_playback.rs", "guide::favorites"),
     ("playback/archive_playback.rs", "guide::unix_of"),
-    ("playback/archive_playback.rs", "screens::parental_view"),
     ("playback/browse_playback.rs", "guide::Pane"),
     ("playback/browse_playback.rs", "guide::favorites"),
     ("playback/browse_playback.rs", "guide::lists"),
@@ -521,7 +516,6 @@ const CROSS_SCREEN_IMPORTS: &[(&str, &str)] = &[
     ("playback/external_player.rs", "guide::clock"),
     ("playback/external_player.rs", "guide::unix_of"),
     ("playback/external_player.rs", "screens::casting"),
-    ("playback/external_player.rs", "screens::parental_view"),
     ("playback/media.rs", "screens::casting"),
     ("playback/multiview.rs", "guide::lists"),
     ("playback/multiview.rs", "screens::capture_limits"),
@@ -558,7 +552,6 @@ const CROSS_SCREEN_IMPORTS: &[(&str, &str)] = &[
     ("playback/player.rs", "guide::lists"),
     ("playback/player.rs", "guide::unix_of"),
     ("playback/player.rs", "screens::casting"),
-    ("playback/player.rs", "screens::parental_view"),
     ("playback/player.rs", "screens::recordings_view"),
     ("playback/player.rs", "screens::vod_view"),
     ("playback/player/resume.rs", "guide::favorites"),
@@ -612,8 +605,6 @@ const CROSS_SCREEN_IMPORTS: &[(&str, &str)] = &[
     ("screens/channels_view.rs", "playback::panels"),
     ("screens/channels_view.rs", "playback::play_bar"),
     ("screens/channels_view.rs", "playback::player_keys"),
-    ("screens/parental_view.rs", "playback::external_player"),
-    ("screens/parental_view.rs", "playback::player"),
     ("screens/recordings_view.rs", "guide::Airing"),
     ("screens/recordings_view.rs", "guide::Program"),
     ("screens/recordings_view.rs", "guide::clock"),
@@ -1034,7 +1025,7 @@ fn host_cannot_reach_views_through_root_imports() {
 /// Shrink-only count of shipped functions in `crates/iptv-app/src/**` taking
 /// the whole `Ui` (`: Ui` or `: &Ui`). Lower this as more functions move to
 /// narrower `Ui` sub-handles.
-const UI_PARAMETER_LIMIT: usize = 855;
+const UI_PARAMETER_LIMIT: usize = 845;
 
 fn ui_parameter_functions(source: &str) -> usize {
     let tokens: Vec<_> = tokens(source).collect();
@@ -2300,17 +2291,34 @@ struct ConvertedStore {
     port_files: &'static [&'static str],
 }
 
-const CONVERTED_STORES: &[ConvertedStore] = &[ConvertedStore {
-    name: "guide_assign",
-    store_files: &["stores/guide_assign.rs"],
-    page_files: &["library_ui/guide_assign_view.rs"],
-    port_files: &["shell/ports/guide_assign.rs"],
-}];
+const CONVERTED_STORES: &[ConvertedStore] = &[
+    ConvertedStore {
+        name: "guide_assign",
+        store_files: &["stores/guide_assign.rs"],
+        page_files: &["library_ui/guide_assign_view.rs"],
+        port_files: &["shell/ports/guide_assign.rs"],
+    },
+    ConvertedStore {
+        name: "parental",
+        store_files: &["stores/parental.rs"],
+        page_files: &["screens/parental_view.rs"],
+        port_files: &["shell/ports/parental.rs"],
+    },
+];
 
 /// Checked-in `(caller_file, operation)` edges into `crate::stores::*` and
 /// `crate::root::*`. Every new edge requires a stated reason in the PR so a
 /// forwarding root cannot hide coupling.
 const STORE_ROOT_OPERATION_EDGES: &[(&str, &str)] = &[
+    // Feature screens resolve per-window ParentalStore through WindowStores.
+    (
+        "library_ui/custom_groups.rs",
+        "stores::window::WindowStores",
+    ),
+    (
+        "library_ui/epg_sources_view.rs",
+        "stores::window::WindowStores",
+    ),
     // Guide Assign view reads fact projections and dispatches typed commands on its store.
     (
         "library_ui/guide_assign_view.rs",
@@ -2324,18 +2332,72 @@ const STORE_ROOT_OPERATION_EDGES: &[(&str, &str)] = &[
         "library_ui/guide_assign_view.rs",
         "stores::guide_assign::RowFact",
     ),
-    // Secondary player window roots install their own WindowStores so they never
-    // inherit main-window modal stores via NSH context ancestry.
-    ("playback/player_windows.rs", "stores::window::WindowStores"),
-    // Composition root wires the store with its live ports and installs WindowStores.
+    (
+        "library_ui/guide_repair_view.rs",
+        "stores::window::WindowStores",
+    ),
+    // Channel target resolution routes through the live-tune root coordinator.
+    (
+        "library_ui/organization_view.rs",
+        "root::live_tune::live_target",
+    ),
+    (
+        "playback/archive_playback.rs",
+        "root::live_tune::live_target",
+    ),
+    (
+        "playback/external_player.rs",
+        "root::live_tune::live_target",
+    ),
+    (
+        "playback/player.rs",
+        "root::live_tune::admit_and_reserve_for_play",
+    ),
+    ("playback/player.rs", "root::live_tune::admitted"),
+    ("playback/player.rs", "root::live_tune::live_target"),
+    // Secondary player window receives its per-window ParentalStore from shell/app.rs.
+    (
+        "playback/player_windows.rs",
+        "stores::parental::ParentalStore",
+    ),
+    // Live-tune root coordinator resolves per-window ParentalStore through WindowStores.
+    ("root/live_tune.rs", "stores::window::WindowStores"),
+    ("screens/casting.rs", "root::live_tune::live_target"),
+    // Parental view reads fact projections and dispatches typed commands on its store.
+    (
+        "screens/parental_view.rs",
+        "stores::parental::ManageRowFact",
+    ),
+    (
+        "screens/parental_view.rs",
+        "stores::parental::ParentalStore",
+    ),
+    (
+        "screens/parental_view.rs",
+        "stores::parental::PromptHeading",
+    ),
+    ("screens/parental_view.rs", "stores::parental::StatusFact"),
+    ("screens/settings_view.rs", "stores::window::WindowStores"),
+    ("screens/vod_view.rs", "root::live_tune::enforce"),
+    ("screens/vod_view.rs", "stores::window::WindowStores"),
+    // Composition root wires stores with live ports, hooks, and per-window contexts.
+    ("shell/app.rs", "root::live_tune::LiveTuneEpoch"),
+    ("shell/app.rs", "root::live_tune::enforce"),
     ("shell/app.rs", "stores::guide_assign::GuideAssignStore"),
+    ("shell/app.rs", "stores::parental::ParentalHooks"),
+    ("shell/app.rs", "stores::parental::ParentalStore"),
     ("shell/app.rs", "stores::window::WindowStores"),
     // Shell dispatchers resolve the current window's stores through WindowStores.
     ("shell/back.rs", "stores::window::WindowStores"),
+    ("shell/desktop.rs", "stores::window::WindowStores"),
+    ("shell/input.rs", "stores::parental::Prompt"),
+    ("shell/input.rs", "stores::window::WindowStores"),
     (
         "shell/input/modal_actions.rs",
         "stores::window::WindowStores",
     ),
+    ("shell/menu_view.rs", "root::live_tune::live_target"),
+    ("shell/menu_view/actions.rs", "root::live_tune::live_target"),
     ("shell/menu_view/actions.rs", "stores::window::WindowStores"),
     ("shell/overlays.rs", "stores::window::WindowStores"),
     // Shared shell service ports implement the shared store port traits once.
@@ -2358,23 +2420,37 @@ const STORE_ROOT_OPERATION_EDGES: &[(&str, &str)] = &[
         "stores::guide_assign::ResolvedChannel",
     ),
     ("shell/ports/guide_assign.rs", "stores::ports::BoxFuture"),
-    // Guide Assign store consumes the shared shell service port traits.
+    // Parental live port implements only its narrow runtime-area port.
+    ("shell/ports/parental.rs", "stores::parental::ParentalPort"),
+    ("shell/ports/parental.rs", "stores::ports::BoxFuture"),
+    // Converted stores consume the shared shell service port traits.
     ("stores/guide_assign.rs", "stores::ports::BoxFuture"),
     ("stores/guide_assign.rs", "stores::ports::KeyboardPort"),
     ("stores/guide_assign.rs", "stores::ports::NoticePort"),
     ("stores/guide_assign.rs", "stores::ports::StoreNotice"),
     ("stores/guide_assign.rs", "stores::ports::TaskPort"),
+    ("stores/parental.rs", "stores::ports::BoxFuture"),
+    ("stores/parental.rs", "stores::ports::KeyboardPort"),
+    ("stores/parental.rs", "stores::ports::NoticePort"),
+    ("stores/parental.rs", "stores::ports::StoreNotice"),
+    ("stores/parental.rs", "stores::ports::TaskPort"),
     // WindowStores holds each window's converted stores.
     ("stores/window.rs", "stores::guide_assign::GuideAssignStore"),
+    ("stores/window.rs", "stores::parental::ParentalStore"),
+    // Navigation and runtime event bridges delegate to WindowStores and root::live_tune.
+    ("wiring/navigation.rs", "stores::window::WindowStores"),
+    ("wiring/runtime_events.rs", "root::live_tune::admitted"),
+    ("wiring/runtime_events.rs", "root::live_tune::enforce"),
+    ("wiring/runtime_wiring.rs", "root::live_tune::bind"),
 ];
 
 /// Trend-only shrink-only total: shipped `.set(` / `.update(` / `.try_set(`
 /// writes through legacy `Ui` sub-handle paths outside the owning module.
-const EXTERNAL_SIGNAL_WRITE_LIMIT: usize = 533;
+const EXTERNAL_SIGNAL_WRITE_LIMIT: usize = 513;
 
 /// Trend-only shrink-only total: shipped runtime and settings references in
 /// drawing/view files.
-const VIEW_RUNTIME_SETTINGS_REF_LIMIT: usize = 592;
+const VIEW_RUNTIME_SETTINGS_REF_LIMIT: usize = 553;
 
 /// Resolve both `crate::...` and relative `super::...` paths to crate-rooted
 /// module paths (including intra-tree `super::sibling` references).

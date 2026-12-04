@@ -165,6 +165,6 @@ pub(crate) fn start(ui: Ui) {
         let owner = runtime();
         let _ = owner.parental_refresh().await;
         iptv_runtime::data::start(&owner);
-        crate::screens::parental_view::bind(ui);
+        crate::root::live_tune::bind(ui);
     });
 }

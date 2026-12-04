@@ -80,9 +80,9 @@ fn open_with(ui: Ui, source: SourceId, members: Option<ChannelScope>) {
                     && t.id.starts_with("custom:")
             })
     {
-        crate::screens::parental_view::protected_settings(ui.screens, move || {
-            open_with(ui, source, members)
-        });
+        if let Some(store) = crate::stores::window::WindowStores::of(ui.owner).parental {
+            store.protected_settings(move || open_with(ui, source, members));
+        }
         return;
     }
     ui.screens.custom_groups.open(Open::new(source));
@@ -316,7 +316,9 @@ fn act(ui: Ui, index: usize) {
         if crate::wiring::runtime_owner::runtime().parental_explicitly_blocked(&target)
             && !crate::wiring::runtime_owner::runtime().parental_settings_allowed()
         {
-            crate::screens::parental_view::protected_settings(ui.screens, move || act(ui, index));
+            if let Some(store) = crate::stores::window::WindowStores::of(ui.owner).parental {
+                store.protected_settings(move || act(ui, index));
+            }
             return;
         }
     }

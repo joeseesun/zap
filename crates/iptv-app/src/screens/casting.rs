@@ -256,7 +256,7 @@ fn start(ui: Ui, channel: usize, receiver: Target) {
         iptv_runtime::time::playback_clock(crate::guide::clock::wall_unix(), None),
     );
     let context = iptv_runtime::Runtime::playback_context(&*guide, channel);
-    let Some(target) = crate::screens::parental_view::live_target(ui.app, channel) else {
+    let Some(target) = crate::root::live_tune::live_target(ui.app, channel) else {
         return;
     };
     let owner = runtime();
@@ -503,8 +503,7 @@ fn start(ui: Ui, channel: usize, receiver: Target) {
                     }
                     if transferred
                         && ui.playback.playing.get_untracked() == Some(ch)
-                        && crate::screens::parental_view::live_target(ui.app, ch).as_ref()
-                            == Some(&target)
+                        && crate::root::live_tune::live_target(ui.app, ch).as_ref() == Some(&target)
                     {
                         transferred = false;
                     }

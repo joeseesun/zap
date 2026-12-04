@@ -16,6 +16,7 @@ mod host;
 mod kit;
 mod library_ui;
 mod playback;
+pub(crate) mod root;
 mod screens;
 mod shell;
 mod stores;

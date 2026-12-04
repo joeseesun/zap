@@ -1,0 +1,522 @@
+//! Live-tune root coordinator: pairs parental verification (`ParentalStore`),
+//! atomic runtime admission + capacity reservation
+//! (`Runtime::admit_and_reserve_viewing`), and playback start across surfaces.
+//!
+//! A denied, capacity-full, superseded, or late-returning tune never revokes
+//! the previous channel's parental unlock or starts playback on another
+//! surface.
+
+use iptv_core::parental::Target;
+use iptv_runtime::Runtime;
+use iptv_runtime::model::SourceId;
+use iptv_runtime::parental::{VerifiedGrant, ViewingAdmission};
+use nsh_core::prelude::{Owner, Stored, provide_context, set_interval, stored, use_context};
+
+use crate::stores::window::WindowStores;
+use crate::{Playback, Ui};
+
+/// Per-window generation counter for live-tune requests.
+///
+/// Installed on each window's NSH [`Owner`] so superseding a tune on one
+/// surface invalidates any in-flight parental prompt for that window without
+/// affecting other windows.
+#[derive(Clone, Copy)]
+pub(crate) struct LiveTuneEpoch {
+    owner: Owner,
+    epoch: Stored<u64>,
+}
+
+impl LiveTuneEpoch {
+    pub(crate) fn new() -> Self {
+        Self {
+            owner: Owner::current(),
+            epoch: stored(0),
+        }
+    }
+
+    pub(crate) fn provide(self) {
+        provide_context(self);
+    }
+
+    pub(crate) fn of(owner: Owner) -> Option<Self> {
+        owner.run(use_context::<Self>)
+    }
+
+    pub(crate) fn advance(self) -> u64 {
+        if !self.owner.is_live() {
+            return 0;
+        }
+        self.epoch
+            .try_with(|epoch| {
+                *epoch = epoch.wrapping_add(1).max(1);
+                *epoch
+            })
+            .unwrap_or(0)
+    }
+
+    pub(crate) fn is_current(self, ticket: u64) -> bool {
+        ticket != 0 && self.owner.is_live() && self.epoch.try_with(|epoch| *epoch) == Some(ticket)
+    }
+}
+
+/// Resolves the parental target for a live channel index in the active guide.
+pub(crate) fn live_target(app: crate::SharedUi, channel: usize) -> Option<Target> {
+    let key = crate::wiring::runtime_owner::schedule().channel_key(channel)?;
+    if crate::wiring::data::combined::active(&crate::wiring::runtime_owner::runtime()) {
+        let (source, id) =
+            crate::wiring::data::combined::owner(&crate::wiring::runtime_owner::runtime(), &key)?;
+        Some(Target::live(source.0, id))
+    } else {
+        Some(Target::live(app.library.shown.get_untracked()?.0, key))
+    }
+}
+
+/// Resolves the `(SourceId, channel_key)` used for viewing capacity reservation.
+pub(crate) fn reservation_source(channel: usize) -> Option<(SourceId, String)> {
+    crate::wiring::runtime_owner::schedule()
+        .channel_key(channel)
+        .and_then(|key| {
+            crate::wiring::data::combined::owner(&crate::wiring::runtime_owner::runtime(), &key)
+        })
+}
+
+/// Runs `start` once live `channel` may play: at once, or after its PIN
+/// (never when the PIN is canceled). `start` still plays through
+/// [`admit_and_reserve_for_play`], which then admits it.
+pub(crate) fn admitted(ui: Ui, channel: usize, start: impl FnOnce() + 'static) {
+    let Some(parental) = WindowStores::of(ui.owner).parental else {
+        start();
+        return;
+    };
+    match live_target(ui.app, channel) {
+        Some(target) if !crate::wiring::runtime_owner::runtime().parental_allowed(&target) => {
+            let tune_epoch = LiveTuneEpoch::of(ui.owner);
+            let ticket = tune_epoch.map(LiveTuneEpoch::advance).unwrap_or(0);
+            let still_current = move || tune_epoch.is_none_or(|epoch| epoch.is_current(ticket));
+            parental.request_if(target, still_current, start);
+        }
+        _ => start(),
+    }
+}
+
+/// Single synchronous admission-and-reservation gate for `Ui::play` and
+/// `player::start_surface`.
+///
+/// Returns `true` only when parental admission and viewing capacity reservation
+/// both succeed on `surface` (atomically consuming `grant` and leaving the
+/// previous channel on surface 0 if different). On
+/// [`ViewingAdmission::ParentalRequired`], opens the window's parental prompt
+/// in grant-handoff mode and retries with the resulting [`VerifiedGrant`] if
+/// the tune is still current.
+pub(crate) fn admit_and_reserve_for_play(
+    ui: Ui,
+    surface: usize,
+    channel: usize,
+    playback: Playback,
+    grant: Option<VerifiedGrant>,
+) -> bool {
+    let tune_epoch = LiveTuneEpoch::of(ui.owner);
+    let ticket = tune_epoch.map(LiveTuneEpoch::advance).unwrap_or(0);
+    let owner = crate::wiring::runtime_owner::runtime();
+    let target = live_target(ui.app, channel);
+
+    // Secondary player windows check their stream budget before consuming any
+    // VerifiedGrant so a capacity-full secondary window never unlocks content.
+    if surface != 0
+        && ui.playback.player_surface == surface
+        && !crate::playback::player_windows::stream_fits(ui.playback, channel)
+    {
+        crate::kit::toast::notify_on(
+            surface,
+            crate::kit::i18n::tr(
+                "No provider connection available; stop another stream or check Streams at once",
+            ),
+        );
+        return false;
+    }
+
+    let casting_live = surface == 0 && playback == Playback::Live && owner.cast_target().is_some();
+    let leaving = if surface == 0 {
+        ui.playback
+            .playing
+            .get_untracked()
+            .filter(|old| *old != channel)
+            .and_then(|old| live_target(ui.app, old))
+    } else {
+        None
+    };
+    let source = if !casting_live {
+        reservation_source(channel)
+    } else {
+        None
+    };
+
+    match owner.admit_and_reserve_viewing(
+        surface,
+        source.as_ref().map(|(s, k)| (*s, k.as_str())),
+        matches!(playback, Playback::Live),
+        target.as_ref(),
+        leaving.as_ref(),
+        grant,
+    ) {
+        ViewingAdmission::Admitted => true,
+        ViewingAdmission::CapacityFull => {
+            crate::kit::toast::notify(crate::kit::i18n::tr(
+                "No provider connection available while recording; stop a recording or check Streams at once",
+            ));
+            false
+        }
+        ViewingAdmission::ParentalRequired(required) => {
+            prompt_for_tune(ui, surface, required, channel, playback, tune_epoch, ticket);
+            false
+        }
+    }
+}
+
+fn prompt_for_tune(
+    ui: Ui,
+    surface: usize,
+    target: Target,
+    channel: usize,
+    playback: Playback,
+    tune_epoch: Option<LiveTuneEpoch>,
+    ticket: u64,
+) {
+    let Some(parental) = WindowStores::of(ui.owner).parental else {
+        return;
+    };
+    let still_current = move || tune_epoch.is_none_or(|epoch| epoch.is_current(ticket));
+    match playback {
+        Playback::CatchUp { start, offset } => {
+            let schedule = crate::wiring::runtime_owner::schedule();
+            if let Some(pending) =
+                crate::playback::player::PendingArchive::capture(&*schedule, channel, start, offset)
+            {
+                parental.request_grant_if(target, still_current, move |grant| {
+                    if let Some((channel, playback)) =
+                        pending.remap(&*crate::wiring::runtime_owner::schedule())
+                    {
+                        ui.play_with_grant(channel, playback, grant);
+                    } else {
+                        crate::kit::toast::notify(crate::kit::i18n::tr(
+                            "Guide time changed. Choose the program again.",
+                        ));
+                    }
+                });
+            }
+        }
+        Playback::Live => {
+            // Capture channel identity so a guide refresh during PIN entry
+            // never tunes a different channel that moved into the old row index.
+            let channel_key = crate::wiring::runtime_owner::schedule().channel_key(channel);
+            parental.request_grant_if(target, still_current, move |grant| {
+                let resolved = match &channel_key {
+                    Some(key) => crate::wiring::runtime_owner::schedule().find_channel(key),
+                    None => Some(channel),
+                };
+                let Some(channel) = resolved else {
+                    return;
+                };
+                if surface == ui.playback.player_surface {
+                    ui.play_with_grant(channel, playback, grant);
+                } else {
+                    crate::playback::player::start_surface_with_grant(ui, surface, channel, grant);
+                }
+            });
+        }
+    }
+}
+
+/// Enforces parental blocks across external playback, VOD, recordings, and all
+/// live surfaces.
+pub(crate) fn enforce(ui: Ui) {
+    crate::playback::external_player::enforce(ui.cast);
+    let owner = crate::wiring::runtime_owner::runtime();
+    let denied = ui.screens.vod.with_untracked(|s| {
+        s.cards
+            .iter()
+            .filter(|c| c.plot.is_some() || c.poster.is_some())
+            .map(|c| &c.key)
+            .chain(s.preview.iter().map(|d| &d.item.key))
+            .filter(|key| !owner.parental_allowed(&Runtime::vod_target(key)))
+            .cloned()
+            .collect::<Vec<_>>()
+    });
+    if !denied.is_empty() {
+        ui.screens.vod.update(|s| s.redact_metadata(&denied));
+    }
+    let blocked_details = ui.screens.vod.with_untracked(|s| {
+        s.details.as_ref().and_then(|d| {
+            let key = &d.item.key;
+            (!owner.parental_allowed(&Runtime::vod_target(key))).then(|| key.clone())
+        })
+    });
+    if let Some(key) = blocked_details {
+        ui.screens.vod.update(|s| s.close_blocked_details(&key));
+    }
+
+    if let Some((playing, _)) = ui.playback.player.vod.get_untracked()
+        && (!owner.parental_allowed(&Runtime::vod_target(&playing.key))
+            || playing
+                .parent
+                .as_ref()
+                .is_some_and(|parent| !owner.parental_allowed(&Runtime::vod_target(parent))))
+    {
+        crate::playback::player::stop(ui);
+    }
+    if let Some((job, _)) = ui.playback.player.recorded.get_untracked() {
+        let target = Target::live(job.request.source, job.request.channel.as_str());
+        if !owner.parental_allowed(&target) {
+            crate::playback::player::stop(ui);
+        }
+    }
+    for surface in 0..crate::playback::player::SURFACES {
+        if let Some((channel, _)) = crate::playback::player::target(ui.playback, surface)
+            && let Some(target) = live_target(ui.app, channel)
+            && !owner.parental_allowed(&target)
+        {
+            crate::playback::player::stop_surface(ui, surface);
+        }
+    }
+}
+
+pub(crate) fn bind(ui: Ui) {
+    let _task = set_interval(std::time::Duration::from_secs(1), move || enforce(ui));
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::stores::parental::{ParentalHooks, ParentalPort, ParentalStore};
+    use crate::stores::ports::{BoxFuture, KeyboardPort, NoticePort, StoreNotice, TaskPort};
+    use iptv_core::parental::Pin;
+    use iptv_runtime::parental::{CommittedCredential, Error};
+    use nsh_core::element::create_root;
+    use std::cell::{Cell, RefCell};
+    use std::rc::Rc;
+    use std::task::{Context, Poll, Waker};
+
+    #[derive(Default)]
+    struct TestQueue(RefCell<Vec<BoxFuture<()>>>);
+    impl TestQueue {
+        fn pump(&self) {
+            let waker = Waker::noop();
+            let mut cx = Context::from_waker(waker);
+            loop {
+                let pending: Vec<_> = self.0.borrow_mut().drain(..).collect();
+                if pending.is_empty() {
+                    break;
+                }
+                let mut progressed = false;
+                let mut remaining = Vec::new();
+                for mut fut in pending {
+                    match fut.as_mut().poll(&mut cx) {
+                        Poll::Ready(()) => progressed = true,
+                        Poll::Pending => remaining.push(fut),
+                    }
+                }
+                self.0.borrow_mut().extend(remaining);
+                if !progressed {
+                    break;
+                }
+            }
+        }
+    }
+
+    #[derive(Clone)]
+    struct QueuePort(Rc<TestQueue>);
+    impl TaskPort for QueuePort {
+        fn spawn(&self, task: BoxFuture<()>) {
+            self.0.0.borrow_mut().push(task);
+        }
+    }
+
+    #[derive(Clone, Default)]
+    struct NoopNotice;
+    impl NoticePort for NoopNotice {
+        fn notify(&self, _notice: StoreNotice) {}
+    }
+
+    #[derive(Clone, Default)]
+    struct NoopKeyboard;
+    impl KeyboardPort for NoopKeyboard {
+        fn dismiss_keyboard(&self) {}
+    }
+
+    struct StubParental {
+        locked: bool,
+    }
+    impl ParentalPort for StubParental {
+        fn has_pin(&self) -> bool {
+            true
+        }
+        fn blocked_targets(&self) -> Vec<Target> {
+            Vec::new()
+        }
+        fn target_name(&self, _target: &Target) -> Option<String> {
+            None
+        }
+        fn lock(&self) {}
+        fn lock_settings(&self) {}
+        fn grant(&self, _grant: VerifiedGrant) -> Result<(), Error> {
+            Ok(())
+        }
+        fn enable_protection(&self, _target: &Target) -> Result<(), ()> {
+            Ok(())
+        }
+        fn refresh(&self) -> BoxFuture<Result<(), Error>> {
+            Box::pin(async { Ok(()) })
+        }
+        fn check(&self, _target: Target) -> BoxFuture<Result<(), Error>> {
+            let locked = self.locked;
+            Box::pin(async move { if locked { Err(Error::Locked) } else { Ok(()) } })
+        }
+        fn verify_pin(
+            &self,
+            _target: Target,
+            _pin: Pin,
+        ) -> BoxFuture<Result<VerifiedGrant, Error>> {
+            Box::pin(async { Err(Error::Locked) })
+        }
+        fn commit_change_pin(
+            &self,
+            _old: Option<Pin>,
+            _new: Pin,
+        ) -> BoxFuture<Result<CommittedCredential, Error>> {
+            Box::pin(async { Err(Error::Locked) })
+        }
+        fn commit_recover_pin(
+            &self,
+            _code: zeroize::Zeroizing<String>,
+            _new: Pin,
+        ) -> BoxFuture<Result<CommittedCredential, Error>> {
+            Box::pin(async { Err(Error::Locked) })
+        }
+        fn set_blocked(&self, _target: Target, _blocked: bool) -> BoxFuture<Result<(), Error>> {
+            Box::pin(async { Ok(()) })
+        }
+    }
+
+    #[test]
+    fn live_tune_epoch_isolates_surfaces_and_retires_replaced_and_disposed_tunes() {
+        let rt = nsh_core::element::Runtime::default();
+        let _entered = rt.enter();
+        let queue = Rc::new(TestQueue::default());
+
+        let (main_owner, (main_epoch, main_store)) = create_root(|| {
+            let epoch = LiveTuneEpoch::new();
+            epoch.provide();
+            let store = ParentalStore::new(
+                StubParental { locked: true },
+                QueuePort(Rc::clone(&queue)),
+                NoopNotice,
+                NoopKeyboard,
+                ParentalHooks::default(),
+            );
+            (epoch, store)
+        });
+
+        // Surface 0 starts tune A (blocked -> opens prompt).
+        let ticket_a = main_epoch.advance();
+        let started_a = Rc::new(Cell::new(false));
+        main_store.request_grant_if(
+            Target::live(1, "chan-a"),
+            move || main_epoch.is_current(ticket_a),
+            {
+                let started_a = Rc::clone(&started_a);
+                move |_| started_a.set(true)
+            },
+        );
+        queue.pump();
+        assert!(main_store.is_open());
+
+        // Surface 0 replaces tune A with tune B: ticket_a is immediately stale.
+        let ticket_b = main_epoch.advance();
+        assert!(!main_epoch.is_current(ticket_a));
+        assert!(main_epoch.is_current(ticket_b));
+
+        // Surface 1 (secondary window) uses `locked: false` so the callback WOULD
+        // fire if disposal or epoch retirement were broken (non-tautological).
+        let (child_owner, (child_epoch, child_store)) = create_root(|| {
+            let epoch = LiveTuneEpoch::new();
+            epoch.provide();
+            let store = ParentalStore::new(
+                StubParental { locked: false },
+                QueuePort(Rc::clone(&queue)),
+                NoopNotice,
+                NoopKeyboard,
+                ParentalHooks::default(),
+            );
+            (epoch, store)
+        });
+        let child_ticket = child_epoch.advance();
+        let child_started = Rc::new(Cell::new(false));
+        child_store.request_grant_if(
+            Target::live(1, "chan-child"),
+            move || child_epoch.is_current(child_ticket),
+            {
+                let child_started = Rc::clone(&child_started);
+                move |_| child_started.set(true)
+            },
+        );
+
+        // Advancing surface 1's epoch must not affect surface 0's current ticket.
+        assert!(main_epoch.is_current(ticket_b));
+        assert!(child_epoch.is_current(child_ticket));
+
+        // Disposing surface 1 before its async check completes retires the late event
+        // without touching surface 0.
+        child_owner.dispose();
+        queue.pump();
+        assert!(!child_epoch.is_current(child_ticket));
+        assert!(
+            !child_started.get(),
+            "disposed window must drop even an unlocked check reply"
+        );
+        assert!(main_epoch.is_current(ticket_b));
+
+        // Denied / cancelled tune on surface 0 never fires started_a.
+        main_store.close();
+        assert!(!started_a.get());
+
+        // An unlocked request whose ticket is superseded before pump must not fire.
+        let (sub_owner, (sub_epoch, sub_store)) = create_root(|| {
+            let epoch = LiveTuneEpoch::new();
+            epoch.provide();
+            let store = ParentalStore::new(
+                StubParental { locked: false },
+                QueuePort(Rc::clone(&queue)),
+                NoopNotice,
+                NoopKeyboard,
+                ParentalHooks::default(),
+            );
+            (epoch, store)
+        });
+        let t1 = sub_epoch.advance();
+        let fired_t1 = Rc::new(Cell::new(false));
+        sub_store.request_grant_if(
+            Target::live(1, "chan-old"),
+            move || sub_epoch.is_current(t1),
+            {
+                let fired_t1 = Rc::clone(&fired_t1);
+                move |_| fired_t1.set(true)
+            },
+        );
+        let t2 = sub_epoch.advance();
+        let fired_t2 = Rc::new(Cell::new(false));
+        sub_store.request_grant_if(
+            Target::live(1, "chan-new"),
+            move || sub_epoch.is_current(t2),
+            {
+                let fired_t2 = Rc::clone(&fired_t2);
+                move |_| fired_t2.set(true)
+            },
+        );
+        queue.pump();
+        assert!(!fired_t1.get(), "superseded tune must not fire");
+        assert!(fired_t2.get(), "replacing tune must proceed");
+
+        sub_owner.dispose();
+        main_owner.dispose();
+    }
+}

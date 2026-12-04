@@ -9,7 +9,7 @@ pub(crate) fn apply(ui: Ui, event: RuntimeEvent) {
     match event {
         RuntimeEvent::ResumeChannel(channel) => {
             if ui.playback.playing.get_untracked().is_none() {
-                crate::screens::parental_view::admitted(ui, channel, move || {
+                crate::root::live_tune::admitted(ui, channel, move || {
                     ui.play(channel, crate::Playback::Live);
                     if ui.playback.playing.get_untracked() == Some(channel) {
                         crate::guide::lists::resumed(ui, channel);
@@ -24,7 +24,7 @@ pub(crate) fn apply(ui: Ui, event: RuntimeEvent) {
                 let _ = crate::wiring::runtime_owner::runtime()
                     .parental_refresh()
                     .await;
-                crate::screens::parental_view::enforce(ui);
+                crate::root::live_tune::enforce(ui);
             });
         }
         RuntimeEvent::EarlyResume { source, done } => {

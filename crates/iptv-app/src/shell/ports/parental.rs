@@ -1,0 +1,98 @@
+//! Live runtime adapter for [`ParentalPort`].
+//!
+//! Holds only the narrow `Rc<Runtime>` handle — no `Ui`, no ambient calls,
+//! and no sibling feature imports.
+
+use std::rc::Rc;
+
+use iptv_core::parental::{ContentKind, Pin, Target};
+use iptv_runtime::Runtime;
+use iptv_runtime::parental::{CommittedCredential, Error, VerifiedGrant};
+
+use crate::stores::parental::ParentalPort;
+use crate::stores::ports::BoxFuture;
+
+pub(crate) struct LiveParentalPort {
+    runtime: Rc<Runtime>,
+}
+
+impl LiveParentalPort {
+    pub(crate) fn new(runtime: Rc<Runtime>) -> Self {
+        Self { runtime }
+    }
+}
+
+impl ParentalPort for LiveParentalPort {
+    fn has_pin(&self) -> bool {
+        self.runtime.parental_has_pin()
+    }
+
+    fn blocked_targets(&self) -> Vec<Target> {
+        self.runtime.parental_blocked_targets()
+    }
+
+    fn target_name(&self, target: &Target) -> Option<String> {
+        self.runtime.parental_name(target)
+    }
+
+    fn lock(&self) {
+        self.runtime.parental_lock();
+    }
+
+    fn lock_settings(&self) {
+        self.runtime.parental_lock_settings();
+    }
+
+    fn grant(&self, grant: VerifiedGrant) -> Result<(), Error> {
+        self.runtime.parental_grant(grant)
+    }
+
+    fn enable_protection(&self, target: &Target) -> Result<(), ()> {
+        let key = if matches!(target.kind, ContentKind::Live | ContentKind::Group) {
+            "parental.live_enabled"
+        } else {
+            "parental.vod_enabled"
+        };
+        self.runtime
+            .set_setting(key, iptv_settings::Value::Bool(true))
+            .map_err(|_| ())
+    }
+
+    fn refresh(&self) -> BoxFuture<Result<(), Error>> {
+        let runtime = Rc::clone(&self.runtime);
+        Box::pin(async move { runtime.parental_refresh().await })
+    }
+
+    fn check(&self, target: Target) -> BoxFuture<Result<(), Error>> {
+        let runtime = Rc::clone(&self.runtime);
+        Box::pin(async move { runtime.parental_check(&target).await })
+    }
+
+    fn verify_pin(&self, target: Target, pin: Pin) -> BoxFuture<Result<VerifiedGrant, Error>> {
+        let runtime = Rc::clone(&self.runtime);
+        Box::pin(async move { runtime.parental_verify_pin(target, pin).await })
+    }
+
+    fn commit_change_pin(
+        &self,
+        old: Option<Pin>,
+        new: Pin,
+    ) -> BoxFuture<Result<CommittedCredential, Error>> {
+        let runtime = Rc::clone(&self.runtime);
+        Box::pin(async move { runtime.parental_commit_change_pin(old, new).await })
+    }
+
+    fn commit_recover_pin(
+        &self,
+        code: zeroize::Zeroizing<String>,
+        new: Pin,
+    ) -> BoxFuture<Result<CommittedCredential, Error>> {
+        let runtime = Rc::clone(&self.runtime);
+        Box::pin(async move { runtime.parental_commit_recover_pin(code, new).await })
+    }
+
+    fn set_blocked(&self, target: Target, blocked: bool) -> BoxFuture<Result<(), Error>> {
+        let runtime = Rc::clone(&self.runtime);
+        Box::pin(async move { runtime.parental_set_blocked(target, blocked).await })
+    }
+}

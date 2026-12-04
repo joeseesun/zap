@@ -21,7 +21,7 @@ use crate::playback::{
     browse_playback, external_player, media, multiview, multiview_picker, player, player_panels,
     touch_zap,
 };
-use crate::screens::{casting, parental_view, search_view, settings_view};
+use crate::screens::{casting, search_view, settings_view};
 use crate::shell::{chooser, desktop, startup_view};
 use crate::theme::{self, Theme};
 #[cfg(feature = "test-support")]
@@ -255,8 +255,6 @@ pub(crate) struct ScreensUi {
     pub guide_repair: Signal<Option<iptv_presentation::library::guide_repair_screen::Screen>>,
     pub guide_repair_cancel: Stored<Option<iptv_import::CancelToken>>,
     pub guide_inspect_cancel: Stored<Option<iptv_import::CancelToken>>,
-    /// The parental PIN modal and per-window gate lifetime.
-    pub parental: parental_view::ParentalUi,
     pub settings_screen: Signal<Option<iptv_presentation::settings::screen::Screen>>,
     pub(crate) update_dialog_open: Signal<bool>,
     pub(crate) updates: Option<settings_view::updates::UpdateUi>,
@@ -422,7 +420,6 @@ impl Ui {
                 guide_repair: signal(None),
                 guide_repair_cancel: stored(None),
                 guide_inspect_cancel: stored(None),
-                parental: parental_view::ParentalUi::new(),
                 settings_screen: signal(None),
                 update_dialog_open: signal(false),
                 updates: crate::host::updates::AVAILABLE

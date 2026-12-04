@@ -324,16 +324,25 @@ pub fn bind(ui: Ui) {
     });
 }
 
-pub fn windows(ui: Ui, back_action: fn(Ui) -> bool) -> impl IntoElement {
+pub fn windows(
+    ui: Ui,
+    back_action: fn(Ui) -> bool,
+    install_stores: fn(Ui, Ui) -> crate::stores::parental::ParentalStore,
+) -> impl IntoElement {
     view().children((1..crate::playback::player::SURFACES).map(move |surface| {
         when(
             move || mounted(ui.playback, surface),
-            move || player_window(ui, surface, back_action),
+            move || player_window(ui, surface, back_action, install_stores),
         )
     }))
 }
 
-fn player_window(ui: Ui, surface: usize, back_action: fn(Ui) -> bool) -> impl IntoElement {
+fn player_window(
+    ui: Ui,
+    surface: usize,
+    back_action: fn(Ui) -> bool,
+    install_stores: fn(Ui, Ui) -> crate::stores::parental::ParentalStore,
+) -> impl IntoElement {
     let session = ui
         .playback
         .player_windows
@@ -379,7 +388,7 @@ fn player_window(ui: Ui, surface: usize, back_action: fn(Ui) -> bool) -> impl In
         .default_size(size)
         .attributes(move || window_attributes(compact()))
         .on_open_change(move |_| close(ui, id))
-        .content(move || player_content(ui, surface, id, size, back_action));
+        .content(move || player_content(ui, surface, id, size, back_action, install_stores));
     // A starting position only: resizing/fullscreen/control updates never
     // snap a window back after the viewer moves it. Linux leaves it to the
     // window manager (Wayland clients cannot place their windows).
@@ -530,6 +539,7 @@ fn player_content(
     id: SessionId,
     size: nsh_core::Size<nsh_core::Points>,
     back_action: fn(Ui) -> bool,
+    install_stores: fn(Ui, Ui) -> crate::stores::parental::ParentalStore,
 ) -> impl IntoElement {
     let initial = parent
         .playback
@@ -540,16 +550,13 @@ fn player_content(
     // lay out in it, not in the main window.
     let viewport = crate::kit::viewport::provide(size);
     let mut local = Ui::new(parent.app, parent.playback.player.for_window(surface));
-    crate::stores::window::WindowStores::default().provide();
-    local.screens.parental = local
-        .screens
-        .parental
-        .with_fallback(parent.screens.parental);
     // This presentation controls the already-mounted native surface. The
     // catalog and settings are shared; overlays and input state are fresh.
     local.playback = local
         .playback
         .for_secondary_window(parent.playback, surface);
+    let local_touch = crate::kit::facts::TouchHook::new(move || local.touched());
+    let local_parental = install_stores(local, parent);
     // A window opened on a channel plays it full screen; New window's opens
     // on its guide.
     if initial.playing {
@@ -847,7 +854,11 @@ fn player_content(
                     .child(crate::library_ui::organization_view::layer(local))
                     .child(crate::wiring::navigation::chooser_layer(local, false))
                     // A protected channel's PIN, asked where it was picked.
-                    .child(crate::screens::parental_view::layer(local))
+                    .child(crate::screens::parental_view::layer(
+                        local_parental,
+                        local.kit(),
+                        local_touch,
+                    ))
                     .child(crate::playback::play_bar::layer(local, back_action))
             },
         ))

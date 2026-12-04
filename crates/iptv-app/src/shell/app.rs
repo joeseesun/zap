@@ -19,6 +19,7 @@ use crate::playback::{
     browse_playback, interruption, multiview, multiview_picker, multiview_view, panels, pip,
     pip_window, play_bar, player, player_panels, player_windows, touch_zap, video,
 };
+use crate::root::live_tune::LiveTuneEpoch;
 use crate::screens::{
     cast_pairing, channels_view, parental_view, recordings_view, search_view, settings_view,
     vod_view,
@@ -26,11 +27,13 @@ use crate::screens::{
 use crate::shell::back::{bind_back, go_back};
 use crate::shell::ports::{
     LiveKeyboardPort, LiveNoticePort, LiveTaskPort, guide_assign::LiveGuideAssignPort,
+    parental::LiveParentalPort,
 };
 use crate::shell::{
     chooser, desktop, exit_confirmation, input, menu_view, remote_editor, startup_view,
 };
 use crate::stores::guide_assign::GuideAssignStore;
+use crate::stores::parental::{ParentalHooks, ParentalStore};
 use crate::stores::window::WindowStores;
 use crate::wiring::runtime_owner::{self, runtime};
 use crate::wiring::{data, device_wiring, runtime_wiring, settings, settings_wiring};
@@ -165,10 +168,29 @@ fn ready_app(input: Stored<Option<input::InputScope>>) -> impl IntoElement {
         LiveNoticePort,
         LiveKeyboardPort,
     );
+    let parental = ParentalStore::new(
+        LiveParentalPort::new(runtime()),
+        LiveTaskPort,
+        LiveNoticePort,
+        LiveKeyboardPort,
+        ParentalHooks {
+            on_abort: Some(std::rc::Rc::new(move || {
+                crate::playback::external_player::cancel_pending(ui.cast);
+            })),
+            on_policy_changed: Some(std::rc::Rc::new(move || {
+                crate::root::live_tune::enforce(ui);
+            })),
+            on_settings_changed: Some(std::rc::Rc::new(move || {
+                settings_wiring::refresh(ui.app);
+            })),
+        },
+    );
     WindowStores {
         guide_assign: Some(guide_assign),
+        parental: Some(parental),
     }
     .provide();
+    LiveTuneEpoch::new().provide();
     let touch = TouchHook::new(move || ui.touched());
     settings_wiring::bind(ui);
     browse_playback::bind(ui);
@@ -245,7 +267,7 @@ fn ready_app(input: Stored<Option<input::InputScope>>) -> impl IntoElement {
                 move || video::layer(ui, s),
             )
         }))
-        .child(ui_layers(ui, guide_assign, touch))
+        .child(ui_layers(ui, guide_assign, parental, touch))
         // The iPad's picture in picture: the video plays in the system's
         // window only; the app shows where it went.
         .child(when(
@@ -264,7 +286,41 @@ fn ready_app(input: Stored<Option<input::InputScope>>) -> impl IntoElement {
                     .child(pip_window::chrome(ui))
             },
         ))
-        .child(player_windows::windows(ui, go_back))
+        .child(player_windows::windows(
+            ui,
+            go_back,
+            install_secondary_window_stores,
+        ))
+}
+
+fn install_secondary_window_stores(local: Ui, parent: Ui) -> ParentalStore {
+    let mut local_parental = ParentalStore::new(
+        LiveParentalPort::new(runtime()),
+        LiveTaskPort,
+        LiveNoticePort,
+        LiveKeyboardPort,
+        ParentalHooks {
+            on_abort: Some(std::rc::Rc::new(move || {
+                crate::playback::external_player::cancel_pending(local.cast);
+            })),
+            on_policy_changed: Some(std::rc::Rc::new(move || {
+                crate::root::live_tune::enforce(parent);
+            })),
+            on_settings_changed: Some(std::rc::Rc::new(move || {
+                settings_wiring::refresh(local.app);
+            })),
+        },
+    );
+    if let Some(main_parental) = WindowStores::of(parent.owner).parental {
+        local_parental = local_parental.with_fallback(main_parental);
+    }
+    WindowStores {
+        guide_assign: None,
+        parental: Some(local_parental),
+    }
+    .provide();
+    LiveTuneEpoch::new().provide();
+    local_parental
 }
 
 /// What covers the video while the iPad's picture-in-picture window plays
@@ -296,7 +352,12 @@ pub(crate) fn guide_chrome_pointer_events(screens: crate::ScreensUi) -> PointerE
     }
 }
 
-fn ui_layers(ui: Ui, guide_assign: GuideAssignStore, touch: TouchHook) -> View {
+fn ui_layers(
+    ui: Ui,
+    guide_assign: GuideAssignStore,
+    parental: ParentalStore,
+    touch: TouchHook,
+) -> View {
     let shown = move || pip::ui_shown(ui.playback);
     let gesture = touch_zap::Gesture::new();
     view()
@@ -359,7 +420,7 @@ fn ui_layers(ui: Ui, guide_assign: GuideAssignStore, touch: TouchHook) -> View {
         .child(backup::layer(ui))
         .child(settings_view::updates::layer(ui))
         .child(cast_pairing::layer(ui))
-        .child(parental_view::layer(ui))
+        .child(parental_view::layer(parental, ui.kit(), touch))
         .child(startup_view::store_failure_layer(ui))
         .child(desktop::quit_confirm::layer(ui))
         // Frame-rate matching's notice and its trial prompt, under the

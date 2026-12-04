@@ -10,8 +10,7 @@ use crate::library_ui::{
 };
 use crate::playback::{browse_playback, external_player, multiview, multiview_picker, play_bar};
 use crate::screens::{
-    cast_pairing, channels_view, parental_view, recordings_view, search_view, settings_view,
-    vod_view,
+    cast_pairing, channels_view, recordings_view, search_view, settings_view, vod_view,
 };
 use crate::shell::{
     chooser, desktop, exit_confirmation, input, menu_view, remote_editor, startup_view,
@@ -157,7 +156,9 @@ pub(crate) fn go_back(ui: Ui) -> bool {
                 startup_view::store_failure_back(ui.chrome)
             }
             _ if top == Some(Overlay::Parental) => {
-                parental_view::close(ui);
+                if let Some(store) = crate::stores::window::WindowStores::of(ui.owner).parental {
+                    store.close();
+                }
                 true
             }
             _ if top == Some(Overlay::CastPairing) => {

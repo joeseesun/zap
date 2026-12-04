@@ -113,6 +113,11 @@ impl Scale {
         px(self.of(size) * crate::wiring::settings::font_factor())
     }
 
+    /// Modal/card height scaled with the user's text factor when enlarged.
+    pub(crate) fn text_scaled(self, size: f32) -> f32 {
+        self.of(size) * crate::wiring::settings::text_factor().max(1.0)
+    }
+
     /// [`Self::of`] in whole px, for row pitches and boxes (rows the same
     /// height each, not alternating around a fraction).
     pub fn whole(self, size: f32) -> f32 {

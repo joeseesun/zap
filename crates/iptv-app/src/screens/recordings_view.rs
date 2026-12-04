@@ -142,15 +142,6 @@ pub fn try_reserve_viewing(surface: usize, channel: usize, live: bool) -> bool {
         }
     })
 }
-pub fn reserve_viewing(_ui: Ui, surface: usize, channel: usize, live: bool) -> bool {
-    if !try_reserve_viewing(surface, channel, live) {
-        crate::kit::toast::notify(tr(
-            "No provider connection available while recording; stop a recording or check Streams at once",
-        ));
-        return false;
-    }
-    true
-}
 /// The guide's mark on a program being recorded: "● " while a capture of
 /// it is writing, otherwise nothing.
 pub fn badge(ui: Ui, channel: usize, program: crate::guide::Program) -> &'static str {
@@ -350,7 +341,7 @@ fn start_origin(ui: Ui, origin: Origin, remembered: bool) {
     }
     record_now_window(&mut request, now);
     let target = iptv_core::parental::Target::live(request.source, request.channel.clone());
-    crate::wiring::navigation::request(ui.screens, target, move || start(ui, request));
+    crate::wiring::navigation::request(ui.owner, target, move || start(ui, request));
 }
 
 /// The least Record now asks for. The program on now can end within
@@ -649,7 +640,7 @@ fn perform(ui: Ui, index: usize) {
     ) {
         let target =
             iptv_core::parental::Target::live(job.request.source, job.request.channel.clone());
-        crate::wiring::navigation::request(ui.screens, target, move || {
+        crate::wiring::navigation::request(ui.owner, target, move || {
             execute(ui, job, confirm, action)
         });
     } else {

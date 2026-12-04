@@ -1,61 +1,38 @@
 //! Shared routes into library screens and the runtime's parental gate.
 
 use iptv_core::parental::Target;
-use iptv_presentation::parental::Phase;
 use iptv_runtime::model::SourceId;
+use nsh_core::prelude::Owner;
 
 use crate::Ui;
+use crate::stores::window::WindowStores;
 
 /// Always re-resolve durable ancestry before executing a content action.
-pub(crate) fn request(screens: crate::ScreensUi, target: Target, done: impl FnOnce() + 'static) {
-    request_if(screens, target, || true, done);
+pub(crate) fn request(owner: Owner, target: Target, done: impl FnOnce() + 'static) {
+    request_if(owner, target, || true, done);
 }
 
 /// A superseded content choice must not open a late PIN prompt or resume it.
 pub(crate) fn request_if(
-    ui: crate::ScreensUi,
+    owner: Owner,
     target: Target,
     current: impl Fn() -> bool + 'static,
     done: impl FnOnce() + 'static,
 ) {
-    let ticket = ui.parental.begin_gate();
-    let current: std::rc::Rc<dyn Fn() -> bool> = std::rc::Rc::new(current);
-    crate::wiring::tasks::spawn_in_app(async move {
-        let owner = crate::wiring::runtime_owner::runtime();
-        let result = owner.parental_check(&target).await;
-        if !ui.parental.is_gate_current(ticket) || !current() {
-            return;
-        }
-        let check = std::rc::Rc::clone(&current);
-        let done = move || {
-            if ui.parental.is_live() && check() {
-                done();
-            }
-        };
-        match result {
-            Ok(()) => done(),
-            Err(iptv_runtime::parental::Error::Locked) => {
-                let phase = if owner.parental_has_pin() {
-                    Phase::Unlock
-                } else {
-                    Phase::New
-                };
-                crate::screens::parental_view::show_if(ui, target, phase, current, done);
-            }
-            Err(_) => {
-                crate::kit::toast::notify(crate::kit::i18n::tr("Parental settings are unavailable"))
-            }
-        }
-    });
+    if let Some(parental) = WindowStores::of(owner).parental {
+        parental.request_if(target, current, done);
+    }
 }
 /// Runs `then` now, or after the PIN while the settings are protected
 /// and locked.
-pub(crate) fn settings_guarded(ui: crate::ScreensUi, then: impl FnOnce() + 'static) {
+pub(crate) fn settings_guarded(owner: Owner, then: impl FnOnce() + 'static) {
     if crate::wiring::settings::choice(iptv_settings::keys::PARENTAL_REQUIRE_PIN_FOR)
         == "blocked_content_and_settings"
         && !crate::wiring::runtime_owner::runtime().parental_settings_allowed()
     {
-        crate::screens::parental_view::protected_settings(ui, then);
+        if let Some(parental) = WindowStores::of(owner).parental {
+            parental.protected_settings(then);
+        }
     } else {
         then();
     }
@@ -75,7 +52,7 @@ pub(crate) fn add_playlist(ui: Ui) {
     if crate::wiring::runtime_owner::runtime().parental_has_pin()
         && !crate::wiring::runtime_owner::runtime().parental_settings_allowed()
     {
-        request(ui.screens, Target::settings(), move || {
+        request(ui.owner, Target::settings(), move || {
             crate::library_ui::wizard_view::open_add(ui)
         });
     } else {

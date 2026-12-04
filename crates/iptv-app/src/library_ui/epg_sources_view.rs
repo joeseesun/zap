@@ -66,9 +66,11 @@ fn screen(playlist: SourceId) -> Screen {
     }
 }
 
-pub fn close(ui: crate::ScreensUi) {
+pub fn close(owner: Owner, ui: crate::ScreensUi) {
     if ui.guide_sources.with_untracked(Option::is_some) {
-        ui.parental.retire_gate();
+        if let Some(store) = crate::stores::window::WindowStores::of(owner).parental {
+            store.retire_gate();
+        }
         ui.guide_sources.set(None);
         if !crate::screens::settings_view::is_open(ui) {
             crate::wiring::runtime_owner::runtime().parental_content_closed();
@@ -148,15 +150,16 @@ fn perform(ui: Ui, playlist: SourceId, effect: Effect) {
             == "blocked_content_and_settings"
         && !crate::wiring::runtime_owner::runtime().parental_settings_allowed()
     {
-        crate::screens::parental_view::protected_settings_if(
-            ui.screens,
-            move || {
-                ui.screens
-                    .guide_sources
-                    .with_untracked(|s| s.as_ref().is_some_and(|o| o.playlist() == playlist))
-            },
-            move || perform(ui, playlist, effect),
-        );
+        if let Some(store) = crate::stores::window::WindowStores::of(ui.owner).parental {
+            store.protected_settings_if(
+                move || {
+                    ui.screens
+                        .guide_sources
+                        .with_untracked(|s| s.as_ref().is_some_and(|o| o.playlist() == playlist))
+                },
+                move || perform(ui, playlist, effect),
+            );
+        }
         return;
     }
     match effect {
@@ -206,7 +209,7 @@ fn perform(ui: Ui, playlist: SourceId, effect: Effect) {
                 },
             );
         }
-        Effect::Close => close(ui.screens),
+        Effect::Close => close(ui.owner, ui.screens),
     }
 }
 
@@ -330,7 +333,7 @@ fn header(ui: Ui, size: Scale) -> View {
             |n| trf("Guide data · {playlist}", &[("playlist", (&n).into())]),
         )
     };
-    ui_kit::header(ui, size, name, |ui| close(ui.screens))
+    ui_kit::header(ui, size, name, |ui| close(ui.owner, ui.screens))
 }
 
 fn list(ui: Ui, size: Scale) -> impl IntoElement {

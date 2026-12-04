@@ -63,7 +63,9 @@ pub fn bind(ui: Ui) {
     // choosing the same channel after it shows again plays it. Player
     // windows are left as they are.
     let hide_main = move |window: &WindowRef| {
-        crate::screens::parental_view::hidden(ui);
+        if let Some(store) = crate::stores::window::WindowStores::of(ui.owner).parental {
+            store.hidden();
+        }
         crate::playback::pip::exit(ui, iptv_presentation::pip_window::Exit::Close);
         crate::playback::player_keys::stop_playback(ui);
         // Nothing autoplays in the hidden window, nor on showing again.

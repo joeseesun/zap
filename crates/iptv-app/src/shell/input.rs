@@ -78,15 +78,17 @@ struct Nav {
 /// waiting for a key.
 #[derive(Clone, PartialEq)]
 enum Capture {
-    Pin(crate::screens::parental_view::Prompt),
+    Pin(crate::stores::parental::Prompt),
     Editor,
 }
 
 /// What takes the keys now, if anything (tracked).
-fn capture(ui: crate::ScreensUi) -> Option<Capture> {
-    crate::screens::parental_view::prompt(ui)
+fn capture(ui: Ui) -> Option<Capture> {
+    crate::stores::window::WindowStores::of(ui.owner)
+        .parental
+        .and_then(|store| store.prompt())
         .map(Capture::Pin)
-        .or_else(|| crate::shell::remote_editor::capturing(ui).then_some(Capture::Editor))
+        .or_else(|| crate::shell::remote_editor::capturing(ui.screens).then_some(Capture::Editor))
 }
 
 /// What owns input, finer than the keymap's [`Context`]: the info card and
@@ -412,7 +414,7 @@ pub(crate) fn bind(ui: Ui) -> InputScope {
     // say) takes that key as one a key event under it would.
     let nav = input.nav.clone();
     effect(move || {
-        let now = capture(ui.screens);
+        let now = capture(ui);
         let mut nav = nav.borrow_mut();
         if nav.session(now).1 {
             nav.cut_short();
@@ -542,7 +544,7 @@ fn key_event(
     if key == RemoteKey::Back && phase == Phase::Down {
         ui.chrome.back_guard.update(BackGuard::pressed);
     }
-    let captured = untracked(|| capture(ui.screens));
+    let captured = untracked(|| capture(ui));
     let session = nav.borrow_mut().session(captured.clone()).0;
     if key == RemoteKey::Back {
         let mut nav = nav.borrow_mut();
@@ -589,7 +591,11 @@ fn key_event(
                 nav.consume(key);
                 drop(nav);
                 if pin {
-                    crate::screens::parental_view::remote(ui, key);
+                    ui.chrome.input.set(crate::Input::Keys);
+                    if let Some(store) = crate::stores::window::WindowStores::of(ui.owner).parental
+                    {
+                        store.remote(key);
+                    }
                 } else {
                     crate::shell::remote_editor::capture(ui.screens, key);
                 }
@@ -713,7 +719,7 @@ fn key_event(
                 // The surface of the moment: a press whose surface changed
                 // while it was held does nothing (`HeldPresses`), nor does one
                 // that a PIN prompt or the remote editor now captures.
-                let captured = untracked(|| capture(ui.screens)).is_some();
+                let captured = untracked(|| capture(ui)).is_some();
                 let decision = nav.borrow_mut().presses.poll(surface(&ui), ui.now_ms());
                 let Some(decision) = decision else {
                     return;
