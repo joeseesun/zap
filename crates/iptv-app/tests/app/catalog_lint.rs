@@ -226,7 +226,6 @@ const CARRIED_MESSAGES: &[(&str, &str)] = &[
     ("iptv-app/src/screens/search_view/view.rs", "label"),
     ("iptv-app/src/screens/settings_view/editors.rs", "label"),
     ("iptv-app/src/screens/settings_view/words.rs", "message"),
-    ("iptv-app/src/library_ui/wizard_view.rs", "label"),
     ("iptv-app/src/kit/ui_kit/entry.rs", "label"),
 ];
 

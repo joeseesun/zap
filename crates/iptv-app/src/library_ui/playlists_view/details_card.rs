@@ -31,10 +31,7 @@ pub(super) fn card(ui: Ui, size: Scale, id: SourceId) -> impl IntoElement {
             Some(Activity::Checking(progress)) if checking() => (
                 trf(
                     "Checking: {stage}",
-                    &[(
-                        "stage",
-                        (&crate::library_ui::wizard_view::words::stage(progress)).into(),
-                    )],
+                    &[("stage", (&crate::kit::wizard_words::stage(progress)).into())],
                 ),
                 false,
             ),
@@ -59,7 +56,7 @@ pub(super) fn card(ui: Ui, size: Scale, id: SourceId) -> impl IntoElement {
             state(ui.screens, |s| s.details().and_then(|f| f.error))
                 .flatten()
                 .filter(|(at, _)| *at == p)
-                .map(|(_, e)| crate::library_ui::wizard_view::words::field_error(e))
+                .map(|(_, e)| crate::kit::wizard_words::field_error(e))
         };
         let mark = move || mark(ui.chrome, focused().unwrap_or(false));
         // Two lines, and a third for a problem with the detail.

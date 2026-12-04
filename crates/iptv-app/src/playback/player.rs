@@ -1673,7 +1673,7 @@ pub fn source_ready(ui: Ui, refresh: bool) {
         || !crate::wiring::settings::flag(iptv_settings::keys::RESUME_LAST_CHANNEL)
         || !ui.playback.player.resume.get_untracked()
         || ui.playback.playing.get_untracked().is_some()
-        || ui.screens.wizard.with_untracked(Option::is_some)
+        || crate::root::wizard::is_open_untracked(ui.owner)
     {
         return;
     }

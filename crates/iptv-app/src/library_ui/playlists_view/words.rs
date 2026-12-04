@@ -94,16 +94,13 @@ pub fn status(p: &Playlist, activity: Option<&Activity>, now: i64) -> (String, b
         }
     };
     match activity {
-        Some(Activity::Running(progress)) => (
-            crate::library_ui::wizard_view::words::stage(*progress),
-            false,
-        ),
+        Some(Activity::Running(progress)) => (crate::kit::wizard_words::stage(*progress), false),
         Some(Activity::Checking(progress)) => (
             trf(
                 "Checking the new details: {stage}",
                 &[(
                     "stage",
-                    (&crate::library_ui::wizard_view::words::stage(*progress)).into(),
+                    (&crate::kit::wizard_words::stage(*progress)).into(),
                 )],
             ),
             false,
@@ -245,14 +242,14 @@ pub fn details_title(kind: SourceKind) -> &'static str {
 }
 
 pub fn param(p: Param) -> &'static str {
-    crate::library_ui::wizard_view::words::label(p.field())
+    crate::kit::wizard_words::label(p.field())
 }
 
 /// Text entry's placeholder: a value that is not shown stays when the
 /// field is left empty.
 pub fn param_placeholder(p: Param, prefilled: bool) -> &'static str {
     if prefilled {
-        crate::library_ui::wizard_view::words::placeholder(p.field())
+        crate::kit::wizard_words::placeholder(p.field())
     } else {
         tr("Type the new value; left empty, the current one stays")
     }
@@ -359,7 +356,7 @@ mod tests {
 
     #[test]
     fn the_guide_line_names_its_sources_and_a_failure() {
-        use crate::wiring::data::guides;
+        use iptv_library::guides;
         use iptv_providers::SecretUrl;
         let mut p = playlist();
         assert_eq!(guide_line(&p), "Guide: none");

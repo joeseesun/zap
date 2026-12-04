@@ -4,9 +4,7 @@ use nsh_core::prelude::*;
 
 use crate::guide::{Pane, fav_editor, lists};
 use crate::kit::{mode, overlay::Overlay};
-use crate::library_ui::{
-    guide_inspect_view, guide_repair_view, organization_view, playlists_view, wizard_view,
-};
+use crate::library_ui::{guide_inspect_view, guide_repair_view, organization_view, playlists_view};
 use crate::playback::{browse_playback, external_player, multiview, multiview_picker, play_bar};
 use crate::screens::{cast_pairing, channels_view, recordings_view, search_view, settings_view};
 use crate::shell::{
@@ -85,7 +83,9 @@ pub(crate) fn bind_back(ui: Ui) {
             ui.chrome.exit_deadline.set(None);
         }
         let leaves = match top {
-            Some(Overlay::Wizard) => wizard_view::back_leaves(ui.screens),
+            Some(Overlay::Wizard) => crate::stores::window::WindowStores::of(ui.owner)
+                .wizard
+                .is_some_and(|store| store.back_leaves()),
             Some(Overlay::StoreStartupFailure) => {
                 startup_view::store_failure_back_leaves(ui.chrome)
             }
@@ -175,7 +175,9 @@ pub(crate) fn go_back(ui: Ui) -> bool {
                 settings_view::updates::back(ui.screens);
                 true
             }
-            _ if top == Some(Overlay::Wizard) => wizard_view::back(ui),
+            _ if top == Some(Overlay::Wizard) => crate::stores::window::WindowStores::of(ui.owner)
+                .wizard
+                .is_some_and(|store| store.back()),
             _ if top == Some(Overlay::Vod) => crate::stores::window::WindowStores::of(ui.owner)
                 .vod
                 .is_some_and(|store| store.back()),

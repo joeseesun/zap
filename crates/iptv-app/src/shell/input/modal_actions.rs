@@ -29,7 +29,11 @@ pub(super) fn apply(ui: Ui, action: Action) -> bool {
             }
         }
         Some(Overlay::Recordings) => crate::screens::recordings_view::key(ui, action),
-        Some(Overlay::Wizard) => crate::library_ui::wizard_view::key(ui, action),
+        Some(Overlay::Wizard) => {
+            if let Some(store) = crate::stores::window::WindowStores::of(ui.owner).wizard {
+                store.key(action);
+            }
+        }
         Some(Overlay::GuideRepair) => crate::library_ui::guide_repair_view::key(ui, action),
         Some(Overlay::GuideInspection) => crate::library_ui::guide_inspect_view::key(ui, action),
         Some(Overlay::GuideSources) => {

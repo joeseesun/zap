@@ -82,7 +82,7 @@ pub(crate) fn apply(ui: Ui, event: RuntimeEvent) {
         RuntimeEvent::ForgetSource(source) => crate::playback::player::forget_source(source),
         RuntimeEvent::OpenPlaylists => crate::library_ui::playlists_view::open(ui),
         RuntimeEvent::ClosePlaylists => crate::library_ui::playlists_view::close(ui.screens),
-        RuntimeEvent::FirstRun => crate::library_ui::wizard_view::open_first_run(ui),
+        RuntimeEvent::FirstRun => crate::root::wizard::open_first_run(ui),
         RuntimeEvent::StoreStartupRecovered => crate::wiring::tasks::spawn_in_app(async move {
             crate::screens::recordings_view::on_startup_recovered();
             // A failed initial read left recent searches unloaded. Reload

@@ -29,7 +29,6 @@ const SCREENS_UI_FIELDS: &[&str] = &[
     "settings_screen",
     "update_dialog_open",
     "updates",
-    "wizard",
 ];
 const PLAYBACK_UI_FIELDS: usize = 24;
 
@@ -585,7 +584,6 @@ const CROSS_SCREEN_IMPORTS: &[(&str, &str)] = &[
     ("library_ui/playlists_view.rs", "guide::clock"),
     ("library_ui/playlists_view.rs", "screens::settings_view"),
     ("library_ui/playlists_view/words.rs", "guide::clock"),
-    ("library_ui/wizard_view.rs", "screens::settings_view"),
     ("playback/archive_playback.rs", "guide::favorites"),
     ("playback/archive_playback.rs", "guide::unix_of"),
     ("playback/browse_playback.rs", "guide::Pane"),
@@ -1097,9 +1095,9 @@ const UI_PARAMETER_LIMITS: &[(&str, usize)] = &[
     ("guide", 64),
     ("host", 0),
     ("kit", 17),
-    ("library_ui", 127),
+    ("library_ui", 104),
     ("playback", 263),
-    ("root", 14),
+    ("root", 16),
     ("screens", 147),
     ("shell", 112),
     ("stores", 0),
@@ -2388,6 +2386,7 @@ const CONVERTED_STORE_PUBLIC_FN_EXCEPTIONS: &[(&str, usize)] = &[("parental", 43
 /// fail immediately. Add a new feature/store or `root::*` owner here when a
 /// store introduces a legitimate need ending at it.
 const KNOWN_NEED_OWNERS: &[&str] = &[
+    "backup",
     "guide",
     "guide_inspect",
     "organization",
@@ -2398,6 +2397,7 @@ const KNOWN_NEED_OWNERS: &[&str] = &[
     "root::live_tune",
     "settings",
     "shared",
+    "shell",
     "wizard",
 ];
 
@@ -2472,16 +2472,23 @@ const CONVERTED_STORE_NEEDS: &[(&str, &str, &str)] = &[
     ("vod", "VodHooks::vod_playing_key_is", "playback"),
     ("vod", "VodHooks::vod_playing_none", "playback"),
     ("vod", "VodHooks::where_watched", "playback"),
+    // WizardStore (5)
+    ("wizard", "WizardHooks::ask_before_leaving", "shell"),
+    ("wizard", "WizardHooks::on_playlist_added", "shared"),
+    ("wizard", "WizardHooks::request_restore", "backup"),
+    ("wizard", "WizardHooks::request_settings_access", "parental"),
+    ("wizard", "WizardHooks::restore_availability", "backup"),
 ];
 
 /// Exact-match `(root_file, public_fn_count, ui_param_fn_count)` budget for
 /// every coordinator file under `src/root/`. Strictly sorted by file path.
 const ROOT_FILE_LIMITS: &[(&str, usize, usize)] = &[
-    ("root/backup.rs", 7, 3),
+    ("root/backup.rs", 6, 3),
     ("root/custom_groups.rs", 1, 1),
     ("root/epg_sources.rs", 1, 1),
     ("root/live_tune.rs", 11, 5),
     ("root/vod.rs", 5, 4),
+    ("root/wizard.rs", 4, 2),
 ];
 /// Shrink-only list of shipped files outside `shell/`, `root/`, and `stores/`
 /// that name `WindowStores`. Features that need another feature's store call a
@@ -2533,6 +2540,15 @@ const CONVERTED_STORES: &[ConvertedStore] = &[
             "screens/vod_view/empty.rs",
         ],
         port_files: &["shell/ports/vod.rs"],
+    },
+    ConvertedStore {
+        name: "wizard",
+        store_files: &["stores/wizard.rs"],
+        page_files: &[
+            "library_ui/wizard_view.rs",
+            "library_ui/wizard_view/entry.rs",
+        ],
+        port_files: &["shell/ports/wizard.rs"],
     },
 ];
 
@@ -2601,9 +2617,15 @@ const STORE_ROOT_OPERATION_EDGES: &[(&str, &str)] = &[
     ("library_ui/playlists_view.rs", "root::backup::picks_files"),
     ("library_ui/playlists_view.rs", "root::custom_groups::open"),
     ("library_ui/playlists_view.rs", "root::epg_sources::open"),
-    ("library_ui/wizard_view.rs", "root::backup::available"),
-    ("library_ui/wizard_view.rs", "root::backup::picks_files"),
-    ("library_ui/wizard_view.rs", "root::backup::request_restore"),
+    ("library_ui/playlists_view.rs", "root::wizard::is_open"),
+    ("library_ui/playlists_view.rs", "root::wizard::open_add"),
+    // Wizard view reads fact projections and dispatches typed commands on WizardStore.
+    ("library_ui/wizard_view.rs", "stores::wizard::WizardScreen"),
+    ("library_ui/wizard_view.rs", "stores::wizard::WizardStore"),
+    (
+        "library_ui/wizard_view/entry.rs",
+        "stores::wizard::WizardStore",
+    ),
     (
         "playback/archive_playback.rs",
         "root::live_tune::live_target",
@@ -2878,6 +2900,51 @@ const STORE_ROOT_OPERATION_EDGES: &[(&str, &str)] = &[
     ),
     ("wiring/runtime_events.rs", "root::live_tune::admitted"),
     ("wiring/runtime_events.rs", "root::live_tune::enforce"),
+    ("playback/player.rs", "root::wizard::is_open_untracked"),
+    (
+        "playback/player/resume.rs",
+        "root::wizard::is_open_untracked",
+    ),
+    ("root/wizard.rs", "stores::window::WindowStores"),
+    ("root/wizard.rs", "stores::window::WindowStores.wizard"),
+    ("shell/app.rs", "root::wizard::open_add"),
+    ("shell/app.rs", "stores::window::WindowStores.wizard"),
+    ("shell/app.rs", "stores::wizard::WizardHooks"),
+    ("shell/app.rs", "stores::wizard::WizardStore"),
+    ("shell/back.rs", "stores::window::WindowStores.wizard"),
+    (
+        "shell/input/guide_actions.rs",
+        "stores::window::WindowStores",
+    ),
+    (
+        "shell/input/guide_actions.rs",
+        "stores::window::WindowStores.wizard",
+    ),
+    (
+        "shell/input/modal_actions.rs",
+        "stores::window::WindowStores.wizard",
+    ),
+    ("shell/overlays.rs", "stores::window::WindowStores.wizard"),
+    ("shell/ports.rs", "stores::ports::ClipboardPort"),
+    ("shell/ports/wizard.rs", "stores::ports::BoxFuture"),
+    (
+        "shell/ports/wizard.rs",
+        "stores::wizard::PickedPlaylistFile",
+    ),
+    (
+        "shell/ports/wizard.rs",
+        "stores::wizard::WizardImportUpdate",
+    ),
+    ("shell/ports/wizard.rs", "stores::wizard::WizardPort"),
+    ("stores/window.rs", "stores::wizard::WizardStore"),
+    ("stores/wizard.rs", "stores::ports::BoxFuture"),
+    ("stores/wizard.rs", "stores::ports::ClipboardPort"),
+    ("stores/wizard.rs", "stores::ports::KeyboardPort"),
+    ("stores/wizard.rs", "stores::ports::NoticePort"),
+    ("stores/wizard.rs", "stores::ports::StoreNotice"),
+    ("stores/wizard.rs", "stores::ports::TaskPort"),
+    ("wiring/navigation.rs", "root::wizard::open_add"),
+    ("wiring/runtime_events.rs", "root::wizard::open_first_run"),
     ("wiring/runtime_wiring.rs", "root::live_tune::bind"),
 ];
 
@@ -2889,11 +2956,11 @@ const EXTERNAL_SIGNAL_WRITE_LIMITS: &[(&str, usize)] = &[
     ("guide", 37),
     ("host", 0),
     ("kit", 0),
-    ("library_ui", 30),
+    ("library_ui", 21),
     ("playback", 162),
     ("root", 1),
     ("screens", 93),
-    ("shell", 95),
+    ("shell", 94),
     ("stores", 0),
     ("wiring", 33),
 ];
@@ -2902,7 +2969,7 @@ const EXTERNAL_SIGNAL_WRITE_LIMITS: &[(&str, usize)] = &[
 /// references in drawing/view files.
 const VIEW_RUNTIME_SETTINGS_REF_LIMITS: &[(&str, usize)] = &[
     ("guide", 66),
-    ("library_ui", 129),
+    ("library_ui", 114),
     ("playback", 52),
     ("screens", 98),
     ("shell", 87),

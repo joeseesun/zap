@@ -26,9 +26,10 @@ use crate::screens::{
 };
 use crate::shell::back::{bind_back, go_back};
 use crate::shell::ports::{
-    LiveKeyboardPort, LiveNoticePort, LiveTaskPort, backup::LiveBackupPort,
+    LiveClipboardPort, LiveKeyboardPort, LiveNoticePort, LiveTaskPort, backup::LiveBackupPort,
     custom_groups::LiveCustomGroupsPort, epg_sources::LiveEpgSourcesPort,
     guide_assign::LiveGuideAssignPort, parental::LiveParentalPort, vod::LiveVodPort,
+    wizard::LiveWizardPort,
 };
 use crate::shell::{
     chooser, desktop, exit_confirmation, input, menu_view, remote_editor, startup_view,
@@ -40,6 +41,7 @@ use crate::stores::guide_assign::GuideAssignStore;
 use crate::stores::parental::{ParentalHooks, ParentalStore};
 use crate::stores::vod::{VodHooks, VodStore};
 use crate::stores::window::WindowStores;
+use crate::stores::wizard::{WizardHooks, WizardStore};
 use crate::wiring::runtime_owner::{self, runtime};
 use crate::wiring::{data, device_wiring, runtime_wiring, settings, settings_wiring};
 #[cfg(feature = "test-support")]
@@ -239,7 +241,7 @@ fn ready_app(input: Stored<Option<input::InputScope>>) -> impl IntoElement {
                 recordings_view::open(ui);
             }),
             open_add_playlist: std::rc::Rc::new(move || {
-                wizard_view::open_add(ui);
+                crate::root::wizard::open_add(ui);
             }),
             open_playlist_on_demand: std::rc::Rc::new(move |source| {
                 playlists_view::open_on_demand(ui, source);
@@ -290,7 +292,7 @@ fn ready_app(input: Stored<Option<input::InputScope>>) -> impl IntoElement {
         },
     );
     let epg_sources = EpgSourcesStore::new(
-        LiveEpgSourcesPort::new(rt),
+        LiveEpgSourcesPort::new(Rc::clone(&rt)),
         LiveTaskPort,
         LiveNoticePort,
         LiveKeyboardPort,
@@ -305,6 +307,31 @@ fn ready_app(input: Stored<Option<input::InputScope>>) -> impl IntoElement {
             }),
             bump_library_version: std::rc::Rc::new(move || {
                 ui.app.library.version.update(|v| *v += 1);
+            }),
+        },
+    );
+    let wizard = WizardStore::new(
+        LiveWizardPort::new(rt),
+        LiveTaskPort,
+        LiveNoticePort,
+        LiveKeyboardPort,
+        LiveClipboardPort,
+        WizardHooks {
+            request_settings_access: std::rc::Rc::new(move |done| {
+                parental.request(iptv_core::parental::Target::settings(), done);
+            }),
+            restore_availability: std::rc::Rc::new(move || {
+                (backup.picks_files(), backup.offered("general.restore"))
+            }),
+            request_restore: std::rc::Rc::new(move || {
+                backup.request_restore();
+            }),
+            on_playlist_added: std::rc::Rc::new(move || {
+                playlists_view::close(ui.screens);
+                settings_view::close(ui.screens);
+            }),
+            ask_before_leaving: std::rc::Rc::new(move || {
+                crate::wiring::navigation::ask_before_leaving(ui)
             }),
         },
     );
@@ -325,6 +352,7 @@ fn ready_app(input: Stored<Option<input::InputScope>>) -> impl IntoElement {
         guide_assign: Some(guide_assign),
         parental: Some(parental),
         vod: Some(vod),
+        wizard: Some(wizard),
     }
     .provide();
     LiveTuneEpoch::new().provide();
@@ -393,12 +421,9 @@ fn ready_app(input: Stored<Option<input::InputScope>>) -> impl IntoElement {
         // The picture-in-picture window shows only the video (`pip.rs`).
         .child(host::backup_documents::layer(move |create, open| {
             if let Some((found, restore)) = backup.report_pickers(create, open) {
-                ui.screens.wizard.update(|open| {
-                    if let Some(open) = open {
-                        open.wizard.set_restore(restore);
-                        open.wizard.set_files(found.open);
-                    }
-                });
+                if let Some(wizard) = WindowStores::of(ui.owner).wizard {
+                    wizard.set_pickers(found.open, restore);
+                }
                 ui.screens.playlists.update(|screen| {
                     if let Some(screen) = screen {
                         screen.set_files(found.open);
@@ -430,6 +455,7 @@ fn ready_app(input: Stored<Option<input::InputScope>>) -> impl IntoElement {
             guide_assign,
             parental,
             vod,
+            wizard,
             touch,
         ))
         // The iPad's picture in picture: the video plays in the system's
@@ -485,6 +511,7 @@ fn install_secondary_window_stores(local: Ui, parent: Ui) -> ParentalStore {
         guide_assign: None,
         parental: Some(local_parental),
         vod: None,
+        wizard: None,
     }
     .provide();
     LiveTuneEpoch::new().provide();
@@ -520,6 +547,7 @@ pub(crate) fn guide_chrome_pointer_events(screens: crate::ScreensUi) -> PointerE
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 fn ui_layers(
     ui: Ui,
     backup: BackupStore,
@@ -528,6 +556,7 @@ fn ui_layers(
     guide_assign: GuideAssignStore,
     parental: ParentalStore,
     vod: VodStore,
+    wizard: WizardStore,
     touch: TouchHook,
 ) -> View {
     let shown = move || pip::ui_shown(ui.playback);
@@ -600,7 +629,9 @@ fn ui_layers(
         ))
         .child(guide_inspect_view::layer(ui))
         .child(guide_repair_view::layer(ui))
-        .child(wizard_view::layer(ui))
+        .child(wizard_view::layer(wizard, ui.kit(), touch, move || {
+            Overlay::Wizard.accessibility_covered(ui)
+        }))
         .child(backup::layer(backup, ui.kit(), touch, move || {
             Overlay::RestoreReview.accessibility_covered(ui)
         }))

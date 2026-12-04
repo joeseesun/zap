@@ -158,7 +158,7 @@ mod tests {
     use iptv_providers::SecretUrl;
 
     use super::*;
-    use crate::wiring::data::guides;
+    use iptv_library::guides;
 
     fn line(enabled: bool, result: Option<FeedResult>) -> SourceLine {
         let mut source = guides::user_source(

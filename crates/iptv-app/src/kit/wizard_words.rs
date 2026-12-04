@@ -3,8 +3,7 @@
 use crate::kit::i18n::{tr, trf};
 
 use iptv_presentation::wizard::{
-    FailureKind, Field, FieldError, ImportFailure, ImportInput, ImportProgress, ImportStage,
-    PlaylistKind,
+    FailureKind, Field, ImportFailure, ImportInput, ImportProgress, ImportStage, PlaylistKind,
 };
 
 pub fn kind_title(kind: PlaylistKind) -> &'static str {
@@ -141,7 +140,7 @@ pub fn counts(c: iptv_presentation::wizard::ImportCounts) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use iptv_presentation::wizard::ImportCounts;
+    use iptv_presentation::wizard::{FieldError, ImportCounts};
 
     #[test]
     fn every_failure_kind_has_its_own_message() {

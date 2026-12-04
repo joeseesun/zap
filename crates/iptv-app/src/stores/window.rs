@@ -13,6 +13,7 @@ use crate::stores::epg_sources::EpgSourcesStore;
 use crate::stores::guide_assign::GuideAssignStore;
 use crate::stores::parental::ParentalStore;
 use crate::stores::vod::VodStore;
+use crate::stores::wizard::WizardStore;
 
 /// Feature stores available in one window.
 #[derive(Clone, Copy, Default)]
@@ -23,6 +24,7 @@ pub(crate) struct WindowStores {
     pub(crate) guide_assign: Option<GuideAssignStore>,
     pub(crate) parental: Option<ParentalStore>,
     pub(crate) vod: Option<VodStore>,
+    pub(crate) wizard: Option<WizardStore>,
 }
 
 impl WindowStores {

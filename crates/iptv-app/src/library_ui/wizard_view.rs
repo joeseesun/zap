@@ -1,331 +1,35 @@
-//! The first-run / add-playlist wizard screen. `iptv_presentation::wizard` owns the
-//! flow, focus and validation; this draws each step full screen, feeds it
-//! remote keys and taps, and performs its effects (text entry, clipboard,
-//! file picker, import through the runtime's wizard operation).
+//! The first-run / add-playlist wizard screen.
 //!
-//! Remote: Up/Down move, OK activates (a field opens text entry), Menu
-//! pastes into the focused field, Back goes back (on the first-run empty
-//! state it leaves the app). Touch: every row and button is tappable.
-//! Entry points: first run without a stored source, the top bar's "Add
-//! playlist" (tap), and Menu in the groups pane (remote).
-
-use crate::kit::i18n::tr;
+//! Pure view over [`WizardStore`] — holds no `Ui`, no runtime/settings
+//! references, no `WindowStores`, and no sibling feature imports.
 
 mod entry;
-pub(crate) mod words;
 
-use iptv_nav::Action;
-use iptv_presentation::wizard::{
-    Field, Notice, Origin, PlaylistKind, Step, Target, Wizard, WizardEffect, WizardEvent,
-    WizardExit,
-};
+use iptv_presentation::wizard::{Field, Notice, PlaylistKind, Target, WizardEvent};
 use nsh_core::prelude::*;
 
+use crate::kit::facts::{Kit, TouchHook};
+use crate::kit::i18n::tr;
 use crate::kit::list_rows::Mark;
 use crate::kit::scale::Scale;
 use crate::kit::setup_view;
 use crate::kit::ui_kit::icons::{self, Icon};
 use crate::kit::ui_kit::{self, ERROR};
+use crate::kit::wizard_words as words;
+use crate::stores::wizard::{WizardScreen, WizardStore};
 use crate::theme::{LIST_TEXT, RADIUS, RESTING_ALPHA};
-use crate::wiring::data::{self, Job, Purpose, Update};
-use crate::{Ui, tint};
+use crate::tint;
 
 const WHITE: u32 = 0xFFFFFF;
 
-/// The open wizard and what the screen adds to it.
-#[derive(Clone, PartialEq)]
-pub struct Open {
-    pub wizard: Wizard,
-    /// Text entry, while open.
-    editing: Option<entry::Editing>,
-    /// The example URL went into the M3U form once.
-    prefilled: bool,
-}
-
-fn open_with(ui: Ui, mut wizard: Wizard) {
-    wizard.set_files(crate::root::backup::picks_files());
-    if let Some(Step::Processing { id, .. } | Step::Canceling { id }) =
-        read(ui.screens, Wizard::step)
-    {
-        crate::wiring::runtime_owner::runtime().cancel_wizard_import(id, false);
-    }
-    ui.screens.wizard.set(Some(Open {
-        wizard,
-        editing: None,
-        prefilled: false,
-    }));
-    prefill(ui);
-}
-
-/// A host that cannot import does not offer the wizard, and the user
-/// hears why.
-fn imports_unavailable() -> bool {
-    if crate::host::IMPORTS {
-        return false;
-    }
-    crate::kit::toast::notify(crate::kit::i18n::tr(
-        "This device cannot import playlists yet.",
-    ));
-    true
-}
-
-/// No playlists yet: offer library setup.
-pub fn open_first_run(ui: Ui) {
-    if imports_unavailable() {
-        return;
-    }
-    open_with(
-        ui,
-        Wizard::first_run().with_restore(crate::root::backup::available()),
-    );
-}
-
-/// Opens the add-playlist form.
-pub fn open_add(ui: Ui) {
-    if imports_unavailable() {
-        return;
-    }
-    if crate::wiring::runtime_owner::runtime().parental_has_pin()
-        && !crate::wiring::runtime_owner::runtime().parental_settings_allowed()
-    {
-        crate::wiring::navigation::request(
-            ui.owner,
-            iptv_core::parental::Target::settings(),
-            move || open_add(ui),
-        );
-        return;
-    }
-    if !is_open(ui.screens) {
-        open_with(ui, Wizard::add_playlist());
-    }
-}
-
-pub fn is_open(screens: crate::ScreensUi) -> bool {
-    screens.wizard.with(Option::is_some)
-}
-
-fn read<R>(screens: crate::ScreensUi, f: impl FnOnce(&Wizard) -> R) -> Option<R> {
-    screens.wizard.with(|w| w.as_ref().map(|o| f(&o.wizard)))
-}
-
-/// Feeds `event` to the wizard and performs what it asks for.
-pub fn send(ui: Ui, event: WizardEvent) {
-    let submit = matches!(&event, WizardEvent::Tap(Target::Submit))
-        || (matches!(&event, WizardEvent::Ok)
-            && read(ui.screens, |w| w.focus() == Some(Target::Submit)).unwrap_or(false));
-    if submit
-        && crate::wiring::runtime_owner::runtime().parental_has_pin()
-        && !crate::wiring::runtime_owner::runtime().parental_settings_allowed()
-    {
-        crate::wiring::navigation::request(
-            ui.owner,
-            iptv_core::parental::Target::settings(),
-            move || send(ui, event),
-        );
-        return;
-    }
-    let mut effect = None;
-    ui.screens.wizard.update(|w| {
-        if let Some(open) = w {
-            effect = open.wizard.handle(event);
-        }
-    });
-    if let Some(effect) = effect {
-        perform(ui, effect);
-    }
-    prefill(ui);
-}
-
-/// The M3U link form starts with the development playlist's URL, when the
-/// build has one ([`iptv_runtime::build_config::DEV_PLAYLIST`]).
-fn prefill(ui: Ui) {
-    let Some(url) = iptv_runtime::build_config::DEV_PLAYLIST.filter(|u| !u.is_empty()) else {
-        return;
-    };
-    let due = read(ui.screens, |w| {
-        w.step() == Step::Form
-            && w.kind() == PlaylistKind::M3uUrl
-            && w.value(Field::PlaylistUrl).is_empty()
-    })
-    .unwrap_or(false)
-        && ui
-            .screens
-            .wizard
-            .with(|w| w.as_ref().is_some_and(|o| !o.prefilled));
-    if due {
-        ui.screens.wizard.update(|w| {
-            if let Some(open) = w {
-                open.prefilled = true;
-                open.wizard.handle(WizardEvent::SetField {
-                    field: Field::PlaylistUrl,
-                    value: url.to_owned(),
-                });
-            }
-        });
-    }
-}
-
-fn perform(ui: Ui, effect: WizardEffect) {
-    match effect {
-        WizardEffect::RestoreBackup => crate::root::backup::request_restore(ui),
-        WizardEffect::EditField { field } => entry::begin(ui.screens, field),
-        WizardEffect::ReadClipboard { field } => crate::wiring::tasks::spawn_in_app(async move {
-            let text = clipboard_string().await;
-            send(
-                ui,
-                WizardEvent::ClipboardText {
-                    field,
-                    text: Some(text),
-                },
-            );
-        }),
-        WizardEffect::PickFile => crate::wiring::tasks::spawn_in_app(async move {
-            let runtime = crate::wiring::runtime_owner::runtime();
-            let event = match crate::host::playlist_files::choose(&runtime).await {
-                Some(crate::host::playlist_files::Chosen {
-                    path,
-                    origin: Some(origin),
-                }) => WizardEvent::FileLinked {
-                    path,
-                    origin: iptv_presentation::wizard::SecretText::new(origin),
-                },
-                Some(chosen) => WizardEvent::FilePicked(Some(chosen.path)),
-                None => WizardEvent::FilePicked(None),
-            };
-            send(ui, event);
-        }),
-        WizardEffect::StartImport { draft } => {
-            let runtime = crate::wiring::runtime_owner::runtime();
-            let fallback =
-                iptv_presentation::i18n::translate(crate::kit::i18n::language(), "Playlist");
-            let (source, epg_url) = data::source_from_draft(&draft, fallback);
-            let source_kind = source.kind();
-            let job = Job {
-                source,
-                epg_url,
-                stored: None,
-                purpose: Purpose::Add,
-                edit: false,
-            };
-            let (id, _) = runtime.start_wizard_import(
-                job,
-                move |id, _store_epoch| {
-                    ui.screens.wizard.update(|open| {
-                        if let Some(open) = open {
-                            open.wizard.admit_import(id);
-                        }
-                    });
-                },
-                move |id, update| {
-                    send(
-                        ui,
-                        match update {
-                            Update::Progress(progress) => WizardEvent::Progress { id, progress },
-                            Update::Done(Ok(counts)) => WizardEvent::Succeeded { id, counts },
-                            Update::Done(Err(failure)) => WizardEvent::Failed { id, failure },
-                        },
-                    )
-                },
-            );
-            log::info!("iptv wizard: import {id:?} of {source_kind:?}");
-        }
-        WizardEffect::CancelImport { id } => {
-            let wait_for_commit = read(ui.screens, Wizard::step) == Some(Step::Canceling { id });
-            crate::wiring::runtime_owner::runtime().cancel_wizard_import(id, wait_for_commit);
-        }
-        WizardEffect::Close(exit) => {
-            let runtime = crate::wiring::runtime_owner::runtime();
-            runtime.parental_content_closed();
-            log::info!("iptv wizard: closed ({exit:?})");
-            if let WizardExit::Added { .. } = exit {
-                // Added from the playlists or settings screen: "Watch"
-                // goes to the guide.
-                crate::library_ui::playlists_view::close(ui.screens);
-                crate::screens::settings_view::close(ui.screens);
-            }
-            ui.screens.wizard.set(None);
-        }
-    }
-}
-
-/// A remote action while the wizard is open.
-pub fn key(ui: Ui, action: Action) {
-    if entry::is_editing(ui.screens) {
-        // The input has the keys while focused; these come once it lost it.
-        if matches!(action, Action::Select | Action::Back) {
-            entry::commit(ui);
-        }
-        return;
-    }
-    match action {
-        Action::MoveUp => send(ui, WizardEvent::Up),
-        Action::MoveDown => send(ui, WizardEvent::Down),
-        Action::MoveLeft => send(ui, WizardEvent::Left),
-        Action::MoveRight => send(ui, WizardEvent::Right),
-        Action::Select => send(ui, WizardEvent::Ok),
-        Action::ShowMenu => send(ui, WizardEvent::Paste),
-        // On the first run's welcome screen, where Back leaves: the
-        // question first, where the host asks it (`crate::confirm_leaving`).
-        Action::Back => {
-            let _ = back(ui) || crate::wiring::navigation::ask_before_leaving(ui);
-        }
-        _ => {}
-    }
-}
-
-/// Back: ends text entry, else goes back a step. On the first-run empty
-/// state it is not handled, so the app is left (there is nothing behind).
-pub fn back(ui: Ui) -> bool {
-    if entry::is_editing(ui.screens) {
-        entry::commit(ui);
-        return true;
-    }
-    if back_leaves(ui.screens) {
-        return false;
-    }
-    send(ui, WizardEvent::Back);
-    true
-}
-
-/// The welcome screen has no previous step. Keep the platform's Back
-/// gesture available there, unless text entry still needs to close.
-pub(crate) fn back_leaves(screens: crate::ScreensUi) -> bool {
-    !entry::is_editing(screens)
-        && read(screens, |w| {
-            w.origin() == Origin::FirstRun && w.step() == Step::Empty
-        }) == Some(true)
-}
-
-/// Which screen shows: rebuilt only when this changes.
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum Screen {
-    Empty,
-    ChooseType,
-    Form(PlaylistKind),
-    Processing,
-    Succeeded,
-    Failed,
-}
-
-fn screen_of(w: &Wizard) -> Option<Screen> {
-    Some(match w.step() {
-        Step::Empty => Screen::Empty,
-        Step::ChooseType { .. } => Screen::ChooseType,
-        Step::Form => Screen::Form(w.kind()),
-        Step::Admitting | Step::Processing { .. } | Step::Canceling { .. } => Screen::Processing,
-        Step::Succeeded { .. } => Screen::Succeeded,
-        Step::Failed { .. } => Screen::Failed,
-        Step::Closed => return None,
-    })
-}
-
-pub fn layer(ui: Ui) -> impl IntoElement {
-    let screen = computed(move || {
-        ui.screens
-            .wizard
-            .with(|w| w.as_ref().and_then(|o| screen_of(&o.wizard)))
-    });
-    let editing = computed(move || entry::is_editing(ui.screens));
+pub(crate) fn layer(
+    store: WizardStore,
+    kit: Kit,
+    touch: TouchHook,
+    covered: impl Fn() -> bool + Copy + 'static,
+) -> impl IntoElement {
+    let screen = computed(move || store.screen());
+    let editing = computed(move || store.is_editing());
     when(
         move || screen.get().is_some(),
         move || {
@@ -333,54 +37,66 @@ pub fn layer(ui: Ui) -> impl IntoElement {
                 .absolute()
                 .inset_0()
                 .test_id("wizard-layer")
-                .bg(move || rgb(ui.app.theme.with(|t| t.background.window)))
-                .accessibility_elements_hidden(move || {
-                    crate::kit::overlay::Overlay::Wizard.accessibility_covered(ui)
-                })
+                .bg(move || rgb(kit.with_theme(|t| t.background.window)))
+                .accessibility_elements_hidden(covered)
                 .child(dynamic(move || {
                     let shown = screen.get();
                     // Built untracked: only a change of screen rebuilds it.
                     untracked(move || match shown {
-                        Some(Screen::Empty) => empty(ui).into_element(),
-                        Some(Screen::ChooseType) => choose_type(ui).into_element(),
-                        Some(Screen::Form(kind)) => form(ui, kind).into_element(),
-                        Some(Screen::Processing) => processing(ui).into_element(),
-                        Some(Screen::Succeeded) => succeeded(ui).into_element(),
-                        Some(Screen::Failed) | None => failed(ui).into_element(),
+                        Some(WizardScreen::Empty) => empty(store, kit, touch).into_element(),
+                        Some(WizardScreen::ChooseType) => {
+                            choose_type(store, kit, touch).into_element()
+                        }
+                        Some(WizardScreen::Form(kind)) => {
+                            form(store, kit, touch, kind).into_element()
+                        }
+                        Some(WizardScreen::Processing) => {
+                            processing(store, kit, touch).into_element()
+                        }
+                        Some(WizardScreen::Succeeded) => {
+                            succeeded(store, kit, touch).into_element()
+                        }
+                        Some(WizardScreen::Failed) | None => {
+                            failed(store, kit, touch).into_element()
+                        }
                     })
                 }))
-                .child(when(move || editing.get(), move || entry::sheet(ui)))
+                .child(when(
+                    move || editing.get(),
+                    move || entry::sheet(store, kit, touch),
+                ))
         },
     )
 }
 
-fn focused(ui: Ui, target: Target) -> bool {
-    ui.keys_shown() && read(ui.screens, |w| w.focus() == Some(target)) == Some(true)
+fn focused(store: WizardStore, kit: Kit, target: Target) -> bool {
+    kit.keys_shown() && store.focus() == Some(target)
 }
 
 /// A button for `target`, revealed when the keys focus it.
-fn button(
-    ui: Ui,
+fn wizard_button(
+    store: WizardStore,
+    kit: Kit,
+    touch: TouchHook,
     size: Scale,
-    label: &'static str,
+    label: impl Fn() -> &'static str + Copy + 'static,
     scrolling: ui_kit::FocusScroll,
     target: Target,
 ) -> View {
-    let has_focus = move || focused(ui, target);
+    let has_focus = move || focused(store, kit, target);
     scrolling.control(
-        ui_kit::button(
-            ui,
-            size,
-            move || tr(label),
-            has_focus,
-            move || send(ui, WizardEvent::Tap(target)),
-        ),
+        ui_kit::button_kit(kit, touch, size, label, has_focus, move || {
+            store.send(WizardEvent::Tap(target))
+        }),
         has_focus,
     )
 }
 
+#[allow(clippy::too_many_arguments)]
 fn choice(
-    ui: Ui,
+    store: WizardStore,
+    kit: Kit,
+    touch: TouchHook,
     size: Scale,
     scrolling: ui_kit::FocusScroll,
     target: Target,
@@ -388,13 +104,13 @@ fn choice(
     detail: impl Fn() -> &'static str + Copy + 'static,
     icon: Option<Icon>,
 ) -> View {
-    let has_focus = move || focused(ui, target);
+    let has_focus = move || focused(store, kit, target);
     let mark = move || Mark::of(has_focus(), false);
     let background = move || {
         if has_focus() {
             mark().bg()
         } else {
-            rgb(ui.app.theme.with(|theme| theme.background.alt))
+            rgb(kit.with_theme(|t| t.background.alt))
         }
     };
     scrolling.control(
@@ -410,8 +126,8 @@ fn choice(
             .rounded(px(RADIUS))
             .bg(background)
             .on_press(move || {
-                ui.touched();
-                send(ui, WizardEvent::Tap(target));
+                touch.notify();
+                store.send(WizardEvent::Tap(target));
             })
             .children(icon.map(|icon| {
                 svg(icons::src(icon))
@@ -440,16 +156,18 @@ fn choice(
     )
 }
 
-fn empty(ui: Ui) -> View {
+fn empty(store: WizardStore, kit: Kit, touch: TouchHook) -> View {
     let size = Scale::new();
     let scrolling = ui_kit::FocusScroll::new();
     // Live: Android reports its document pickers after this is built.
-    let can_restore = move || read(ui.screens, Wizard::can_restore).unwrap_or(false);
+    let can_restore = move || store.can_restore();
     let content = view()
         .gap(move || size.px(10.0))
         .child(
             choice(
-                ui,
+                store,
+                kit,
+                touch,
                 size,
                 scrolling,
                 Target::AddPlaylist,
@@ -461,7 +179,9 @@ fn empty(ui: Ui) -> View {
         )
         .child(when(can_restore, move || {
             choice(
-                ui,
+                store,
+                kit,
+                touch,
                 size,
                 scrolling,
                 Target::RestoreBackup,
@@ -471,8 +191,8 @@ fn empty(ui: Ui) -> View {
             )
             .test_id("wizard-welcome-restore")
         }));
-    setup_view::frame(
-        ui,
+    setup_view::frame_kit(
+        kit,
         size,
         || tr("Library setup"),
         scrolling,
@@ -495,19 +215,16 @@ fn empty(ui: Ui) -> View {
     )
 }
 
-/// The types this device can add.
-fn kinds(screens: crate::ScreensUi) -> Vec<PlaylistKind> {
-    read(screens, |w| w.kinds().collect()).unwrap_or_else(|| PlaylistKind::ALL.to_vec())
-}
-
-fn choose_type(ui: Ui) -> View {
+fn choose_type(store: WizardStore, kit: Kit, touch: TouchHook) -> View {
     let size = Scale::new();
     let scrolling = ui_kit::FocusScroll::new();
     let content = view()
         .gap(move || size.px(8.0))
-        .children(kinds(ui.screens).into_iter().map(|kind| {
+        .children(store.kinds().into_iter().map(|kind| {
             choice(
-                ui,
+                store,
+                kit,
+                touch,
                 size,
                 scrolling,
                 Target::Kind(kind),
@@ -516,17 +233,25 @@ fn choose_type(ui: Ui) -> View {
                 None,
             )
             .accessibility_state(move || AccessibilityState {
-                selected: read(ui.screens, Wizard::kind) == Some(kind),
+                selected: store.kind() == Some(kind),
                 ..AccessibilityState::default()
             })
         }))
         .child(
-            button(ui, size, "Back", scrolling, Target::Back)
-                .self_start()
-                .test_id("wizard-source-back"),
+            wizard_button(
+                store,
+                kit,
+                touch,
+                size,
+                || tr("Back"),
+                scrolling,
+                Target::Back,
+            )
+            .self_start()
+            .test_id("wizard-source-back"),
         );
-    setup_view::frame(
-        ui,
+    setup_view::frame_kit(
+        kit,
         size,
         || tr("Library setup"),
         scrolling,
@@ -555,8 +280,14 @@ fn shown_value(field: Field, value: &str) -> String {
     }
 }
 
-fn form_control(ui: Ui, size: Scale, target: Target) -> View {
-    let has_focus = move || focused(ui, target);
+fn form_control(
+    store: WizardStore,
+    kit: Kit,
+    touch: TouchHook,
+    size: Scale,
+    target: Target,
+) -> View {
+    let has_focus = move || focused(store, kit, target);
     view()
         .role(AccessibilityRole::Button)
         .accessible(true)
@@ -565,23 +296,30 @@ fn form_control(ui: Ui, size: Scale, target: Target) -> View {
         .py(move || size.px(8.0))
         .rounded(px(RADIUS))
         .border_1()
-        .border_color(move || ui_kit::field_border(ui, has_focus()))
-        .bg(move || ui_kit::field_fill(ui, has_focus()))
+        .border_color(move || ui_kit::field_border_on(kit, has_focus()))
+        .bg(move || ui_kit::field_fill_on(kit, has_focus()))
         .justify_center()
         .on_press(move || {
-            ui.touched();
-            send(ui, WizardEvent::Tap(target));
+            touch.notify();
+            store.send(WizardEvent::Tap(target));
         })
 }
 
-fn source_type(ui: Ui, size: Scale, scrolling: ui_kit::FocusScroll, kind: PlaylistKind) -> View {
+fn source_type(
+    store: WizardStore,
+    kit: Kit,
+    touch: TouchHook,
+    size: Scale,
+    scrolling: ui_kit::FocusScroll,
+    kind: PlaylistKind,
+) -> View {
     let target = Target::SourceType;
     view()
         .gap(move || size.px(4.0))
         .child(ui_kit::caption(size, || tr("Source type")))
         .child(
             scrolling.control(
-                form_control(ui, size, target)
+                form_control(store, kit, touch, size, target)
                     .test_id("wizard-source-type")
                     .label(move || format!("{} · {}", tr("Source type"), words::kind_title(kind)))
                     .accessibility_state(AccessibilityState {
@@ -601,16 +339,22 @@ fn source_type(ui: Ui, size: Scale, scrolling: ui_kit::FocusScroll, kind: Playli
                             )
                             .child(ui_kit::label(size, "⌄").accessible(false)),
                     ),
-                move || focused(ui, target),
+                move || focused(store, kit, target),
             ),
         )
 }
 
-fn field_row(ui: Ui, size: Scale, scrolling: ui_kit::FocusScroll, field: Field) -> View {
+fn field_row(
+    store: WizardStore,
+    kit: Kit,
+    touch: TouchHook,
+    size: Scale,
+    scrolling: ui_kit::FocusScroll,
+    field: Field,
+) -> View {
     let target = Target::Field(field);
-    let value = move || read(ui.screens, |w| w.value(field).to_owned()).unwrap_or_default();
-    let error = move || read(ui.screens, |w| w.error(field)).flatten();
-    let field_control = form_control(ui, size, target)
+    let state = move || store.field_state(field);
+    let field_control = form_control(store, kit, touch, size, target)
         .test_id(match field {
             Field::PlaylistUrl => "wizard-field-PlaylistUrl",
             Field::PlaylistFile => "wizard-field-PlaylistFile",
@@ -620,35 +364,36 @@ fn field_row(ui: Ui, size: Scale, scrolling: ui_kit::FocusScroll, field: Field) 
         .flex_1()
         .min_w(px(0.0))
         .label(move || {
+            let (raw, error) = state();
             let label = words::label(field);
-            let content = shown_value(field, &value());
+            let content = shown_value(field, &raw);
             let name = if content.is_empty() {
                 label.to_owned()
             } else {
                 format!("{label} · {content}")
             };
-            if let Some(error) = error() {
+            if let Some(error) = error {
                 format!("{name} · {}", words::field_error(error))
             } else {
                 name
             }
         })
         .accessibility_state(move || AccessibilityState {
-            invalid: error().is_some(),
+            invalid: state().1.is_some(),
             ..AccessibilityState::default()
         })
         .child(
             ui_kit::body(size, move || {
-                let value = shown_value(field, &value());
+                let value = shown_value(field, &state().0);
                 if value.is_empty() {
                     words::placeholder(field).to_owned()
                 } else {
                     value
                 }
             })
-            .number_of_lines(move || if value().is_empty() { 0_u32 } else { 1 })
+            .number_of_lines(move || if state().0.is_empty() { 0_u32 } else { 1 })
             .text_color(move || {
-                if value().is_empty() {
+                if state().0.is_empty() {
                     ui_kit::secondary()
                 } else {
                     rgb(LIST_TEXT)
@@ -662,50 +407,59 @@ fn field_row(ui: Ui, size: Scale, scrolling: ui_kit::FocusScroll, field: Field) 
             view()
                 .flex_row()
                 .gap(move || size.px(8.0))
-                .child(scrolling.control(field_control, move || focused(ui, target)))
+                .child(scrolling.control(field_control, move || focused(store, kit, target)))
                 .children((field == Field::PlaylistUrl).then(|| {
-                    button(ui, size, "Paste", scrolling, Target::PastePlaylistLink)
-                        .label(move || format!("{} · {}", tr("Paste"), words::label(field)))
-                        .test_id("wizard-paste")
-                        .flex_shrink_0()
+                    wizard_button(
+                        store,
+                        kit,
+                        touch,
+                        size,
+                        || tr("Paste"),
+                        scrolling,
+                        Target::PastePlaylistLink,
+                    )
+                    .label(move || format!("{} · {}", tr("Paste"), words::label(field)))
+                    .test_id("wizard-paste")
+                    .flex_shrink_0()
                 })),
         )
         .child(when(
-            move || error().is_some(),
+            move || state().1.is_some(),
             move || {
-                ui_kit::caption(size, move || error().map_or("", words::field_error))
+                ui_kit::caption(size, move || state().1.map_or("", words::field_error))
                     .text_color(rgb(ERROR))
             },
         ))
 }
 
-fn form(ui: Ui, kind: PlaylistKind) -> View {
+fn form(store: WizardStore, kit: Kit, touch: TouchHook, kind: PlaylistKind) -> View {
+    let state = move || store.form_state(kind);
     let banner = move || {
-        read(ui.screens, |w| match (w.notice(), w.failure()) {
+        let s = state();
+        match (s.notice, s.failure) {
             (Some(Notice::ClipboardEmpty), _) => Some(tr("There is no text to paste.")),
             (None, Some(f)) => Some(words::failure(kind, f)),
             (None, None) => None,
-        })
-        .flatten()
+        }
     };
-    let expanded = move || read(ui.screens, Wizard::optional_expanded).unwrap_or_default();
+    let expanded = move || state().optional_expanded;
     let size = Scale::new();
     let scrolling = ui_kit::FocusScroll::new();
     let options = Target::OptionalDetails;
     let submit = Target::Submit;
     let content = view()
         .gap(move || size.px(12.0))
-        .child(source_type(ui, size, scrolling, kind))
+        .child(source_type(store, kit, touch, size, scrolling, kind))
         .children(
             kind.fields()
                 .iter()
                 .copied()
                 .filter(|field| field.is_required())
-                .map(|field| field_row(ui, size, scrolling, field)),
+                .map(|field| field_row(store, kit, touch, size, scrolling, field)),
         )
         .child(
             scrolling.control(
-                form_control(ui, size, options)
+                form_control(store, kit, touch, size, options)
                     .test_id("wizard-options")
                     .label(move || tr("Name and guide link (optional)").to_owned())
                     .accessibility_state(move || AccessibilityState {
@@ -724,7 +478,7 @@ fn form(ui: Ui, kind: PlaylistKind) -> View {
                         ui_kit::body(size, || tr("Name and guide link (optional)"))
                             .text_color(rgb(LIST_TEXT)),
                     ),
-                move || focused(ui, options),
+                move || focused(store, kit, options),
             ),
         )
         .child(when(expanded, move || {
@@ -733,7 +487,7 @@ fn form(ui: Ui, kind: PlaylistKind) -> View {
                     .iter()
                     .copied()
                     .filter(|field| !field.is_required())
-                    .map(|field| field_row(ui, size, scrolling, field)),
+                    .map(|field| field_row(store, kit, touch, size, scrolling, field)),
             )
         }))
         .child(when(
@@ -741,18 +495,7 @@ fn form(ui: Ui, kind: PlaylistKind) -> View {
             move || ui_kit::caption(size, move || banner().unwrap_or("")).text_color(rgb(ERROR)),
         ))
         .child(when(
-            move || {
-                read(ui.screens, |w| {
-                    kind.fields().iter().any(|field| {
-                        field.is_url()
-                            && w.value(*field)
-                                .trim()
-                                .to_ascii_lowercase()
-                                .starts_with("http://")
-                    })
-                })
-                .unwrap_or(false)
-            },
+            move || state().has_http_url,
             move || {
                 ui_kit::caption(
                     size,
@@ -767,21 +510,30 @@ fn form(ui: Ui, kind: PlaylistKind) -> View {
                 .gap(move || size.px(10.0))
                 .child(
                     scrolling.control(
-                        setup_view::primary(
-                            ui,
+                        setup_view::primary_kit(
+                            kit,
+                            touch,
                             size,
                             || tr("Add playlist"),
-                            move || focused(ui, submit),
-                            move || send(ui, WizardEvent::Tap(submit)),
+                            move || focused(store, kit, submit),
+                            move || store.send(WizardEvent::Tap(submit)),
                         )
                         .test_id("wizard-submit"),
-                        move || focused(ui, submit),
+                        move || focused(store, kit, submit),
                     ),
                 )
-                .child(button(ui, size, "Back", scrolling, Target::Back)),
+                .child(wizard_button(
+                    store,
+                    kit,
+                    touch,
+                    size,
+                    || tr("Back"),
+                    scrolling,
+                    Target::Back,
+                )),
         );
-    setup_view::frame(
-        ui,
+    setup_view::frame_kit(
+        kit,
         size,
         || tr("Library setup"),
         scrolling,
@@ -799,22 +551,17 @@ fn form(ui: Ui, kind: PlaylistKind) -> View {
             ),
             content,
         )
-        .accessibility_elements_hidden(move || entry::is_editing(ui.screens))
+        .accessibility_elements_hidden(move || store.is_editing())
         .test_id("wizard-form"),
     )
 }
 
-fn processing(ui: Ui) -> View {
-    let canceling = move || matches!(read(ui.screens, Wizard::step), Some(Step::Canceling { .. }));
-    let progress = move || {
-        read(ui.screens, |w| match w.step() {
-            Step::Processing { progress, .. } => progress,
-            _ => None,
-        })
-        .flatten()
-    };
+fn processing(store: WizardStore, kit: Kit, touch: TouchHook) -> View {
+    let state = move || store.processing_state();
+    let canceling = move || state().canceling;
+    let progress = move || state().progress;
     let percent = move || progress().and_then(|p| p.percent());
-    let kind = read(ui.screens, Wizard::kind).unwrap_or(PlaylistKind::M3uUrl);
+    let kind = state().kind;
     let size = Scale::new();
     let scrolling = ui_kit::FocusScroll::new();
     let content = view()
@@ -841,17 +588,28 @@ fn processing(ui: Ui) -> View {
                             .h_full()
                             .rounded(px(2.0))
                             .w(move || percentage(f32::from(percent().unwrap_or(0)) / 100.0))
-                            .bg(move || rgb(ui.app.theme.with(|t| t.accent.light))),
+                            .bg(move || rgb(kit.with_theme(|t| t.accent.light))),
                     )
             },
         ))
         // OK does nothing here (no accidental cancel); Back or a tap cancels.
         .child(when(
             move || !canceling(),
-            move || button(ui, size, "Cancel", scrolling, Target::CancelImport).self_start(),
+            move || {
+                wizard_button(
+                    store,
+                    kit,
+                    touch,
+                    size,
+                    || tr("Cancel"),
+                    scrolling,
+                    Target::CancelImport,
+                )
+                .self_start()
+            },
         ));
-    setup_view::frame(
-        ui,
+    setup_view::frame_kit(
+        kit,
         size,
         || tr("Library setup"),
         scrolling,
@@ -867,19 +625,18 @@ fn processing(ui: Ui) -> View {
     )
 }
 
-fn succeeded(ui: Ui) -> View {
+fn succeeded(store: WizardStore, kit: Kit, touch: TouchHook) -> View {
     let counts = move || {
-        read(ui.screens, |w| match w.step() {
-            Step::Succeeded { counts, .. } => words::counts(counts),
-            _ => String::new(),
-        })
-        .unwrap_or_default()
+        store
+            .succeeded_counts()
+            .map(words::counts)
+            .unwrap_or_default()
     };
     let size = Scale::new();
     let scrolling = ui_kit::FocusScroll::new();
     let done = Target::Done;
-    setup_view::frame(
-        ui,
+    setup_view::frame_kit(
+        kit,
         size,
         || tr("Library setup"),
         scrolling,
@@ -895,33 +652,32 @@ fn succeeded(ui: Ui) -> View {
                 .child(ui_kit::body(size, counts).text_color(rgb(LIST_TEXT)))
                 .child(
                     scrolling.control(
-                        setup_view::primary(
-                            ui,
+                        setup_view::primary_kit(
+                            kit,
+                            touch,
                             size,
                             || tr("Watch"),
-                            move || focused(ui, done),
-                            move || send(ui, WizardEvent::Tap(done)),
+                            move || focused(store, kit, done),
+                            move || store.send(WizardEvent::Tap(done)),
                         )
                         .self_start(),
-                        move || focused(ui, done),
+                        move || focused(store, kit, done),
                     ),
                 ),
         ),
     )
 }
 
-fn failed(ui: Ui) -> View {
+fn failed(store: WizardStore, kit: Kit, touch: TouchHook) -> View {
     let message = move || {
-        read(ui.screens, |w| match w.step() {
-            Step::Failed { failure } => words::failure(w.kind(), failure),
-            _ => "",
-        })
-        .unwrap_or("")
+        store
+            .failed_state()
+            .map_or("", |(kind, failure)| words::failure(kind, failure))
     };
     let size = Scale::new();
     let scrolling = ui_kit::FocusScroll::new();
-    setup_view::frame(
-        ui,
+    setup_view::frame_kit(
+        kit,
         size,
         || tr("Library setup"),
         scrolling,
@@ -929,10 +685,12 @@ fn failed(ui: Ui) -> View {
             size,
             setup_view::intro(size, || tr("This source cannot be used"), message),
             view().child(
-                button(
-                    ui,
+                wizard_button(
+                    store,
+                    kit,
+                    touch,
                     size,
-                    "Choose another type",
+                    || tr("Choose another type"),
                     scrolling,
                     Target::ChooseAnotherType,
                 )
@@ -945,18 +703,6 @@ fn failed(ui: Ui) -> View {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn screens_follow_steps() {
-        let mut w = Wizard::first_run();
-        assert!(screen_of(&w) == Some(Screen::Empty));
-        w.handle(WizardEvent::Ok);
-        assert!(screen_of(&w) == Some(Screen::Form(PlaylistKind::M3uUrl)));
-        w.handle(WizardEvent::Ok);
-        assert!(screen_of(&w) == Some(Screen::ChooseType));
-        w.handle(WizardEvent::Tap(Target::Kind(PlaylistKind::Stalker)));
-        assert!(screen_of(&w) == Some(Screen::Form(PlaylistKind::Stalker)));
-    }
 
     #[test]
     fn secrets_and_file_paths_are_not_shown_in_full() {

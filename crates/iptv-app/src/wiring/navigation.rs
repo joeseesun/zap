@@ -53,10 +53,10 @@ pub(crate) fn add_playlist(ui: Ui) {
         && !crate::wiring::runtime_owner::runtime().parental_settings_allowed()
     {
         request(ui.owner, Target::settings(), move || {
-            crate::library_ui::wizard_view::open_add(ui)
+            crate::root::wizard::open_add(ui)
         });
     } else {
-        crate::library_ui::wizard_view::open_add(ui);
+        crate::root::wizard::open_add(ui);
     }
 }
 

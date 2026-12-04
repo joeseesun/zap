@@ -7,9 +7,12 @@ pub(crate) mod epg_sources;
 pub(crate) mod guide_assign;
 pub(crate) mod parental;
 pub(crate) mod vod;
+pub(crate) mod wizard;
 
 use crate::kit::i18n::tr;
-use crate::stores::ports::{BoxFuture, KeyboardPort, NoticePort, StoreNotice, TaskPort};
+use crate::stores::ports::{
+    BoxFuture, ClipboardPort, KeyboardPort, NoticePort, StoreNotice, TaskPort,
+};
 
 /// Spawns tasks on the app's UI task owner.
 #[derive(Clone, Copy, Default)]
@@ -57,6 +60,7 @@ impl NoticePort for LiveNoticePort {
             StoreNotice::NoGuideSourceSwitchedOn => tr("No guide source is switched on"),
             StoreNotice::GuideDataDeleted => tr("Guide data deleted"),
             StoreNotice::GuideDataDeleteFailed => tr("The guide data could not be deleted"),
+            StoreNotice::ImportsUnavailable => tr("This device cannot import playlists yet."),
         };
         crate::kit::toast::notify(message);
     }
@@ -69,5 +73,15 @@ pub(crate) struct LiveKeyboardPort;
 impl KeyboardPort for LiveKeyboardPort {
     fn dismiss_keyboard(&self) {
         crate::kit::input::dismiss_keyboard();
+    }
+}
+
+/// Reads plain text from the platform clipboard.
+#[derive(Clone, Copy, Default)]
+pub(crate) struct LiveClipboardPort;
+
+impl ClipboardPort for LiveClipboardPort {
+    fn read_text(&self) -> BoxFuture<String> {
+        Box::pin(nsh_core::prelude::clipboard_string())
     }
 }

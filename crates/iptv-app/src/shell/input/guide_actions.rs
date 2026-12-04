@@ -14,7 +14,9 @@ pub(super) fn apply(ui: Ui, key: RemoteKey, action: Action) {
                     && ui.app.library.shown.get_untracked().is_none()
                     && !combined)
             {
-                crate::library_ui::wizard_view::open_add(ui);
+                if let Some(store) = crate::stores::window::WindowStores::of(ui.owner).wizard {
+                    store.open_add();
+                }
             }
         }
         Action::ShowMenu if ui.guide.focus.with(|f| f.pane) == Pane::Rail => {}

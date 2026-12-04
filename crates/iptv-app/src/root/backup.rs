@@ -51,10 +51,6 @@ pub(crate) fn offered(key: &str) -> bool {
     )
 }
 
-pub(crate) fn available() -> bool {
-    offered("general.restore")
-}
-
 pub(crate) fn probe_pickers(ui: Ui) {
     if let Some(store) = WindowStores::of(ui.owner).backup {
         store.probe_pickers();

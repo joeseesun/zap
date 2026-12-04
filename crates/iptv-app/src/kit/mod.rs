@@ -19,3 +19,4 @@ pub mod startup;
 pub(crate) mod toast;
 pub(crate) mod ui_kit;
 pub(crate) mod viewport;
+pub(crate) mod wizard_words;

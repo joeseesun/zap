@@ -79,7 +79,7 @@ pub(crate) fn task_open(screens: crate::ScreensUi) -> bool {
 
 /// Opens the screen (the navigation rail's Playlists).
 pub fn open(ui: Ui) {
-    if is_open(ui.screens) || crate::library_ui::wizard_view::is_open(ui.screens) {
+    if is_open(ui.screens) || crate::root::wizard::is_open() {
         return;
     }
     let mut screen = Screen::new(load(), ui.app.library.shown.get_untracked());
@@ -103,7 +103,7 @@ pub(crate) fn choose_for_management(screens: crate::ScreensUi) {
 
 /// Opens a playlist task from Settings or a guide heading.
 pub fn open_only(screens: crate::ScreensUi, id: SourceId, only: Only) {
-    if is_open(screens) || crate::library_ui::wizard_view::is_open(screens) {
+    if is_open(screens) || crate::root::wizard::is_open() {
         return;
     }
     if let Some(mut screen) = Screen::only(load(), id, only) {
@@ -274,7 +274,7 @@ fn apply_effect(ui: Ui, effect: Effect) {
                 Ok(())
             }
             Effect::Add => {
-                crate::library_ui::wizard_view::open_add(ui);
+                crate::root::wizard::open_add(ui);
                 Ok(())
             }
             Effect::Show(id) => {

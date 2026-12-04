@@ -28,7 +28,9 @@ impl Overlay {
             Overlay::RestoreReview => crate::stores::window::WindowStores::of(ui.owner)
                 .backup
                 .is_some_and(|store| store.is_open()),
-            Overlay::Wizard => crate::library_ui::wizard_view::is_open(ui.screens),
+            Overlay::Wizard => WindowStores::of(ui.owner)
+                .wizard
+                .is_some_and(|store| store.is_open()),
             Overlay::Vod => crate::stores::window::WindowStores::of(ui.owner)
                 .vod
                 .is_some_and(|store| store.is_open()),

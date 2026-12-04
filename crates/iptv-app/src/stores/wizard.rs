@@ -1,0 +1,879 @@
+//! Feature store for the first-run / add-playlist wizard.
+//!
+//! Owns the open wizard state and active text-entry session, driving
+//! [`iptv_presentation::wizard::Wizard`] against narrow ports and cross-feature
+//! hooks.
+
+use std::rc::Rc;
+
+use iptv_nav::Action;
+use iptv_presentation::wizard::{
+    Field, FieldError, ImportCounts, ImportFailure, ImportId, ImportProgress, Notice, Origin,
+    PlaylistDraft, PlaylistKind, SecretText, Step, Target, Wizard, WizardEffect, WizardEvent,
+    WizardExit,
+};
+use nsh_core::prelude::*;
+
+use crate::stores::ports::{
+    BoxFuture, ClipboardPort, KeyboardPort, NoticePort, StoreNotice, TaskPort,
+};
+
+/// Result of choosing a local playlist file from the host picker.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct PickedPlaylistFile {
+    pub(crate) path: String,
+    pub(crate) origin: Option<String>,
+}
+
+/// Progress or terminal outcome of an in-flight wizard import.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum WizardImportUpdate {
+    Progress(ImportProgress),
+    Succeeded(ImportCounts),
+    Failed(ImportFailure),
+}
+
+/// Narrow runtime/host port for the wizard store.
+pub(crate) trait WizardPort {
+    fn imports_available(&self) -> bool;
+    fn dev_playlist_url(&self) -> Option<&'static str>;
+    fn parental_settings_blocked(&self) -> bool;
+    fn parental_content_closed(&self);
+    fn fallback_playlist_name(&self) -> String;
+    fn choose_playlist_file(&self) -> BoxFuture<Option<PickedPlaylistFile>>;
+    fn start_import(
+        &self,
+        draft: PlaylistDraft,
+        fallback_name: &str,
+        on_admitted: Box<dyn FnOnce(ImportId)>,
+        on_update: Box<dyn Fn(ImportId, WizardImportUpdate)>,
+    ) -> ImportId;
+    fn cancel_import(&self, id: ImportId, wait_for_commit: bool);
+}
+
+/// Cross-feature hooks needed by [`WizardStore`].
+#[derive(Clone)]
+#[allow(clippy::type_complexity)]
+pub(crate) struct WizardHooks {
+    pub(crate) request_settings_access: Rc<dyn Fn(Box<dyn FnOnce()>)>,
+    /// Returns `(picks_files, restore_available)` from the backup owner.
+    pub(crate) restore_availability: Rc<dyn Fn() -> (bool, bool)>,
+    pub(crate) request_restore: Rc<dyn Fn()>,
+    pub(crate) on_playlist_added: Rc<dyn Fn()>,
+    pub(crate) ask_before_leaving: Rc<dyn Fn() -> bool>,
+}
+
+/// Which screen the wizard is showing; the view rebuilds only when this changes.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum WizardScreen {
+    Empty,
+    ChooseType,
+    Form(PlaylistKind),
+    Processing,
+    Succeeded,
+    Failed,
+}
+
+/// Form-level reactive snapshot read in one signal access.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct WizardFormState {
+    pub(crate) optional_expanded: bool,
+    pub(crate) notice: Option<Notice>,
+    pub(crate) failure: Option<ImportFailure>,
+    pub(crate) has_http_url: bool,
+}
+
+/// Processing-step reactive snapshot read in one signal access.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct WizardProcessingState {
+    pub(crate) canceling: bool,
+    pub(crate) progress: Option<ImportProgress>,
+    pub(crate) kind: PlaylistKind,
+}
+
+#[derive(Clone, PartialEq, Eq)]
+struct Editing {
+    field: Field,
+    text: String,
+}
+
+#[derive(Clone, PartialEq)]
+struct Open {
+    wizard: Wizard,
+    editing: Option<Editing>,
+    prefilled: bool,
+}
+
+struct WizardDeps {
+    port: Rc<dyn WizardPort>,
+    tasks: Rc<dyn TaskPort>,
+    notices: Rc<dyn NoticePort>,
+    keyboard: Rc<dyn KeyboardPort>,
+    clipboard: Rc<dyn ClipboardPort>,
+    hooks: WizardHooks,
+}
+
+/// Store for the first-run / add-playlist wizard.
+#[derive(Clone, Copy)]
+pub(crate) struct WizardStore {
+    owner: Owner,
+    open: Signal<Option<Open>>,
+    deps: Stored<WizardDeps>,
+}
+
+impl WizardStore {
+    pub(crate) fn new(
+        port: impl WizardPort + 'static,
+        tasks: impl TaskPort + 'static,
+        notices: impl NoticePort + 'static,
+        keyboard: impl KeyboardPort + 'static,
+        clipboard: impl ClipboardPort + 'static,
+        hooks: WizardHooks,
+    ) -> Self {
+        Self {
+            owner: Owner::current(),
+            open: signal(None),
+            deps: stored(WizardDeps {
+                port: Rc::new(port),
+                tasks: Rc::new(tasks),
+                notices: Rc::new(notices),
+                keyboard: Rc::new(keyboard),
+                clipboard: Rc::new(clipboard),
+                hooks,
+            }),
+        }
+    }
+
+    fn deps(&self) -> Rc<dyn WizardPort> {
+        self.deps.with(|d| Rc::clone(&d.port))
+    }
+
+    fn tasks(&self) -> Rc<dyn TaskPort> {
+        self.deps.with(|d| Rc::clone(&d.tasks))
+    }
+
+    fn notices(&self) -> Rc<dyn NoticePort> {
+        self.deps.with(|d| Rc::clone(&d.notices))
+    }
+
+    fn keyboard(&self) -> Rc<dyn KeyboardPort> {
+        self.deps.with(|d| Rc::clone(&d.keyboard))
+    }
+
+    fn clipboard(&self) -> Rc<dyn ClipboardPort> {
+        self.deps.with(|d| Rc::clone(&d.clipboard))
+    }
+
+    fn hooks(&self) -> WizardHooks {
+        self.deps.with(|d| d.hooks.clone())
+    }
+
+    fn read<R>(&self, f: impl FnOnce(&Wizard) -> R) -> Option<R> {
+        self.open.with(|w| w.as_ref().map(|o| f(&o.wizard)))
+    }
+
+    fn imports_unavailable(&self) -> bool {
+        if self.deps().imports_available() {
+            return false;
+        }
+        self.notices().notify(StoreNotice::ImportsUnavailable);
+        true
+    }
+
+    fn open_with(&self, mut wizard: Wizard) {
+        let (picks_files, _) = (self.hooks().restore_availability)();
+        wizard.set_files(picks_files);
+        if let Some(Step::Processing { id, .. } | Step::Canceling { id }) = self.read(Wizard::step)
+        {
+            self.deps().cancel_import(id, false);
+        }
+        self.open.set(Some(Open {
+            wizard,
+            editing: None,
+            prefilled: false,
+        }));
+        self.prefill();
+    }
+
+    /// No playlists yet: offer library setup.
+    pub(crate) fn open_first_run(&self) {
+        if self.imports_unavailable() {
+            return;
+        }
+        let (_, restore_available) = (self.hooks().restore_availability)();
+        self.open_with(Wizard::first_run().with_restore(restore_available));
+    }
+
+    /// Opens the add-playlist form.
+    pub(crate) fn open_add(&self) {
+        if self.imports_unavailable() {
+            return;
+        }
+        if self.deps().parental_settings_blocked() {
+            let store = *self;
+            (self.hooks().request_settings_access)(Box::new(move || store.open_add()));
+            return;
+        }
+        if !self.is_open() {
+            self.open_with(Wizard::add_playlist());
+        }
+    }
+
+    pub(crate) fn is_open(&self) -> bool {
+        self.open.with(Option::is_some)
+    }
+
+    pub(crate) fn is_open_untracked(&self) -> bool {
+        self.open.with_untracked(Option::is_some)
+    }
+
+    /// Updates host document-picker availability while the wizard is open.
+    pub(crate) fn set_pickers(&self, files: bool, restore: bool) {
+        self.open.update(|open| {
+            if let Some(open) = open {
+                open.wizard.set_restore(restore);
+                open.wizard.set_files(files);
+            }
+        });
+    }
+
+    /// Feeds `event` to the wizard and performs what it asks for.
+    pub(crate) fn send(&self, event: WizardEvent) {
+        if !self.owner.is_live() {
+            return;
+        }
+        let submit = matches!(&event, WizardEvent::Tap(Target::Submit))
+            || (matches!(&event, WizardEvent::Ok)
+                && self
+                    .read(|w| w.focus() == Some(Target::Submit))
+                    .unwrap_or(false));
+        if submit && self.deps().parental_settings_blocked() {
+            let store = *self;
+            (self.hooks().request_settings_access)(Box::new(move || store.send(event)));
+            return;
+        }
+        let mut effect = None;
+        self.open.update(|w| {
+            if let Some(open) = w {
+                effect = open.wizard.handle(event);
+            }
+        });
+        if let Some(effect) = effect {
+            self.perform(effect);
+        }
+        self.prefill();
+    }
+
+    fn prefill(&self) {
+        let Some(url) = self.deps().dev_playlist_url().filter(|u| !u.is_empty()) else {
+            return;
+        };
+        let due = self.open.with(|w| {
+            w.as_ref().is_some_and(|o| {
+                !o.prefilled
+                    && o.wizard.step() == Step::Form
+                    && o.wizard.kind() == PlaylistKind::M3uUrl
+                    && o.wizard.value(Field::PlaylistUrl).is_empty()
+            })
+        });
+        if due {
+            self.open.update(|w| {
+                if let Some(open) = w {
+                    open.prefilled = true;
+                    open.wizard.handle(WizardEvent::SetField {
+                        field: Field::PlaylistUrl,
+                        value: url.to_owned(),
+                    });
+                }
+            });
+        }
+    }
+
+    fn perform(&self, effect: WizardEffect) {
+        let store = *self;
+        match effect {
+            WizardEffect::RestoreBackup => (self.hooks().request_restore)(),
+            WizardEffect::EditField { field } => {
+                self.open.update(|w| {
+                    if let Some(open) = w {
+                        let text = open.wizard.value(field).to_owned();
+                        open.editing = Some(Editing { field, text });
+                    }
+                });
+            }
+            WizardEffect::ReadClipboard { field } => {
+                let clipboard = self.clipboard();
+                self.tasks().spawn(Box::pin(async move {
+                    let text = clipboard.read_text().await;
+                    store.send(WizardEvent::ClipboardText {
+                        field,
+                        text: Some(text),
+                    });
+                }));
+            }
+            WizardEffect::PickFile => {
+                let port = self.deps();
+                self.tasks().spawn(Box::pin(async move {
+                    let event = match port.choose_playlist_file().await {
+                        Some(PickedPlaylistFile {
+                            path,
+                            origin: Some(origin),
+                        }) => WizardEvent::FileLinked {
+                            path,
+                            origin: SecretText::new(origin),
+                        },
+                        Some(chosen) => WizardEvent::FilePicked(Some(chosen.path)),
+                        None => WizardEvent::FilePicked(None),
+                    };
+                    store.send(event);
+                }));
+            }
+            WizardEffect::StartImport { draft } => {
+                let port = self.deps();
+                let fallback = port.fallback_playlist_name();
+                let id = port.start_import(
+                    draft,
+                    &fallback,
+                    Box::new(move |id| {
+                        if !store.owner.is_live() {
+                            return;
+                        }
+                        store.open.update(|open| {
+                            if let Some(open) = open {
+                                open.wizard.admit_import(id);
+                            }
+                        });
+                    }),
+                    Box::new(move |id, update| {
+                        store.send(match update {
+                            WizardImportUpdate::Progress(progress) => {
+                                WizardEvent::Progress { id, progress }
+                            }
+                            WizardImportUpdate::Succeeded(counts) => {
+                                WizardEvent::Succeeded { id, counts }
+                            }
+                            WizardImportUpdate::Failed(failure) => {
+                                WizardEvent::Failed { id, failure }
+                            }
+                        });
+                    }),
+                );
+                log::info!("iptv wizard: import {id:?}");
+            }
+            WizardEffect::CancelImport { id } => {
+                let wait_for_commit = self.read(Wizard::step) == Some(Step::Canceling { id });
+                self.deps().cancel_import(id, wait_for_commit);
+            }
+            WizardEffect::Close(exit) => {
+                self.deps().parental_content_closed();
+                log::info!("iptv wizard: closed ({exit:?})");
+                if let WizardExit::Added { .. } = exit {
+                    (self.hooks().on_playlist_added)();
+                }
+                self.open.set(None);
+            }
+        }
+    }
+
+    /// A remote action while the wizard is open.
+    pub(crate) fn key(&self, action: Action) {
+        if self.is_editing() {
+            if matches!(action, Action::Select | Action::Back) {
+                self.commit_editing();
+            }
+            return;
+        }
+        match action {
+            Action::MoveUp => self.send(WizardEvent::Up),
+            Action::MoveDown => self.send(WizardEvent::Down),
+            Action::MoveLeft => self.send(WizardEvent::Left),
+            Action::MoveRight => self.send(WizardEvent::Right),
+            Action::Select => self.send(WizardEvent::Ok),
+            Action::ShowMenu => self.send(WizardEvent::Paste),
+            Action::Back => {
+                let _ = self.back() || (self.hooks().ask_before_leaving)();
+            }
+            _ => {}
+        }
+    }
+
+    /// Back: ends text entry, else goes back a step. On the first-run empty
+    /// state it returns `false` so the host handles leaving.
+    pub(crate) fn back(&self) -> bool {
+        if self.is_editing() {
+            self.commit_editing();
+            return true;
+        }
+        if self.back_leaves() {
+            return false;
+        }
+        self.send(WizardEvent::Back);
+        true
+    }
+
+    /// The welcome screen has no previous step; keep the platform Back gesture
+    /// available there unless text entry still needs to close.
+    pub(crate) fn back_leaves(&self) -> bool {
+        !self.is_editing()
+            && self.read(|w| w.origin() == Origin::FirstRun && w.step() == Step::Empty)
+                == Some(true)
+    }
+
+    pub(crate) fn screen(&self) -> Option<WizardScreen> {
+        self.read(screen_of).flatten()
+    }
+
+    pub(crate) fn is_editing(&self) -> bool {
+        self.open
+            .with(|w| w.as_ref().is_some_and(|o| o.editing.is_some()))
+    }
+
+    pub(crate) fn editing_field(&self) -> Option<Field> {
+        self.open
+            .with_untracked(|w| w.as_ref().and_then(|o| o.editing.as_ref().map(|e| e.field)))
+    }
+
+    pub(crate) fn editing_text(&self) -> String {
+        self.open.with(|w| {
+            w.as_ref()
+                .and_then(|o| o.editing.as_ref().map(|e| e.text.clone()))
+                .unwrap_or_default()
+        })
+    }
+
+    pub(crate) fn set_editing_text(&self, text: &str) {
+        self.open.update(|w| {
+            if let Some(e) = w.as_mut().and_then(|o| o.editing.as_mut()) {
+                e.text = text.to_owned();
+            }
+        });
+    }
+
+    pub(crate) fn commit_editing(&self) {
+        let mut done = None;
+        self.open
+            .update(|w| done = w.as_mut().and_then(|o| o.editing.take()));
+        self.keyboard().dismiss_keyboard();
+        if let Some(Editing { field, text }) = done {
+            self.send(WizardEvent::SetField { field, value: text });
+        }
+    }
+
+    pub(crate) fn cancel_editing(&self) {
+        self.open
+            .update(|w| w.iter_mut().for_each(|o| o.editing = None));
+        self.keyboard().dismiss_keyboard();
+    }
+
+    pub(crate) fn focus(&self) -> Option<Target> {
+        self.read(Wizard::focus).flatten()
+    }
+
+    pub(crate) fn can_restore(&self) -> bool {
+        self.read(Wizard::can_restore).unwrap_or(false)
+    }
+
+    pub(crate) fn kinds(&self) -> Vec<PlaylistKind> {
+        self.read(|w| w.kinds().collect())
+            .unwrap_or_else(|| PlaylistKind::ALL.to_vec())
+    }
+
+    pub(crate) fn kind(&self) -> Option<PlaylistKind> {
+        self.read(Wizard::kind)
+    }
+
+    pub(crate) fn field_state(&self, field: Field) -> (String, Option<FieldError>) {
+        self.read(|w| (w.value(field).to_owned(), w.error(field)))
+            .unwrap_or_default()
+    }
+
+    pub(crate) fn form_state(&self, kind: PlaylistKind) -> WizardFormState {
+        self.read(|w| WizardFormState {
+            optional_expanded: w.optional_expanded(),
+            notice: w.notice(),
+            failure: w.failure(),
+            has_http_url: kind.fields().iter().any(|field| {
+                field.is_url()
+                    && w.value(*field)
+                        .trim()
+                        .to_ascii_lowercase()
+                        .starts_with("http://")
+            }),
+        })
+        .unwrap_or(WizardFormState {
+            optional_expanded: false,
+            notice: None,
+            failure: None,
+            has_http_url: false,
+        })
+    }
+
+    pub(crate) fn processing_state(&self) -> WizardProcessingState {
+        self.read(|w| WizardProcessingState {
+            canceling: matches!(w.step(), Step::Canceling { .. }),
+            progress: match w.step() {
+                Step::Processing { progress, .. } => progress,
+                _ => None,
+            },
+            kind: w.kind(),
+        })
+        .unwrap_or(WizardProcessingState {
+            canceling: false,
+            progress: None,
+            kind: PlaylistKind::M3uUrl,
+        })
+    }
+
+    pub(crate) fn succeeded_counts(&self) -> Option<ImportCounts> {
+        self.read(|w| match w.step() {
+            Step::Succeeded { counts, .. } => Some(counts),
+            _ => None,
+        })
+        .flatten()
+    }
+
+    pub(crate) fn failed_state(&self) -> Option<(PlaylistKind, ImportFailure)> {
+        self.read(|w| match w.step() {
+            Step::Failed { failure } => Some((w.kind(), failure)),
+            _ => None,
+        })
+        .flatten()
+    }
+}
+
+fn screen_of(w: &Wizard) -> Option<WizardScreen> {
+    Some(match w.step() {
+        Step::Empty => WizardScreen::Empty,
+        Step::ChooseType { .. } => WizardScreen::ChooseType,
+        Step::Form => WizardScreen::Form(w.kind()),
+        Step::Admitting | Step::Processing { .. } | Step::Canceling { .. } => {
+            WizardScreen::Processing
+        }
+        Step::Succeeded { .. } => WizardScreen::Succeeded,
+        Step::Failed { .. } => WizardScreen::Failed,
+        Step::Closed => return None,
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use std::cell::{Cell, RefCell};
+    use std::task::{Context, Poll, Waker};
+
+    use iptv_presentation::wizard::{FailureKind, ImportStage};
+    use nsh_core::element::create_root;
+
+    use super::*;
+
+    type AdmitCb = Box<dyn FnOnce(ImportId)>;
+    type UpdateCb = Box<dyn Fn(ImportId, WizardImportUpdate)>;
+
+    #[derive(Default)]
+    struct FakeState {
+        imports_available: Cell<bool>,
+        dev_url: Cell<Option<&'static str>>,
+        parental_blocked: Cell<bool>,
+        parental_closed: Cell<usize>,
+        clipboard: RefCell<String>,
+        picked_file: RefCell<Option<PickedPlaylistFile>>,
+        notices: RefCell<Vec<StoreNotice>>,
+        keyboard_dismissed: Cell<usize>,
+        pending_access: RefCell<Option<Box<dyn FnOnce()>>>,
+        restore_availability: Cell<(bool, bool)>,
+        restore_requested: Cell<usize>,
+        playlist_added: Cell<usize>,
+        asked_leave: Cell<usize>,
+        next_import: Cell<u64>,
+        canceled: RefCell<Vec<(ImportId, bool)>>,
+        on_admitted: RefCell<Option<AdmitCb>>,
+        on_update: RefCell<Option<UpdateCb>>,
+        tasks: RefCell<Vec<BoxFuture<()>>>,
+    }
+
+    impl FakeState {
+        fn new() -> Rc<Self> {
+            let s = Rc::new(Self::default());
+            s.imports_available.set(true);
+            s.restore_availability.set((true, true));
+            s
+        }
+
+        fn drain_tasks(&self) {
+            let waker = Waker::noop();
+            let mut cx = Context::from_waker(waker);
+            while let Some(mut fut) = self.tasks.borrow_mut().pop() {
+                assert!(matches!(fut.as_mut().poll(&mut cx), Poll::Ready(())));
+            }
+        }
+    }
+
+    struct FakePort(Rc<FakeState>);
+
+    impl WizardPort for FakePort {
+        fn imports_available(&self) -> bool {
+            self.0.imports_available.get()
+        }
+        fn dev_playlist_url(&self) -> Option<&'static str> {
+            self.0.dev_url.get()
+        }
+        fn parental_settings_blocked(&self) -> bool {
+            self.0.parental_blocked.get()
+        }
+        fn parental_content_closed(&self) {
+            self.0.parental_closed.set(self.0.parental_closed.get() + 1);
+        }
+        fn fallback_playlist_name(&self) -> String {
+            "Playlist".to_owned()
+        }
+        fn choose_playlist_file(&self) -> BoxFuture<Option<PickedPlaylistFile>> {
+            let file = self.0.picked_file.borrow().clone();
+            Box::pin(async move { file })
+        }
+        fn start_import(
+            &self,
+            _draft: PlaylistDraft,
+            _fallback_name: &str,
+            on_admitted: Box<dyn FnOnce(ImportId)>,
+            on_update: Box<dyn Fn(ImportId, WizardImportUpdate)>,
+        ) -> ImportId {
+            let next = self.0.next_import.get() + 1;
+            self.0.next_import.set(next);
+            *self.0.on_admitted.borrow_mut() = Some(on_admitted);
+            *self.0.on_update.borrow_mut() = Some(on_update);
+            ImportId(next)
+        }
+        fn cancel_import(&self, id: ImportId, wait_for_commit: bool) {
+            self.0.canceled.borrow_mut().push((id, wait_for_commit));
+        }
+    }
+
+    impl TaskPort for FakePort {
+        fn spawn(&self, task: BoxFuture<()>) {
+            self.0.tasks.borrow_mut().push(task);
+        }
+    }
+
+    impl NoticePort for FakePort {
+        fn notify(&self, notice: StoreNotice) {
+            self.0.notices.borrow_mut().push(notice);
+        }
+    }
+
+    impl KeyboardPort for FakePort {
+        fn dismiss_keyboard(&self) {
+            self.0
+                .keyboard_dismissed
+                .set(self.0.keyboard_dismissed.get() + 1);
+        }
+    }
+
+    impl ClipboardPort for FakePort {
+        fn read_text(&self) -> BoxFuture<String> {
+            let text = self.0.clipboard.borrow().clone();
+            Box::pin(async move { text })
+        }
+    }
+
+    fn make_store(state: &Rc<FakeState>) -> WizardStore {
+        let s1 = Rc::clone(state);
+        let s2 = Rc::clone(state);
+        let s3 = Rc::clone(state);
+        let s4 = Rc::clone(state);
+        let s5 = Rc::clone(state);
+        WizardStore::new(
+            FakePort(Rc::clone(state)),
+            FakePort(Rc::clone(state)),
+            FakePort(Rc::clone(state)),
+            FakePort(Rc::clone(state)),
+            FakePort(Rc::clone(state)),
+            WizardHooks {
+                request_settings_access: Rc::new(move |done| {
+                    *s1.pending_access.borrow_mut() = Some(done);
+                }),
+                restore_availability: Rc::new(move || s2.restore_availability.get()),
+                request_restore: Rc::new(move || {
+                    s3.restore_requested.set(s3.restore_requested.get() + 1);
+                }),
+                on_playlist_added: Rc::new(move || {
+                    s4.playlist_added.set(s4.playlist_added.get() + 1);
+                }),
+                ask_before_leaving: Rc::new(move || {
+                    s5.asked_leave.set(s5.asked_leave.get() + 1);
+                    true
+                }),
+            },
+        )
+    }
+
+    fn in_root(f: impl FnOnce()) {
+        let rt = nsh_core::element::Runtime::default();
+        let _entered = rt.enter();
+        let (_root, ()) = create_root(f);
+    }
+
+    #[test]
+    fn first_run_back_leaves_and_unavailable_imports_notify() {
+        in_root(|| {
+            let state = FakeState::new();
+            let store = make_store(&state);
+            state.imports_available.set(false);
+            store.open_first_run();
+            assert!(!store.is_open());
+            assert_eq!(
+                *state.notices.borrow(),
+                vec![StoreNotice::ImportsUnavailable]
+            );
+
+            state.imports_available.set(true);
+            store.open_first_run();
+            assert!(store.is_open());
+            assert_eq!(store.screen(), Some(WizardScreen::Empty));
+            assert!(store.can_restore());
+            assert!(store.back_leaves());
+            assert!(!store.back());
+            store.key(Action::Back);
+            assert_eq!(state.asked_leave.get(), 1);
+
+            store.set_pickers(false, false);
+            assert!(!store.can_restore());
+        });
+    }
+
+    #[test]
+    fn open_add_respects_parental_gate_and_prefills_dev_url() {
+        in_root(|| {
+            let state = FakeState::new();
+            state.parental_blocked.set(true);
+            state.dev_url.set(Some("http://dev.example/list.m3u"));
+            let store = make_store(&state);
+
+            store.open_add();
+            assert!(!store.is_open());
+            let resume = state.pending_access.borrow_mut().take().expect("gate");
+            state.parental_blocked.set(false);
+            resume();
+
+            assert!(store.is_open());
+            assert_eq!(
+                store.screen(),
+                Some(WizardScreen::Form(PlaylistKind::M3uUrl))
+            );
+            assert_eq!(
+                store.field_state(Field::PlaylistUrl).0,
+                "http://dev.example/list.m3u"
+            );
+            assert!(store.form_state(PlaylistKind::M3uUrl).has_http_url);
+        });
+    }
+
+    #[test]
+    fn editing_clipboard_and_import_lifecycle_work_end_to_end() {
+        in_root(|| {
+            let state = FakeState::new();
+            *state.clipboard.borrow_mut() = "https://example.test/p.m3u".to_owned();
+            let store = make_store(&state);
+            store.open_add();
+
+            // Paste via clipboard port.
+            store.send(WizardEvent::Tap(Target::PastePlaylistLink));
+            state.drain_tasks();
+            assert_eq!(
+                store.field_state(Field::PlaylistUrl).0,
+                "https://example.test/p.m3u"
+            );
+
+            // Edit and cancel, then edit and commit.
+            store.send(WizardEvent::Tap(Target::Field(Field::PlaylistUrl)));
+            assert!(store.is_editing());
+            assert_eq!(store.editing_field(), Some(Field::PlaylistUrl));
+            store.set_editing_text("https://ignored.test/x.m3u");
+            store.cancel_editing();
+            assert!(!store.is_editing());
+            assert_eq!(
+                store.field_state(Field::PlaylistUrl).0,
+                "https://example.test/p.m3u"
+            );
+
+            store.send(WizardEvent::Tap(Target::Field(Field::PlaylistUrl)));
+            store.set_editing_text("https://final.test/list.m3u");
+            store.key(Action::Select);
+            assert!(!store.is_editing());
+            assert_eq!(
+                store.field_state(Field::PlaylistUrl).0,
+                "https://final.test/list.m3u"
+            );
+            assert_eq!(state.keyboard_dismissed.get(), 2);
+
+            // Submit import -> admit -> progress -> succeed -> Watch closes & notifies hook.
+            store.send(WizardEvent::Tap(Target::Submit));
+            assert_eq!(store.screen(), Some(WizardScreen::Processing));
+            let admit = state.on_admitted.borrow_mut().take().expect("admit");
+            admit(ImportId(1));
+            {
+                let mut cb = state.on_update.borrow_mut();
+                let cb = cb.as_mut().expect("update");
+                cb(
+                    ImportId(1),
+                    WizardImportUpdate::Progress(ImportProgress {
+                        stage: ImportStage::Downloading,
+                        done: 50,
+                        total: Some(100),
+                    }),
+                );
+            }
+            assert_eq!(
+                store.processing_state().progress.and_then(|p| p.percent()),
+                Some(50)
+            );
+            let counts = ImportCounts {
+                channels: 10,
+                groups: 2,
+                movies: 0,
+                series: 0,
+            };
+            {
+                let mut cb = state.on_update.borrow_mut();
+                let cb = cb.as_mut().expect("update");
+                cb(ImportId(1), WizardImportUpdate::Succeeded(counts));
+            }
+            assert_eq!(store.screen(), Some(WizardScreen::Succeeded));
+            assert_eq!(store.succeeded_counts(), Some(counts));
+
+            store.send(WizardEvent::Tap(Target::Done));
+            assert!(!store.is_open());
+            assert_eq!(state.playlist_added.get(), 1);
+            assert_eq!(state.parental_closed.get(), 1);
+        });
+    }
+
+    #[test]
+    fn failed_import_exposes_failure_state() {
+        in_root(|| {
+            let state = FakeState::new();
+            let store = make_store(&state);
+            store.open_add();
+            store.send(WizardEvent::SetField {
+                field: Field::PlaylistUrl,
+                value: "https://example.test/bad.m3u".to_owned(),
+            });
+            store.send(WizardEvent::Tap(Target::Submit));
+            let admit = state.on_admitted.borrow_mut().take().expect("admit");
+            admit(ImportId(1));
+            {
+                let mut cb = state.on_update.borrow_mut();
+                cb.as_mut().expect("update")(
+                    ImportId(1),
+                    WizardImportUpdate::Failed(ImportFailure::new(FailureKind::Unsupported)),
+                );
+            }
+            assert_eq!(store.screen(), Some(WizardScreen::Failed));
+            assert_eq!(
+                store.failed_state(),
+                Some((
+                    PlaylistKind::M3uUrl,
+                    ImportFailure::new(FailureKind::Unsupported),
+                ))
+            );
+        });
+    }
+}

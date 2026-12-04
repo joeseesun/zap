@@ -35,7 +35,7 @@ pub struct Early {
 pub async fn early(ui: Ui, stored: &StoredSource) -> bool {
     let generation = crate::wiring::runtime_owner::runtime().browser_generation();
     if !crate::wiring::settings::flag(iptv_settings::keys::RESUME_LAST_CHANNEL)
-        || ui.screens.wizard.with_untracked(Option::is_some)
+        || crate::root::wizard::is_open_untracked(ui.owner)
         || ui.playback.playing.get_untracked().is_some()
         || ui.playback.player.recorded.with_untracked(Option::is_some)
         || ui.playback.player.vod.with_untracked(Option::is_some)
@@ -67,7 +67,7 @@ pub async fn early(ui: Ui, stored: &StoredSource) -> bool {
         }
     };
     if crate::wiring::runtime_owner::runtime().browser_generation() != generation
-        || ui.screens.wizard.with_untracked(Option::is_some)
+        || crate::root::wizard::is_open_untracked(ui.owner)
         || ui.playback.playing.get_untracked().is_some()
         || ui.playback.player.recorded.with_untracked(Option::is_some)
         || ui.playback.player.vod.with_untracked(Option::is_some)
