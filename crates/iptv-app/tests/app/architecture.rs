@@ -2311,10 +2311,18 @@ const CONVERTED_STORES: &[ConvertedStore] = &[ConvertedStore {
 /// `crate::root::*`. Every new edge requires a stated reason in the PR so a
 /// forwarding root cannot hide coupling.
 const STORE_ROOT_OPERATION_EDGES: &[(&str, &str)] = &[
-    // Guide Assign view reads projections and dispatches typed commands on its store.
+    // Guide Assign view reads fact projections and dispatches typed commands on its store.
     (
         "library_ui/guide_assign_view.rs",
         "stores::guide_assign::GuideAssignStore",
+    ),
+    (
+        "library_ui/guide_assign_view.rs",
+        "stores::guide_assign::NowFact",
+    ),
+    (
+        "library_ui/guide_assign_view.rs",
+        "stores::guide_assign::RowFact",
     ),
     // Secondary player window roots install their own WindowStores so they never
     // inherit main-window modal stores via NSH context ancestry.
@@ -2334,6 +2342,7 @@ const STORE_ROOT_OPERATION_EDGES: &[(&str, &str)] = &[
     ("shell/ports.rs", "stores::ports::BoxFuture"),
     ("shell/ports.rs", "stores::ports::KeyboardPort"),
     ("shell/ports.rs", "stores::ports::NoticePort"),
+    ("shell/ports.rs", "stores::ports::StoreNotice"),
     ("shell/ports.rs", "stores::ports::TaskPort"),
     // Guide Assign live port implements only its narrow runtime-area port.
     (
@@ -2353,6 +2362,7 @@ const STORE_ROOT_OPERATION_EDGES: &[(&str, &str)] = &[
     ("stores/guide_assign.rs", "stores::ports::BoxFuture"),
     ("stores/guide_assign.rs", "stores::ports::KeyboardPort"),
     ("stores/guide_assign.rs", "stores::ports::NoticePort"),
+    ("stores/guide_assign.rs", "stores::ports::StoreNotice"),
     ("stores/guide_assign.rs", "stores::ports::TaskPort"),
     // WindowStores holds each window's converted stores.
     ("stores/window.rs", "stores::guide_assign::GuideAssignStore"),

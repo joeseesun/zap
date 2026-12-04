@@ -33,7 +33,7 @@ mod tests {
     use nsh_core::element::create_root;
 
     use crate::stores::guide_assign::{GuideAssignPort, LoadedGuideData, ResolvedChannel};
-    use crate::stores::ports::{BoxFuture, KeyboardPort, NoticePort, TaskPort};
+    use crate::stores::ports::{BoxFuture, KeyboardPort, NoticePort, StoreNotice, TaskPort};
 
     struct DummyPort;
     impl GuideAssignPort for DummyPort {
@@ -66,7 +66,7 @@ mod tests {
         fn spawn(&self, _task: BoxFuture<()>) {}
     }
     impl NoticePort for DummyPort {
-        fn notify(&self, _message: &'static str) {}
+        fn notify(&self, _notice: StoreNotice) {}
     }
     impl KeyboardPort for DummyPort {
         fn dismiss_keyboard(&self) {}

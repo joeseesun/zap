@@ -13,11 +13,11 @@ use nsh_core::element::input;
 use nsh_core::prelude::*;
 
 use crate::kit::facts::{Kit, TouchHook};
-use crate::kit::i18n::tr;
+use crate::kit::i18n::{tr, trf};
 use crate::kit::list_rows::{self, Mark, ROW_TWO};
 use crate::kit::scale::Scale;
 use crate::kit::ui_kit;
-use crate::stores::guide_assign::GuideAssignStore;
+use crate::stores::guide_assign::{GuideAssignStore, NowFact, RowFact};
 use crate::tint;
 
 const PANEL_W: f32 = 680.0;
@@ -65,12 +65,77 @@ fn panel(
         )
 }
 
+fn format_now(fact: Option<NowFact>) -> String {
+    match fact {
+        None => String::new(),
+        Some(NowFact::NoGuide) => tr("Now: no guide data (chosen by you)").to_owned(),
+        Some(NowFact::Bound {
+            name,
+            source,
+            is_override,
+        }) => {
+            let args = [("name", (&name).into()), ("source", (&source).into())];
+            if is_override {
+                trf("Now: {name} ({source}, chosen by you)", &args)
+            } else {
+                trf("Now: {name} ({source}, matched automatically)", &args)
+            }
+        }
+        Some(NowFact::PendingOverride) => {
+            tr("Now: chosen by you; shows after the next guide update").to_owned()
+        }
+        Some(NowFact::Unmatched) => tr("Now: no guide channel matches it").to_owned(),
+    }
+}
+
+fn format_row_title(fact: Option<RowFact>) -> String {
+    match fact {
+        Some(RowFact::Filter { all: true, .. }) => tr("Showing every guide channel").to_owned(),
+        Some(RowFact::Filter { all: false, .. }) => {
+            tr("Showing only guide channels no channel uses").to_owned()
+        }
+        Some(RowFact::Automatic) => tr("Automatic").to_owned(),
+        Some(RowFact::NoGuide) => tr("No guide data").to_owned(),
+        Some(RowFact::Channel { name, .. }) => name,
+        Some(RowFact::Search) | None => String::new(),
+    }
+}
+
+fn format_row_detail(fact: Option<RowFact>) -> String {
+    match fact {
+        Some(RowFact::Filter { matches, .. }) => {
+            trf("{count} shown · OK to switch", &[("count", matches.into())])
+        }
+        Some(RowFact::Automatic) => tr("Matched by its guide id and name").to_owned(),
+        Some(RowFact::NoGuide) => tr("The guide shows no programs for it").to_owned(),
+        Some(RowFact::Channel {
+            epg_channel,
+            source,
+            assigned,
+            ..
+        }) => {
+            if assigned {
+                let args = [("id", (&epg_channel).into()), ("source", (&source).into())];
+                trf("{id} · {source} · in use", &args)
+            } else {
+                format!("{epg_channel} · {source}")
+            }
+        }
+        Some(RowFact::Search) | None => String::new(),
+    }
+}
+
 fn header(store: GuideAssignStore, kit: Kit, size: Scale) -> impl IntoElement {
-    let title = move || store.title();
+    let title = move || {
+        store
+            .channel_name()
+            .map(|name| trf("Guide data for {channel}", &[("channel", (&name).into())]))
+            .unwrap_or_default()
+    };
     view()
         .gap(move || size.px(4.0))
         .child(ui_kit::title(size, title).label(title))
-        .child(ui_kit::caption(size, move || store.now_line()).number_of_lines(1))
+        .child(ui_kit::caption(size, move || format_now(store.now_fact())).number_of_lines(1))
         .child(ui_kit::caption(size, move || {
             match (store.is_busy(), kit.keys_shown()) {
                 (true, _) => tr("Applying…"),
@@ -111,8 +176,8 @@ fn row(
         return search_field(store, kit, size, focused).into_element();
     }
     let current = move || store.row_is_current(index);
-    let title = move || store.row_title(index);
-    let detail = move || store.row_detail(index);
+    let title = move || format_row_title(store.row_fact(index));
+    let detail = move || format_row_detail(store.row_fact(index));
     let mark = move || Mark::of(focused.get() == Some(index) && kit.keys_shown(), false);
     list_rows::row(size, ROW_TWO, mark)
         .role(AccessibilityRole::Option)

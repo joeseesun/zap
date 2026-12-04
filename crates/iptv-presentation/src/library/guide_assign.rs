@@ -80,8 +80,16 @@ pub struct Picker {
 const PAGE: usize = 8;
 
 impl Picker {
-    /// Focused on the channel's current choice.
-    pub fn new(subject: Subject) -> Self {
+    /// Focused on the channel's current choice, with channels ordered by their
+    /// guide source priority (`subject.feeds`).
+    pub fn new(mut subject: Subject) -> Self {
+        subject.channels.sort_by_key(|c| {
+            subject
+                .feeds
+                .iter()
+                .position(|(f, _)| *f == c.feed)
+                .unwrap_or(usize::MAX)
+        });
         let focus = subject
             .current
             .choice
@@ -408,5 +416,44 @@ mod tests {
         assert_eq!(p.tap(1), None, "the filter");
         assert!(!p.all());
         assert_eq!(p.tap(0), Some(Effect::Type));
+    }
+
+    #[test]
+    fn picker_sorts_channels_by_feed_priority() {
+        let mut s = subject(None);
+        // Add an unknown feed and reverse order to test priority, intra-feed stability,
+        // and unknown-feed fallback.
+        let unknown = Feed(99);
+        s.channels.push(GuideChannel {
+            feed: unknown,
+            epg_channel: "ghost".into(),
+            name: Some("Ghost".into()),
+            assigned: false,
+        });
+        let original_a: Vec<String> = s
+            .channels
+            .iter()
+            .filter(|c| c.feed == A)
+            .map(|c| c.epg_channel.clone())
+            .collect();
+        // Move B and unknown ahead of A while preserving A's internal order.
+        let mut reordered: Vec<_> = s.channels.iter().filter(|c| c.feed != A).cloned().collect();
+        reordered.extend(s.channels.iter().filter(|c| c.feed == A).cloned());
+        s.channels = reordered;
+
+        let p = Picker::new(s);
+        let actual_a: Vec<String> = (FIXED.len()..FIXED.len() + original_a.len())
+            .filter_map(|i| p.channel(i).map(|c| c.epg_channel.clone()))
+            .collect();
+        assert_eq!(actual_a, original_a, "channels within a feed stay stable");
+        assert_eq!(
+            p.channel(FIXED.len() + original_a.len()).map(|c| c.feed),
+            Some(B)
+        );
+        assert_eq!(
+            p.channel(p.len() - 1).map(|c| c.feed),
+            Some(unknown),
+            "channels from unlisted feeds sort last"
+        );
     }
 }
