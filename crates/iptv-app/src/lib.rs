@@ -18,6 +18,7 @@ mod library_ui;
 mod playback;
 mod screens;
 mod shell;
+mod stores;
 pub mod theme;
 mod ui;
 mod wiring;
