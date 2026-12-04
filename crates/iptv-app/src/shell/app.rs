@@ -31,6 +31,7 @@ use crate::shell::{
     chooser, desktop, exit_confirmation, input, menu_view, remote_editor, startup_view,
 };
 use crate::stores::guide_assign::GuideAssignStore;
+use crate::stores::window::WindowStores;
 use crate::wiring::runtime_owner::{self, runtime};
 use crate::wiring::{data, device_wiring, runtime_wiring, settings, settings_wiring};
 #[cfg(feature = "test-support")]
@@ -164,7 +165,10 @@ fn ready_app(input: Stored<Option<input::InputScope>>) -> impl IntoElement {
         LiveNoticePort,
         LiveKeyboardPort,
     );
-    provide_context(guide_assign);
+    WindowStores {
+        guide_assign: Some(guide_assign),
+    }
+    .provide();
     let touch = TouchHook::new(move || ui.touched());
     settings_wiring::bind(ui);
     browse_playback::bind(ui);

@@ -2316,13 +2316,20 @@ const STORE_ROOT_OPERATION_EDGES: &[(&str, &str)] = &[
         "library_ui/guide_assign_view.rs",
         "stores::guide_assign::GuideAssignStore",
     ),
-    // Composition root wires the store with its live ports.
+    // Secondary player window roots install their own WindowStores so they never
+    // inherit main-window modal stores via NSH context ancestry.
+    ("playback/player_windows.rs", "stores::window::WindowStores"),
+    // Composition root wires the store with its live ports and installs WindowStores.
     ("shell/app.rs", "stores::guide_assign::GuideAssignStore"),
-    // Shell overlay router resolves the main window's store for modal routing.
+    ("shell/app.rs", "stores::window::WindowStores"),
+    // Shell dispatchers resolve the current window's stores through WindowStores.
+    ("shell/back.rs", "stores::window::WindowStores"),
     (
-        "shell/overlays.rs",
-        "stores::guide_assign::GuideAssignStore",
+        "shell/input/modal_actions.rs",
+        "stores::window::WindowStores",
     ),
+    ("shell/menu_view/actions.rs", "stores::window::WindowStores"),
+    ("shell/overlays.rs", "stores::window::WindowStores"),
     // Shared shell service ports implement the shared store port traits once.
     ("shell/ports.rs", "stores::ports::BoxFuture"),
     ("shell/ports.rs", "stores::ports::KeyboardPort"),
@@ -2347,6 +2354,8 @@ const STORE_ROOT_OPERATION_EDGES: &[(&str, &str)] = &[
     ("stores/guide_assign.rs", "stores::ports::KeyboardPort"),
     ("stores/guide_assign.rs", "stores::ports::NoticePort"),
     ("stores/guide_assign.rs", "stores::ports::TaskPort"),
+    // WindowStores holds each window's converted stores.
+    ("stores/window.rs", "stores::guide_assign::GuideAssignStore"),
 ];
 
 /// Trend-only shrink-only total: shipped `.set(` / `.update(` / `.try_set(`

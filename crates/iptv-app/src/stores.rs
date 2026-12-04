@@ -6,3 +6,4 @@
 
 pub(crate) mod guide_assign;
 pub(crate) mod ports;
+pub(crate) mod window;

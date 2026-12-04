@@ -540,6 +540,7 @@ fn player_content(
     // lay out in it, not in the main window.
     let viewport = crate::kit::viewport::provide(size);
     let mut local = Ui::new(parent.app, parent.playback.player.for_window(surface));
+    crate::stores::window::WindowStores::default().provide();
     local.screens.parental = local
         .screens
         .parental
