@@ -9,6 +9,7 @@ use nsh_core::prelude::{Owner, provide_context, use_context};
 
 use crate::stores::backup::BackupStore;
 use crate::stores::cast::CastStore;
+use crate::stores::channels_list::ChannelsListStore;
 use crate::stores::chooser::ChooserStore;
 use crate::stores::custom_groups::CustomGroupsStore;
 use crate::stores::epg_sources::EpgSourcesStore;
@@ -16,9 +17,12 @@ use crate::stores::favorites_editor::FavoritesEditorStore;
 use crate::stores::guide_assign::GuideAssignStore;
 use crate::stores::guide_inspect::GuideInspectStore;
 use crate::stores::guide_repair::GuideRepairStore;
+use crate::stores::media::MediaStore;
 use crate::stores::menu::MenuStore;
 use crate::stores::organization::OrganizationStore;
+use crate::stores::panels::PanelsStore;
 use crate::stores::parental::ParentalStore;
+use crate::stores::play_bar::PlayBarStore;
 use crate::stores::playlists::PlaylistsStore;
 use crate::stores::recordings::RecordingsStore;
 use crate::stores::remote_editor::RemoteEditorStore;
@@ -33,6 +37,7 @@ use crate::stores::wizard::WizardStore;
 pub(crate) struct WindowStores {
     pub(crate) backup: Option<BackupStore>,
     pub(crate) cast: Option<CastStore>,
+    pub(crate) channels_list: Option<ChannelsListStore>,
     pub(crate) chooser: Option<ChooserStore>,
     pub(crate) custom_groups: Option<CustomGroupsStore>,
     pub(crate) epg_sources: Option<EpgSourcesStore>,
@@ -40,9 +45,12 @@ pub(crate) struct WindowStores {
     pub(crate) guide_assign: Option<GuideAssignStore>,
     pub(crate) guide_inspect: Option<GuideInspectStore>,
     pub(crate) guide_repair: Option<GuideRepairStore>,
+    pub(crate) media: Option<MediaStore>,
     pub(crate) menu: Option<MenuStore>,
     pub(crate) organization: Option<OrganizationStore>,
+    pub(crate) panels: Option<PanelsStore>,
     pub(crate) parental: Option<ParentalStore>,
+    pub(crate) play_bar: Option<PlayBarStore>,
     pub(crate) playlists: Option<PlaylistsStore>,
     pub(crate) recordings: Option<RecordingsStore>,
     pub(crate) remote_editor: Option<RemoteEditorStore>,
@@ -56,10 +64,14 @@ pub(crate) struct WindowStores {
 /// Feature stores installed for each secondary player window.
 #[derive(Clone, Copy)]
 pub(crate) struct SecondaryStores {
+    pub(crate) channels_list: ChannelsListStore,
     pub(crate) chooser: ChooserStore,
+    pub(crate) media: MediaStore,
     pub(crate) menu: MenuStore,
     pub(crate) organization: OrganizationStore,
+    pub(crate) panels: PanelsStore,
     pub(crate) parental: ParentalStore,
+    pub(crate) play_bar: PlayBarStore,
     pub(crate) search: SearchStore,
 }
 

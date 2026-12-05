@@ -325,10 +325,10 @@ pub(crate) fn bind(ui: Ui) {
     effect(move || {
         let mode = ui.chrome.mode.get();
         let top = ui.top_overlay();
-        let panels = playback.panels.with(|p| {
-            use iptv_presentation::panels::Shown;
-            matches!(p.shown, Shown::Card | Shown::Controls)
-        });
+        let panels = matches!(
+            crate::root::panels::shown(ui.owner),
+            iptv_presentation::panels::Shown::Card | iptv_presentation::panels::Shown::Controls
+        );
         let scene = Scene {
             // The guide's preview is no full screen; the translucent guide
             // over full-screen video is, with the guide in focus.

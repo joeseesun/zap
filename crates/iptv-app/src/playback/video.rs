@@ -125,7 +125,7 @@ pub fn layout_rect(ui: Ui, surface: usize) -> (f32, f32, f32, f32) {
     }
     let w = crate::kit::viewport::size();
     if ui.chrome.mode.get() != ViewMode::Guide {
-        crate::screens::channels_view::preview_rect(ui.playback, w.width.0, w.height.0)
+        crate::root::channels_list::preview_rect(ui.owner, w.width.0, w.height.0)
             .unwrap_or((0.0, 0.0, w.width.0, w.height.0))
     } else {
         crate::playback::panels::preview_rect()
@@ -247,20 +247,20 @@ pub fn layer(ui: Ui, surface: usize) -> impl IntoElement {
             ui.playback
                 .player_windows
                 .with(|w| w.on_surface(surface).map(|s| s.volume.level))
-                .unwrap_or_else(|| ui.playback.media.volume.with(|v| v.level))
+                .unwrap_or_else(|| crate::root::media::volume_level(ui.owner))
         }),
         muted: Box::new(move || {
             ui.playback
                 .player_windows
                 .with(|w| w.on_surface(surface).map(|s| s.volume.muted))
-                .unwrap_or_else(|| ui.playback.media.volume.with(|v| v.muted))
+                .unwrap_or_else(|| crate::root::media::is_local_muted(ui.owner))
                 || !crate::playback::multiview::audible(ui, surface)
         }),
         audio_delay: Box::new(move || {
             ui.playback
                 .player_windows
                 .with(|w| w.on_surface(surface).map(|s| s.audio_delay))
-                .unwrap_or_else(|| ui.playback.media.delay_ms.get())
+                .unwrap_or_else(|| crate::root::media::delay_ms(ui.owner))
         }),
         pip: Box::new(move || crate::playback::pip::prop(ui, surface)),
     };

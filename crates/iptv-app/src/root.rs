@@ -7,12 +7,16 @@
 
 pub(crate) mod backup;
 pub(crate) mod cast;
+pub(crate) mod channels_list;
 pub(crate) mod chooser;
 pub(crate) mod epg_sources;
 pub(crate) mod favorites_editor;
 pub(crate) mod live_tune;
+pub(crate) mod media;
 pub(crate) mod menu;
 pub(crate) mod organization;
+pub(crate) mod panels;
+pub(crate) mod play_bar;
 pub(crate) mod playlists;
 pub(crate) mod recordings;
 pub(crate) mod remote_editor;

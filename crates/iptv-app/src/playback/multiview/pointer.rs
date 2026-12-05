@@ -72,7 +72,7 @@ pub fn toggle_enlarge(ui: Ui, index: usize) {
 pub fn chrome_shows(ui: Ui) -> bool {
     ui.chrome.mode.get() == ViewMode::Fullscreen
         && !ui.keys_shown()
-        && ui.playback.play_bar.with(|b| b.shown)
+        && crate::root::play_bar::shown(ui.owner)
         && crate::playback::play_bar::pointer_available()
         && ui.playback.multiview.with(|m| {
             m.as_ref()

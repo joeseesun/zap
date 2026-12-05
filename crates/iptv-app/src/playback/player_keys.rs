@@ -72,24 +72,24 @@ fn ok_pauses(ui: crate::PlaybackUi) -> bool {
 /// other. `repeat`: the key's auto-repeat.
 pub(crate) fn apply(ui: Ui, key: RemoteKey, press: Press, action: Action, repeat: bool) -> bool {
     let fullscreen = ui.chrome.mode.get() == ViewMode::Fullscreen;
-    let buttons = fullscreen && ui.playback.panels.with(|p| p.captures_input());
+    let buttons = fullscreen && crate::root::panels::captures_input(ui.owner);
     let seek = |step: i32| {
         crate::playback::seek::key(ui, step, repeat);
     };
     match action {
         Action::Record => crate::root::recordings::current(ui.owner),
-        Action::MoveLeft if buttons => ui.update_panels(|p, now| p.move_focus(-1, now)),
-        Action::MoveRight if buttons => ui.update_panels(|p, now| p.move_focus(1, now)),
-        Action::MoveUp | Action::MoveDown if buttons => {}
-        Action::Select if buttons => {
-            let mut pick = Pick::Nothing;
-            ui.update_panels(|p, now| pick = p.select(now));
-            match pick {
-                Pick::Quick(action) => press_quick(ui, action),
-                Pick::Control(control) => press_control(ui, control),
-                Pick::Hidden | Pick::Nothing => {}
-            }
+        Action::MoveLeft if buttons => {
+            crate::root::panels::command(ui.owner, crate::root::panels::PanelCommand::MoveFocus(-1))
         }
+        Action::MoveRight if buttons => {
+            crate::root::panels::command(ui.owner, crate::root::panels::PanelCommand::MoveFocus(1))
+        }
+        Action::MoveUp | Action::MoveDown if buttons => {}
+        Action::Select if buttons => match crate::root::panels::select(ui.owner) {
+            Pick::Quick(action) => press_quick(ui, action),
+            Pick::Control(control) => press_control(ui, control),
+            Pick::Hidden | Pick::Nothing => {}
+        },
         // The legacy cards remain available through a custom binding.
         Action::ShowPanels if crate::playback::player::failed(ui.playback) => {
             crate::playback::player::retry(ui)
@@ -99,9 +99,11 @@ pub(crate) fn apply(ui: Ui, key: RemoteKey, press: Press, action: Action, repeat
         }
         Action::ShowPanels if ok_pauses(ui.playback) => {
             crate::playback::player::toggle_pause(ui);
-            ui.update_panels(|p, now| p.show_info(now));
+            crate::root::panels::command(ui.owner, crate::root::panels::PanelCommand::ShowInfo);
         }
-        Action::ShowPanels => ui.update_panels(|p, now| p.show_card(now)),
+        Action::ShowPanels => {
+            crate::root::panels::command(ui.owner, crate::root::panels::PanelCommand::ShowCard)
+        }
         Action::ShowControls if !fullscreen => return false,
         Action::ShowControls if nsh_core::prelude::idiom() == nsh_core::platform::Idiom::Tv => {
             if key == RemoteKey::Ok && crate::playback::player::failed(ui.playback) {
@@ -112,11 +114,16 @@ pub(crate) fn apply(ui: Ui, key: RemoteKey, press: Press, action: Action, repeat
                 crate::playback::play_bar::remote(ui);
             }
         }
-        Action::ShowControls if key == RemoteKey::Menu => {
-            ui.update_panels(|p, now| p.toggle_controls(now))
+        Action::ShowControls if key == RemoteKey::Menu => crate::root::panels::command(
+            ui.owner,
+            crate::root::panels::PanelCommand::ToggleControls,
+        ),
+        Action::ShowControls => {
+            crate::root::panels::command(ui.owner, crate::root::panels::PanelCommand::ShowControls)
         }
-        Action::ShowControls => ui.update_panels(|p, now| p.show_controls(now)),
-        Action::ShowInfo if fullscreen => ui.update_panels(|p, now| p.show_info(now)),
+        Action::ShowInfo if fullscreen => {
+            crate::root::panels::command(ui.owner, crate::root::panels::PanelCommand::ShowInfo)
+        }
         Action::ShowHistory => crate::wiring::navigation::open_chooser(
             ui.owner,
             crate::wiring::navigation::ChooserKind::History,
@@ -130,8 +137,10 @@ pub(crate) fn apply(ui: Ui, key: RemoteKey, press: Press, action: Action, repeat
         Action::ChannelUp => zap(ui, -1),
         Action::ChannelDown => zap(ui, 1),
         Action::PreviousChannel => crate::playback::player::previous_channel(ui),
-        Action::ShowChannels => crate::screens::channels_view::open(ui, ListMode::Overlay),
-        Action::ShowChannelsPreview => crate::screens::channels_view::open(ui, ListMode::Preview),
+        Action::ShowChannels => crate::root::channels_list::open(ui.owner, ListMode::Overlay),
+        Action::ShowChannelsPreview => {
+            crate::root::channels_list::open(ui.owner, ListMode::Preview)
+        }
         Action::Stop => stop_playback(ui),
         Action::GoLive => crate::playback::player::go_live(ui),
         _ => return false,
@@ -242,7 +251,7 @@ pub(crate) fn zap_target(ui: Ui, step: isize) -> Option<usize> {
 
 /// OK (or a tap) on an action card under the info card.
 pub fn press_quick(ui: Ui, action: QuickAction) {
-    ui.update_panels(|p, now| p.touch(now));
+    crate::root::panels::command(ui.owner, crate::root::panels::PanelCommand::Touch);
     match action {
         QuickAction::Guide => {
             if let Some(ch) = ui.playback.playing.get() {
@@ -256,17 +265,19 @@ pub fn press_quick(ui: Ui, action: QuickAction) {
             ui.owner,
             crate::wiring::navigation::ChooserKind::History,
         ),
-        QuickAction::Channels => crate::screens::channels_view::open(ui, ListMode::Overlay),
+        QuickAction::Channels => crate::root::channels_list::open(ui.owner, ListMode::Overlay),
         QuickAction::Favorite => press_control(ui, Control::Favorite),
         QuickAction::Multiview => press_control(ui, Control::Multiview),
-        QuickAction::Controls => ui.update_panels(|p, now| p.show_controls(now)),
+        QuickAction::Controls => {
+            crate::root::panels::command(ui.owner, crate::root::panels::PanelCommand::ShowControls)
+        }
     }
 }
 
 /// OK (or a tap) on a control-strip button.
 pub fn press_control(ui: Ui, control: Control) {
     use crate::wiring::navigation::ChooserKind as Kind;
-    ui.update_panels(|p, now| p.touch(now));
+    crate::root::panels::command(ui.owner, crate::root::panels::PanelCommand::Touch);
     if !crate::playback::player_panels::enabled(ui, control) {
         log::info!("iptv control {control:?} not available");
         // Multiview drawn disabled says why (a TV at the account's limit).
@@ -284,7 +295,7 @@ pub fn press_control(ui: Ui, control: Control) {
         Control::Record => crate::root::recordings::current(ui.owner),
         Control::Search => crate::root::search::open(ui.owner),
         Control::Multiview => crate::playback::multiview::open(ui),
-        Control::ChannelList => crate::screens::channels_view::open(ui, ListMode::Overlay),
+        Control::ChannelList => crate::root::channels_list::open(ui.owner, ListMode::Overlay),
         Control::Scaling => crate::wiring::navigation::open_chooser(ui.owner, Kind::Picture),
         Control::SleepTimer => crate::wiring::navigation::open_chooser(ui.owner, Kind::Sleep),
         Control::VideoTracks => {

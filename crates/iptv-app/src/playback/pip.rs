@@ -265,14 +265,12 @@ pub fn on_state(ui: Ui, supported: bool, tv: bool, active: bool) {
 /// The window opened: one stream, the full-screen player's.
 fn entered(ui: Ui) {
     log::info!("iptv pip: entered");
-    ui.playback.panels.update(|p| p.hide());
-    ui.playback
-        .play_bar
-        .update(iptv_presentation::play_bar::PlayBar::hide);
+    crate::root::panels::command(ui.owner, crate::root::panels::PanelCommand::Hide);
+    crate::root::play_bar::hide(ui.owner);
     crate::wiring::navigation::close_chooser(ui.owner);
     crate::wiring::navigation::close_menu(ui.owner);
-    if ui.playback.channels.with_untracked(Option::is_some) {
-        crate::screens::channels_view::close(ui.playback);
+    if crate::root::channels_list::is_open_untracked(ui.owner) {
+        crate::root::channels_list::close(ui.owner);
     }
     // The grid leaves to its active tile; a tile watched full screen ends
     // the session (its hidden tiles stop).

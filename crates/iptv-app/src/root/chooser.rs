@@ -1,7 +1,6 @@
 //! Root wiring for [`ChooserStore`].
 
 use std::rc::Rc;
-use std::time::Duration;
 
 use iptv_core::cast::Receiver;
 use iptv_presentation::chooser::Kind;
@@ -21,21 +20,6 @@ fn store(owner: Owner) -> Option<ChooserStore> {
     WindowStores::of(owner).chooser
 }
 
-/// Starts the sleep timer; when it fires, playback stops.
-fn start_sleep(ui: Ui, minutes: u32) {
-    let now = ui.now_ms();
-    ui.playback.sleep.update(|t| t.set(minutes, now));
-    let _task = set_timeout(Duration::from_secs(u64::from(minutes) * 60), move || {
-        let mut fired = false;
-        let now = ui.now_ms();
-        ui.playback.sleep.update(|t| fired = t.fire_if_due(now));
-        if fired {
-            log::info!("iptv sleep timer: stopping playback");
-            crate::playback::player_keys::stop_playback(ui);
-        }
-    });
-}
-
 /// Creates a window's [`ChooserStore`] with its live port and hooks.
 pub(crate) fn build_chooser_store(ui: Ui, rt: Rc<Runtime>) -> ChooserStore {
     let pb_facts = ui.playback.facts();
@@ -52,15 +36,12 @@ pub(crate) fn build_chooser_store(ui: Ui, rt: Rc<Runtime>) -> ChooserStore {
         choose_track: Rc::new(move |k, value| {
             crate::playback::media::choose(ui.playback, k, value)
         }),
-        sleep_minutes: Rc::new(move || ui.playback.sleep.with_untracked(|t| t.minutes())),
-        set_sleep: Rc::new(move |minutes| match minutes {
-            None => ui.playback.sleep.update(|t| t.cancel()),
-            Some(m) => start_sleep(ui, m),
-        }),
-        audio_delay_ms: Rc::new(move || ui.playback.media.delay_ms.get_untracked()),
-        set_audio_delay_ms: Rc::new(move |ms| ui.playback.media.delay_ms.set(ms)),
-        audible_volume: Rc::new(move || crate::playback::media::audible_volume(ui.playback)),
-        set_volume: Rc::new(move |v| crate::playback::media::set_volume(ui, v)),
+        sleep_minutes: Rc::new(move || crate::root::media::sleep_minutes_untracked(ui.owner)),
+        set_sleep: Rc::new(move |minutes| crate::root::media::set_sleep(ui.owner, minutes)),
+        audio_delay_ms: Rc::new(move || crate::root::media::delay_ms_untracked(ui.owner)),
+        set_audio_delay_ms: Rc::new(move |ms| crate::root::media::set_delay_ms(ui.owner, ms)),
+        audible_volume: Rc::new(move || crate::root::media::audible_volume(ui.owner)),
+        set_volume: Rc::new(move |v| crate::root::media::set_volume(ui.owner, v)),
         playing_channel: Rc::new(move || pb_facts.playing_channel_untracked()),
         resume_after_cast: Rc::new(move |channel| {
             crate::root::live_tune::cast_end(ui, Some(channel), None);

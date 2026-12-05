@@ -23,7 +23,7 @@ fn current(ui: Ui) -> Option<Target> {
     }
     let (ch, surface) = match context {
         Context::ChannelList if !crate::playback::multiview::picking(ui.playback) => {
-            let c = ui.playback.channels.get()?;
+            let c = crate::root::channels_list::state(ui.owner)?;
             if c.pane != ListPane::Channels {
                 return None;
             }
@@ -239,9 +239,7 @@ fn run(ui: Ui) {
                     ui.playback.pending_zap.set(None);
                     crate::guide::lists::show_channel(ui, channel);
                     let list = ui.guide.list.get_untracked();
-                    ui.playback
-                        .channels
-                        .update(|c| c.iter_mut().for_each(|c| c.follow(channel, &list)));
+                    crate::root::channels_list::follow(ui.owner, channel, &list);
                     // A touch's zap always shows its banner (#285).
                     let touched = ui.playback.touch_zapped.get_untracked();
                     if touched {
@@ -283,8 +281,8 @@ fn playing_live(ui: crate::PlaybackUi, channel: usize) -> bool {
 }
 
 fn full(ui: Ui) {
-    if crate::screens::channels_view::is_open(ui.playback) {
-        crate::screens::channels_view::close(ui.playback);
+    if crate::root::channels_list::is_open(ui.owner) {
+        crate::root::channels_list::close(ui.owner);
     }
     ui.chrome
         .mode

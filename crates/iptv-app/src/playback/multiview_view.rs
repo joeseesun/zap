@@ -151,7 +151,7 @@ fn tile(ui: Ui, index: usize) -> impl IntoElement {
         .role(AccessibilityRole::Button)
         .label(move || {
             let name = channel().map_or_else(|| tr("Channels").to_owned(), channel_name);
-            let silent = !heard() || ui.playback.media.volume.with(|v| v.muted);
+            let silent = !heard() || crate::root::media::is_local_muted(ui.owner);
             if several() && silent {
                 trf("{channel} · muted", &[("channel", name.as_str().into())])
             } else {
@@ -275,7 +275,7 @@ fn tile(ui: Ui, index: usize) -> impl IntoElement {
                 .child(when(
                     move || several() && heard(),
                     move || {
-                        let muted = move || ui.playback.media.volume.with(|v| v.muted);
+                        let muted = move || crate::root::media::is_local_muted(ui.owner);
                         svg(move || icons::src(if muted() { Icon::Muted } else { Icon::Volume }))
                             .test_id("multiview-heard")
                             .size(px(OSD_DETAIL + 2.0))

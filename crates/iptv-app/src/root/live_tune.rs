@@ -209,10 +209,10 @@ pub(crate) fn play_recent(ui: Ui, channel: usize) {
     ui.chrome
         .mode
         .apply(crate::kit::mode::Action::EnterFullscreen);
-    ui.update_panels(|p, now| {
-        p.hide();
-        p.show_banner(now);
-    });
+    crate::root::panels::command(
+        ui.owner,
+        crate::root::panels::PanelCommand::HideAndShowBanner,
+    );
 }
 
 /// Resolves the parental target for a live channel index in the active guide.

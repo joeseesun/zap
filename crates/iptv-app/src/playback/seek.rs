@@ -208,7 +208,7 @@ fn commit_later(ui: Ui, wait: Duration) {
 /// the play bar.
 fn show_info(ui: Ui) {
     if ui.keys_shown() && !crate::playback::play_bar::captures(ui) {
-        ui.update_panels(|p, now| p.show_info(now));
+        crate::root::panels::command(ui.owner, crate::root::panels::PanelCommand::ShowInfo);
     }
 }
 

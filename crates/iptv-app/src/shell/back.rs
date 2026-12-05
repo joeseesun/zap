@@ -5,7 +5,6 @@ use nsh_core::prelude::*;
 use crate::guide::{Pane, lists};
 use crate::kit::{mode, overlay::Overlay};
 use crate::playback::{browse_playback, external_player, multiview, multiview_picker, play_bar};
-use crate::screens::channels_view;
 use crate::shell::{desktop, exit_confirmation, input, startup_view};
 use crate::{Ui, ViewMode};
 
@@ -47,7 +46,7 @@ pub(crate) fn leave() {
 /// so Android handhelds can preview the gesture back to their launcher.
 pub(crate) fn bind_back(ui: Ui) {
     let back_target = computed(move || {
-        let panels = ui.playback.panels.with(|p| p.shown)
+        let panels = crate::root::panels::shown(ui.owner)
             != iptv_presentation::panels::Shown::Hidden
             || play_bar::shows(ui);
         let menu = crate::root::menu::is_menu_open(ui.owner)
@@ -57,7 +56,7 @@ pub(crate) fn bind_back(ui: Ui) {
                 .favorites_editor
                 .is_some_and(|store| store.is_open())
             || ui.guide.focus.with(|f| f.hint)
-            || channels_view::is_open(ui.playback)
+            || crate::root::channels_list::is_open(ui.owner)
             || multiview_picker::is_open(ui.playback);
         (
             ui.chrome.mode.get(),
@@ -77,7 +76,7 @@ pub(crate) fn bind_back(ui: Ui) {
         let double_back = rail_root
             && exit_confirmation::enabled(ui.app)
             && lifecycle() == nsh_core::platform::Lifecycle::Active
-            && !ui.playback.channel_number.with(|entry| entry.active());
+            && !crate::root::panels::channel_number_active(ui.owner);
         if !double_back {
             ui.chrome.exit_deadline.set(None);
         }
@@ -89,7 +88,7 @@ pub(crate) fn bind_back(ui: Ui) {
                 startup_view::store_failure_back_leaves(ui.chrome)
             }
             _ => rail_root,
-        } && !ui.playback.channel_number.with(|entry| entry.active())
+        } && !crate::root::panels::channel_number_active(ui.owner)
             && !ui.chrome.back_guard.with(iptv_nav::BackGuard::armed);
         if !leaves || asks_before_leaving() || double_back {
             on_back_press(move || {
@@ -117,17 +116,15 @@ pub(crate) fn go_back(ui: Ui) -> bool {
         return true;
     }
     external_player::cancel_pending(ui.cast);
-    if ui.playback.channel_number.with(|entry| entry.active()) {
-        ui.playback.channel_number.update(|entry| {
-            entry.take();
-        });
+    if crate::root::panels::channel_number_active(ui.owner) {
+        crate::root::panels::take_channel_number(ui.owner);
         return true;
     }
     ui.playback.pending_zap.set(None);
     browse_playback::activity(ui);
     untracked(|| {
         let top = ui.top_overlay();
-        let panels = ui.playback.panels.with(|p| p.shown)
+        let panels = crate::root::panels::shown(ui.owner)
             != iptv_presentation::panels::Shown::Hidden
             || play_bar::shows(ui);
         let menu = crate::root::menu::is_menu_open(ui.owner)
@@ -253,7 +250,7 @@ pub(crate) fn go_back(ui: Ui) -> bool {
                 true
             }
             _ if top == Some(Overlay::ChannelList) => {
-                channels_view::back(ui);
+                crate::root::channels_list::back(ui.owner);
                 true
             }
             _ if top == Some(Overlay::ChannelPicker) => {
@@ -265,10 +262,11 @@ pub(crate) fn go_back(ui: Ui) -> bool {
             _ if top.is_none()
                 && !menu
                 && !play_bar::shows(ui)
-                && !ui.playback.panels.with(|p| {
-                    use iptv_presentation::panels::Shown;
-                    matches!(p.shown, Shown::Card | Shown::Controls)
-                })
+                && !matches!(
+                    crate::root::panels::shown(ui.owner),
+                    iptv_presentation::panels::Shown::Card
+                        | iptv_presentation::panels::Shown::Controls
+                )
                 && ui.chrome.mode.get() == ViewMode::Fullscreen
                 && crate::playback::rate_match::back(ui.app, ui.playback) =>
             {
@@ -293,10 +291,8 @@ pub(crate) fn go_back(ui: Ui) -> bool {
             // A tile watched full screen: back to the grid as it was.
             _ if multiview::detour(ui.playback) => multiview::resume(ui),
             (ViewMode::Fullscreen, _, true) => {
-                ui.playback.panels.update(|p| p.hide());
-                ui.playback
-                    .play_bar
-                    .update(iptv_presentation::play_bar::PlayBar::hide);
+                crate::root::panels::command(ui.owner, crate::root::panels::PanelCommand::Hide);
+                crate::root::play_bar::hide(ui.owner);
                 true
             }
             // Hint, past program → now, guide → groups → rail → leave.

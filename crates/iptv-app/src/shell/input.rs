@@ -117,9 +117,8 @@ type Surface = (Context, InputOwner);
 fn surface(ui: &Ui) -> Surface {
     let owner = if let Some(overlay) = ui.top_overlay() {
         if overlay == crate::shell::overlays::Overlay::ChannelList {
-            ui.playback
-                .channels
-                .with(|list| list.map(|list| InputOwner::ChannelList(list.pane)))
+            crate::root::channels_list::pane(ui.owner)
+                .map(InputOwner::ChannelList)
                 .unwrap_or(InputOwner::Overlay(overlay))
         } else if overlay == crate::shell::overlays::Overlay::Settings
             && let Some(id) = crate::root::settings_screen::focused_playlist(ui.owner)
@@ -134,7 +133,7 @@ fn surface(ui: &Ui) -> Surface {
         if crate::playback::play_bar::captures(*ui) {
             InputOwner::PlayBar
         } else {
-            match ui.playback.panels.with(|p| p.shown) {
+            match crate::root::panels::shown(ui.owner) {
                 iptv_presentation::panels::Shown::Card => InputOwner::Card,
                 iptv_presentation::panels::Shown::Controls => InputOwner::Strip,
                 _ => InputOwner::Video,
@@ -328,7 +327,7 @@ pub fn context(ui: &Ui) -> Context {
     match (ui.chrome.mode.get(), ui.guide.focus.with(|f| f.pane)) {
         (ViewMode::Fullscreen, _)
             if crate::playback::play_bar::captures(*ui)
-                || ui.playback.panels.with(|p| p.captures_input()) =>
+                || crate::root::panels::captures_input(ui.owner) =>
         {
             Context::Controls
         }
@@ -453,20 +452,20 @@ pub(crate) fn bind(ui: Ui) -> InputScope {
     });
     // Desktop sound keys (remotes and tablets use the system volume). F11
     // (window full screen; Ctrl+Cmd+F on macOS) is the platform's.
-    on_key("ctrl+m", move |_| crate::playback::media::toggle_mute(ui));
+    on_key("ctrl+m", move |_| crate::root::media::toggle_mute(ui.owner));
     on_key("ctrl+up", move |_| {
-        crate::playback::media::step_volume(ui, true)
+        crate::root::media::step_volume(ui.owner, true)
     });
     on_key("ctrl+down", move |_| {
-        crate::playback::media::step_volume(ui, false)
+        crate::root::media::step_volume(ui.owner, false)
     });
     // macOS keeps Ctrl+Up/Down for Mission Control: Cmd+Up/Down there.
     if crate::host::MACOS {
         on_key("cmd+up", move |_| {
-            crate::playback::media::step_volume(ui, true)
+            crate::root::media::step_volume(ui.owner, true)
         });
         on_key("cmd+down", move |_| {
-            crate::playback::media::step_volume(ui, false)
+            crate::root::media::step_volume(ui.owner, false)
         });
     }
     // New window: Ctrl+N (macOS: Cmd+N, the File menu's, `desktop.rs`).
@@ -760,7 +759,7 @@ fn key_event(
         key.name(),
         ui.chrome.stats.with(|s| s.keys),
         ui.chrome.mode.get(),
-        ui.playback.panels.with(|p| p.shown)
+        crate::root::panels::shown(ui.owner)
     );
 }
 
@@ -848,8 +847,8 @@ fn resolve(
 /// A key going down counts as use of the panels and the play bar on
 /// screen, as an applied key does (`apply`).
 fn keep_controls(ui: Ui) {
-    if ui.playback.panels.with_untracked(|p| p.shown) != iptv_presentation::panels::Shown::Hidden {
-        ui.update_panels(|p, now| p.touch(now));
+    if crate::root::panels::shown_untracked(ui.owner) != iptv_presentation::panels::Shown::Hidden {
+        crate::root::panels::command(ui.owner, crate::root::panels::PanelCommand::Touch);
     }
     if untracked(|| crate::playback::play_bar::shows(ui)) {
         crate::playback::play_bar::used(ui);
@@ -868,18 +867,18 @@ fn release_consumed(ui: Ui, nav: &Nav, key: RemoteKey) {
 /// The held key no longer keeps the card or the play bar: decided,
 /// dropped or taken by a prompt.
 fn release_controls(ui: Ui) {
-    if ui.playback.panels.with_untracked(|p| p.holding()) {
-        ui.playback.panels.update(|p| p.release_hold());
+    if crate::root::panels::snapshot_untracked(ui.owner).holding() {
+        crate::root::panels::command(ui.owner, crate::root::panels::PanelCommand::ReleaseHold);
     }
-    if untracked(|| ui.playback.play_bar.try_get()).is_some_and(|b| b.holding()) {
+    if crate::root::play_bar::holding_untracked(ui.owner) {
         crate::playback::play_bar::release_hold(ui);
     }
 }
 
 /// Keeps a shown card or play bar until at least `at` (ms).
 fn keep_controls_until(ui: Ui, at: u64) {
-    if ui.playback.panels.with_untracked(|p| p.shown) != iptv_presentation::panels::Shown::Hidden {
-        ui.playback.panels.update(|p| p.keep_until(at));
+    if crate::root::panels::shown_untracked(ui.owner) != iptv_presentation::panels::Shown::Hidden {
+        crate::root::panels::command(ui.owner, crate::root::panels::PanelCommand::KeepUntil(at));
     }
     if untracked(|| crate::playback::play_bar::shows(ui)) {
         crate::playback::play_bar::keep_until(ui, at);
@@ -927,7 +926,7 @@ fn apply(ui: Ui, key: RemoteKey, press: Press, action: Action, repeat: bool) {
         crate::guide::lists::settle(ui);
     }
     // Any key while panels show keeps them up.
-    ui.update_panels(|p, now| p.touch(now));
+    crate::root::panels::command(ui.owner, crate::root::panels::PanelCommand::Touch);
     if modal_actions::apply(ui, action) {
         return;
     }

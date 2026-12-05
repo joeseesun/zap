@@ -514,6 +514,10 @@ fn ready_app(input: Stored<Option<input::InputScope>>) -> impl IntoElement {
     });
     let favorites_editor =
         crate::root::favorites_editor::build_favorites_editor_store(ui, Rc::clone(&rt));
+    let media = crate::root::media::build_media_store(ui);
+    let panels = crate::root::panels::build_panels_store(ui.app.epoch);
+    let play_bar = crate::root::play_bar::build_play_bar_store(ui.owner, ui.app.epoch);
+    let channels_list = crate::root::channels_list::build_channels_list_store(ui);
     let chooser = crate::root::chooser::build_chooser_store(ui, Rc::clone(&rt));
     effect(move || {
         let live = ui.playback.player.main().tracks.get();
@@ -538,6 +542,7 @@ fn ready_app(input: Stored<Option<input::InputScope>>) -> impl IntoElement {
     WindowStores {
         backup: Some(backup),
         cast: Some(cast),
+        channels_list: Some(channels_list),
         chooser: Some(chooser),
         custom_groups: Some(custom_groups),
         epg_sources: Some(epg_sources),
@@ -545,9 +550,12 @@ fn ready_app(input: Stored<Option<input::InputScope>>) -> impl IntoElement {
         guide_assign: Some(guide_assign),
         guide_inspect: Some(guide_inspect),
         guide_repair: Some(guide_repair),
+        media: Some(media),
         menu: Some(menu),
         organization: Some(organization),
+        panels: Some(panels),
         parental: Some(parental),
+        play_bar: Some(play_bar),
         playlists: Some(playlists),
         recordings: Some(recordings),
         remote_editor: Some(remote_editor),
@@ -571,7 +579,7 @@ fn ready_app(input: Stored<Option<input::InputScope>>) -> impl IntoElement {
     effect(move || {
         if ui.chrome.mode.get() != ViewMode::Fullscreen {
             log::info!("iptv panels hidden: left full screen");
-            ui.playback.panels.update(|p| p.hide());
+            crate::root::panels::command(ui.owner, crate::root::panels::PanelCommand::Hide);
             search.on_left_fullscreen();
         }
     });
@@ -665,6 +673,7 @@ fn ready_app(input: Stored<Option<input::InputScope>>) -> impl IntoElement {
             MainStores {
                 backup,
                 cast,
+                channels_list,
                 chooser,
                 custom_groups,
                 epg_sources,
@@ -761,6 +770,10 @@ fn install_secondary_window_stores(
         LiveKeyboardPort,
         crate::root::search::hooks(local),
     );
+    let local_media = crate::root::media::build_media_store(local);
+    let local_panels = crate::root::panels::build_panels_store(local.app.epoch);
+    let local_play_bar = crate::root::play_bar::build_play_bar_store(local.owner, local.app.epoch);
+    let local_channels_list = crate::root::channels_list::build_channels_list_store(local);
     let local_chooser = crate::root::chooser::build_chooser_store(local, Rc::clone(&rt));
     let local_menu = crate::root::menu::build_menu_store(local, rt);
     effect(move || {
@@ -770,6 +783,7 @@ fn install_secondary_window_stores(
     WindowStores {
         backup: None,
         cast: None,
+        channels_list: Some(local_channels_list),
         chooser: Some(local_chooser),
         custom_groups: None,
         epg_sources: None,
@@ -777,9 +791,12 @@ fn install_secondary_window_stores(
         guide_assign: None,
         guide_inspect: None,
         guide_repair: None,
+        media: Some(local_media),
         menu: Some(local_menu),
         organization: Some(local_organization),
+        panels: Some(local_panels),
         parental: Some(local_parental),
+        play_bar: Some(local_play_bar),
         playlists: None,
         recordings: None,
         remote_editor: None,
@@ -808,10 +825,14 @@ fn install_secondary_window_stores(
         local_search.on_data_changed();
     });
     crate::stores::window::SecondaryStores {
+        channels_list: local_channels_list,
         chooser: local_chooser,
+        media: local_media,
         menu: local_menu,
         organization: local_organization,
+        panels: local_panels,
         parental: local_parental,
+        play_bar: local_play_bar,
         search: local_search,
     }
 }
@@ -849,6 +870,7 @@ pub(crate) fn guide_chrome_pointer_events(_screens: crate::ScreensUi) -> Pointer
 struct MainStores {
     backup: BackupStore,
     cast: crate::stores::cast::CastStore,
+    channels_list: crate::stores::channels_list::ChannelsListStore,
     chooser: crate::stores::chooser::ChooserStore,
     custom_groups: CustomGroupsStore,
     epg_sources: EpgSourcesStore,
@@ -873,6 +895,7 @@ fn ui_layers(ui: Ui, stores: MainStores, touch: TouchHook) -> View {
     let MainStores {
         backup,
         cast,
+        channels_list,
         chooser,
         custom_groups,
         epg_sources,
@@ -922,7 +945,7 @@ fn ui_layers(ui: Ui, stores: MainStores, touch: TouchHook) -> View {
         .child(player_panels::status(ui))
         .child(player_panels::layer(ui))
         .child(multiview_view::layer(ui))
-        .child(channels_view::layer(ui))
+        .child(channels_view::layer(channels_list, ui.kit(), touch))
         .child(multiview_picker::layer(ui))
         .child(search_view::layer(search, ui.kit(), touch, move || {
             Overlay::Search.accessibility_covered(ui)
@@ -936,7 +959,7 @@ fn ui_layers(ui: Ui, stores: MainStores, touch: TouchHook) -> View {
             move || Overlay::Description.accessibility_hidden(ui),
             move || {
                 if play_bar::shows(ui) {
-                    play_bar::height(ui.playback) + 8.0
+                    play_bar::height(ui.owner, ui.playback) + 8.0
                 } else {
                     40.0
                 }
@@ -949,7 +972,7 @@ fn ui_layers(ui: Ui, stores: MainStores, touch: TouchHook) -> View {
             false,
             move || {
                 if play_bar::shows(ui) {
-                    play_bar::height(ui.playback) + 16.0
+                    play_bar::height(ui.owner, ui.playback) + 16.0
                 } else {
                     40.0
                 }
@@ -978,7 +1001,7 @@ fn ui_layers(ui: Ui, stores: MainStores, touch: TouchHook) -> View {
             move || Overlay::Description.accessibility_hidden(ui),
             move || {
                 if play_bar::shows(ui) {
-                    play_bar::height(ui.playback) + 8.0
+                    play_bar::height(ui.owner, ui.playback) + 8.0
                 } else {
                     40.0
                 }
@@ -1078,7 +1101,7 @@ fn ui_layers(ui: Ui, stores: MainStores, touch: TouchHook) -> View {
                     true,
                     move || {
                         if play_bar::shows(ui) {
-                            play_bar::height(ui.playback) + 16.0
+                            play_bar::height(ui.owner, ui.playback) + 16.0
                         } else {
                             40.0
                         }
@@ -1092,7 +1115,7 @@ fn ui_layers(ui: Ui, stores: MainStores, touch: TouchHook) -> View {
             if updates.overlay_open() || updates.notice_open() {
                 toast::Placement::Top
             } else if play_bar::shows(ui) {
-                toast::Placement::BottomAbove(play_bar::height(ui.playback))
+                toast::Placement::BottomAbove(play_bar::height(ui.owner, ui.playback))
             } else {
                 toast::Placement::Bottom
             }
@@ -1234,8 +1257,8 @@ pub(crate) fn toggle_panels(ui: Ui) {
         return;
     }
     // An iPad's tap on the video beside the channel list closes it.
-    if IOS && untracked(|| channels_view::is_open(ui.playback)) {
-        channels_view::close(ui.playback);
+    if IOS && untracked(|| crate::root::channels_list::is_open(ui.owner)) {
+        crate::root::channels_list::close(ui.owner);
         return;
     }
     if untracked(|| multiview::is_open(ui.playback)) {
@@ -1252,11 +1275,11 @@ pub(crate) fn toggle_panels(ui: Ui) {
         play_bar::tapped(ui);
         return;
     }
-    if ui.playback.panels.with(|p| p.shown) == iptv_presentation::panels::Shown::Hidden {
-        ui.update_panels(|p, now| p.show_card(now));
+    if crate::root::panels::shown(ui.owner) == iptv_presentation::panels::Shown::Hidden {
+        crate::root::panels::command(ui.owner, crate::root::panels::PanelCommand::ShowCard);
     } else {
         log::info!("iptv panels hidden by a tap");
-        ui.playback.panels.update(|p| p.hide());
+        crate::root::panels::command(ui.owner, crate::root::panels::PanelCommand::Hide);
     }
 }
 

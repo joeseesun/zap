@@ -8,29 +8,9 @@
 
 use iptv_core::tracks::{Kind, Tracks};
 use iptv_presentation::player_info::StreamFormat;
-use iptv_presentation::sound::{VOLUME_STEP, Volume};
 use iptv_presentation::tracks::Choice;
-use nsh_core::prelude::*;
 
-use crate::{PlaybackUi, Ui};
-
-/// Sound state beside [`Ui`]'s (signals are `Copy`), the same for every
-/// surface; multiview mutes all but its active one.
-#[derive(Clone, Copy)]
-pub struct Media {
-    pub volume: Signal<Volume>,
-    /// Audio delay in milliseconds (positive: sound later).
-    pub delay_ms: Signal<i32>,
-}
-
-impl Media {
-    pub fn new() -> Self {
-        Media {
-            volume: signal(Volume::default()),
-            delay_ms: signal(0),
-        }
-    }
-}
+use crate::PlaybackUi;
 
 /// Whether this host can delay the sound (`audioDelay`): mpv on the
 /// desktop, Media3 through the host's delayed audio sink.
@@ -61,67 +41,6 @@ pub(crate) fn choose(playback: PlaybackUi, kind: Kind, value: String) {
         Kind::Audio => c.audio = value,
         Kind::Text => c.text = value,
     });
-}
-
-pub fn step_volume(ui: Ui, up: bool) {
-    let delta = if up { VOLUME_STEP } else { -VOLUME_STEP };
-    if crate::root::cast::volume(ui.owner, iptv_core::cast::Command::StepVolume(delta as i8)) {
-        return;
-    }
-    change_volume(ui.playback, |v| v.step(delta));
-    log_volume(ui.playback);
-}
-
-pub fn toggle_mute(ui: Ui) {
-    if crate::root::cast::volume(ui.owner, iptv_core::cast::Command::ToggleMute) {
-        return;
-    }
-    let muted = !untracked(|| muted(ui.playback));
-    change_volume(ui.playback, |v| v.muted = muted);
-    log_volume(ui.playback);
-}
-
-pub fn set_volume(ui: Ui, level: i32) {
-    if crate::root::cast::volume(
-        ui.owner,
-        iptv_core::cast::Command::Volume(level.clamp(0, 100) as u8),
-    ) {
-        return;
-    }
-    change_volume(ui.playback, |v| v.set(level));
-}
-
-/// Include audio ownership so the main controls describe what is actually heard.
-pub(crate) fn muted(playback: PlaybackUi) -> bool {
-    playback.media.volume.with(|v| v.muted)
-        || (playback.player_surface == 0 && playback.player_windows.with(|w| w.audible().is_some()))
-}
-
-/// The level currently audible on this player, including audio ownership.
-pub(crate) fn audible_volume(playback: PlaybackUi) -> u8 {
-    if muted(playback) {
-        0
-    } else {
-        playback.media.volume.with(|v| v.level)
-    }
-}
-
-fn change_volume(playback: PlaybackUi, change: impl FnOnce(&mut Volume)) {
-    batch(|| {
-        playback.media.volume.update(change);
-        if playback.player_surface == 0 && !playback.media.volume.with_untracked(|v| v.muted) {
-            playback.player_windows.update(|w| w.listen_to_main());
-        }
-    });
-}
-
-fn log_volume(playback: PlaybackUi) {
-    let v = playback.media.volume.get_untracked();
-    log::info!(
-        "iptv volume: {}%{}",
-        v.level,
-        if v.muted { ", muted" } else { "" }
-    );
 }
 
 /// The host's `tracks` event from `surface`.

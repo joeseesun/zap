@@ -28,16 +28,14 @@ use crate::kit::i18n::tr;
 mod info;
 mod progress;
 
-use std::time::Duration;
-
 use iptv_core::tracks::Kind as Track;
 use iptv_nav::{Action, RemoteKey};
 use iptv_presentation::capabilities::RecordNow;
 use iptv_presentation::channel_list::ListMode;
 use iptv_presentation::menu::Origin;
 use iptv_presentation::panels::QuickAction;
+use iptv_presentation::play_bar::Control;
 use iptv_presentation::play_bar::layout::{self as order, Arrangement as Layout, Input, Measures};
-use iptv_presentation::play_bar::{Control, PlayBar};
 use nsh_core::platform::Idiom;
 use nsh_core::prelude::*;
 use nsh_core::{Checked, TouchEvent};
@@ -103,7 +101,7 @@ fn bar_margin() -> f32 {
 pub fn shows(ui: Ui) -> bool {
     ui.chrome.mode.get() == ViewMode::Fullscreen
         && (idiom() == Idiom::Tv || !ui.keys_shown())
-        && ui.playback.play_bar.with(|b| b.shown)
+        && crate::root::play_bar::shown(ui.owner)
         && !crate::playback::multiview::is_open(ui.playback)
         && available()
         // A chooser needs usable list rows on a short landscape screen.
@@ -120,8 +118,8 @@ pub fn bind(ui: Ui) {
     effect(move || {
         let away = ui.chrome.mode.get() != ViewMode::Fullscreen
             || (idiom() != Idiom::Tv && ui.keys_shown());
-        if away && ui.playback.play_bar.with_untracked(|b| b.shown) {
-            ui.playback.play_bar.update(PlayBar::hide);
+        if away && crate::root::play_bar::shown_untracked(ui.owner) {
+            crate::root::play_bar::hide(ui.owner);
         }
     });
     // A screen reader's user moves from control to control by swipes, a
@@ -129,18 +127,24 @@ pub fn bind(ui: Ui) {
     // it is hidden.
     effect(move || {
         let reader = crate::wiring::device::assistive();
-        if untracked(|| ui.playback.play_bar.with(|b| b.reader != reader)) {
-            untracked(|| update(ui, |b, now| b.screen_reader(reader, now)));
-        }
+        untracked(|| {
+            crate::root::play_bar::command(
+                ui.owner,
+                crate::root::play_bar::PlayBarCommand::ScreenReader(reader),
+            )
+        });
     });
     // Otherwise it waits at least as long as the system recommends for
     // controls (Android's accessibility timeout).
     effect(move || {
         let idle = iptv_presentation::play_bar::HIDE_AFTER_MS
             .max(crate::wiring::device::recommended().controls_ms);
-        if untracked(|| ui.playback.play_bar.with(|b| b.idle_ms() != idle)) {
-            untracked(|| update(ui, |b, now| b.set_idle_ms(idle, now)));
-        }
+        untracked(|| {
+            crate::root::play_bar::command(
+                ui.owner,
+                crate::root::play_bar::PlayBarCommand::SetIdleMs(idle),
+            )
+        });
     });
     let popup = computed(move || {
         crate::root::chooser::is_any_open(ui.owner)
@@ -149,17 +153,20 @@ pub fn bind(ui: Ui) {
     });
     effect(move || {
         let open = popup.get();
-        if untracked(|| ui.playback.play_bar.with(|b| b.held != open)) {
-            untracked(|| update(ui, |b, now| b.hold(open, now)));
-        }
+        untracked(|| {
+            crate::root::play_bar::command(
+                ui.owner,
+                crate::root::play_bar::PlayBarCommand::Hold(open),
+            )
+        });
     });
 }
 
 /// The bar's height above the window's bottom (with its margin and the
 /// safe area): popups over the video keep clear of it. Until the first
 /// layout use an estimate.
-pub fn height(playback: crate::PlaybackUi) -> f32 {
-    if let Some(size) = playback.play_bar_size.get() {
+pub fn height(owner: Owner, playback: crate::PlaybackUi) -> f32 {
+    if let Some(size) = crate::root::play_bar::size(owner) {
         return size.height.0;
     }
     let row = target();
@@ -178,40 +185,12 @@ pub fn height(playback: crate::PlaybackUi) -> f32 {
         + safe_area().bottom.0
 }
 
-/// Changes the bar's state and (re)schedules its hiding.
-fn update(ui: Ui, f: impl FnOnce(&mut PlayBar, u64)) {
-    // An auxiliary control (Guide, for example) can close its window and
-    // dispose this local presentation before the press handler finishes.
-    if untracked(|| ui.playback.play_bar.try_get()).is_none() {
-        return;
-    }
-    let now = ui.now_ms();
-    ui.playback.play_bar.update(|b| f(b, now));
-    let Some(at) = ui.playback.play_bar.with_untracked(PlayBar::hide_at_ms) else {
-        return;
-    };
-    // The window owns the idle deadline even when a resize replaces a button.
-    ui.owner.run(|| {
-        let _task = set_timeout(Duration::from_millis(at.saturating_sub(now)), move || {
-            let now = ui.now_ms();
-            // Later input moved the deadline: then this does nothing.
-            if untracked(|| ui.playback.play_bar.try_get())
-                .is_some_and(|b| b.hide_at_ms().is_some_and(|at| now >= at))
-            {
-                ui.playback.play_bar.update(|b| {
-                    b.tick(now);
-                });
-            }
-        });
-    });
-}
-
 /// The bar replaces the remote's panels while a pointer is used.
-fn show(ui: Ui, f: impl FnOnce(&mut PlayBar, u64)) {
-    if ui.playback.panels.with_untracked(|p| p.shown) != iptv_presentation::panels::Shown::Hidden {
-        ui.playback.panels.update(|p| p.hide());
+fn show(ui: Ui, cmd: crate::root::play_bar::PlayBarCommand) {
+    if crate::root::panels::shown_untracked(ui.owner) != iptv_presentation::panels::Shown::Hidden {
+        crate::root::panels::command(ui.owner, crate::root::panels::PanelCommand::Hide);
     }
-    update(ui, f);
+    crate::root::play_bar::command(ui.owner, cmd);
 }
 
 /// The mouse moved over full-screen video (a TV's air mouse leaves the
@@ -220,33 +199,36 @@ pub fn pointer_moved(ui: Ui) {
     if !pointer_available() {
         return;
     }
-    show(ui, PlayBar::pointer_moved);
+    show(ui, crate::root::play_bar::PlayBarCommand::PointerMoved);
 }
 
 /// A tap or a click on full-screen video.
 pub fn tapped(ui: Ui) {
-    show(ui, PlayBar::tapped);
+    show(ui, crate::root::play_bar::PlayBarCommand::Tapped);
 }
 
 /// A remote key held over the bar decides tap or hold at `at` (ms): the
 /// bar stays until then.
 pub(crate) fn keep_until(ui: Ui, at: u64) {
-    update(ui, |b, _| b.keep_until(at));
+    crate::root::play_bar::command(
+        ui.owner,
+        crate::root::play_bar::PlayBarCommand::KeepUntil(at),
+    );
 }
 
 /// That key's press was decided: the bar's own delay alone counts.
 pub(crate) fn release_hold(ui: Ui) {
-    update(ui, |b, _| b.release_hold());
+    crate::root::play_bar::command(ui.owner, crate::root::play_bar::PlayBarCommand::ReleaseHold);
 }
 
 /// A control of the bar (or of multiview's pointer chrome) acted.
 pub(crate) fn used(ui: Ui) {
-    update(ui, PlayBar::used);
+    crate::root::play_bar::command(ui.owner, crate::root::play_bar::PlayBarCommand::Used);
 }
 
 /// The mouse came over the bar (or multiview's toolbar), or left it.
 pub(crate) fn hover(ui: Ui, over: bool) {
-    update(ui, |b, now| b.hover(over, now));
+    crate::root::play_bar::command(ui.owner, crate::root::play_bar::PlayBarCommand::Hover(over));
 }
 
 pub fn layer(ui: Ui, back_action: fn(Ui) -> bool) -> impl IntoElement {
@@ -317,8 +299,8 @@ fn back(ui: Ui, back_action: fn(Ui) -> bool) -> impl IntoElement {
                 move || {
                     ui.touched();
                     log::info!("iptv play bar: back");
-                    ui.playback.panels.update(|p| p.hide());
-                    ui.playback.play_bar.update(PlayBar::hide);
+                    crate::root::panels::command(ui.owner, crate::root::panels::PanelCommand::Hide);
+                    crate::root::play_bar::hide(ui.owner);
                     back_action(ui);
                 },
             )
@@ -373,10 +355,7 @@ fn input() -> Input {
 }
 
 fn layout(ui: Ui) -> Layout {
-    let width = ui
-        .playback
-        .play_bar_size
-        .get()
+    let width = crate::root::play_bar::size(ui.owner)
         .map_or_else(|| crate::kit::viewport::size().width.0, |s| s.width.0);
     layout_for_width(ui, width)
 }
@@ -421,13 +400,11 @@ fn bar_now(ui: Ui) -> impl IntoElement {
     // Hidden, the bar is unmounted: forget its height, which a resize or a
     // text change meanwhile makes stale, until it lays out again.
     cleanup(move || {
-        if untracked(|| ui.playback.play_bar_size.try_get()).is_some() {
-            ui.playback.play_bar_size.set(None);
-        }
+        crate::root::play_bar::clear_size_if_live(ui.owner);
     });
     let controls = computed(move || layout(ui));
     effect(move || {
-        let focus = ui.playback.play_bar.with(|b| b.focus);
+        let focus = crate::root::play_bar::focus(ui.owner);
         let invalid = focus.is_some_and(|c| {
             if c == Control::Timeline {
                 !show_timeline(ui.playback) || !enabled(ui, Control::Timeline)
@@ -445,7 +422,10 @@ fn bar_now(ui: Ui) -> impl IntoElement {
                     Control::PlayPause
                 }
             });
-            update(ui, |b, now| b.focus_control(next, now));
+            crate::root::play_bar::command(
+                ui.owner,
+                crate::root::play_bar::PlayBarCommand::FocusControl(next),
+            );
         }
     });
     let panel = move || tint(ui.app.theme.with(|t| t.background.panel), PANEL_ALPHA);
@@ -457,9 +437,7 @@ fn bar_now(ui: Ui) -> impl IntoElement {
         .px(move || px(bar_margin()))
         .pb_safe_area_plus(px(BAR_BOTTOM_MARGIN))
         .on_layout(move |b: &Bounds<Points>| {
-            if ui.playback.play_bar_size.get_untracked() != Some(b.size) {
-                ui.playback.play_bar_size.set(Some(b.size));
-            }
+            crate::root::play_bar::set_size(ui.owner, Some(b.size));
         })
         // Only the panel takes presses: around it they reach the video.
         .pointer_events(PointerEvents::BoxNone)
@@ -832,7 +810,7 @@ pub(crate) fn activate(
         }
     }
     match control {
-        Control::Mute => crate::playback::media::toggle_mute(ui),
+        Control::Mute => crate::root::media::toggle_mute(ui.owner),
         Control::More => open_more_chooser(
             ui.owner,
             layout(ui)
@@ -873,11 +851,11 @@ pub(crate) fn activate(
         Control::Details => details(ui),
         Control::Picture => open_chooser(ui.owner, Kind::Picture),
         Control::Channels => {
-            crate::screens::channels_view::open(ui, ListMode::Overlay);
-            ui.playback.play_bar.update(PlayBar::hide);
+            crate::root::channels_list::open(ui.owner, ListMode::Overlay);
+            crate::root::play_bar::hide(ui.owner);
         }
         Control::Multiview => {
-            ui.playback.play_bar.update(PlayBar::hide);
+            crate::root::play_bar::hide(ui.owner);
             crate::playback::multiview::open(ui);
         }
         Control::Cast => crate::root::cast::open(ui.owner),
@@ -896,7 +874,7 @@ pub(crate) fn activate(
             }
         }
         Control::Pip => {
-            ui.playback.play_bar.update(PlayBar::hide);
+            crate::root::play_bar::hide(ui.owner);
             crate::playback::pip::enter(ui);
         }
         Control::NewWindow => crate::playback::player_windows::open_window(ui.playback, ui.guide),
@@ -919,9 +897,10 @@ pub(crate) fn activate(
             if crate::playback::seek::pending(ui.playback) {
                 crate::playback::seek::commit_now(ui);
             }
-            ui.playback
-                .play_bar
-                .update(|b| b.focus_control(Control::PlayPause, ui.now_ms()));
+            crate::root::play_bar::command(
+                ui.owner,
+                crate::root::play_bar::PlayBarCommand::FocusControl(Control::PlayPause),
+            );
         }
     }
     used(ui);
@@ -930,11 +909,11 @@ pub(crate) fn activate(
 pub(crate) fn focused(ui: Ui, control: Control) -> bool {
     idiom() == Idiom::Tv
         && ui.keys_shown()
-        && ui.playback.play_bar.with(|b| b.focus == Some(control))
+        && crate::root::play_bar::focus(ui.owner) == Some(control)
 }
 /// Open the shared bar with Play/pause focused.
 pub fn remote(ui: Ui) {
-    show(ui, PlayBar::remote);
+    show(ui, crate::root::play_bar::PlayBarCommand::Remote);
 }
 pub fn captures(ui: Ui) -> bool {
     idiom() == Idiom::Tv && shows(ui)
@@ -974,29 +953,37 @@ pub fn key(ui: Ui, key: RemoteKey, action: Action, repeat: bool) -> bool {
                     .into_iter()
                     .filter(|c| shown(ui, *c))
                     .collect::<Vec<_>>();
-                update(ui, |b, now| {
-                    b.move_focus(if forward { 1 } else { -1 }, &enabled, now)
-                });
+                crate::root::play_bar::command(
+                    ui.owner,
+                    crate::root::play_bar::PlayBarCommand::MoveFocus {
+                        delta: if forward { 1 } else { -1 },
+                        enabled,
+                    },
+                );
             }
         }
         Action::MoveDown => {
             if enabled(ui, Control::Timeline) {
-                update(ui, |b, now| b.focus_control(Control::Timeline, now));
+                crate::root::play_bar::command(
+                    ui.owner,
+                    crate::root::play_bar::PlayBarCommand::FocusControl(Control::Timeline),
+                );
             } else {
                 used(ui);
             }
         }
         Action::MoveUp => {
-            update(ui, |b, now| b.focus_control(Control::PlayPause, now));
+            crate::root::play_bar::command(
+                ui.owner,
+                crate::root::play_bar::PlayBarCommand::FocusControl(Control::PlayPause),
+            );
         }
         Action::Select | Action::ShowPanels => {
-            if let Some(control) = ui.playback.play_bar.with_untracked(|b| b.focus) {
+            if let Some(control) = crate::root::play_bar::focus_untracked(ui.owner) {
                 activate(ui, control, None);
             }
         }
-        Action::ShowControls if key == RemoteKey::Menu => {
-            ui.playback.play_bar.update(PlayBar::hide)
-        }
+        Action::ShowControls if key == RemoteKey::Menu => crate::root::play_bar::hide(ui.owner),
         Action::ShowControls => remote(ui),
         _ => return false,
     }
@@ -1083,8 +1070,8 @@ fn play_again(ui: crate::PlaybackUi) -> bool {
 fn icon(ui: Ui, c: Control, window: Option<&nsh_core::element::desktop::WindowRef>) -> Icon {
     match c {
         Control::Mute
-            if crate::playback::media::muted(ui.playback)
-                || ui.playback.media.volume.with(|v| v.level == 0) =>
+            if crate::root::media::is_muted(ui.owner)
+                || crate::root::media::volume_level(ui.owner) == 0 =>
         {
             Icon::Muted
         }
@@ -1149,11 +1136,11 @@ pub(crate) fn label(ui: Ui, c: Control) -> &'static str {
 
 /// The desktop's volume: press or drag along it.
 fn volume(ui: Ui) -> View {
-    let level = move || f32::from(crate::playback::media::audible_volume(ui.playback)) / 100.0;
+    let level = move || f32::from(crate::root::media::audible_volume(ui.owner)) / 100.0;
     let set = move |e: &TouchEvent| {
         if let Some(p) = e.points.iter().find(|p| p.changed) {
             let at = (p.location.x.0 / VOLUME_WIDTH * 100.0).round() as i32;
-            crate::playback::media::set_volume(ui, at);
+            crate::root::media::set_volume(ui.owner, at);
             used(ui);
         }
     };

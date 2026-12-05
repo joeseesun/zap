@@ -76,7 +76,7 @@ impl Overlay {
             }
             Overlay::Search => crate::root::search::is_open(ui.owner),
             Overlay::ChannelPicker => crate::playback::multiview_picker::is_open(ui.playback),
-            Overlay::ChannelList => crate::screens::channels_view::is_open(ui.playback),
+            Overlay::ChannelList => crate::root::channels_list::is_open(ui.owner),
         }
     }
 

@@ -556,10 +556,14 @@ fn player_content(
         .for_secondary_window(parent.playback, surface);
     let local_touch = crate::kit::facts::TouchHook::new(move || local.touched());
     let crate::stores::window::SecondaryStores {
+        channels_list: local_channels_list,
         chooser: local_chooser,
+        media: local_media,
         menu: local_menu,
         organization: local_organization,
+        panels: _local_panels,
         parental: local_parental,
+        play_bar: _local_play_bar,
         search: local_search,
     } = install_stores(local, parent);
     // A window opened on a channel plays it full screen; New window's opens
@@ -597,8 +601,7 @@ fn player_content(
     follow_clock(parent.guide.focus, local.guide.focus, move || {
         crate::guide::lists::view(local.guide)
     });
-    local.playback.media.volume.set(initial.volume);
-    local.playback.media.delay_ms.set(initial.audio_delay);
+    local_media.seed(initial.volume, initial.audio_delay);
     effect(move || {
         let paused = local.playback.paused.get();
         untracked(|| {
@@ -609,7 +612,7 @@ fn player_content(
         });
     });
     effect(move || {
-        let volume = local.playback.media.volume.get();
+        let volume = local_media.volume();
         untracked(|| {
             parent
                 .playback
@@ -618,7 +621,7 @@ fn player_content(
         });
     });
     effect(move || {
-        let delay = local.playback.media.delay_ms.get();
+        let delay = local_media.delay_ms();
         untracked(|| {
             parent
                 .playback
@@ -628,11 +631,7 @@ fn player_content(
     });
     effect(move || {
         let muted = !audible(parent.playback, id);
-        untracked(|| {
-            if local.playback.media.volume.with(|v| v.muted) != muted {
-                local.playback.media.volume.update(|v| v.muted = muted);
-            }
-        });
+        untracked(|| local_media.set_local_muted(muted));
     });
     effect(move || {
         if let Some(key) = parent.playback.player.stream(surface).key.get() {
@@ -721,7 +720,7 @@ fn player_content(
     // window.
     effect(move || {
         if local.chrome.mode.get() != crate::ViewMode::Fullscreen {
-            local.playback.panels.update(|p| p.hide());
+            crate::root::panels::command(local.owner, crate::root::panels::PanelCommand::Hide);
         }
     });
     crate::playback::browse_playback::bind(local);
@@ -853,7 +852,11 @@ fn player_content(
                     }))
                     .child(crate::playback::player_panels::status(local))
                     .child(crate::playback::player_panels::layer(local))
-                    .child(crate::screens::channels_view::layer(local))
+                    .child(crate::screens::channels_view::layer(
+                        local_channels_list,
+                        local.kit(),
+                        local_touch,
+                    ))
                     .child(crate::screens::search_view::layer(
                         local_search,
                         local.kit(),
@@ -873,7 +876,7 @@ fn player_content(
                         },
                         move || {
                             if crate::playback::play_bar::shows(local) {
-                                crate::playback::play_bar::height(local.playback) + 8.0
+                                crate::playback::play_bar::height(local.owner, local.playback) + 8.0
                             } else {
                                 40.0
                             }
@@ -895,7 +898,8 @@ fn player_content(
                         false,
                         move || {
                             if crate::playback::play_bar::shows(local) {
-                                crate::playback::play_bar::height(local.playback) + 16.0
+                                crate::playback::play_bar::height(local.owner, local.playback)
+                                    + 16.0
                             } else {
                                 40.0
                             }
@@ -918,6 +922,7 @@ fn player_content(
                 && crate::playback::play_bar::shows(local)
             {
                 crate::kit::toast::Placement::BottomAbove(crate::playback::play_bar::height(
+                    local.owner,
                     local.playback,
                 ))
             } else {
