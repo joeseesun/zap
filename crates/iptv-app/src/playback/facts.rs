@@ -7,21 +7,38 @@ mod tests {
     use nsh_core::prelude::*;
 
     use crate::Playback;
-    use crate::stores::player::{PlayerStore, SurfaceHandles};
+    use std::rc::Rc;
+
+    use crate::stores::player::{PlayerHooks, PlayerStore};
 
     #[test]
     fn can_cast_live_allows_multiview_detour_and_android_pip_but_blocks_grid_and_desktop_pip() {
         let rt = nsh_core::element::Runtime::default();
         let _entered = rt.enter();
         let (owner, ()) = nsh_core::element::create_root(|| {
-            let store = PlayerStore::new(SurfaceHandles::new(
+            let store = PlayerStore::new(
                 0,
                 signal(Some(1)),
                 signal(Some("ch-1".to_owned())),
                 signal(Some("ch-1".to_owned())),
                 signal(None),
                 signal(None),
-            ));
+                PlayerHooks {
+                    surface_rect: Rc::new(|_| (0.0, 0.0, 0.0, 0.0)),
+                    source_prop: Rc::new(|_| None),
+                    surface_paused: Rc::new(|_| false),
+                    surface_seek: Rc::new(|_| None),
+                    picture_size: Rc::new(|_| String::new()),
+                    video_track: Rc::new(|_| String::new()),
+                    audio_track: Rc::new(|_| String::new()),
+                    text_track: Rc::new(|_| String::new()),
+                    surface_volume: Rc::new(|_| 100),
+                    surface_muted: Rc::new(|_| false),
+                    surface_audio_delay: Rc::new(|_| 0),
+                    surface_pip: Rc::new(|_| None),
+                    on_native_event: Rc::new(|_, _| {}),
+                },
+            );
             let facts = store.facts();
             assert!(facts.can_cast_live(false, false));
             // Desktop separate PiP window blocks casting.
@@ -29,7 +46,7 @@ mod tests {
 
             // Open multiview grid blocks casting, while a full-screen detour tile allows it.
             assert!(!facts.can_cast_live(false, true));
-            let mut mv = crate::playback::multiview::State::open(
+            let mut mv = crate::stores::multiview::State::open(
                 1,
                 iptv_presentation::multiview::Limits {
                     decoders: 4,

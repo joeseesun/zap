@@ -37,11 +37,11 @@ use iptv_presentation::tracks::Choice;
 use nsh_core::platform::Lifecycle;
 use nsh_core::prelude::*;
 
-use crate::guide::Schedule;
 use crate::playback::seek;
 use crate::root::live_tune::{admit_and_reserve_for_play, admitted as live_admitted, live_target};
 use crate::wiring::runtime_owner::runtime;
 use crate::{Playback, ViewMode};
+use iptv_core::guide::Schedule;
 use iptv_runtime::Runtime;
 use iptv_runtime::model::{ImportErrorKind, ResolveFailure, StreamPurpose};
 
@@ -59,10 +59,7 @@ pub fn play(owner: Owner, channel: usize, playback: Playback) {
 
 /// Starts an already-admitted channel on a secondary player window's surface.
 pub(crate) fn start_secondary_admitted(owner: Owner, channel: usize) {
-    crate::root::player::command(
-        owner,
-        crate::root::player::PlayerCommand::SetPendingZap(None),
-    );
+    crate::root::player::command(owner, crate::root::player::PlayerCommand::CancelPendingZap);
     if start_surface_admitted(owner, crate::root::player::surface(owner), channel) {
         // Accepted: the viewer's playback now (`interruption.rs`).
         crate::root::player::command(
@@ -278,7 +275,7 @@ fn later(owner: Owner, delay: Duration, f: impl FnOnce() + 'static) {
 /// The viewer's clock, with the local UTC offset at `at` (the program's
 /// start for catch-up: date placeholders describe that instant).
 fn clock(at: Option<i64>) -> Clock {
-    let now = crate::guide::clock::wall_unix();
+    let now = crate::kit::clock::wall_unix();
     iptv_runtime::time::playback_clock(now, at)
 }
 
@@ -299,7 +296,7 @@ impl PendingArchive {
     ) -> Option<Self> {
         Some(Self {
             key: schedule.channel_key(channel)?,
-            at: crate::guide::unix_of(schedule, start),
+            at: iptv_core::guide::unix_of(schedule, start),
             offset,
             authority: resolution_authority(schedule, channel),
             guide_offset: guide_offset(schedule, channel),
@@ -566,7 +563,7 @@ fn stop_current(ui: nsh_core::prelude::Owner, handoff: Option<&iptv_core::parent
     crate::playback::seek::cancel(ui);
     crate::root::player::player(ui).resume.set(false);
     crate::root::player::player(ui).early.set(None);
-    crate::root::player::command(ui, crate::root::player::PlayerCommand::SetPendingZap(None));
+    crate::root::player::command(ui, crate::root::player::PlayerCommand::CancelPendingZap);
     crate::root::guide::command(ui, crate::root::guide::GuideCommand::ResetBrowsePlayback);
     crate::playback::on_demand::flush(ui, false);
     if let Some(target) = handoff {
@@ -593,7 +590,7 @@ pub fn play_recording(
     crate::root::player::player(ui).vod.set(None);
     crate::playback::multiview::close(ui);
     cancel_resolve(0);
-    crate::root::player::command(ui, crate::root::player::PlayerCommand::SetPendingZap(None));
+    crate::root::player::command(ui, crate::root::player::PlayerCommand::CancelPendingZap);
     crate::root::guide::command(ui, crate::root::guide::GuideCommand::ResetBrowsePlayback);
     crate::root::player::player(ui).resume.set(false);
     crate::root::player::player(ui).early.set(None);
@@ -639,7 +636,7 @@ pub fn play_vod(
     crate::playback::multiview::close(ui);
     cancel_resolve(0);
     crate::wiring::runtime_owner::runtime().close_recording_playback();
-    crate::root::player::command(ui, crate::root::player::PlayerCommand::SetPendingZap(None));
+    crate::root::player::command(ui, crate::root::player::PlayerCommand::CancelPendingZap);
     crate::root::guide::command(ui, crate::root::guide::GuideCommand::ResetBrowsePlayback);
     crate::root::player::player(ui).resume.set(false);
     crate::root::player::player(ui).early.set(None);
@@ -975,7 +972,7 @@ fn open_allowed(ui: nsh_core::prelude::Owner, surface: usize, session: u64) {
             &crate::wiring::runtime_owner::runtime(),
             &schedule,
             channel,
-            crate::guide::unix_of(&*schedule, start),
+            iptv_core::guide::unix_of(&*schedule, start),
             move |result| {
                 if crate::root::player::player(ui)
                     .stream(surface)
@@ -1033,7 +1030,7 @@ fn open_allowed(ui: nsh_core::prelude::Owner, surface: usize, session: u64) {
         .and_then(|s| s.downcast_ref::<iptv_guide::combined::CombinedSchedule>());
     if real_schedule(&schedule).is_none() && combined.is_none() {
         // The synthetic guide plays the local test streams (debug builds).
-        match crate::playback::video::synthetic_url(channel, playback) {
+        match crate::root::player::synthetic_url(channel, playback) {
             Some(url) => load(ui, surface, session, PlaySource::new(url)),
             None => fail(
                 ui,
@@ -1045,7 +1042,7 @@ fn open_allowed(ui: nsh_core::prelude::Owner, surface: usize, session: u64) {
         }
         return;
     };
-    let at = archive.map(|p| crate::guide::unix_of(&*schedule, p.start));
+    let at = archive.map(|p| iptv_core::guide::unix_of(&*schedule, p.start));
     let resolution = match combined {
         Some(s) => s.resolve_from(channel, archive, i64::from(offset), clock(at)),
         None => real_schedule(&schedule).unwrap().resolve_from(
@@ -1749,8 +1746,8 @@ mod pending_archive_regressions {
         assert_eq!(start, -1800 - 1440);
         assert_eq!(offset, 73);
         assert_eq!(
-            crate::guide::unix_of(&after, start),
-            crate::guide::unix_of(&before, -1800)
+            iptv_core::guide::unix_of(&after, start),
+            iptv_core::guide::unix_of(&before, -1800)
         );
         // Matching content/numeric source IDs cannot bind to a recreated source.
         let recreated = guide(true, after.epoch_unix(), "generated-replacement");

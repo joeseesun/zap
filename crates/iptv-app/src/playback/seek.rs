@@ -65,7 +65,7 @@ fn program(owner: Owner) -> Option<(i32, i32, i32)> {
     let schedule = crate::wiring::runtime_owner::schedule();
     let p = schedule.program_at(channel, start);
     let length = (p.end - p.start) * 60;
-    let aired = crate::guide::clock::wall_unix() - crate::guide::unix_of(&*schedule, p.start);
+    let aired = crate::kit::clock::wall_unix() - iptv_core::guide::unix_of(&*schedule, p.start);
     let limit = length.min(i32::try_from(aired).unwrap_or(i32::MAX)) - END_MARGIN;
     Some((offset, length, limit.max(0)))
 }
@@ -222,7 +222,7 @@ fn commit_later(ui: nsh_core::prelude::Owner, wait: Duration) {
 /// The info card shows where a remote's seek goes; a pointer's shows on
 /// the play bar.
 fn show_info(ui: nsh_core::prelude::Owner) {
-    if crate::root::chrome::keys_shown(ui) && !crate::playback::play_bar::captures(ui) {
+    if crate::root::chrome::keys_shown(ui) && !crate::root::play_bar::captures(ui) {
         crate::root::panels::command(ui, crate::root::panels::PanelCommand::ShowInfo);
     }
 }
@@ -257,18 +257,9 @@ fn commit(ui: nsh_core::prelude::Owner) {
 }
 
 /// `m:ss` or `h:mm:ss`.
-pub fn hms(secs: i32) -> String {
-    let s = secs.max(0);
-    let (h, m, s) = (s / 3600, s / 60 % 60, s % 60);
-    if h > 0 {
-        format!("{h}:{m:02}:{s:02}")
-    } else {
-        format!("{m}:{s:02}")
-    }
-}
-
 #[cfg(test)]
 mod tests {
+    use crate::kit::clock::hms;
     use iptv_settings::Value;
 
     use super::*;

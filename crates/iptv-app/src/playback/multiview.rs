@@ -46,7 +46,7 @@ mod pointer;
 use iptv_core::multiview::MAX_SURFACES;
 use iptv_nav::Action;
 use iptv_presentation::capabilities::{Availability, Device, MultiviewOffer};
-use iptv_presentation::multiview::{Key, Limits, Multiview, Outcome};
+use iptv_presentation::multiview::{Key, Limits, Outcome};
 use nsh_core::prelude::*;
 
 use crate::root::multiview::{MultiviewCommand, MultiviewStep};
@@ -56,8 +56,6 @@ pub use lifecycle::{bind, follow};
 pub use pointer::{
     add, choose, chrome_shows, dismiss, exit, listen, long_press, remove, tap, toggle_enlarge,
 };
-
-pub type State = Multiview<usize>;
 
 /// How multiview is offered in `ui`'s window now (reactive): the device's
 /// signals, whether the window is wider than tall, and the streams the
@@ -104,15 +102,6 @@ fn streams_for(channel: usize) -> Option<u32> {
     let key = crate::wiring::runtime_owner::schedule().channel_key(channel)?;
     let (source, _) = crate::wiring::data::combined::owner(&owner, &key)?;
     Some(owner.streams_at_once(source))
-}
-
-/// The reason multiview is drawn disabled in `ui`'s window now (a TV at
-/// the account's limit), for the entry points' accessibility descriptions.
-pub fn disabled_reason(ui: nsh_core::prelude::Owner) -> Option<&'static str> {
-    match offer(ui) {
-        MultiviewOffer::Disabled(why) => Some(crate::wiring::capabilities::reason(why)),
-        _ => None,
-    }
 }
 
 /// Whether multiview can open (or, on a detour, its grid come back) now.
@@ -421,7 +410,7 @@ fn apply_step(ui: nsh_core::prelude::Owner, step: MultiviewStep) {
         Outcome::Stay => {}
         Outcome::PickChannel => {
             crate::root::play_bar::hide(ui);
-            crate::playback::multiview_picker::open(ui);
+            crate::root::multiview::open_picker(ui);
         }
         Outcome::SearchChannel => {
             crate::root::play_bar::hide(ui);

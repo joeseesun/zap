@@ -4,18 +4,70 @@ use std::rc::Rc;
 
 use iptv_core::guide::Schedule;
 use iptv_core::multiview::MAX_SURFACES;
-use iptv_presentation::channel_picker::ChannelPicker;
-use iptv_presentation::lists::VisibleEntries;
+use iptv_nav::Action;
+use iptv_presentation::channel_picker::{ChannelPicker, Pane};
+use iptv_presentation::lists::{Entry, ListId, VisibleEntries};
 use iptv_presentation::multiview::Layout;
 use nsh_core::prelude::*;
 
 pub(crate) use crate::stores::multiview::{
-    MultiviewCommand, MultiviewStep, MultiviewStore, PickerCommand, RetainResult, State, StepResult,
+    MultiviewCommand, MultiviewHooks, MultiviewStep, MultiviewStore, PickerCommand, RetainResult,
+    State, StepResult, SurfaceStatusFact,
 };
 use crate::stores::window::WindowStores;
 
-pub(crate) fn build_multiview_store() -> MultiviewStore {
-    MultiviewStore::new()
+pub(crate) fn build_multiview_store(owner: Owner) -> MultiviewStore {
+    MultiviewStore::new(MultiviewHooks {
+        data_version: Rc::new(move || crate::root::shared::data_version(owner)),
+        guide_data: Rc::new(move || crate::root::shared::guide_data(owner)),
+        any_overlay_open: Rc::new(move || crate::wiring::navigation::any_overlay_open(owner)),
+        other_window_audible: Rc::new(move || {
+            crate::root::player_windows::audible(owner).is_some()
+        }),
+        is_local_muted: Rc::new(move || crate::root::media::is_local_muted(owner)),
+        channel_number: Rc::new(move |ch| crate::guide::lists::number(owner, ch).to_string()),
+        channel_name: Rc::new(crate::channel_name),
+        surface_status: Rc::new(move |surface| {
+            let now = crate::root::shared::now_ms(owner);
+            crate::root::player::try_player(owner).map_or(SurfaceStatusFact::Playing, |p| {
+                p.stream(surface).health.with(|h| match h.failure() {
+                    Some(f) => SurfaceStatusFact::Failed {
+                        kind: f.kind.clone(),
+                        account_limit: crate::playback::multiview::account_limit(),
+                    },
+                    None => h
+                        .indicator(now)
+                        .map_or(SurfaceStatusFact::Playing, SurfaceStatusFact::Waiting),
+                })
+            })
+        }),
+        retry_surface: Rc::new(move |surface| {
+            crate::playback::player::retry_surface(owner, surface)
+        }),
+        play_bar_hover: Rc::new(move |over| crate::root::play_bar::hover(owner, over)),
+        chrome_shows: Rc::new(move || crate::playback::multiview::chrome_shows(owner)),
+        keys_shown: Rc::new(move || crate::root::chrome::keys_shown(owner)),
+        tile_rect: Rc::new(move |index| crate::playback::multiview::tile_rect(owner, index)),
+        tap: Rc::new(move |index| crate::playback::multiview::tap(owner, index)),
+        long_press: Rc::new(move |index| crate::playback::multiview::long_press(owner, index)),
+        choose: Rc::new(move |index| crate::playback::multiview::choose(owner, index)),
+        add: Rc::new(move || crate::playback::multiview::add(owner)),
+        exit: Rc::new(move || crate::playback::multiview::exit(owner)),
+        listen: Rc::new(move |index| crate::playback::multiview::listen(owner, index)),
+        toggle_enlarge: Rc::new(move |index| {
+            crate::playback::multiview::toggle_enlarge(owner, index)
+        }),
+        remove: Rc::new(move |index| crate::playback::multiview::remove(owner, index)),
+        picker_visible_entries: Rc::new(move |catalog| {
+            crate::guide::lists::entries_in(owner, catalog)
+        }),
+        picker_type_query: Rc::new(move |query| PickerCoord(owner).type_query(query)),
+        picker_group: Rc::new(move |entry, toggle| PickerCoord(owner).group(entry, toggle)),
+        picker_choose: Rc::new(move |row| PickerCoord(owner).choose(row)),
+        picker_empty_favorites_text: Rc::new(crate::guide::missing_favorites::empty_list_text),
+        focus_now: Rc::new(move || crate::root::guide::focus_now(owner)),
+        default_schedule: Rc::new(crate::schedule),
+    })
 }
 
 fn store(owner: Owner) -> Option<MultiviewStore> {
@@ -32,10 +84,6 @@ pub(crate) fn session(owner: Owner) -> bool {
     store(owner).is_some_and(|s| s.session())
 }
 
-pub(crate) fn try_session(owner: Owner) -> bool {
-    store(owner).is_some_and(|s| s.try_session())
-}
-
 pub(crate) fn is_open(owner: Owner) -> bool {
     store(owner).is_some_and(|s| s.is_open())
 }
@@ -48,16 +96,8 @@ pub(crate) fn picking(owner: Owner) -> bool {
     store(owner).is_some_and(|s| s.picking())
 }
 
-pub(crate) fn picking_tracked(owner: Owner) -> bool {
-    store(owner).is_some_and(|s| s.picking_tracked())
-}
-
 pub(crate) fn pick_from(owner: Owner) -> Option<usize> {
     store(owner).and_then(|s| s.pick_from())
-}
-
-pub(crate) fn pick_is_replace(owner: Owner) -> bool {
-    store(owner).is_some_and(|s| s.pick_is_replace())
 }
 
 pub(crate) fn replacing_surface(owner: Owner) -> Option<usize> {
@@ -127,29 +167,200 @@ pub(crate) fn picker_is_open(owner: Owner) -> bool {
     store(owner).is_some_and(|s| s.picker_is_open())
 }
 
-pub(crate) fn picker_is_open_untracked(owner: Owner) -> bool {
-    store(owner).is_some_and(|s| s.picker_is_open_untracked())
-}
-
-pub(crate) fn picker_catalog(owner: Owner) -> Option<Rc<dyn Schedule>> {
-    store(owner).and_then(|s| s.picker_catalog())
-}
-
-pub(crate) fn picker_state(owner: Owner) -> Option<ChannelPicker> {
-    store(owner).and_then(|s| s.picker_state())
-}
-
 pub(crate) fn picker_command(owner: Owner, cmd: PickerCommand) {
     if let Some(store) = store(owner) {
         store.picker_command(cmd);
     }
 }
 
-pub(crate) fn picker_back(
-    owner: Owner,
-    favorites: &[usize],
-    recent: &[usize],
-    entries: VisibleEntries,
-) -> bool {
-    store(owner).is_some_and(|s| s.picker_back(favorites, recent, entries))
+#[derive(Clone, Copy)]
+struct PickerCoord(Owner);
+
+impl PickerCoord {
+    fn catalog(self) -> Rc<dyn Schedule> {
+        store(self.0)
+            .and_then(|s| s.picker_catalog())
+            .unwrap_or_else(crate::schedule)
+    }
+
+    fn state<T>(self, f: impl FnOnce(&ChannelPicker) -> T) -> Option<T> {
+        store(self.0).and_then(|s| s.picker_state()).as_ref().map(f)
+    }
+
+    fn refresh_args(self) -> (Vec<usize>, Vec<usize>, VisibleEntries) {
+        let catalog = self.catalog();
+        let favorites = crate::guide::favorites::favorite_channels();
+        let recent = crate::guide::favorites::recent_channels();
+        let entries = crate::guide::lists::entries_in(self.0, &*catalog);
+        (favorites, recent, entries)
+    }
+
+    fn refresh(self) {
+        let (favorites, recent, entries) = self.refresh_args();
+        picker_command(
+            self.0,
+            PickerCommand::Refresh {
+                favorites,
+                recent,
+                entries,
+            },
+        );
+    }
+
+    fn refresh_catalog(self) {
+        let current = crate::wiring::runtime_owner::schedule();
+        picker_command(self.0, PickerCommand::SwapCatalog(current));
+        self.refresh();
+    }
+
+    fn type_query(self, query: &str) {
+        let (favorites, recent, entries) = self.refresh_args();
+        picker_command(
+            self.0,
+            PickerCommand::TypeQuery {
+                query: query.to_owned(),
+                favorites,
+                recent,
+                entries,
+            },
+        );
+    }
+
+    fn choose(self, row: usize) {
+        let key = self
+            .state(|p| p.channels().get(row).map(|c| c.key.clone()))
+            .flatten();
+        if let Some(channel) =
+            key.and_then(|key| crate::wiring::runtime_owner::schedule().find_channel(&key))
+        {
+            picker_command(self.0, PickerCommand::FocusRow(row));
+            if crate::playback::multiview::picked(self.0, channel) {
+                picker_command(self.0, PickerCommand::Close);
+            }
+        } else {
+            self.refresh_catalog();
+        }
+    }
+
+    fn group(self, entry: usize, toggle: bool) {
+        picker_command(self.0, PickerCommand::Group { entry, toggle });
+        self.refresh();
+    }
+}
+
+pub(crate) fn bind_picker(owner: Owner) {
+    let coord = PickerCoord(owner);
+    effect(move || {
+        crate::root::shared::data_version(owner);
+        if untracked(|| picker_is_open(owner)) {
+            untracked(|| coord.refresh_catalog());
+        }
+    });
+    // A favorite starred, unstarred or moved elsewhere: the Favorites shown
+    // follow, keeping the picker's selection.
+    effect(move || {
+        crate::root::shared::list_version(owner);
+        untracked(|| {
+            if picker_is_open(owner) {
+                coord.refresh();
+            }
+        });
+    });
+    let categories = computed(move || {
+        crate::guide::lists::category_preferences(&crate::wiring::settings_wiring::read(owner))
+    });
+    effect(move || {
+        categories.get();
+        untracked(|| {
+            if picker_is_open(owner) {
+                coord.refresh();
+            }
+        });
+    });
+    effect(move || {
+        let picking = store(owner).is_some_and(|s| s.picking_tracked());
+        let open = store(owner).is_some_and(|s| s.picker_is_open_untracked());
+        if !picking && open {
+            picker_command(owner, PickerCommand::CloseOnly);
+        }
+    });
+}
+
+pub(crate) fn open_picker(owner: Owner) {
+    let catalog = crate::wiring::runtime_owner::schedule();
+    let group = ListId::of(crate::root::guide::list_entry_untracked(owner), &*catalog);
+    let channel = crate::playback::multiview::pick_from(owner).and_then(|c| catalog.channel_key(c));
+    picker_command(
+        owner,
+        PickerCommand::Open {
+            group,
+            channel,
+            catalog,
+        },
+    );
+    PickerCoord(owner).refresh();
+}
+
+pub(crate) fn picker_key(owner: Owner, action: Action) {
+    let coord = PickerCoord(owner);
+    match action {
+        Action::MoveUp | Action::MoveDown | Action::PageUp | Action::PageDown => {
+            let by = match action {
+                Action::MoveUp => -1,
+                Action::MoveDown => 1,
+                Action::PageUp => -8,
+                _ => 8,
+            };
+            let (favorites, recent, entries) = coord.refresh_args();
+            picker_command(
+                owner,
+                PickerCommand::Vertical {
+                    by,
+                    entries,
+                    favorites,
+                    recent,
+                },
+            );
+        }
+        Action::MoveLeft | Action::MoveRight => {
+            let catalog = coord.catalog();
+            let entries = crate::guide::lists::entries_in(owner, &*catalog);
+            picker_command(
+                owner,
+                PickerCommand::Horizontal {
+                    right: action == Action::MoveRight,
+                    entries,
+                },
+            );
+        }
+        Action::Select => match coord.state(|p| p.pane) {
+            Some(Pane::Search) => picker_command(owner, PickerCommand::Edit),
+            Some(Pane::Clear) => coord.type_query(""),
+            Some(Pane::Close) => picker_command(owner, PickerCommand::Close),
+            Some(Pane::Channels) => {
+                if let Some(row) = coord.state(ChannelPicker::row).flatten() {
+                    coord.choose(row);
+                }
+            }
+            Some(Pane::Groups) => {
+                let catalog = coord.catalog();
+                if let Some(entry) = coord.state(|p| p.entry(&*catalog)) {
+                    if matches!(Entry::at(entry), Entry::Group(g) if catalog.group_is_playlist(g)) {
+                        coord.group(entry, true);
+                    } else {
+                        picker_command(owner, PickerCommand::Results);
+                    }
+                }
+            }
+            None => {}
+        },
+        Action::Back => {
+            let (favorites, recent, entries) = coord.refresh_args();
+            if let Some(store) = store(owner) {
+                store.picker_back(&favorites, &recent, entries);
+            }
+        }
+        Action::OpenSearch => picker_command(owner, PickerCommand::Edit),
+        _ => {}
+    }
 }

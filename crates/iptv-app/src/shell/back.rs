@@ -5,7 +5,7 @@ use nsh_core::prelude::*;
 use crate::ViewMode;
 use crate::guide::{Pane, lists};
 use crate::kit::{mode, overlay::Overlay};
-use crate::playback::{browse_playback, external_player, multiview, multiview_picker, play_bar};
+use crate::playback::{browse_playback, external_player, multiview};
 use crate::shell::{desktop, exit_confirmation, input, startup_view};
 
 /// How the host leaves the app after the viewer confirmed it, where it
@@ -47,7 +47,7 @@ pub(crate) fn leave() {
 pub(crate) fn bind_back(ui: nsh_core::prelude::Owner) {
     let back_target = computed(move || {
         let panels = crate::root::panels::shown(ui) != iptv_presentation::panels::Shown::Hidden
-            || play_bar::shows(ui);
+            || crate::root::play_bar::shows(ui);
         let menu = crate::root::menu::is_menu_open(ui)
             || crate::root::menu::is_description_open(ui)
             || crate::root::chooser::is_any_open(ui)
@@ -56,7 +56,7 @@ pub(crate) fn bind_back(ui: nsh_core::prelude::Owner) {
                 .is_some_and(|store| store.is_open())
             || crate::root::guide::focus(ui).hint
             || crate::root::channels_list::is_open(ui)
-            || multiview_picker::is_open(ui);
+            || crate::root::multiview::picker_is_open(ui);
         (
             crate::root::chrome::mode(ui),
             crate::root::guide::focus_pane(ui),
@@ -122,12 +122,12 @@ pub(crate) fn go_back(ui: nsh_core::prelude::Owner) -> bool {
         crate::root::panels::take_channel_number(ui);
         return true;
     }
-    crate::root::player::command(ui, crate::root::player::PlayerCommand::SetPendingZap(None));
+    crate::root::player::command(ui, crate::root::player::PlayerCommand::CancelPendingZap);
     browse_playback::activity(ui);
     untracked(|| {
         let top = crate::wiring::navigation::top_overlay(ui);
         let panels = crate::root::panels::shown(ui) != iptv_presentation::panels::Shown::Hidden
-            || play_bar::shows(ui);
+            || crate::root::play_bar::shows(ui);
         let menu = crate::root::menu::is_menu_open(ui)
             || crate::root::menu::is_description_open(ui)
             || crate::root::chooser::is_any_open(ui)
@@ -233,14 +233,14 @@ pub(crate) fn go_back(ui: nsh_core::prelude::Owner) -> bool {
                 true
             }
             _ if top == Some(Overlay::ChannelPicker) => {
-                multiview_picker::key(ui, iptv_nav::Action::Back);
+                crate::root::multiview::picker_key(ui, iptv_nav::Action::Back);
                 true
             }
             // The notice before a frame-rate switch is canceled, or a
             // switch made moments ago reverted: the video stays.
             _ if top.is_none()
                 && !menu
-                && !play_bar::shows(ui)
+                && !crate::root::play_bar::shows(ui)
                 && !matches!(
                     crate::root::panels::shown(ui),
                     iptv_presentation::panels::Shown::Card

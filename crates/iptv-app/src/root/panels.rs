@@ -1,39 +1,24 @@
 //! Root wiring for [`PanelsStore`].
 
-use std::time::Duration;
+use std::rc::Rc;
 
-use iptv_presentation::panels::{Panels, Pick, Shown};
+use iptv_core::tracks::Kind as Track;
+use iptv_presentation::panels::{CONTROLS, Control, Panels, Pick, Shown};
+use iptv_presentation::playback_health::Phase;
+use iptv_presentation::player_info::StreamFormat;
+use iptv_presentation::touch_zap::{Direction as SwipeDirection, Outcome as SwipeOutcome};
+use iptv_presentation::tracks::summary_in;
 use iptv_search::ChannelId;
+use iptv_settings::keys;
 use nsh_core::prelude::*;
 use nsh_core::time::Instant;
 
-pub(crate) use crate::stores::panels::{PanelCommand, SwipePreview};
-use crate::stores::panels::{PanelsPort, PanelsStore};
+use crate::shell::ports::panels::LivePanelsPort;
+pub(crate) use crate::stores::panels::{
+    MainHealthFact, PanelCommand, PanelsHooks, PanelsStore, SwipePreview,
+};
 use crate::stores::window::WindowStores;
-
-struct LivePanelsPort {
-    epoch: Instant,
-}
-
-impl PanelsPort for LivePanelsPort {
-    fn now_ms(&self) -> u64 {
-        nsh_core::time::now()
-            .saturating_duration_since(self.epoch)
-            .as_millis() as u64
-    }
-
-    fn assistive(&self) -> bool {
-        crate::wiring::device::assistive()
-    }
-
-    fn schedule_at(&self, at_ms: u64, on_fire: Box<dyn FnOnce()>) {
-        let target = self.epoch + Duration::from_millis(at_ms);
-        drop(spawn(async move {
-            timer_until(target).await;
-            on_fire();
-        }));
-    }
-}
+use crate::{Playback, ViewMode};
 
 fn store(owner: Owner) -> Option<PanelsStore> {
     WindowStores::of(owner).panels
@@ -41,9 +26,181 @@ fn store(owner: Owner) -> Option<PanelsStore> {
 
 /// Creates and binds a window's [`PanelsStore`].
 pub(crate) fn build_panels_store(epoch: Instant) -> PanelsStore {
-    let store = PanelsStore::new(LivePanelsPort { epoch });
+    let owner = Owner::current();
+    let store = PanelsStore::new(
+        LivePanelsPort::new(epoch),
+        PanelsHooks {
+            mode: Rc::new(move || crate::root::chrome::mode(owner)),
+            keys_shown: Rc::new(move || crate::root::chrome::keys_shown(owner)),
+            any_overlay_open: Rc::new(move || crate::wiring::navigation::any_overlay_open(owner)),
+            seek_keys_choice: Rc::new(move || {
+                crate::root::shared::settings_version(owner);
+                crate::wiring::settings::choice(iptv_settings::keys::SEEK_KEYS)
+            }),
+            multiview_open: Rc::new(move || crate::playback::multiview::is_open(owner)),
+            multiview_detour: Rc::new(move || crate::playback::multiview::detour(owner)),
+            multiview_offer: Rc::new(move || crate::playback::multiview::offer(owner)),
+            multiview_available: Rc::new(move || {
+                crate::playback::multiview::availability(owner).available()
+            }),
+            pip_disabled_reason: Rc::new(move || {
+                crate::root::pip::disabled_reason(owner, crate::playback::pip::playing(owner))
+            }),
+            control_enabled: Rc::new(move |control| enabled(owner, control)),
+            press_quick: Rc::new(move |action| {
+                crate::playback::player_keys::press_quick(owner, action)
+            }),
+            press_control: Rc::new(move |control| {
+                crate::playback::player_keys::press_control(owner, control)
+            }),
+            playing_channel: Rc::new(move || crate::root::player::playing(owner)),
+            pending_channel: Rc::new(move || {
+                crate::playback::browse_playback::pending_channel(owner)
+            }),
+            playback_kind: Rc::new(move || crate::root::player::playback(owner)),
+            is_paused: Rc::new(move || crate::root::player::paused(owner)),
+            is_favorite: Rc::new(move || {
+                crate::root::player::playing(owner)
+                    .is_some_and(|ch| crate::root::shared::favorites_contains(owner, ch))
+            }),
+            on_demand_active: Rc::new(move || crate::playback::on_demand::active(owner)),
+            on_demand_title: Rc::new(move || crate::playback::on_demand::title(owner)),
+            vod_active: Rc::new(move || {
+                crate::root::player::try_player(owner).is_some_and(|p| p.vod.with(Option::is_some))
+            }),
+            vod_title: Rc::new(move || crate::playback::on_demand::vod_title(owner)),
+            recorded_info: Rc::new(move || {
+                crate::root::player::try_player(owner).and_then(|p| {
+                    p.recorded.with(|r| {
+                        r.as_ref()
+                            .map(|(j, _)| (j.request.title.clone(), j.request.channel_name.clone()))
+                    })
+                })
+            }),
+            recording_active: Rc::new(move || crate::root::recordings::recording_active(owner)),
+            stream_format: Rc::new(move || {
+                crate::root::player::try_player(owner).map_or_else(StreamFormat::default, |p| {
+                    let main = p.main();
+                    let (width, height) = main.size.get().unwrap_or((0, 0));
+                    let f = main.format.get();
+                    StreamFormat { width, height, ..f }
+                })
+            }),
+            track_summary: Rc::new(move |kind| {
+                crate::root::player::try_player(owner).and_then(|p| {
+                    p.main()
+                        .tracks
+                        .with(|t| summary_in(t, kind, crate::kit::i18n::language()))
+                })
+            }),
+            audio_delay_ms: Rc::new(move || crate::root::media::delay_ms(owner)),
+            picture_name: Rc::new(move || crate::wiring::navigation::picture_name(owner)),
+            sleep_remaining_minutes: Rc::new(move || {
+                crate::root::media::sleep_remaining_minutes(owner)
+            }),
+            display_hz: Rc::new(|| crate::wiring::device::display().map(|d| d.active.hz)),
+            seek_elapsed: Rc::new(move || crate::playback::seek::elapsed(owner)),
+            seek_target_active: Rc::new(move || crate::root::player::seek_target(owner).is_some()),
+            video_rect: Rc::new(move || crate::root::player::rect(owner)),
+            play_bar_captures: Rc::new(move || crate::root::play_bar::captures(owner)),
+            main_health_status: Rc::new(move || {
+                let catch_up = matches!(
+                    crate::root::player::playback(owner),
+                    Playback::CatchUp { .. }
+                );
+                let demand = crate::playback::on_demand::active(owner);
+                let now = crate::root::shared::now_ms(owner);
+                crate::root::player::try_player(owner).map_or(MainHealthFact::Hidden, |p| {
+                    p.main().health.with(|h| match (h.phase(), h.failure()) {
+                        (Phase::Idle, _) if catch_up || demand => MainHealthFact::Over,
+                        (_, Some(f)) => MainHealthFact::Failed {
+                            kind: f.kind.clone(),
+                            detail: f.detail.clone(),
+                            attempts: f.attempts,
+                            retrying: f.retrying,
+                            account_limit: crate::playback::multiview::account_limit(),
+                        },
+                        _ => h
+                            .indicator(now)
+                            .map_or(MainHealthFact::Hidden, MainHealthFact::Waiting),
+                    })
+                })
+            }),
+            retry_playback: Rc::new(move || crate::playback::player::retry(owner)),
+            toggle_pause: Rc::new(move || crate::playback::player::toggle_pause(owner)),
+            guide_data: Rc::new(move || crate::root::shared::guide_data(owner)),
+            focus_now: Rc::new(move || crate::root::guide::focus_now(owner)),
+            catalog: Rc::new(crate::wiring::runtime_owner::schedule),
+            channel_number: Rc::new(move |ch| crate::guide::lists::number(owner, ch)),
+            channel_name: Rc::new(crate::channel_name),
+            takes_swipes: Rc::new(move || touch_zap_takes_swipes(owner)),
+            touch_zap_apply: Rc::new(move |outcome, y| touch_zap_apply(owner, outcome, y)),
+        },
+    );
     store.bind_auto_hide();
     store
+}
+
+/// Binds the offered-controls sync effect once [`WindowStores`] is provided.
+pub(crate) fn bind_offered(owner: Owner) {
+    effect(move || {
+        let device = crate::wiring::device::current();
+        let main = crate::root::player::surface(owner) == 0;
+        let shown: Vec<Control> = CONTROLS
+            .into_iter()
+            .filter(|&control| match control {
+                Control::Record => {
+                    main && (crate::wiring::capabilities::record_now().offered()
+                        || crate::root::recordings::recording_active(owner))
+                }
+                Control::Recordings => {
+                    main && crate::wiring::capabilities::recordings_library(owner)
+                }
+                Control::Search => main,
+                Control::Multiview => {
+                    main && crate::playback::multiview::offer_on(owner, device).shown()
+                }
+                Control::PictureInPicture => crate::root::pip::offered_in_strip(owner),
+                _ => true,
+            })
+            .collect();
+        if let Some(s) = store(owner) {
+            s.offer_controls(&shown);
+        }
+    });
+}
+
+/// Whether a control can act now; the rest show disabled.
+pub(crate) fn enabled(owner: Owner, control: Control) -> bool {
+    let choice = |k| {
+        crate::root::player::try_player(owner)
+            .is_some_and(|p| p.main().tracks.with(|t| t.has_choice(k)))
+    };
+    match control {
+        Control::Multiview => crate::playback::multiview::availability(owner).available(),
+        Control::Record => {
+            crate::root::player::surface(owner) == 0
+                && crate::root::player::playback(owner) == crate::Playback::Live
+                && !crate::root::recordings::is_busy_or_starting(owner)
+                && (crate::root::recordings::recording_active(owner)
+                    || (crate::wiring::capabilities::record_now().offered()
+                        && crate::root::player::playing(owner)
+                            .is_some_and(|ch| crate::root::recordings::available(owner, ch))))
+        }
+        Control::Recordings => {
+            crate::root::player::surface(owner) == 0
+                && crate::wiring::capabilities::recordings_library(owner)
+        }
+        Control::Search => crate::root::player::surface(owner) == 0,
+        Control::ChannelList | Control::Favorite | Control::Scaling | Control::SleepTimer => true,
+        Control::VideoTracks => choice(Track::Video),
+        Control::AudioTracks => choice(Track::Audio),
+        Control::Captions => choice(Track::Text),
+        Control::AudioOffset => {
+            crate::playback::media::AUDIO_DELAY && crate::root::player::playing(owner).is_some()
+        }
+        Control::PictureInPicture => crate::playback::pip::can_enter(owner),
+    }
 }
 
 pub(crate) fn shown(owner: Owner) -> Shown {
@@ -56,10 +213,6 @@ pub(crate) fn shown_untracked(owner: Owner) -> Shown {
 
 pub(crate) fn captures_input(owner: Owner) -> bool {
     store(owner).is_some_and(PanelsStore::captures_input)
-}
-
-pub(crate) fn snapshot(owner: Owner) -> Panels {
-    store(owner).map_or_else(Panels::default, PanelsStore::panels_snapshot)
 }
 
 pub(crate) fn snapshot_untracked(owner: Owner) -> Panels {
@@ -76,25 +229,96 @@ pub(crate) fn select(owner: Owner) -> Pick {
     store(owner).map_or(Pick::Nothing, PanelsStore::select)
 }
 
-pub(crate) fn offer_controls(owner: Owner, shown: &[iptv_presentation::panels::Control]) {
-    if let Some(s) = store(owner) {
-        s.offer_controls(shown);
+pub(crate) fn touch_zap_live(owner: Owner) -> bool {
+    crate::root::chrome::mode(owner) == ViewMode::Fullscreen
+        && crate::root::player::playing(owner).is_some()
+        && touch_zap_changes_channel(owner)
+        && !crate::playback::multiview::is_open(owner)
+}
+
+pub(crate) fn touch_zap_changes_channel(owner: Owner) -> bool {
+    crate::root::player::playback(owner) == Playback::Live
+        && !crate::playback::on_demand::active(owner)
+}
+
+fn touch_zap_takes_swipes(owner: Owner) -> bool {
+    touch_zap_live(owner)
+        && !crate::wiring::navigation::any_overlay_open(owner)
+        && crate::playback::pip::ui_shown(owner)
+        && crate::wiring::settings::flag(keys::SWIPE_TO_ZAP)
+}
+
+pub(crate) fn touch_zap_touched(owner: Owner) {
+    crate::playback::browse_playback::activity(owner);
+    crate::root::chrome::apply(owner, crate::root::chrome::ChromeCommand::UseLastPress);
+}
+
+pub(crate) fn touch_zap_zap(owner: Owner, direction: SwipeDirection) {
+    if !untracked(|| touch_zap_live(owner)) {
+        log::info!("iptv touch zap: {direction:?}: no live channel");
+        return;
+    }
+    let Some(to) = untracked(|| crate::playback::player_keys::zap_target(owner, direction.step()))
+    else {
+        log::info!("iptv touch zap: {direction:?}: no channel");
+        return;
+    };
+    log::info!("iptv touch zap: {direction:?} to {to}");
+    if crate::root::chooser::is_any_open_untracked(owner) {
+        crate::wiring::navigation::close_chooser(owner);
+    }
+    if crate::root::menu::is_description_open_untracked(owner) {
+        crate::root::menu::close_description(owner);
+    }
+    crate::playback::browse_playback::zap_by(owner, to, true);
+    if untracked(|| crate::root::play_bar::shows(owner)) {
+        crate::root::play_bar::used(owner);
+    } else {
+        show_playing(owner);
     }
 }
 
-pub(crate) fn swipe_preview(owner: Owner) -> Option<SwipePreview> {
-    store(owner).and_then(PanelsStore::swipe_preview)
-}
-
-pub(crate) fn set_swipe(owner: Owner, preview: Option<SwipePreview>) {
-    if let Some(s) = store(owner) {
-        s.set_swipe(preview);
+pub(crate) fn touch_zap_act(owner: Owner, action: &str) {
+    match action {
+        "next_channel" | "increment" => touch_zap_zap(owner, SwipeDirection::Next),
+        "previous_channel" | "decrement" => touch_zap_zap(owner, SwipeDirection::Previous),
+        _ => {}
     }
 }
 
-pub(crate) fn clear_swipe(owner: Owner) {
-    if let Some(s) = store(owner) {
-        s.clear_swipe();
+fn touch_zap_apply(owner: Owner, outcome: SwipeOutcome, y: f32) {
+    let set_swipe = |preview| {
+        if let Some(s) = store(owner) {
+            s.set_swipe(preview);
+        }
+    };
+    match outcome {
+        SwipeOutcome::None => {}
+        SwipeOutcome::Follow {
+            direction,
+            committing,
+            ..
+        } => {
+            let preview =
+                untracked(|| crate::playback::player_keys::zap_target(owner, direction.step()))
+                    .map(|channel| SwipePreview {
+                        channel,
+                        y,
+                        committing,
+                    });
+            set_swipe(preview);
+        }
+        SwipeOutcome::Commit(direction) => {
+            log::info!("iptv swipe: {direction:?}");
+            set_swipe(None);
+            touch_zap_touched(owner);
+            haptic(Haptic::Impact(HapticImpact::Light));
+            touch_zap_zap(owner, direction);
+        }
+        SwipeOutcome::Cancel => {
+            log::info!("iptv swipe: cancelled");
+            set_swipe(None);
+        }
     }
 }
 
