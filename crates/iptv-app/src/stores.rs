@@ -23,6 +23,7 @@ pub(crate) mod pip;
 pub(crate) mod play_bar;
 pub(crate) mod playlists;
 pub(crate) mod ports;
+pub(crate) mod rate_match;
 pub(crate) mod recordings;
 pub(crate) mod remote_editor;
 pub(crate) mod search;

@@ -409,7 +409,7 @@ fn on_event(ui: Ui, surface: usize, event: PlayerEvent) {
             // The main player's own windows feed frame-rate matching, every
             // one (the badge's `Stream::pacing` keeps only a changed one).
             if surface == 0 && stream.accepts_native(Some(pacing.token)) {
-                crate::playback::rate_match::pacing(ui.app, ui.playback, &pacing);
+                crate::root::rate_match::pacing(ui.owner, &pacing);
             }
             return crate::playback::pacing::on_pacing(ui.playback, surface, pacing);
         }

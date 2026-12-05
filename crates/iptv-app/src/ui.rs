@@ -187,9 +187,6 @@ pub(crate) struct PlaybackUi {
     pub player_windows: Signal<iptv_presentation::playback_windows::Workspace<String>>,
     /// Group and search selection while adding or replacing a multiview tile.
     pub channel_picker: Signal<Option<multiview_picker::Screen>>,
-    /// Frame-rate matching for live TV (`rate_match.rs`): the main
-    /// window's only.
-    pub(crate) rate_match: crate::playback::rate_match::RateMatch,
 }
 
 impl GuideUi {
@@ -341,7 +338,6 @@ impl Ui {
                 multiview: signal(None),
                 player_windows: signal(Default::default()),
                 channel_picker: signal(None),
-                rate_match: crate::playback::rate_match::RateMatch::new(),
             },
             screens: ScreensUi {},
             chrome: ChromeUi {

@@ -518,6 +518,7 @@ fn ready_app(input: Stored<Option<input::InputScope>>) -> impl IntoElement {
     let panels = crate::root::panels::build_panels_store(ui.app.epoch);
     let pip = crate::root::pip::build_pip_store();
     let play_bar = crate::root::play_bar::build_play_bar_store(ui.owner, ui.app.epoch);
+    let rate_match = crate::root::rate_match::build_rate_match_store(ui.owner, ui.app.epoch);
     let channels_list = crate::root::channels_list::build_channels_list_store(ui);
     let chooser = crate::root::chooser::build_chooser_store(ui, Rc::clone(&rt));
     effect(move || {
@@ -559,6 +560,7 @@ fn ready_app(input: Stored<Option<input::InputScope>>) -> impl IntoElement {
         pip: Some(pip),
         play_bar: Some(play_bar),
         playlists: Some(playlists),
+        rate_match: Some(rate_match),
         recordings: Some(recordings),
         remote_editor: Some(remote_editor),
         search: Some(search),
@@ -573,7 +575,7 @@ fn ready_app(input: Stored<Option<input::InputScope>>) -> impl IntoElement {
     let touch = TouchHook::new(move || ui.touched());
     settings_wiring::bind(ui);
     browse_playback::bind(ui);
-    crate::playback::rate_match::bind(ui);
+    crate::root::rate_match::bind(ui, rate_match);
     interruption::bind(ui);
     desktop::bind(ui);
     desktop::menus(ui);
@@ -687,6 +689,7 @@ fn ready_app(input: Stored<Option<input::InputScope>>) -> impl IntoElement {
                 organization,
                 parental,
                 playlists,
+                rate_match,
                 recordings,
                 remote_editor,
                 search,
@@ -802,6 +805,7 @@ fn install_secondary_window_stores(
         pip: Some(local_pip),
         play_bar: Some(local_play_bar),
         playlists: None,
+        rate_match: None,
         recordings: None,
         remote_editor: None,
         search: Some(local_search),
@@ -887,6 +891,7 @@ struct MainStores {
     organization: OrganizationStore,
     parental: ParentalStore,
     playlists: PlaylistsStore,
+    rate_match: crate::stores::rate_match::RateMatchStore,
     recordings: crate::stores::recordings::RecordingsStore,
     remote_editor: crate::stores::remote_editor::RemoteEditorStore,
     search: crate::stores::search::SearchStore,
@@ -912,6 +917,7 @@ fn ui_layers(ui: Ui, stores: MainStores, touch: TouchHook) -> View {
         organization,
         parental,
         playlists,
+        rate_match,
         recordings,
         remote_editor,
         search,
@@ -1092,7 +1098,11 @@ fn ui_layers(ui: Ui, stores: MainStores, touch: TouchHook) -> View {
         .child(desktop::quit_confirm::layer(ui))
         // Frame-rate matching's notice and its trial prompt, under the
         // question before leaving (`Overlay::ALL`'s order).
-        .child(crate::playback::rate_match::layer(ui))
+        .child(crate::playback::rate_match::layer(
+            rate_match,
+            ui.kit(),
+            touch,
+        ))
         // The question before leaving, over every screen it can be asked
         // from (the first run's welcome screen too); mounted only while it
         // is asked.

@@ -10,7 +10,7 @@ const UI_TOP_LEVEL_FIELDS: usize = 7;
 /// in `ui.rs`. New features belong in their own store rather than growing these
 /// handles; listing `ScreensUi` fields lets parallel lanes delete different lines.
 const SCREENS_UI_FIELDS: &[&str] = &[];
-const PLAYBACK_UI_FIELDS: usize = 14;
+const PLAYBACK_UI_FIELDS: usize = 13;
 
 const ALL_TREES: &[&str] = &[
     "crate",
@@ -974,8 +974,8 @@ const UI_PARAMETER_LIMITS: &[(&str, usize)] = &[
     ("host", 0),
     ("kit", 7),
     ("library_ui", 0),
-    ("playback", 259),
-    ("root", 42),
+    ("playback", 257),
+    ("root", 43),
     ("screens", 0),
     ("shell", 55),
     ("stores", 0),
@@ -2836,6 +2836,7 @@ const ROOT_FILE_LIMITS: &[(&str, usize, usize, usize)] = &[
     ("root/pip.rs", 16, 0, 15),
     ("root/play_bar.rs", 11, 0, 10),
     ("root/playlists.rs", 7, 3, 6),
+    ("root/rate_match.rs", 7, 1, 4),
     ("root/recordings.rs", 19, 1, 18),
     ("root/remote_editor.rs", 2, 0, 1),
     ("root/search.rs", 11, 1, 9),
@@ -2960,6 +2961,12 @@ const CONVERTED_STORES: &[ConvertedStore] = &[
             "library_ui/playlists_view/details_card.rs",
         ],
         port_files: &["shell/ports/playlists.rs"],
+    },
+    ConvertedStore {
+        name: "rate_match",
+        store_files: &["stores/rate_match.rs"],
+        page_files: &["playback/rate_match.rs"],
+        port_files: &[],
     },
     ConvertedStore {
         name: "recordings",
@@ -4257,7 +4264,6 @@ const STORE_ROOT_OPERATION_EDGES: &[(&str, &str)] = &[
     ),
     ("playback/player_windows.rs", "root::panels::PanelCommand"),
     ("playback/player_windows.rs", "root::panels::command"),
-    ("playback/rate_match.rs", "root::panels::shown"),
     ("playback/seek.rs", "root::panels::PanelCommand"),
     ("playback/seek.rs", "root::panels::command"),
     ("playback/touch_zap.rs", "root::panels::SwipePreview"),
@@ -4353,6 +4359,27 @@ const STORE_ROOT_OPERATION_EDGES: &[(&str, &str)] = &[
     ("root/settings_screen.rs", "root::pip::supported"),
     ("shell/app.rs", "root::pip::build_pip_store"),
     ("stores/window.rs", "stores::pip::PipStore"),
+    (
+        "playback/rate_match.rs",
+        "stores::rate_match::RateMatchStore",
+    ),
+    ("playback/video.rs", "root::rate_match::pacing"),
+    ("root/rate_match.rs", "root::panels::shown"),
+    ("root/rate_match.rs", "stores::rate_match::RateMatchPort"),
+    ("root/rate_match.rs", "stores::rate_match::RateMatchStore"),
+    ("root/rate_match.rs", "stores::window::WindowStores"),
+    (
+        "root/rate_match.rs",
+        "stores::window::WindowStores.rate_match",
+    ),
+    ("shell/app.rs", "root::rate_match::bind"),
+    ("shell/app.rs", "root::rate_match::build_rate_match_store"),
+    ("shell/app.rs", "stores::rate_match::RateMatchStore"),
+    ("shell/back.rs", "root::rate_match::back"),
+    ("shell/back.rs", "root::rate_match::back_from_prompt"),
+    ("shell/input/modal_actions.rs", "root::rate_match::key"),
+    ("shell/overlays.rs", "root::rate_match::prompt_open"),
+    ("stores/window.rs", "stores::rate_match::RateMatchStore"),
 ];
 
 /// Trend-only shrink-only per-tree counts: shipped `.set(` / `.update(` /
@@ -4377,7 +4404,7 @@ const EXTERNAL_SIGNAL_WRITE_LIMITS: &[(&str, usize)] = &[
 const VIEW_RUNTIME_SETTINGS_REF_LIMITS: &[(&str, usize)] = &[
     ("guide", 62),
     ("library_ui", 0),
-    ("playback", 51),
+    ("playback", 46),
     ("screens", 0),
     ("shell", 38),
 ];

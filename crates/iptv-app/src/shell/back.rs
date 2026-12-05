@@ -144,7 +144,7 @@ pub(crate) fn go_back(ui: Ui) -> bool {
                 true
             }
             _ if top == Some(Overlay::KeepPictureMode) => {
-                crate::playback::rate_match::back_from_prompt(ui.app, ui.playback);
+                crate::root::rate_match::back_from_prompt(ui.owner);
                 true
             }
             _ if top == Some(Overlay::StoreStartupFailure) => {
@@ -268,7 +268,7 @@ pub(crate) fn go_back(ui: Ui) -> bool {
                         | iptv_presentation::panels::Shown::Controls
                 )
                 && ui.chrome.mode.get() == ViewMode::Fullscreen
-                && crate::playback::rate_match::back(ui.app, ui.playback) =>
+                && crate::root::rate_match::back(ui.owner) =>
             {
                 true
             }
