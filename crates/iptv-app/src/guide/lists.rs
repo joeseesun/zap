@@ -706,7 +706,7 @@ fn follow(ui: Ui, outcome: Outcome) {
     match outcome {
         Outcome::Preview => rebuild(ui, false),
         Outcome::Committed if ui.guide.focus.with_untracked(|f| f.hint) => arm_hint(ui),
-        Outcome::Watch => ui.watch(),
+        Outcome::Watch => crate::root::live_tune::watch_focused(ui),
         Outcome::ReturnToPlayer if ui.playback.facts().has_active_playback_untracked() => {
             ui.chrome
                 .mode

@@ -211,7 +211,7 @@ pub(super) fn cell(
                 return;
             }
             if focus_program(p) {
-                ui.watch();
+                crate::root::live_tune::watch_focused(ui);
             }
         })
         .child(

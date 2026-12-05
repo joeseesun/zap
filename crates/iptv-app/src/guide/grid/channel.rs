@@ -149,7 +149,7 @@ pub(super) fn cell(
                 let now = f.now;
                 f.tap(at.index(), now, &view)
             });
-            ui.watch();
+            crate::root::live_tune::watch_focused(ui);
         })
         .child(
             // The place in the list on screen.
