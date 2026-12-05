@@ -31,9 +31,9 @@ fn media_reset_writes_tracks_choice_and_format_in_separate_ordered_updates() {
         let ui = fx.owner;
         let main = fx.player.main();
 
-        media::on_tracks(ui, 0, sample_tracks());
+        media::on_tracks(main, 0, sample_tracks());
         media::choose(main, Kind::Audio, "a1".to_owned());
-        media::on_format(ui, 0, Some(59.94), Some(6));
+        media::on_format(main, Some(59.94), Some(6));
 
         let trace = record_effect(ui, move || {
             (
@@ -48,7 +48,7 @@ fn media_reset_writes_tracks_choice_and_format_in_separate_ordered_updates() {
         // 1. tracks -> default
         // 2. choice -> default
         // 3. format -> default
-        media::reset(ui, 0);
+        media::reset(main, 0);
 
         assert_eq!(
             *trace.borrow(),
@@ -61,7 +61,7 @@ fn media_reset_writes_tracks_choice_and_format_in_separate_ordered_updates() {
 
         // Second reset when already default emits zero updates.
         trace.borrow_mut().clear();
-        media::reset(ui, 0);
+        media::reset(main, 0);
         assert!(trace.borrow().is_empty());
 
         fx.dispose();
@@ -87,8 +87,8 @@ fn media_choose_on_tracks_and_on_format_deduplicate_unchanged_writes() {
         let tracks = sample_tracks();
         let tracks_trace = record_effect(ui, move || main.tracks.get().video.len());
         tracks_trace.borrow_mut().clear();
-        media::on_tracks(ui, 0, tracks.clone());
-        media::on_tracks(ui, 0, tracks);
+        media::on_tracks(main, 0, tracks.clone());
+        media::on_tracks(main, 0, tracks);
         assert_eq!(*tracks_trace.borrow(), vec![1]);
 
         // on_format() updates fps and channels, skipping redundant set when equal.
@@ -97,9 +97,9 @@ fn media_choose_on_tracks_and_on_format_deduplicate_unchanged_writes() {
             (f.fps.round() as u32, f.channels)
         });
         fmt_trace.borrow_mut().clear();
-        media::on_format(ui, 0, Some(50.0), Some(2));
-        media::on_format(ui, 0, Some(50.0), Some(2));
-        media::on_format(ui, 0, None, Some(6));
+        media::on_format(main, Some(50.0), Some(2));
+        media::on_format(main, Some(50.0), Some(2));
+        media::on_format(main, None, Some(6));
         assert_eq!(*fmt_trace.borrow(), vec![(50, 2), (50, 6)]);
 
         fx.dispose();
