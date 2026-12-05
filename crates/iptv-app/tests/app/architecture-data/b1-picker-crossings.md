@@ -25,7 +25,7 @@ operations and their B1 callers, using paths under `crates/iptv-app/src/`.
 | `open` | `playback/player_keys.rs:136,278` keeps History | — |
 | `open_kind` | — | `root/play_bar.rs:103,107` |
 | `open_kind_untracked` | — | `root/play_bar.rs:490` |
-| `open_presented` | `playback/picker.rs:175,238`, via `wiring/navigation.rs:73` | — |
+| `open_presented` | `playback/picker.rs:175,243`, via `wiring/navigation.rs:73` | — |
 
 Gate 0's play-bar callers also opened selectors through `open` and opened
 More through `open_more` (`root/play_bar.rs:503–545`). The neutral
@@ -67,7 +67,7 @@ chooser dispatches it after closing the open session.
 
 | Old owner and operation | Producer before B1 | Playback consumer after B1 |
 | --- | --- | --- |
-| media `audible_volume` | `root/chooser.rs:55` | `playback/picker.rs:160–162,381–393`, initial focus and live checked row |
+| media `audible_volume` | `root/chooser.rs:55` | `playback/picker.rs:160–162,384–408`, initial focus and live checked row |
 | media `set_volume` | `root/chooser.rs:56` | `playback/picker.rs:160–162`, invokes the same cast-first MediaStore command |
 | media `delay_ms_untracked` | `root/chooser.rs:53` | `playback/picker.rs:164–165`, untracked selection at open |
 | media `set_delay_ms` | `root/chooser.rs:54` | `playback/picker.rs:164–165`, MediaStore command |
@@ -76,21 +76,21 @@ chooser dispatches it after closing the open session.
 | playback `Stream::tracks` | `root/chooser.rs:45–49`, pushed by both `shell/app.rs:532–535,821–824` | `playback/picker.rs:114–123`, untracked open and tracked refresh from the same Stream |
 | playback `media::choose` | `root/chooser.rs:50` | `playback/picker.rs:125–130` and `playback/media.rs:37–44`, selected value written to the bound Stream |
 | player `PlaybackFacts::stream_key` | `root/chooser.rs:41`, `stores/chooser.rs:184–187` | `playback/picker.rs:102–105,138–145`, resolves the channel at open and again on pick |
-| play_bar `label` | `root/chooser.rs:67` | `playback/picker.rs:232–235`, live labels from the existing play-bar workflow |
-| play_bar `activate` | `root/chooser.rs:68–70` | `playback/picker.rs:232–235`, selected control and captured window go through existing play-bar dispatch |
-| play_bar `overflow` | `root/chooser.rs:71` | `playback/picker.rs:213–225`, tracked width and controls while More is open |
+| play_bar `label` | `root/chooser.rs:67` | `playback/picker.rs:237–240`, live labels from the existing play-bar workflow |
+| play_bar `activate` | `root/chooser.rs:68–70` | `playback/picker.rs:237–240`, selected control and captured window go through existing play-bar dispatch |
+| play_bar `overflow` | `root/chooser.rs:71` | `playback/picker.rs:218–230`, tracked width and controls while More is open |
 
 ## Four added chooser hooks
 
 Each scanner route is a callback with owner `playback`, produced by
-`playback/picker.rs:241–250`. Only the hosted session uses these hooks.
+`playback/picker.rs:246–255`. Only the hosted session uses these hooks.
 
 | Operation | Chooser route |
 | --- | --- |
-| `PresentedHooks::entries` | `stores/chooser.rs:423–425,687–701`, opens from the supplied rows and tracks refresh while open |
+| `PresentedHooks::entries` | `stores/chooser.rs:423–425,690–704`, opens from the supplied rows and tracks refresh while open |
 | `PresentedHooks::initial_focus` | `stores/chooser.rs:430–434`, reads focus once at open |
 | `PresentedHooks::title` | `stores/chooser.rs:334–347`, resolves the current localized title |
-| `PresentedHooks::pick` | `stores/chooser.rs:562–570,601–613`, dispatches the selected token for the same open session |
+| `PresentedHooks::pick` | `stores/chooser.rs:562–570,574–616`, dispatches the selected token for the same open session |
 
 ## Other changed routes
 
@@ -100,10 +100,10 @@ Each scanner route is a callback with owner `playback`, produced by
 | chooser → shared `apply::SharedCommand::SetChannelPicture` moves to playback → shared | `root/chooser.rs:26–33` closure becomes `playback/picker.rs:145–149` command variant |
 | chooser → shared `apply::SharedCommand::ApplyPictureToAll` moves to playback → shared | `root/chooser.rs:34–39` closure becomes `playback/picker.rs:150–153` command variant |
 | chooser `channel_identity_json` → player `channel_identity_json` | `stores/chooser.rs:184–187` and `shell/ports/chooser.rs:36–45` move to `playback/picker.rs:102–105` and `shell/ports/picker.rs:12–21`. The same runtime schedule lookup and serialized content identity are on the playback port. |
-| chooser → play_bar `open_more::window` and play_bar → chooser `activate::target_window` become play_bar → playback `activate::target_window` | `root/play_bar.rs:503–514` formerly gave the window to the chooser. At `root/play_bar.rs:500–510` it hands the original `WindowRef` to playback. The More token keeps it and returns it at `playback/picker.rs:210,231–235`. The two old scanner argument rows described the same window, with zero credited removals. |
-| playback → chooser `open_presented` | `playback/picker.rs:172–179,238` opens the hosted session through `wiring/navigation.rs:73` and the generic entry at `root/chooser.rs:77–81`. It replaces the former `open_more` reverse identity, so the distinct count remains eight. |
+| chooser → play_bar `open_more::window` and play_bar → chooser `activate::target_window` become play_bar → playback `activate::target_window` | `root/play_bar.rs:503–514` formerly gave the window to the chooser. At `root/play_bar.rs:500–510` it hands the original `WindowRef` to playback. The More token keeps it and returns it at `playback/picker.rs:215,236–240`. The two old scanner argument rows described the same window, with zero credited removals. |
+| playback → chooser `open_presented` | `playback/picker.rs:172–179,243` opens the hosted session through `wiring/navigation.rs:73` and the generic entry at `root/chooser.rs:77–81`. It replaces the former `open_more` reverse identity, so the distinct count remains eight. |
 | play_bar → playback `picker::is_for` | `root/play_bar.rs:99–105,490–495` asks playback to compare the open key because playback owns picker kind. The existing chooser `open_kind`/`open_kind_untracked` reads remain. |
-| playback → play_bar `activate`, `label`, `overflow` | The three existing workflow routes are called from `playback/picker.rs:210–236` in place of chooser callbacks. `root/play_bar.rs:444–457` remains the label, layout and activation producer. |
+| playback → play_bar `activate`, `label`, `overflow` | The three existing workflow routes are called from `playback/picker.rs:215–241` in place of chooser callbacks. `root/play_bar.rs:444–457` remains the label, layout and activation producer. |
 | shell → chooser `sync_tracks` and shell → playback `Stream::tracks` become shell → playback `picker::Picker::new` | `shell/app.rs:532–535,821–824` formerly read each Stream and pushed its track snapshot. `shell/app.rs:532–537,822–827` now supplies the main or local Stream, PlaybackFacts and MediaStore to the same playback producer. The producer reads tracks only while its chooser is open. |
 
 No disputed disposition occurs in the nine pairs this move changes. More's
@@ -116,3 +116,7 @@ session state. The portable track rows and labels move to
 `iptv_presentation::playback_picker`. The six private playback kind keys and
 picker-specific decisions are in `playback/picker.rs`. Both the main window and
 a secondary window bind the same producer to their own streams and MediaStores.
+
+The picker controller joins C3. Its window-owner lookup and root calls are
+included in the unchanged C3 ceilings of four `Owner` parameters, 30 root
+call sites and zero ambient service calls.

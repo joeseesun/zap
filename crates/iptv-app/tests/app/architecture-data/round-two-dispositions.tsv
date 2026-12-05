@@ -64,10 +64,10 @@ chooser	live_tune	play_recent	stay	command	prior-independent-audit		Retain this 
 chooser	panels	touch_zap_touched	stay	command	prior-independent-audit		Retain this named dependency on the current owner pending consumer review.
 chooser	play_bar	estimated_height	stay	read-fact	prior-independent-audit		Keep the independent supplied input and its current tracking.
 chooser	play_bar	shows	stay	read-fact	prior-independent-audit		Keep the independent supplied input and its current tracking.
-chooser	playback	PresentedHooks::entries	stay	reaction	source-traced	playback/picker.rs:241–246; stores/chooser.rs:423–425,687–701	Playback supplies the tracked rows and their round-trip selection tokens.
-chooser	playback	PresentedHooks::initial_focus	stay	read-fact	source-traced	playback/picker.rs:247; stores/chooser.rs:430–434	Playback supplies focus once when opening the session.
-chooser	playback	PresentedHooks::pick	stay	command	source-traced	playback/picker.rs:249; stores/chooser.rs:562–570,601–613	Playback interprets and dispatches the chosen token after the session closes.
-chooser	playback	PresentedHooks::title	stay	read-fact	source-traced	playback/picker.rs:248; stores/chooser.rs:334–347	Playback supplies the live localized picker title.
+chooser	playback	PresentedHooks::entries	stay	reaction	source-traced	playback/picker.rs:246–251; stores/chooser.rs:423–425,690–704	Playback supplies the tracked rows and their round-trip selection tokens.
+chooser	playback	PresentedHooks::initial_focus	stay	read-fact	source-traced	playback/picker.rs:252; stores/chooser.rs:430–434	Playback supplies focus once when opening the session.
+chooser	playback	PresentedHooks::pick	stay	command	source-traced	playback/picker.rs:254; stores/chooser.rs:562–570,574–616	Playback interprets and dispatches the chosen token after the session closes.
+chooser	playback	PresentedHooks::title	stay	read-fact	source-traced	playback/picker.rs:253; stores/chooser.rs:334–347	Playback supplies the live localized picker title.
 chooser	player	PlaybackFacts::main_stream_key_untracked	stay	read-fact	prior-independent-audit		Keep the independent supplied input and its current tracking.
 chooser	player	playing_untracked	stay	read-fact	prior-independent-audit		Keep the independent supplied input and its current tracking.
 chooser	runtime	schedule	stay	command	prior-independent-audit		Retain this named dependency on the current owner pending consumer review.
@@ -469,7 +469,7 @@ play_bar	playback	PlayBarHooks::shows	stay	read-fact	source-anchor	root/play_bar
 play_bar	playback	Player::recorded	stay	read-fact	source-anchor	root/play_bar.rs:59	Keep the foreign value, with the current tracked or untracked access.
 play_bar	playback	Stream::format	stay	read-fact	source-anchor	root/play_bar.rs:140	Keep the foreign value, with the current tracked or untracked access.
 play_bar	playback	Stream::size	stay	read-fact	wiring-range	root/play_bar.rs:37–180	Keep the foreign value, with the current tracked or untracked access.
-play_bar	playback	activate::target_window	stay	read-fact	source-traced	root/play_bar.rs:500–510; playback/picker.rs:210,231–235	Move the origin WindowRef into the More session. Zero credit for the two previous argument routes.
+play_bar	playback	activate::target_window	stay	read-fact	source-traced	root/play_bar.rs:500–510; playback/picker.rs:215,236–240	Move the origin WindowRef into the More session. Zero credit for the two previous argument routes.
 play_bar	playback	browse_playback::pending_channel	stay	read-fact	source-anchor	root/play_bar.rs:129	Keep the foreign value, with the current tracked or untracked access.
 play_bar	playback	multiview::detour	stay	read-fact	source-anchor	root/play_bar.rs:56	Keep the foreign value, with the current tracked or untracked access.
 play_bar	playback	multiview::offer	stay	read-fact	source-anchor	root/play_bar.rs:111	Keep the foreign value, with the current tracked or untracked access.
@@ -507,7 +507,7 @@ playback	channels_list	state	C	command	proposal		Pass the required store or fact
 playback	chooser	close	C	command	proposal		Pass the required store or fact into the controller and retain the underlying operation.
 playback	chooser	close_silent	C	command	proposal		Pass the required store or fact into the controller and retain the underlying operation.
 playback	chooser	open	C	command	proposal		Pass the required store or fact into the controller and retain the underlying operation.
-playback	chooser	open_presented	stay	command	source-traced	playback/picker.rs:172–179,238; wiring/navigation.rs:73; root/chooser.rs:77–81	Replace the old open_more route with the neutral hosted entry in playback. Eight reverse operations remain distinct.
+playback	chooser	open_presented	stay	command	source-traced	playback/picker.rs:172–179,243; wiring/navigation.rs:73; root/chooser.rs:77–81	Replace the old open_more route with the neutral hosted entry in playback. Eight reverse operations remain distinct.
 playback	chrome	apply::ChromeCommand::ApplyMode	C	command	proposal		Pass the required store or fact into the controller and retain the underlying operation.
 playback	chrome	apply::ChromeCommand::PointerDown	C	command	proposal		Pass the required store or fact into the controller and retain the underlying operation.
 playback	chrome	apply::ChromeCommand::SetInput	C	command	proposal		Pass the required store or fact into the controller and retain the underlying operation.
@@ -633,14 +633,14 @@ playback	pip	size_for	C	command	proposal		Pass the required store or fact into t
 playback	pip	supported	C	command	proposal		Pass the required store or fact into the controller and retain the underlying operation.
 playback	pip	ui_shown	C	command	proposal		Pass the required store or fact into the controller and retain the underlying operation.
 playback	pip	window_attributes	C	command	proposal		Pass the required store or fact into the controller and retain the underlying operation.
-playback	play_bar	activate	stay	root-workflow	source-traced	playback/picker.rs:235; root/play_bar.rs:457–588	The selected More control and its originating window use the existing activation workflow.
+playback	play_bar	activate	stay	root-workflow	source-traced	playback/picker.rs:240; root/play_bar.rs:457–588	The selected More control and its originating window use the existing activation workflow.
 playback	play_bar	bind	C	root-workflow	proposal		Pass the required store or fact into the controller and retain the underlying operation.
 playback	play_bar	estimated_height	C	command	proposal		Pass the required store or fact into the controller and retain the underlying operation.
 playback	play_bar	hide	C	command	proposal		Pass the required store or fact into the controller and retain the underlying operation.
 playback	play_bar	hover	C	command	proposal		Pass the required store or fact into the controller and retain the underlying operation.
-playback	play_bar	label	stay	root-workflow	source-traced	playback/picker.rs:234; root/play_bar.rs:448–455	The More row label retains its tracked playback reads.
+playback	play_bar	label	stay	root-workflow	source-traced	playback/picker.rs:239; root/play_bar.rs:448–455	The More row label retains its tracked playback reads.
 playback	play_bar	layer	C	command	proposal		Pass the required store or fact into the controller and retain the underlying operation.
-playback	play_bar	overflow	stay	read-fact	source-traced	playback/picker.rs:213–225; root/play_bar.rs:444–446	The open More session runs the existing play bar layout for the measured width.
+playback	play_bar	overflow	stay	read-fact	source-traced	playback/picker.rs:218–230; root/play_bar.rs:444–446	The open More session runs the existing play bar layout for the measured width.
 playback	play_bar	pointer_available	C	command	proposal		Pass the required store or fact into the controller and retain the underlying operation.
 playback	play_bar	remote	C	command	proposal		Pass the required store or fact into the controller and retain the underlying operation.
 playback	play_bar	shown	C	command	proposal		Pass the required store or fact into the controller and retain the underlying operation.
