@@ -429,6 +429,19 @@ Exceptions that stay, each with its reason:
 The lists in those tests are exact: a new name fails until it is added on
 purpose, and an unused entry fails until it is removed.
 
+Two app roots in one process can share a profile while each owns its runtime
+and player bindings. Each root owns its registration in the shared host-stop
+registry, and host stop waits for all live roots' queued writes within one
+deadline. A count of ready roots keeps the shared desktop diagnostic sink
+available to surviving roots. A restore worker holds a suspension while it
+replaces the data directory, and the sink reopens when the last suspension ends
+if a ready root remains. Each mounted player binding contributes its own source
+observation to the process count for its surface. The desktop tests exercise
+overlapping roots. Android activity recreation exercises consecutive roots, and
+Android overlap remains unverified. See the
+[process static inventory](../crates/iptv-app/tests/app/two-roots-statics.md)
+and [two-root tests](../crates/iptv-app/tests/app/two_roots.rs).
+
 ## Sans-IO ports
 
 The portable crates never perform I/O. They describe it, and an adapter does
