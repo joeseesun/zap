@@ -257,7 +257,12 @@ fn dispatch(ui: Ui, item: MenuItem, selection: Selection) {
                 crate::playback::player_windows::open(ui, channel);
             }
         }
-        MenuItem::ManageFavorites => crate::guide::fav_editor::open(ui, &list, channel),
+        MenuItem::ManageFavorites => {
+            if let Some(store) = crate::stores::window::WindowStores::of(ui.owner).favorites_editor
+            {
+                store.open(&list, channel);
+            }
+        }
         MenuItem::Search => crate::root::search::open(ui.owner),
         MenuItem::Settings => crate::screens::settings_view::open(ui),
         MenuItem::ToggleFavorite => {

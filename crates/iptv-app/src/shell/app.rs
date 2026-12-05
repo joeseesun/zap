@@ -432,7 +432,7 @@ fn ready_app(input: Stored<Option<input::InputScope>>) -> impl IntoElement {
         },
     );
     let playlists = PlaylistsStore::new(
-        LivePlaylistsPort::new(rt),
+        LivePlaylistsPort::new(Rc::clone(&rt)),
         LiveTaskPort,
         LiveKeyboardPort,
         PlaylistsHooks {
@@ -516,11 +516,14 @@ fn ready_app(input: Stored<Option<input::InputScope>>) -> impl IntoElement {
         ui.app.data_version.get();
         untracked(|| epg_sources.reload());
     });
+    let favorites_editor =
+        crate::root::favorites_editor::build_favorites_editor_store(ui, Rc::clone(&rt));
     WindowStores {
         backup: Some(backup),
         cast: Some(cast),
         custom_groups: Some(custom_groups),
         epg_sources: Some(epg_sources),
+        favorites_editor: Some(favorites_editor),
         guide_assign: Some(guide_assign),
         guide_inspect: Some(guide_inspect),
         guide_repair: Some(guide_repair),
@@ -642,6 +645,7 @@ fn ready_app(input: Stored<Option<input::InputScope>>) -> impl IntoElement {
                 cast,
                 custom_groups,
                 epg_sources,
+                favorites_editor,
                 guide_assign,
                 guide_inspect,
                 guide_repair,
@@ -740,6 +744,7 @@ fn install_secondary_window_stores(
         cast: None,
         custom_groups: None,
         epg_sources: None,
+        favorites_editor: None,
         guide_assign: None,
         guide_inspect: None,
         guide_repair: None,
@@ -801,6 +806,7 @@ struct MainStores {
     cast: crate::stores::cast::CastStore,
     custom_groups: CustomGroupsStore,
     epg_sources: EpgSourcesStore,
+    favorites_editor: crate::stores::favorites_editor::FavoritesEditorStore,
     guide_assign: GuideAssignStore,
     guide_inspect: GuideInspectStore,
     guide_repair: GuideRepairStore,
@@ -820,6 +826,7 @@ fn ui_layers(ui: Ui, stores: MainStores, touch: TouchHook) -> View {
         cast,
         custom_groups,
         epg_sources,
+        favorites_editor,
         guide_assign,
         guide_inspect,
         guide_repair,
@@ -872,7 +879,12 @@ fn ui_layers(ui: Ui, stores: MainStores, touch: TouchHook) -> View {
         // Over the popups it opens (choosers, program details), so its
         // buttons stay usable and toggle them.
         .child(play_bar::layer(ui, go_back))
-        .child(fav_editor::layer(ui))
+        .child(fav_editor::layer(
+            favorites_editor,
+            ui.kit(),
+            touch,
+            move || Overlay::FavoritesEditor.accessibility_hidden(ui),
+        ))
         .child(settings_view::layer(ui))
         .child(menu_view::playlist_layer(ui))
         .child(vod_view::layer(vod, ui.kit(), touch, move || {

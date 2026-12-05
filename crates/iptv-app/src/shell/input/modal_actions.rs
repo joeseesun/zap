@@ -77,7 +77,12 @@ pub(super) fn apply(ui: Ui, action: Action) -> bool {
                 store.key(action);
             }
         }
-        Some(Overlay::FavoritesEditor) => crate::guide::fav_editor::key(ui, action),
+        Some(Overlay::FavoritesEditor) => {
+            if let Some(store) = crate::stores::window::WindowStores::of(ui.owner).favorites_editor
+            {
+                store.key(action);
+            }
+        }
         Some(Overlay::ChannelPicker) => crate::playback::multiview_picker::key(ui, action),
         Some(Overlay::ChannelList) => crate::screens::channels_view::key(ui, action),
         Some(Overlay::Search) => crate::root::search::key(ui.owner, action),

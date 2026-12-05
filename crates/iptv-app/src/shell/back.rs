@@ -2,7 +2,7 @@
 
 use nsh_core::prelude::*;
 
-use crate::guide::{Pane, fav_editor, lists};
+use crate::guide::{Pane, lists};
 use crate::kit::{mode, overlay::Overlay};
 use crate::playback::{browse_playback, external_player, multiview, multiview_picker, play_bar};
 use crate::screens::{channels_view, settings_view};
@@ -55,7 +55,9 @@ pub(crate) fn bind_back(ui: Ui) {
         let menu = ui.screens.menu.with(Option::is_some)
             || ui.screens.description.with(Option::is_some)
             || ui.screens.chooser.with(Option::is_some)
-            || ui.screens.editor.with(Option::is_some)
+            || crate::stores::window::WindowStores::of(ui.owner)
+                .favorites_editor
+                .is_some_and(|store| store.is_open())
             || ui.guide.focus.with(|f| f.hint)
             || channels_view::is_open(ui.playback)
             || multiview_picker::is_open(ui.playback);
@@ -133,7 +135,9 @@ pub(crate) fn go_back(ui: Ui) -> bool {
         let menu = ui.screens.menu.with(Option::is_some)
             || ui.screens.description.with(Option::is_some)
             || ui.screens.chooser.with(Option::is_some)
-            || ui.screens.editor.with(Option::is_some);
+            || crate::stores::window::WindowStores::of(ui.owner)
+                .favorites_editor
+                .is_some_and(|store| store.is_open());
         match (
             ui.chrome.mode.get(),
             ui.guide.focus.with(|f| f.pane),
@@ -223,7 +227,11 @@ pub(crate) fn go_back(ui: Ui) -> bool {
                     .is_some_and(|store| store.back())
             }
             _ if top == Some(Overlay::FavoritesEditor) => {
-                fav_editor::key(ui, iptv_nav::Action::Back);
+                if let Some(store) =
+                    crate::stores::window::WindowStores::of(ui.owner).favorites_editor
+                {
+                    store.key(iptv_nav::Action::Back);
+                }
                 true
             }
             _ if top == Some(Overlay::Chooser) => {

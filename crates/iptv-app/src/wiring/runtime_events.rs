@@ -150,7 +150,7 @@ fn schedule_changed(
             }
             crate::shell::menu_view::catalog_changed(ui.screens);
             ui.screens.description.set(None);
-            ui.screens.editor.set(None);
+            crate::root::favorites_editor::close(ui);
             ui.app.data_version.update(|version| *version += 1);
         }
         crate::playback::player::enforce_guide_blocks(ui, &*current);

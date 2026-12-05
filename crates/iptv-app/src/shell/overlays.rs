@@ -62,7 +62,9 @@ impl Overlay {
             Overlay::AppUpdateNotice => crate::root::updates::notice_open(ui.owner),
             Overlay::AppUpdate => crate::root::updates::overlay_open(ui.owner),
             Overlay::Settings => crate::screens::settings_view::is_open(ui.screens),
-            Overlay::FavoritesEditor => ui.screens.editor.with(Option::is_some),
+            Overlay::FavoritesEditor => WindowStores::of(ui.owner)
+                .favorites_editor
+                .is_some_and(|store| store.is_open()),
             Overlay::Chooser => crate::shell::chooser::is_open(ui.screens, false),
             Overlay::Description => ui.screens.description.with(Option::is_some),
             Overlay::PlaylistMenu => crate::shell::menu_view::playlist_popup_open(ui.screens),

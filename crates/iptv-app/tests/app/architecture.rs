@@ -13,7 +13,6 @@ const SCREENS_UI_FIELDS: &[&str] = &[
     "chooser",
     "description",
     "description_scroll",
-    "editor",
     "menu",
     "remote_editor",
     "settings_screen",
@@ -1008,12 +1007,12 @@ fn host_cannot_reach_views_through_root_imports() {
 /// tree's entry; the sum is the trend total.
 const UI_PARAMETER_LIMITS: &[(&str, usize)] = &[
     ("crate", 0),
-    ("guide", 64),
+    ("guide", 55),
     ("host", 0),
     ("kit", 15),
     ("library_ui", 0),
     ("playback", 263),
-    ("root", 26),
+    ("root", 28),
     ("screens", 42),
     ("shell", 112),
     ("stores", 0),
@@ -2380,6 +2379,17 @@ const CONVERTED_STORE_NEEDS: &[(&str, &str, &str)] = &[
         "EpgSourcesHooks::settings_is_open",
         "settings",
     ),
+    // FavoritesEditorStore (2)
+    (
+        "favorites_editor",
+        "FavoritesEditorHooks::current_guide_list",
+        "guide",
+    ),
+    (
+        "favorites_editor",
+        "FavoritesEditorHooks::with_favorites",
+        "shared",
+    ),
     // GuideInspectStore (3)
     (
         "guide_inspect",
@@ -2576,6 +2586,7 @@ const ROOT_FILE_LIMITS: &[(&str, usize, usize)] = &[
     ("root/backup.rs", 5, 3),
     ("root/cast.rs", 31, 2),
     ("root/epg_sources.rs", 1, 1),
+    ("root/favorites_editor.rs", 2, 2),
     ("root/live_tune.rs", 12, 5),
     ("root/organization.rs", 22, 3),
     ("root/playlists.rs", 7, 3),
@@ -2618,6 +2629,12 @@ const CONVERTED_STORES: &[ConvertedStore] = &[
         store_files: &["stores/epg_sources.rs"],
         page_files: &["library_ui/epg_sources_view.rs"],
         port_files: &["shell/ports/epg_sources.rs"],
+    },
+    ConvertedStore {
+        name: "favorites_editor",
+        store_files: &["stores/favorites_editor.rs"],
+        page_files: &["guide/fav_editor.rs"],
+        port_files: &["shell/ports/favorites_editor.rs"],
     },
     ConvertedStore {
         name: "guide_assign",
@@ -3563,6 +3580,56 @@ const STORE_ROOT_OPERATION_EDGES: &[(&str, &str)] = &[
         "root::organization::open_playlist_reorder",
     ),
     ("wiring/runtime_wiring.rs", "root::live_tune::bind"),
+    (
+        "guide/fav_editor.rs",
+        "stores::favorites_editor::FavoritesEditorStore",
+    ),
+    (
+        "root/favorites_editor.rs",
+        "stores::favorites_editor::FavoritesEditorHooks",
+    ),
+    (
+        "root/favorites_editor.rs",
+        "stores::favorites_editor::FavoritesEditorStore",
+    ),
+    ("root/favorites_editor.rs", "stores::window::WindowStores"),
+    (
+        "root/favorites_editor.rs",
+        "stores::window::WindowStores.favorites_editor",
+    ),
+    (
+        "shell/app.rs",
+        "root::favorites_editor::build_favorites_editor_store",
+    ),
+    (
+        "shell/app.rs",
+        "stores::favorites_editor::FavoritesEditorStore",
+    ),
+    (
+        "shell/back.rs",
+        "stores::window::WindowStores.favorites_editor",
+    ),
+    (
+        "shell/input/modal_actions.rs",
+        "stores::window::WindowStores.favorites_editor",
+    ),
+    (
+        "shell/menu_view/actions.rs",
+        "stores::window::WindowStores.favorites_editor",
+    ),
+    (
+        "shell/overlays.rs",
+        "stores::window::WindowStores.favorites_editor",
+    ),
+    (
+        "shell/ports/favorites_editor.rs",
+        "stores::favorites_editor::FavoritesEditorPort",
+    ),
+    (
+        "stores/window.rs",
+        "stores::favorites_editor::FavoritesEditorStore",
+    ),
+    ("wiring/runtime_events.rs", "root::favorites_editor::close"),
 ];
 
 /// Trend-only shrink-only per-tree counts: shipped `.set(` / `.update(` /
@@ -3570,7 +3637,7 @@ const STORE_ROOT_OPERATION_EDGES: &[(&str, &str)] = &[
 /// module.
 const EXTERNAL_SIGNAL_WRITE_LIMITS: &[(&str, usize)] = &[
     ("crate", 4),
-    ("guide", 37),
+    ("guide", 27),
     ("host", 0),
     ("kit", 0),
     ("library_ui", 0),
@@ -3579,13 +3646,13 @@ const EXTERNAL_SIGNAL_WRITE_LIMITS: &[(&str, usize)] = &[
     ("screens", 8),
     ("shell", 92),
     ("stores", 0),
-    ("wiring", 33),
+    ("wiring", 32),
 ];
 
 /// Trend-only shrink-only per-tree counts: shipped runtime and settings
 /// references in drawing/view files.
 const VIEW_RUNTIME_SETTINGS_REF_LIMITS: &[(&str, usize)] = &[
-    ("guide", 66),
+    ("guide", 62),
     ("library_ui", 0),
     ("playback", 52),
     ("screens", 29),

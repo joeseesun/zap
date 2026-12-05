@@ -117,6 +117,21 @@ pub fn trf(source: &str, args: &Args<'_>) -> String {
     i18n::format(language(), source, args)
 }
 
+/// Formats a typed guide group name at the app's current language.
+pub(crate) fn group_label(name: iptv_core::guide::GroupName) -> String {
+    #[cfg(feature = "test-support")]
+    {
+        match name {
+            iptv_core::guide::GroupName::Favorites => return tr("Favorites").to_owned(),
+            iptv_core::guide::GroupName::Recent => return tr("Recently watched").to_owned(),
+            iptv_core::guide::GroupName::AllChannels => return tr("All channels").to_owned(),
+            iptv_core::guide::GroupName::AllPlaylists => return tr("All playlists").to_owned(),
+            iptv_core::guide::GroupName::Named(_) | iptv_core::guide::GroupName::Ungrouped => {}
+        }
+    }
+    iptv_presentation::listings::group_text(name, language())
+}
+
 /// Marks `source` as a catalog message that is translated where it is
 /// shown, not here: the text of an error or of a notice that travels as
 /// data. Returns it unchanged.

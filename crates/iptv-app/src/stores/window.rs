@@ -11,6 +11,7 @@ use crate::stores::backup::BackupStore;
 use crate::stores::cast::CastStore;
 use crate::stores::custom_groups::CustomGroupsStore;
 use crate::stores::epg_sources::EpgSourcesStore;
+use crate::stores::favorites_editor::FavoritesEditorStore;
 use crate::stores::guide_assign::GuideAssignStore;
 use crate::stores::guide_inspect::GuideInspectStore;
 use crate::stores::guide_repair::GuideRepairStore;
@@ -30,6 +31,7 @@ pub(crate) struct WindowStores {
     pub(crate) cast: Option<CastStore>,
     pub(crate) custom_groups: Option<CustomGroupsStore>,
     pub(crate) epg_sources: Option<EpgSourcesStore>,
+    pub(crate) favorites_editor: Option<FavoritesEditorStore>,
     pub(crate) guide_assign: Option<GuideAssignStore>,
     pub(crate) guide_inspect: Option<GuideInspectStore>,
     pub(crate) guide_repair: Option<GuideRepairStore>,

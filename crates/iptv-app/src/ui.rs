@@ -4,7 +4,6 @@
 use std::collections::BTreeSet;
 use std::rc::Rc;
 
-use iptv_presentation::editor::FavoritesEditor;
 use iptv_presentation::lists::ChannelList;
 use iptv_presentation::menu::{Menu, Origin};
 use iptv_presentation::panels::Panels;
@@ -242,7 +241,6 @@ pub(crate) struct ScreensUi {
     /// The open chooser over the video (picture size, sleep timer).
     pub chooser: Signal<Option<chooser::Open>>,
     /// The favorites editor, when open.
-    pub editor: Signal<Option<FavoritesEditor>>,
     pub remote_editor: Signal<Option<iptv_nav::remap::Editor>>,
     pub settings_screen: Signal<Option<iptv_presentation::settings::screen::Screen>>,
 }
@@ -385,7 +383,6 @@ impl Ui {
                 description: signal(None),
                 description_scroll: ui_kit::FocusScroll::new(),
                 chooser: signal(None),
-                editor: signal(None),
                 remote_editor: signal(None),
                 settings_screen: signal(None),
             },

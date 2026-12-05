@@ -1,11 +1,7 @@
 //! Shell entry points for favorite actions; state and persistence live in Runtime.
 use crate::Ui;
 use iptv_presentation::favorites::History;
-use std::collections::BTreeSet;
 
-pub fn edit(_ui: Ui, change: impl FnOnce(&mut BTreeSet<usize>)) {
-    crate::wiring::runtime_owner::runtime().edit_favorites(change);
-}
 pub fn toggle(_ui: Ui, channel: usize) {
     crate::wiring::runtime_owner::runtime().toggle_favorite(channel);
 }
