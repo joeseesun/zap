@@ -82,6 +82,9 @@ pub(super) fn app_sources() -> (PathBuf, Vec<PathBuf>) {
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
     let mut files = Vec::new();
     sources(&root, &mut files);
+    // In-memory ports are compiled by store tests only.
+    let fakes = root.join("stores/fakes");
+    files.retain(|file| !file.starts_with(&fakes));
     (root, files)
 }
 

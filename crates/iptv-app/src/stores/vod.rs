@@ -1536,7 +1536,6 @@ impl VodStore {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use iptv_core::vod::Progress;
     use nsh_core::element::create_root;
     use std::cell::RefCell;
     use std::task::{Context, Poll, Waker};
@@ -1576,130 +1575,7 @@ mod tests {
         }
     }
 
-    #[derive(Default)]
-    struct FakeVodState {
-        sort: Sort,
-        cancels: usize,
-        closed_parental: usize,
-        fail_catalog: bool,
-        cards: Vec<Card>,
-    }
-
-    #[derive(Clone)]
-    struct FakeVodPort(Rc<RefCell<FakeVodState>>);
-    impl VodPort for FakeVodPort {
-        fn sort_choice(&self) -> Sort {
-            self.0.borrow().sort
-        }
-        fn set_sort_choice(&self, sort: Sort) {
-            self.0.borrow_mut().sort = sort;
-        }
-        fn autoplay_next_episode(&self) -> bool {
-            false
-        }
-        fn discovery_cancel(&self) {
-            self.0.borrow_mut().cancels += 1;
-        }
-        fn parental_content_closed(&self) {
-            self.0.borrow_mut().closed_parental += 1;
-        }
-        fn parental_allowed(&self, _key: &Key) -> bool {
-            true
-        }
-        fn parental_explicitly_blocked(&self, _key: &Key) -> bool {
-            false
-        }
-        fn parental_check(&self, _key: Key) -> BoxFuture<bool> {
-            Box::pin(async { true })
-        }
-        fn reserve_viewing(&self, _surface: usize, _source: SourceId) -> bool {
-            true
-        }
-        fn vod_discovery_around(
-            &self,
-            _shelf: Shelf,
-            _key: Key,
-        ) -> BoxFuture<Result<DiscoveryPage, ()>> {
-            Box::pin(async { Err(()) })
-        }
-        fn vod_discovery(&self, _query: DiscoveryQuery) -> BoxFuture<Result<DiscoveryPage, ()>> {
-            Box::pin(async { Err(()) })
-        }
-        fn vod_catalog_through(
-            &self,
-            _query: Query,
-            _through: u32,
-        ) -> BoxFuture<Result<CatalogResult, ()>> {
-            Box::pin(async { Err(()) })
-        }
-        fn vod_catalog(&self, _query: Query, _offset: u32) -> BoxFuture<Result<CatalogResult, ()>> {
-            let state = self.0.borrow();
-            let fail = state.fail_catalog;
-            let cards = state.cards.clone();
-            Box::pin(async move {
-                if fail {
-                    Err(())
-                } else {
-                    Ok((cards, false, Vec::new(), Vec::new()))
-                }
-            })
-        }
-        fn vod_details(&self, _key: Key) -> BoxFuture<Result<Details, ()>> {
-            Box::pin(async { Err(()) })
-        }
-        fn vod_preview(
-            &self,
-            _key: Key,
-            _cancel: iptv_import::CancelToken,
-        ) -> BoxFuture<Result<Details, ()>> {
-            Box::pin(async { Err(()) })
-        }
-        fn vod_is_incarnation(
-            &self,
-            _source: i64,
-            _incarnation: String,
-        ) -> BoxFuture<Result<bool, ()>> {
-            Box::pin(async { Ok(true) })
-        }
-        fn vod_retry_details(
-            &self,
-            _key: Key,
-            _incarnation: String,
-        ) -> BoxFuture<Result<Details, ()>> {
-            Box::pin(async { Err(()) })
-        }
-        fn vod_play(
-            &self,
-            _details: Details,
-            _key: Key,
-            _restart: bool,
-        ) -> BoxFuture<Result<(Playing, PlaySource), ()>> {
-            Box::pin(async { Err(()) })
-        }
-        fn vod_target(&self, key: &Key) -> Target {
-            Target::live(key.source, key.id.as_str())
-        }
-        fn refresh_playlist(&self, _source: SourceId) {}
-    }
-
-    fn card(id: &str) -> Card {
-        Card {
-            key: Key {
-                source: 1,
-                kind: Kind::Movie,
-                id: id.into(),
-            },
-            name: format!("Title {id}"),
-            source_name: "Generated".into(),
-            year: Some(2024),
-            rating_x10: None,
-            duration_secs: None,
-            poster: Some("poster".into()),
-            plot: Some("plot".into()),
-            categories: Vec::new(),
-            progress: Progress::default(),
-        }
-    }
+    use crate::stores::fakes::vod::{FakeVodPort, FakeVodState, card};
 
     #[test]
     fn open_loads_catalog_persists_sort_and_enforces_parental_redaction() {

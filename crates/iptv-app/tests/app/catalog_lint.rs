@@ -89,6 +89,7 @@ const ROOTS: &[&str] = &[
 const NOT_READ: &[&str] = &[
     "iptv-presentation/src/i18n.rs",
     "iptv-presentation/src/i18n/",
+    "iptv-app/src/stores/fakes/",
     "iptv-guide/src/test_support/",
     // Declared only by opening.rs's #[cfg(test)] mod revocation; synthetic fixtures.
     "iptv-runtime/src/opening/revocation.rs",
