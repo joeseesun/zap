@@ -12,6 +12,7 @@ use iptv_presentation::{
     menu::{MenuItem, Origin},
     panels::Control as PanelControl,
     play_bar::Control as BarControl,
+    player_options::PictureSize,
     search::SearchAction,
 };
 use iptv_providers::model::SourceKind;
@@ -252,7 +253,7 @@ fn a_secondary_cannot_resolve_the_main_store_set() {
                         .main(|main| main.settings)
                         .is_none()
                 );
-                assert!(WindowSet::picker(secondary).is_some());
+                assert_installed_pickers(main, secondary);
                 assert_missing_main_only_features(secondary);
             });
             secondary.dispose();
@@ -262,6 +263,55 @@ fn a_secondary_cannot_resolve_the_main_store_set() {
         });
         main.dispose();
     });
+}
+
+fn assert_installed_pickers(main: Owner, secondary: Owner) {
+    let main_picker = WindowSet::picker(main).unwrap();
+    let secondary_picker = WindowSet::picker(secondary).unwrap();
+
+    secondary_picker.open_panel(PanelControl::SleepTimer);
+    assert_eq!(
+        root::chooser::open_kind(secondary),
+        Some(Kind::Presented("playback-sleep")),
+        "the installed secondary picker must open the secondary chooser"
+    );
+    assert_eq!(root::chooser::open_kind(main), None);
+    root::chooser::close(secondary);
+
+    main_picker.open_panel(PanelControl::AudioOffset);
+    assert_eq!(
+        root::chooser::open_kind(main),
+        Some(Kind::Presented("playback-delay")),
+        "the installed main picker must open the main chooser"
+    );
+    assert_eq!(root::chooser::open_kind(secondary), None);
+    root::chooser::close(main);
+
+    assert_eq!(
+        root::shared::picture_for_channel(main, None),
+        PictureSize::Normal
+    );
+    secondary_picker.open_panel(PanelControl::Scaling);
+    assert_eq!(
+        root::chooser::open_kind(secondary),
+        Some(Kind::Presented("playback-picture"))
+    );
+    assert_eq!(root::chooser::open_kind(main), None);
+    let chooser = secondary.run(WindowSet::lookup).chooser().unwrap();
+    let row = PictureSize::ALL
+        .iter()
+        .position(|size| *size == PictureSize::Zoom)
+        .unwrap();
+    chooser.press_row(row, Some(chooser.presented_pick(row).unwrap()), || {});
+    assert_eq!(root::chooser::open_kind(secondary), None);
+    assert_eq!(
+        root::shared::picture_for_channel(main, None),
+        PictureSize::Zoom
+    );
+    assert_eq!(
+        root::shared::picture_for_channel(secondary, None),
+        PictureSize::Zoom
+    );
 }
 
 fn run_window_store_fixture(case: &'static str) {
