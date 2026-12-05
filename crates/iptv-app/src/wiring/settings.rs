@@ -40,9 +40,24 @@ pub fn observe() {
     });
 }
 
+/// Page fixtures read typography from their own in-memory settings.
+#[cfg(feature = "test-support")]
+#[derive(Clone, Copy)]
+pub(crate) struct FixtureSettings(pub nsh_core::prelude::Signal<Arc<Settings>>);
+
 pub fn font_factor() -> f32 {
+    #[cfg(feature = "test-support")]
+    if let Some(fixture) = nsh_core::prelude::use_context::<FixtureSettings>() {
+        return fixture.0.with(|settings| {
+            font_choice_factor(settings.choice(keys::FONT_SIZE, &iptv_settings::Target::Global))
+        });
+    }
     observe();
-    match choice(keys::FONT_SIZE) {
+    font_choice_factor(choice(keys::FONT_SIZE))
+}
+
+pub(crate) fn font_choice_factor(choice: &str) -> f32 {
+    match choice {
         "small" => 0.9,
         "large" => 1.15,
         "extra_large" => 1.3,

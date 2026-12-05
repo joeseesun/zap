@@ -20,6 +20,7 @@ pub(crate) struct FakeVodState {
     pub(crate) cancels: usize,
     pub(crate) closed_parental: usize,
     pub(crate) fail_catalog: bool,
+    pub(crate) fail_next_catalog: bool,
     pub(crate) cards: Vec<Card>,
 }
 
@@ -65,14 +66,14 @@ impl VodPort for FakeVodPort {
     }
     fn vod_catalog_through(
         &self,
-        _query: Query,
+        query: Query,
         _through: u32,
     ) -> BoxFuture<Result<CatalogResult, ()>> {
-        Box::pin(async { Err(()) })
+        self.vod_catalog(query, 0)
     }
     fn vod_catalog(&self, _query: Query, _offset: u32) -> BoxFuture<Result<CatalogResult, ()>> {
-        let state = self.0.borrow();
-        let fail = state.fail_catalog;
+        let mut state = self.0.borrow_mut();
+        let fail = state.fail_catalog || std::mem::take(&mut state.fail_next_catalog);
         let cards = state.cards.clone();
         Box::pin(async move {
             if fail {
@@ -82,15 +83,30 @@ impl VodPort for FakeVodPort {
             }
         })
     }
-    fn vod_details(&self, _key: Key) -> BoxFuture<Result<Details, ()>> {
-        Box::pin(async { Err(()) })
+    fn vod_details(&self, key: Key) -> BoxFuture<Result<Details, ()>> {
+        let item = self
+            .0
+            .borrow()
+            .cards
+            .iter()
+            .find(|card| card.key == key)
+            .cloned();
+        Box::pin(async move {
+            item.map(|item| Details {
+                incarnation: "synthetic".into(),
+                item,
+                episodes: Vec::new(),
+                resume_episode: None,
+            })
+            .ok_or(())
+        })
     }
     fn vod_preview(
         &self,
-        _key: Key,
+        key: Key,
         _cancel: iptv_import::CancelToken,
     ) -> BoxFuture<Result<Details, ()>> {
-        Box::pin(async { Err(()) })
+        self.vod_details(key)
     }
     fn vod_is_incarnation(
         &self,

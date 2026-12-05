@@ -25,11 +25,17 @@ pub(crate) struct FakePort {
     tasks: RefCell<Vec<BoxFuture<()>>>,
     pub(crate) chosen: RefCell<Vec<(SourceId, String, Choice)>>,
     completions: RefCell<Vec<ChooseCallback>>,
+    answer: Cell<Option<Applied>>,
     pub(crate) notices: RefCell<Vec<StoreNotice>>,
     pub(crate) keyboard_dismissals: Cell<usize>,
 }
 
 impl FakePort {
+    #[cfg(feature = "test-support")]
+    pub(crate) fn answer_choices(&self, answer: Applied) {
+        self.answer.set(Some(answer));
+    }
+
     pub(crate) fn push_channel(&self, playlist: SourceId, key: &str, name: &str) {
         self.resolved.borrow_mut().push_back(Some(ResolvedChannel {
             playlist,
@@ -38,6 +44,7 @@ impl FakePort {
         }));
     }
 
+    #[cfg(test)]
     pub(crate) fn push_missing_channel(&self) {
         self.resolved.borrow_mut().push_back(None);
     }
@@ -60,6 +67,7 @@ impl FakePort {
         self.tasks.borrow_mut().extend(pending);
     }
 
+    #[cfg(test)]
     pub(crate) fn complete_oldest_save(&self, applied: Applied) {
         let cb = self.completions.borrow_mut().remove(0);
         cb(applied);
@@ -88,7 +96,11 @@ impl GuideAssignPort for Rc<FakePort> {
         on_done: Box<dyn FnOnce(Applied)>,
     ) {
         self.chosen.borrow_mut().push((playlist, key, choice));
-        self.completions.borrow_mut().push(on_done);
+        if let Some(answer) = self.answer.get() {
+            on_done(answer);
+        } else {
+            self.completions.borrow_mut().push(on_done);
+        }
     }
 }
 

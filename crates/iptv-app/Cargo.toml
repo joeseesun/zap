@@ -139,3 +139,8 @@ required-features = ["test-support"]
 name = "library_preview"
 path = "examples/library_preview.rs"
 required-features = ["test-support"]
+
+[[example]]
+name = "page_state"
+path = "examples/page_state.rs"
+required-features = ["test-support"]

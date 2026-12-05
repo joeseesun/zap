@@ -1,0 +1,161 @@
+//! In-memory settings port for store tests and page fixtures.
+
+use std::{rc::Rc, sync::Arc};
+
+use iptv_library::{Playlist, SourceId};
+use iptv_presentation::settings::screen::Offer;
+use iptv_runtime::model::{GuideStatus, SaveError};
+use iptv_settings::{Settings, Target, Value, keys};
+use nsh_core::prelude::Signal;
+
+use crate::stores::{
+    ports::BoxFuture,
+    settings_screen::{SettingsHooks, SettingsPort},
+};
+
+#[derive(Clone, Copy)]
+pub(crate) struct FakeSettingsPort {
+    values: Signal<Arc<Settings>>,
+    pub(crate) history_clear_saved: bool,
+    #[cfg(test)]
+    pub(crate) watch_order_refreshes: Signal<usize>,
+}
+
+impl FakeSettingsPort {
+    pub(crate) fn new(values: Signal<Arc<Settings>>) -> Self {
+        Self {
+            values,
+            history_clear_saved: true,
+            #[cfg(test)]
+            watch_order_refreshes: nsh_core::prelude::signal(0),
+        }
+    }
+}
+
+impl SettingsPort for FakeSettingsPort {
+    fn settings(&self) -> Arc<Settings> {
+        self.values.get()
+    }
+
+    fn set_setting(&self, key: &str, value: Value) -> Result<(), SaveError> {
+        let mut settings = self.values.get_untracked();
+        Arc::make_mut(&mut settings)
+            .set(key, value)
+            .map_err(SaveError::Invalid)?;
+        self.values.set(settings);
+        Ok(())
+    }
+
+    fn offer(&self, key: &str) -> Offer {
+        match key {
+            "general.resume_last_channel" | "appearance.font_size" | "history.clear" => {
+                Offer::Active
+            }
+            _ => Offer::Hidden,
+        }
+    }
+
+    fn playlists(&self) -> Vec<Playlist> {
+        Vec::new()
+    }
+
+    fn update_playlist_enabled(&self, _id: SourceId, _show: bool) -> BoxFuture<Result<(), bool>> {
+        Box::pin(async { Err(false) })
+    }
+
+    fn parental_has_pin(&self) -> bool {
+        false
+    }
+
+    fn parental_settings_allowed(&self) -> bool {
+        true
+    }
+
+    fn parental_content_closed(&self) {}
+
+    fn restore_is_pending(&self) -> bool {
+        false
+    }
+
+    fn guide_status(&self) -> GuideStatus {
+        GuideStatus::NoSource
+    }
+
+    fn shown_source(&self) -> Option<SourceId> {
+        None
+    }
+
+    fn shown_sources_summary(&self) -> Option<(usize, usize, usize)> {
+        None
+    }
+
+    fn clear_watch_history(&self) -> BoxFuture<bool> {
+        Box::pin(std::future::ready(self.history_clear_saved))
+    }
+
+    fn refresh_watch_order(&self) {
+        #[cfg(test)]
+        self.watch_order_refreshes
+            .update(|refreshes| *refreshes += 1);
+    }
+
+    fn update_guide_now(&self, _on_done: Box<dyn FnOnce()>) -> bool {
+        false
+    }
+
+    fn clear_guide_data(&self, _on_done: Box<dyn FnOnce(bool)>) -> bool {
+        false
+    }
+
+    fn switch_all_playlists(&self) {}
+
+    fn refresh_all_playlists(&self) {}
+
+    fn open_url(&self, _url: &'static str) -> BoxFuture<bool> {
+        Box::pin(async { false })
+    }
+
+    fn run_diagnostics(&self, _create_picker: bool, _pacing: Vec<String>) {}
+
+    fn system_never_matches_frame_rate(&self) -> bool {
+        false
+    }
+
+    fn is_linux(&self) -> bool {
+        crate::host::LINUX
+    }
+
+    fn text_factor(&self) -> f32 {
+        self.values.with(|settings| {
+            crate::wiring::settings::font_choice_factor(
+                settings.choice(keys::FONT_SIZE, &Target::Global),
+            ) * nsh_core::prelude::font_scale()
+        })
+    }
+
+    fn notify_raw(&self, message: &str) {
+        crate::kit::toast::notify(message);
+    }
+}
+
+pub(crate) fn hooks() -> SettingsHooks {
+    SettingsHooks {
+        request_parental_settings: Rc::new(|run| run()),
+        protected_settings: Rc::new(|run| run()),
+        settings_guarded: Rc::new(|run| run()),
+        change_pin: Rc::new(|_| {}),
+        backup_command: Rc::new(|_| {}),
+        backup_create_picker: Rc::new(|| false),
+        open_updates: Rc::new(|| {}),
+        open_remote_editor: Rc::new(|| {}),
+        clear_search_history: Rc::new(|| {}),
+        show_airplay_setup: Rc::new(|| {}),
+        airplay_ports: Rc::new(|| (0, 0)),
+        playlist_action: Rc::new(|_| {}),
+        playlist_summary: Rc::new(|_| String::new()),
+        playlists_task_hint: Rc::new(|| None),
+        reset_watch_history: Rc::new(|| {}),
+        pacing_so_far: Rc::new(Vec::new),
+        format_timestamp: Rc::new(|_| String::new()),
+    }
+}
