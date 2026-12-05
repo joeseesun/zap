@@ -58,17 +58,6 @@ pub(super) fn assert_tree_limits(
     );
 }
 
-pub(super) fn sources(dir: &Path, files: &mut Vec<PathBuf>) {
-    for entry in std::fs::read_dir(dir).unwrap() {
-        let path = entry.unwrap().path();
-        if path.is_dir() {
-            sources(&path, files);
-        } else if path.extension().is_some_and(|ext| ext == "rs") {
-            files.push(path);
-        }
-    }
-}
-
 pub(super) fn code(path: &Path) -> String {
     std::fs::read_to_string(path)
         .unwrap()
@@ -79,17 +68,7 @@ pub(super) fn code(path: &Path) -> String {
 }
 
 pub(super) fn app_sources() -> (PathBuf, Vec<PathBuf>) {
-    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
-    let mut files = Vec::new();
-    sources(&root, &mut files);
-    // Unit test fakes and preview fixtures are outside the production graph.
-    let synthetic = [root.join("stores/fakes"), root.join("test_support")];
-    files.retain(|file| {
-        !synthetic
-            .iter()
-            .any(|directory| file.starts_with(directory))
-    });
-    (root, files)
+    app_sources_at(Path::new(env!("CARGO_MANIFEST_DIR")))
 }
 
 pub(super) fn rust_tokens(source: &str) -> Vec<&str> {

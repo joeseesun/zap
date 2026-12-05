@@ -15,53 +15,6 @@ pub(super) fn host_file(name: &str) -> bool {
     name == "host.rs" || name.starts_with("host/")
 }
 
-pub(super) fn file_name(root: &Path, file: &Path) -> String {
-    file.strip_prefix(root)
-        .unwrap()
-        .to_string_lossy()
-        .replace('\\', "/")
-}
-
-/// Test harnesses can instantiate the application to exercise real host
-/// adapters. Skip those modules when checking production dependencies.
-pub(super) fn shipped(source: &str) -> String {
-    let mut lines = source.lines().peekable();
-    let mut result = String::new();
-    while let Some(line) = lines.next() {
-        let attribute = line.trim();
-        if attribute.starts_with("#[cfg(") {
-            let mut cfg = attribute.to_owned();
-            while !cfg.ends_with(']') {
-                let Some(continuation) = lines.next() else {
-                    break;
-                };
-                cfg.push_str(continuation.trim());
-            }
-            let test = cfg == "#[cfg(test)]" || cfg.starts_with("#[cfg(all(test,");
-            if test
-                && lines
-                    .peek()
-                    .is_some_and(|next| next.trim_start().starts_with("mod "))
-            {
-                let mut depth = 0isize;
-                for line in lines.by_ref() {
-                    depth +=
-                        line.matches('{').count() as isize - line.matches('}').count() as isize;
-                    if depth <= 0 {
-                        break;
-                    }
-                }
-                continue;
-            }
-            result.push_str(&cfg);
-        } else {
-            result.push_str(line);
-        }
-        result.push('\n');
-    }
-    result
-}
-
 pub(super) fn is_word(character: char) -> bool {
     character.is_ascii_alphanumeric() || character == '_'
 }

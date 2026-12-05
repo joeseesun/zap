@@ -34,29 +34,6 @@ pub(super) fn resolved_paths(source: &str, file: &str) -> BTreeSet<Vec<String>> 
     resolved
 }
 
-pub(super) fn expand_owned_files(root: &Path, roots: &[&str]) -> BTreeSet<String> {
-    let mut expanded = BTreeSet::new();
-    for &entry in roots {
-        expanded.insert(entry.to_owned());
-        let stem = entry
-            .strip_suffix("/mod.rs")
-            .or_else(|| entry.strip_suffix(".rs"))
-            .unwrap_or(entry);
-        let child_dir = root.join(stem);
-        if child_dir.is_dir() {
-            let mut children = Vec::new();
-            sources(&child_dir, &mut children);
-            for child in children {
-                let name = file_name(root, &child);
-                if !name.ends_with("/tests.rs") {
-                    expanded.insert(name);
-                }
-            }
-        }
-    }
-    expanded
-}
-
 fn visible_signal_fields(source: &str) -> Vec<String> {
     const REACTIVE: &[&str] = &["Signal", "ReadSignal", "Memo", "Stored", "RequestUi"];
     let tokens = rust_tokens(source);

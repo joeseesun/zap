@@ -3,7 +3,11 @@
 import argparse
 from collections import Counter
 from pathlib import Path
+import shutil
 import subprocess
+import sys
+import tarfile
+import tempfile
 
 ROOT = Path(__file__).resolve().parents[2]
 DATA = "crates/iptv-app/tests/app/architecture-data"
@@ -15,6 +19,38 @@ def git(*args):
 
 def revision(ref):
     return git("rev-parse", "--verify", "--end-of-options", f"{ref}^{{commit}}")
+
+
+def scan_revision(ref, output):
+    """Run the same Rust scanner as the app fixtures against the named source tree."""
+    scanner = ROOT / "tools/ci/coupling-scan/Cargo.toml"
+    paths = ("crates/iptv-app/src", "crates/iptv-app/tests/app", "crates/iptv-runtime/src")
+    with tempfile.TemporaryDirectory(prefix="patina-coupling-") as temporary:
+        tree = Path(temporary)
+        with subprocess.Popen(["git", "archive", ref, "--", *paths], cwd=ROOT, stdout=subprocess.PIPE) as archive:
+            with tarfile.open(fileobj=archive.stdout, mode="r|") as snapshot:
+                snapshot.extractall(tree, filter="data")
+            if archive.wait() != 0:
+                raise ValueError(f"could not read source tree at {ref}")
+
+        legacy = tree / DATA
+        if (legacy / "converted-store-needs.tsv").is_file():
+            shutil.copytree(legacy, output)
+        else:
+            architecture = legacy.parent / "architecture.rs"
+            if not architecture.is_file() or "const OWNER_PARAMETER_LIMITS:" not in architecture.read_text(encoding="utf-8"):
+                output.mkdir(parents=True)
+                (output / "revision.txt").write_text(f"{ref}\n", encoding="utf-8")
+                return
+            subprocess.run(
+                [sys.executable, ROOT / "tools/ci/migrate-architecture-lists.py", architecture, output],
+                cwd=ROOT, check=True, stdout=sys.stderr,
+            )
+        subprocess.run(
+            ["cargo", "run", "--quiet", "--locked", "--manifest-path", scanner, "--", tree, output, output],
+            cwd=ROOT, check=True, stdout=sys.stderr,
+        )
+        (output / "revision.txt").write_text(f"{ref}\n", encoding="utf-8")
 
 
 def load_rows(ref, name, columns, *, required=False, key_columns=None):
@@ -59,6 +95,88 @@ def counts(ref, name):
     return sum(int(count) for _, count in load_rows(ref, name, 2, required=True, key_columns=1))
 
 
+def crossing_inventory(ref):
+    rows = load_rows(ref, "crossings", 4)
+    if rows is None:
+        return None
+    by_identity = {(consumer, owner, symbol): route for consumer, owner, symbol, route in rows}
+    if len(by_identity) != len(rows):
+        raise ValueError("crossings.tsv contains duplicate consumer, owner and symbol identities")
+    return by_identity
+
+
+def playback_chooser_counts(ref):
+    rows = load_rows(ref, "playback-to-chooser", 3)
+    if rows is None:
+        return None
+    direct = {operation for part, operation, _ in rows if part == "playback"}
+    root = {operation for part, operation, _ in rows if part == "playback-root"}
+    if any(part not in ("playback", "playback-root") for part, _, _ in rows):
+        raise ValueError("playback-to-chooser.tsv has an unknown source part")
+    return (len(direct), len(root), len(direct) + len(root), len(direct | root))
+
+
+def crossing_tables(out, ref, inventory):
+    heading(out, "M1 routes", ("Route", "Crossings"), sorted(Counter(inventory.values()).items()))
+    labels = load_rows(ref, "crossing-owner-evidence", 4, required=True)
+    reviewed = Counter(consumer for consumer, owner, _, _ in labels if owner != "unresolved")
+    if reviewed:
+        heading(out, "Owners inherited from round one labels", ("Consumer", "Records"), sorted(reviewed.items()))
+    unresolved = Counter(consumer for consumer, owner, _ in inventory if owner == "unresolved")
+    if unresolved:
+        heading(out, "Owner labels awaiting review", ("Consumer", "Unresolved"), sorted(unresolved.items()))
+    owners = Counter(owner for _, owner, _ in inventory)
+    symbols = {}
+    for _, owner, symbol in inventory:
+        symbols.setdefault(owner, set()).add(symbol)
+    heading(out, "M2 operation reach", ("Owner", "Crossings", "Distinct operations"), [
+        (owner, count, len(symbols[owner])) for owner, count in sorted(owners.items())
+    ])
+
+    screens = load_rows(ref, "screen-references", 3, required=True)
+    totals = Counter()
+    for screen, _, count in screens:
+        totals[screen] += int(count)
+    heading(out, "M3 screen reference files and overlay mentions", ("Screen or overlay", "Count"), sorted(totals.items()))
+
+    ports = load_rows(ref, "runtime-ports", 2, required=True)
+    heading(out, "M4 runtime port methods", ("Store", "Methods"), sorted(Counter(store for store, _ in ports).items()))
+    accesses = Counter()
+    for consumer, owner, _, _, count in load_rows(ref, "runtime-state-accesses", 5, required=True):
+        accesses[consumer, owner] += int(count)
+    heading(out, "M4 runtime cross-module state access", ("Consumer module", "Owner module", "Accesses"), [
+        (consumer, owner, count) for (consumer, owner), count in sorted(accesses.items())
+    ])
+
+    wiring = Counter()
+    for kind, _, _, count in load_rows(ref, "wiring", 4, required=True):
+        wiring[kind] += int(count)
+    heading(out, "M5 wiring", ("Kind", "Count"), sorted(wiring.items()))
+    roots = load_rows(ref, "root-functions", 3, required=True)
+    heading(out, "M5 root functions", ("Kind", "Count"), sorted(Counter(kind for _, _, kind in roots).items()))
+
+    tests = load_rows(ref, "test-tiers", 3, required=True)
+    heading(out, "M6 test tiers", ("Tier", "Tests"), sorted(Counter(tier for tier, _, _ in tests).items()))
+
+    size = load_rows(ref, "app-size", 2, required=True)
+    heading(out, "M7 non-test app source lines", ("Tree", "Lines"), [
+        *size, ("Total", sum(int(lines) for _, lines in size))
+    ])
+
+
+def crossing_changes(out, head, base):
+    if head is None or base is None:
+        return
+    added = head.keys() - base.keys()
+    missing = base.keys() - head.keys()
+    changed_route = {record for record in head.keys() & base.keys() if head[record] != base[record]}
+    heading(out, "Crossing changes", ("Change", "Count"), [
+        ("Added identities", len(added)),
+        ("Missing identities awaiting disposition", len(missing)),
+        ("Same identity, different evidence route", len(changed_route)),
+    ])
+
+
 def render(ref, label, *, required=False):
     out = [f"## {label}", ""]
     needs = load_rows(ref, "converted-store-needs", 3, required=required, key_columns=2)
@@ -69,18 +187,25 @@ def render(ref, label, *, required=False):
     edges = load_rows(ref, "store-root-operation-edges", 2, required=True)
     lateral = load_rows(ref, "cross-screen-imports", 2, required=True)
     windows = load_rows(ref, "window-stores-outside-shell-and-root", 1, required=True)
+    inventory = crossing_inventory(ref)
     consumers = Counter({name: 0 for name, *_ in stores})
-    consumers.update(consumer for consumer, _, _ in needs)
-    owners = Counter(owner for _, _, owner in needs)
-    pairs = Counter((consumer, owner) for consumer, _, owner in needs)
-
-    out.append("Needs use the round-one inventory until the crossings scanner supplies the round-two baseline.")
-    heading(out, "Architecture", ("Measure", "Count"), [
+    if inventory is None:
+        consumers.update(consumer for consumer, _, _ in needs)
+        owners = Counter(owner for _, _, owner in needs)
+        pairs = Counter((consumer, owner) for consumer, _, owner in needs)
+        out.append("Needs use the round-one inventory until the crossings scanner supplies the round-two baseline.")
+    else:
+        consumers.update(consumer for consumer, _, _ in inventory)
+        owners = Counter(owner for _, owner, _ in inventory)
+        pairs = Counter((consumer, owner) for consumer, owner, _ in inventory)
+        out.append("These source counts are provisional until the Gate 0 audit.")
+    architecture = [
         ("Converted stores", len(stores)),
-        ("Checked-in needs", len(needs)),
+        ("Checked-in needs" if inventory is None else "Scanned crossings",
+         len(needs) if inventory is None else len(inventory)),
         ("Files outside shell, root and stores that name WindowStores", len(windows)),
         ("Owner parameters", counts(ref, "owner-parameter-limits")),
-        ("Root call sites outside root", counts(ref, "root-call-site-limits")),
+        ("Root call sites", counts(ref, "root-call-site-limits")),
         ("Root public functions", sum(int(public) for _, public, _, _ in roots)),
         ("Root forwarders", sum(int(forwarders) for _, _, _, forwarders in roots)),
         ("Store and root operation edges", len(edges)),
@@ -88,7 +213,11 @@ def render(ref, label, *, required=False):
         ("View runtime and settings references", counts(ref, "view-runtime-settings-ref-limits")),
         ("Functions taking the whole Ui", counts(ref, "ui-parameter-limits")),
         ("External signal writes", counts(ref, "external-signal-write-limits")),
-    ])
+    ]
+    ambient = load_rows(ref, "ambient-service-call-limits", 2, key_columns=1)
+    if ambient is not None:
+        architecture.append(("Ambient runtime, schedule and settings calls", sum(int(count) for _, count in ambient)))
+    heading(out, "Architecture", ("Measure", "Count"), architecture)
     heading(out, "Needs by consumer", ("Consumer", "Needs"), sorted(consumers.items()))
     heading(out, "Needs by owner", ("Owner", "Needs"), sorted(owners.items()))
     directions = {tuple(sorted(pair)) for pair in pairs}
@@ -96,6 +225,13 @@ def render(ref, label, *, required=False):
         (left, right, pairs[left, right], pairs[right, left] if left != right else "—")
         for left, right in sorted(directions)
     ])
+    if inventory is not None:
+        crossing_tables(out, ref, inventory)
+    playback_chooser = playback_chooser_counts(ref)
+    if playback_chooser is not None:
+        heading(out, "Playback operations on chooser", ("Playback files", "Playback root files", "Sum", "Distinct"), [
+            playback_chooser,
+        ])
     return out
 
 
@@ -109,6 +245,16 @@ def scenario_timings(directory):
     ]
 
 
+def record_details(output, label, appendix):
+    record_file = output / "crossings.tsv"
+    if record_file.is_file():
+        appendix.extend([
+            "", f"<details><summary>{label} crossing records</summary>", "", "```tsv",
+            "consumer\towner\toperation\troute", record_file.read_text(encoding="utf-8").rstrip("\n"),
+            "```", "", "</details>",
+        ])
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--head", help="head revision (default: working tree)")
@@ -117,27 +263,41 @@ def main():
     comparison.add_argument("--merge-base", help="the already resolved merge base")
     parser.add_argument("--base-data", type=Path, help="lists migrated from a merge base that predates the TSV files")
     parser.add_argument("--head-data", type=Path, help="lists migrated from a head that predates the TSV files")
+    parser.add_argument("--scan-output", type=Path, help="write fresh head and merge-base inventories to this directory")
     parser.add_argument("--scenario-timings", type=Path, help="head host lane's app-scenario-timings directory")
     args = parser.parse_args()
     if args.base_data and not (args.base or args.merge_base):
         parser.error("--base-data requires --base or --merge-base")
     if args.head_data and not args.head:
         parser.error("--head-data requires --head")
+    if args.scan_output and (not args.head or not (args.base or args.merge_base) or args.head_data or args.base_data):
+        parser.error("--scan-output requires head and base revisions without explicit data directories")
     try:
         head = revision(args.head) if args.head else None
+        base = revision(args.merge_base) if args.merge_base else None
+        if args.base:
+            base = git("merge-base", head or revision("HEAD"), revision(args.base))
+        if args.scan_output:
+            output = args.scan_output.resolve()
+            args.head_data = output / "head"
+            args.base_data = output / "base"
+            scan_revision(head, args.head_data)
+            scan_revision(base, args.base_data)
         parts = render(args.head_data or head, f"Head (`{head[:12]}`)" if head else "Working tree", required=True)
         if args.scenario_timings:
             timings = scenario_timings(args.scenario_timings)
             heading(parts, "Head scenario timings", ("Scenarios", "Sum (seconds)"), [
                 (len(timings), f"{sum(ms for _, ms in timings) / 1000:.3f}")
             ])
-        base = revision(args.merge_base) if args.merge_base else None
-        if args.base:
-            base = git("merge-base", head or revision("HEAD"), revision(args.base))
         if base:
-            parts.extend(["", *render(args.base_data or base, f"Merge base (`{base[:12]}`)")])
+            base_data = args.base_data or base
+            parts.extend(["", *render(base_data, f"Merge base (`{base[:12]}`)")])
+            crossing_changes(parts, crossing_inventory(args.head_data or head), crossing_inventory(base_data))
+        if args.scan_output:
+            record_details(args.head_data, "Head", parts)
+            record_details(args.base_data, "Merge base", parts)
         print("\n".join(parts))
-    except (ValueError, subprocess.CalledProcessError) as error:
+    except (OSError, ValueError, subprocess.CalledProcessError) as error:
         parser.exit(1, f"coupling report: {error}\n")
 
 

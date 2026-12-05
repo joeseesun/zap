@@ -1,0 +1,125 @@
+//! Produce a report from one source checkout and its reviewed round-one data.
+
+use std::collections::BTreeMap;
+use std::fs;
+use std::path::Path;
+
+use super::super::files::{app_sources_at, expand_owned_files, file_name, shipped, sources};
+use super::measure;
+use super::scan::Scan;
+use super::source::Source;
+
+pub(crate) fn write_report(root: &Path, round_one: &Path, output: &Path) -> std::io::Result<()> {
+    let app_crate = root.join("crates/iptv-app");
+    let (app_root, files) = app_sources_at(&app_crate);
+    let stores = fs::read_to_string(round_one.join("converted-stores.tsv"))?;
+    let needs = fs::read_to_string(round_one.join("converted-store-needs.tsv"))?;
+    let owned = owners(&app_root, &stores);
+    let labels = needs
+        .lines()
+        .map(|line| {
+            let [store, need, owner] = columns(line);
+            ((store.to_owned(), need.to_owned()), owner.to_owned())
+        })
+        .collect();
+
+    let mut app = Vec::new();
+    let mut size = BTreeMap::<String, usize>::new();
+    for path in files {
+        let file = file_name(&app_root, &path);
+        let tree = file.split_once('/').map_or("crate", |(tree, _)| tree);
+        let owner = owned.get(&file).copied().unwrap_or_else(|| {
+            file.strip_prefix("root/")
+                .and_then(|path| path.split(['/', '.']).next())
+                .unwrap_or(tree)
+        });
+        let raw = fs::read_to_string(&path)?;
+        if !file.ends_with("/tests.rs") {
+            *size.entry(tree.to_owned()).or_default() += shipped(&raw).lines().count();
+        }
+        app.push(Source::parse(&file, owner, &raw));
+    }
+    let runtime = read_tree(&root.join("crates/iptv-runtime/src"), "", "runtime", true)?;
+    let tests = read_tree(&app_crate.join("tests/app"), "tests/app/", "tests", false)?;
+    let scan = Scan::new(&app);
+    let crossings = scan.crossings(&labels);
+    let size = size
+        .into_iter()
+        .map(|(tree, count)| format!("{tree}\t{count}"))
+        .collect();
+    fs::create_dir_all(output)?;
+    for (name, mut records) in [
+        ("crossings", crossings.rows()),
+        ("playback-to-chooser", scan.playback_chooser_rows()),
+        ("crossing-owner-evidence", crossings.owner_evidence_rows()),
+        ("crossing-return-slots", crossings.return_rows()),
+        ("root-functions", scan.root_rows()),
+        ("screen-references", measure::screen_rows(&scan)),
+        ("runtime-ports", measure::port_rows(&app)),
+        ("runtime-state-accesses", measure::runtime_rows(&runtime)),
+        ("wiring", measure::wiring_rows(&scan)),
+        ("test-tiers", measure::test_rows(&app, &tests)),
+        ("absent-stores", measure::absent_rows(&scan)),
+        ("app-size", size),
+    ] {
+        records.sort_unstable();
+        records.dedup();
+        let mut body = records.join("\n");
+        if !body.is_empty() {
+            body.push('\n');
+        }
+        fs::write(output.join(format!("{name}.tsv")), body)?;
+    }
+    Ok(())
+}
+
+fn columns<const N: usize>(line: &str) -> [&str; N] {
+    line.split('\t')
+        .collect::<Vec<_>>()
+        .try_into()
+        .unwrap_or_else(|_| panic!("expected {N} tab-separated columns in {line:?}"))
+}
+
+fn owners<'a>(root: &Path, stores: &'a str) -> BTreeMap<String, &'a str> {
+    let mut owned = BTreeMap::new();
+    // Apply store ownership last so a presentation entry cannot erase it.
+    for file_types in [[2, 3].as_slice(), &[1]] {
+        for line in stores.lines() {
+            let row: [_; 4] = columns(line);
+            for &file_type in file_types {
+                let paths = row[file_type]
+                    .split(',')
+                    .filter(|path| *path != "-")
+                    .collect::<Vec<_>>();
+                for file in expand_owned_files(root, &paths) {
+                    owned.insert(file, row[0]);
+                }
+            }
+        }
+    }
+    owned
+}
+
+fn read_tree(
+    root: &Path,
+    prefix: &str,
+    owner: &str,
+    production: bool,
+) -> std::io::Result<Vec<Source>> {
+    let mut files = Vec::new();
+    sources(root, &mut files);
+    files.sort();
+    files
+        .into_iter()
+        .filter_map(|path| {
+            let file = file_name(root, &path);
+            if production && (file.ends_with("/tests.rs") || file.ends_with("_tests.rs")) {
+                return None;
+            }
+            Some(
+                fs::read_to_string(&path)
+                    .map(|raw| Source::parse(&format!("{prefix}{file}"), owner, &raw)),
+            )
+        })
+        .collect()
+}

@@ -1,0 +1,10 @@
+[package]
+name = "patina-coupling-scan"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[workspace]
+
+[dependencies]
+syn = { version = "2", default-features = false, features = ["clone-impls", "full", "parsing", "visit"] }
