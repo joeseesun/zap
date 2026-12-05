@@ -571,18 +571,19 @@ read those files and scan the code.
   and publishes that set on the same owner. Services it shares come from the
   parent explicitly.
 - **Root coordinators** in `root/` own cross-store workflows and form the
-  permanent window boundary. A named entry point selects the originating
-  window and handles absence once for the operation. The
+  permanent window boundary. A caller such as the play bar, a panel, or a
+  key handler knows only which window it is in. A named entry point selects
+  the originating window and handles absence once for the operation. The
   [caller ledger](../crates/iptv-app/tests/app/architecture-data/root-caller-ledger.tsv)
   records the 89 entries retained for callers that can run in either window
   or across its lifecycle.
-- **Playback controllers** generally take an `Owner` and use the root
-  boundary to find the window's stores. The 2026-12-05 decision kept that
-  route because those callers hold only a window and still need its
-  liveness and role checks. Media and pacing receive the selected native
-  `Stream`, and pacing diagnostics receive the native `Player`. The picker
-  receives its window's Chooser, Media, and Shared handles and keeps the
-  originating owner for its liveness check.
+- **Playback and guide controllers** generally take an `Owner` and use the
+  root boundary to find the window's stores. List navigation in
+  `guide/lists.rs` follows this pattern. The 2026-12-05 decision kept the
+  window's liveness and role checks there. Media and pacing receive the
+  selected native `Stream`. Pacing diagnostics receive the native `Player`.
+  The picker receives its window's Chooser, Media, and Shared handles and
+  keeps the originating owner for its liveness check.
 - **Context menus** use the curated item order in `iptv-presentation`.
   `MenuStore` coordinates availability, focus, closing, and dispatch through
   `root/menu.rs` hooks. The 2026-12-05 recommendation is to keep that hub,
