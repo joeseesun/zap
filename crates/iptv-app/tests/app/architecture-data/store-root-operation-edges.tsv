@@ -96,8 +96,8 @@ playback/archive_playback.rs	root::guide::list_entry_untracked
 playback/archive_playback.rs	root::live_tune::live_target
 playback/archive_playback.rs	root::panels::show_playing
 playback/archive_playback.rs	root::player::playback_untracked
-playback/archive_playback.rs	root::player::player
 playback/archive_playback.rs	root::player::playing_untracked
+playback/archive_playback.rs	root::player::try_player
 playback/browse_playback.rs	root::channels_list::close
 playback/browse_playback.rs	root::channels_list::follow
 playback/browse_playback.rs	root::channels_list::is_open

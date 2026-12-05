@@ -11,7 +11,7 @@ use iptv_core::playback::{ErrorKind, PlayerState};
 use iptv_presentation::playback_health::Retry;
 use nsh_core::prelude::*;
 
-use super::{later, open, target};
+use super::{Stream, later, open, target};
 use crate::Playback;
 
 pub(super) fn fail(
@@ -21,10 +21,14 @@ pub(super) fn fail(
     kind: ErrorKind,
     detail: String,
 ) {
-    let health = crate::root::player::player(ui).stream(surface).health;
-    if health.with_untracked(|h| h.session()) != session {
+    let Some(player) = crate::root::player::try_player(ui) else {
+        return;
+    };
+    let stream = player.stream(surface);
+    if !ui.is_live() || !stream.is_current(session) {
         return;
     }
+    let health = stream.health;
     log::warn!("iptv player {surface}: {kind:?} ({detail})");
     let now = crate::root::shared::now_ms(ui);
     let mut retry = None;
@@ -45,19 +49,22 @@ pub(super) fn fail(
 fn schedule_retry(ui: nsh_core::prelude::Owner, surface: usize, retry: Retry) {
     let wait = retry.at_ms.saturating_sub(crate::root::shared::now_ms(ui));
     log::info!("iptv player {surface} retry {} in {wait} ms", retry.attempt);
-    watch_indicator(ui, surface);
+    let Some(player) = crate::root::player::try_player(ui) else {
+        return;
+    };
+    let stream = player.stream(surface);
+    watch_indicator(ui, stream, retry.session);
     later(ui, Duration::from_millis(wait), move || {
-        run_retry(ui, surface, retry)
+        run_retry(ui, stream, surface, retry)
     });
 }
 
 /// A retry's time came: it reopens the stream, unless the app is away
 /// (then it waits for [`resume`]).
-fn run_retry(ui: nsh_core::prelude::Owner, surface: usize, retry: Retry) {
-    let Some(player) = crate::root::player::try_player(ui) else {
+fn run_retry(ui: Owner, stream: Stream, surface: usize, retry: Retry) {
+    if !ui.is_live() || !stream.is_current(retry.session) {
         return;
-    };
-    let stream = player.stream(surface);
+    }
     if super::stopped_in_background(lifecycle()) {
         log::info!(
             "iptv player {surface}: retry {} waits for the app",
@@ -82,7 +89,7 @@ pub(super) fn resume(ui: nsh_core::prelude::Owner, surface: usize) {
     let stream = crate::root::player::player(ui).stream(surface);
     if let Some(retry) = stream.parked.get_untracked() {
         stream.parked.set(None);
-        run_retry(ui, surface, retry);
+        run_retry(ui, stream, surface, retry);
     }
 }
 
@@ -108,14 +115,17 @@ pub(super) fn resume_position(owner: Owner) {
 
 /// Shows the waiting indicator once a quiet reconnect has taken long
 /// enough (`Health::indicator`).
-fn watch_indicator(ui: nsh_core::prelude::Owner, surface: usize) {
-    let health = crate::root::player::player(ui).stream(surface).health;
+fn watch_indicator(ui: Owner, stream: Stream, session: u64) {
+    let health = stream.health;
     let Some(at) = health.with_untracked(|h| h.indicator_due()) else {
         return;
     };
     let wait = at.saturating_sub(crate::root::shared::now_ms(ui));
     later(ui, Duration::from_millis(wait), move || {
-        if health.with_untracked(|h| h.indicator_due()) == Some(at) {
+        if ui.is_live()
+            && stream.is_current(session)
+            && health.with_untracked(|h| h.indicator_due()) == Some(at)
+        {
             // Nothing changed but the time: the overlays read it again.
             health.update(|_| {});
         }
@@ -133,13 +143,18 @@ pub(super) fn watch_stall(ui: nsh_core::prelude::Owner, surface: usize) {
     if crate::host::is_tui_mode() {
         return;
     }
-    let health = crate::root::player::player(ui).stream(surface).health;
+    let Some(player) = crate::root::player::try_player(ui) else {
+        return;
+    };
+    let stream = player.stream(surface);
+    let health = stream.health;
+    let session = health.with_untracked(|h| h.session());
     let Some(at) = health.with_untracked(|h| h.stall_deadline()) else {
         return;
     };
     let wait = at.saturating_sub(crate::root::shared::now_ms(ui));
     later(ui, Duration::from_millis(wait), move || {
-        if crate::root::player::try_player(ui).is_none() {
+        if !ui.is_live() || !stream.is_current(session) {
             return;
         }
         let now = crate::root::shared::now_ms(ui);
