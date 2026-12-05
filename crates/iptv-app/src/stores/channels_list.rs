@@ -182,7 +182,11 @@ impl ChannelsListStore {
     }
 
     /// The video's rectangle while the list shows beside it: right of the list, 16:9, at the top.
-    pub(crate) fn preview_rect(self, width: f32, scale: f32) -> Option<(f32, f32, f32, f32)> {
+    pub(crate) fn preview_rect(
+        self,
+        width: f32,
+        scale: impl FnOnce() -> f32,
+    ) -> Option<(f32, f32, f32, f32)> {
         let port = self.port();
         let preview = self
             .state
@@ -190,7 +194,7 @@ impl ChannelsListStore {
         if !preview {
             return None;
         }
-        self.panel(width, scale).preview(width)
+        self.panel(width, scale()).preview(width)
     }
 
     /// Opens the list over (or beside) full-screen video.
@@ -536,7 +540,19 @@ mod tests {
             )
         });
 
+        let scale_reads = Cell::new(0);
+        let scale = || {
+            scale_reads.set(scale_reads.get() + 1);
+            1.0
+        };
+        assert_eq!(store.preview_rect(1280.0, scale), None);
         store.open(ListMode::Overlay);
+        assert_eq!(store.preview_rect(1280.0, scale), None);
+        assert_eq!(scale_reads.get(), 0);
+        port.compact.set(true);
+        assert!(store.preview_rect(1280.0, scale).is_some());
+        assert_eq!(scale_reads.get(), 1);
+        port.compact.set(false);
         assert!(store.is_open());
         assert_eq!(store.state().map(|c| c.pane), Some(ListPane::Channels));
 

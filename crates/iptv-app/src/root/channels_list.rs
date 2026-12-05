@@ -193,8 +193,7 @@ pub(crate) fn pane(owner: Owner) -> Option<ListPane> {
 }
 
 pub(crate) fn preview_rect(owner: Owner, width: f32, _height: f32) -> Option<(f32, f32, f32, f32)> {
-    let scale = crate::kit::scale::now();
-    store(owner).and_then(|s| s.preview_rect(width, scale))
+    store(owner).and_then(|s| s.preview_rect(width, crate::kit::scale::now))
 }
 
 pub(crate) fn open(owner: Owner, mode: ListMode) {

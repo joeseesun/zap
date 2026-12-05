@@ -34,7 +34,7 @@ fn over_video(store: ChannelsListStore) -> bool {
     let w = crate::kit::viewport::size();
     store.is_open()
         && store
-            .preview_rect(w.width.0, crate::kit::scale::now())
+            .preview_rect(w.width.0, crate::kit::scale::now)
             .is_none()
 }
 
@@ -429,7 +429,7 @@ fn preview_info(store: ChannelsListStore, size: Scale) -> impl IntoElement {
     let top = move || {
         let w = crate::kit::viewport::size();
         store
-            .preview_rect(w.width.0, crate::kit::scale::now())
+            .preview_rect(w.width.0, crate::kit::scale::now)
             .map_or(0.0, |r| r.1 + r.3 + 20.0)
     };
     view()
