@@ -732,7 +732,152 @@ mod tests {
     use std::collections::BTreeSet;
 
     use super::*;
-    use iptv_core::tracks::TextTrack;
+    use crate::stores::fakes::{NoTasks, chooser as fake};
+    use iptv_core::tracks::{AudioTrack, TextTrack};
+    use nsh_core::element::{Runtime, create_root};
+
+    #[test]
+    fn picture_sleep_delay_and_volume_pass_the_chosen_value() {
+        #[derive(Clone, Debug, PartialEq, Eq)]
+        enum Choice {
+            Picture(Option<PictureSize>),
+            Sleep(Option<u32>),
+            Delay(i32),
+            Volume(i32),
+        }
+
+        let runtime = Runtime::default();
+        let _entered = runtime.enter();
+        let (owner, ()) = create_root(|| {
+            let chosen = signal(None);
+            let volume = signal(50);
+            let mut hooks = fake::hooks();
+            hooks.set_picture_size =
+                Rc::new(move |_, size| chosen.set(Some(Choice::Picture(size))));
+            hooks.set_sleep = Rc::new(move |minutes| chosen.set(Some(Choice::Sleep(minutes))));
+            hooks.set_audio_delay_ms = Rc::new(move |ms| chosen.set(Some(Choice::Delay(ms))));
+            hooks.audible_volume = Rc::new(move || volume.get());
+            hooks.set_volume = Rc::new(move |level| chosen.set(Some(Choice::Volume(level))));
+            let store = ChooserStore::new(fake::FakeChooserPort::default(), NoTasks, hooks);
+
+            let zoom = PictureSize::ALL
+                .iter()
+                .position(|size| *size == PictureSize::Zoom)
+                .unwrap();
+            let delay = audio_delays()
+                .iter()
+                .position(|delay| *delay == 50)
+                .unwrap();
+            for (kind, row, expected) in [
+                (
+                    Kind::Picture,
+                    zoom,
+                    Choice::Picture(Some(PictureSize::Zoom)),
+                ),
+                (Kind::Picture, PictureSize::ALL.len(), Choice::Picture(None)),
+                (Kind::Sleep, 2, Choice::Sleep(Some(30))),
+                (Kind::Sleep, 0, Choice::Sleep(None)),
+                (Kind::AudioDelay, delay, Choice::Delay(50)),
+                (Kind::Volume, 7, Choice::Volume(70)),
+            ] {
+                store.open(kind);
+                assert!(store.row(row).is_some(), "{kind:?} row {row}");
+                store.pick(row);
+                assert_eq!(chosen.get_untracked(), Some(expected));
+            }
+
+            store.open(Kind::Volume);
+            let checked = computed(move || store.row(8).unwrap().checked);
+            assert!(!checked.get());
+            assert_eq!(store.focus(false), Some(5));
+            volume.set(80);
+            assert!(checked.get());
+            assert_eq!(store.focus(false), Some(5));
+        });
+        owner.dispose();
+    }
+
+    #[test]
+    fn more_tracks_its_label_and_keeps_the_focused_control_when_rows_move() {
+        let runtime = Runtime::default();
+        let _entered = runtime.enter();
+        let (owner, ()) = create_root(|| {
+            let recording = signal(false);
+            let controls = signal(vec![Control::Record, Control::Multiview]);
+            let chosen = signal(None);
+            let mut hooks = fake::hooks();
+            hooks.play_bar_label = Rc::new(move |control| match control {
+                Control::Record if recording.get() => "Stop recording",
+                Control::Record => "Start recording",
+                Control::Multiview => "Multiview",
+                _ => unreachable!("unexpected control {control:?}"),
+            });
+            hooks.play_bar_overflow = Rc::new(move |_| controls.get());
+            hooks.play_bar_activate = Rc::new(move |control, _| chosen.set(Some(control)));
+            let store = ChooserStore::new(fake::FakeChooserPort::default(), NoTasks, hooks);
+            store.open_more(controls.get_untracked(), None);
+
+            let label = computed(move || store.row(0).unwrap().label);
+            assert_eq!(label.get(), "Start recording");
+            recording.set(true);
+            assert_eq!(label.get(), "Stop recording");
+            assert_eq!(store.focus(false), Some(0));
+
+            controls.set(vec![Control::Multiview, Control::Record]);
+            store.sync_more(100.0);
+            assert_eq!(store.row_keys(false)[1], RowKey::More(Control::Record));
+            assert_eq!(store.focus(false), Some(1));
+            store.pick_focused();
+            assert_eq!(chosen.get_untracked(), Some(Control::Record));
+        });
+        owner.dispose();
+    }
+
+    #[test]
+    fn tracks_dispatch_the_presented_token_and_rematch_focus_on_player_update() {
+        let runtime = Runtime::default();
+        let _entered = runtime.enter();
+        let (owner, ()) = create_root(|| {
+            let track = |id: &str, label: &str| AudioTrack {
+                id: id.to_owned(),
+                label: label.to_owned(),
+                ..Default::default()
+            };
+            let initial = Tracks {
+                audio: vec![track("a", "First"), track("b", "Second")],
+                selected_audio: Some("a".to_owned()),
+                ..Default::default()
+            };
+            let mut reordered = initial.clone();
+            reordered.audio.swap(0, 1);
+            let tracks = signal(initial.clone());
+            let chosen = signal(None);
+            let mut hooks = fake::hooks();
+            hooks.tracks = Rc::new(move || tracks.get_untracked());
+            hooks.choose_track = Rc::new(move |kind, id| chosen.set(Some((kind, id))));
+            let store = ChooserStore::new(fake::FakeChooserPort::default(), NoTasks, hooks);
+
+            store.open(Kind::Track(Track::Audio));
+            store.move_focus(1);
+            assert!(store.row(1).unwrap().label.contains("Second"));
+            tracks.set(reordered.clone());
+            store.pick_focused();
+            assert_eq!(chosen.get_untracked(), Some((Track::Audio, "b".to_owned())));
+
+            tracks.set(initial);
+            store.open(Kind::Track(Track::Audio));
+            store.move_focus(1);
+            tracks.set(reordered.clone());
+            store.sync_tracks(reordered);
+            assert_eq!(store.focus(false), Some(0));
+            assert!(store.row(0).unwrap().label.contains("Second"));
+            assert!(store.row(1).unwrap().checked);
+            chosen.set(None);
+            store.pick_focused();
+            assert_eq!(chosen.get_untracked(), Some((Track::Audio, "b".to_owned())));
+        });
+        owner.dispose();
+    }
 
     #[test]
     fn every_chooser_and_picture_size_has_its_own_name() {
