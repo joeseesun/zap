@@ -172,10 +172,6 @@ pub(crate) struct PlaybackUi {
     /// The playing channel (catalog).
     pub playing: Signal<Option<usize>>,
     pub player_status: Signal<String>,
-    /// The pointer's play bar over full-screen video (`play_bar.rs`).
-    pub play_bar: Signal<iptv_presentation::play_bar::PlayBar>,
-    /// Outer bounds of this player window's bar, including margins and safe area.
-    pub play_bar_size: Signal<Option<nsh_core::Size<Points>>>,
     pub paused: Signal<bool>,
     /// A catch-up seek being chosen: the target, in seconds into the
     /// program, opened once the keys pause (`seek.rs`).
@@ -339,8 +335,6 @@ impl Ui {
                 interruptions: signal(Default::default()),
                 playing: signal(None),
                 player_status: signal("idle".to_owned()),
-                play_bar: signal(Default::default()),
-                play_bar_size: signal(None),
                 paused: signal(false),
                 seek_target: signal(None),
                 playback: signal(Playback::Live),

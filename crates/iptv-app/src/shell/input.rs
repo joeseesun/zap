@@ -870,7 +870,7 @@ fn release_controls(ui: Ui) {
     if crate::root::panels::snapshot_untracked(ui.owner).holding() {
         crate::root::panels::command(ui.owner, crate::root::panels::PanelCommand::ReleaseHold);
     }
-    if untracked(|| ui.playback.play_bar.try_get()).is_some_and(|b| b.holding()) {
+    if crate::root::play_bar::holding_untracked(ui.owner) {
         crate::playback::play_bar::release_hold(ui);
     }
 }

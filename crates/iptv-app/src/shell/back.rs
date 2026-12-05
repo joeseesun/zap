@@ -292,9 +292,7 @@ pub(crate) fn go_back(ui: Ui) -> bool {
             _ if multiview::detour(ui.playback) => multiview::resume(ui),
             (ViewMode::Fullscreen, _, true) => {
                 crate::root::panels::command(ui.owner, crate::root::panels::PanelCommand::Hide);
-                ui.playback
-                    .play_bar
-                    .update(iptv_presentation::play_bar::PlayBar::hide);
+                crate::root::play_bar::hide(ui.owner);
                 true
             }
             // Hint, past program → now, guide → groups → rail → leave.

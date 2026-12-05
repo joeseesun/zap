@@ -47,7 +47,6 @@ use iptv_core::multiview::MAX_SURFACES;
 use iptv_nav::Action;
 use iptv_presentation::capabilities::{Availability, Device, MultiviewOffer};
 use iptv_presentation::multiview::{Key, Limits, Multiview, Outcome};
-use iptv_presentation::play_bar::PlayBar;
 use nsh_core::prelude::*;
 
 use crate::{Playback, Ui, ViewMode};
@@ -488,11 +487,11 @@ fn apply(ui: Ui, f: impl FnOnce(&mut State, &dyn Fn(usize) -> bool) -> Outcome<u
     match outcome {
         Outcome::Stay => {}
         Outcome::PickChannel => {
-            ui.playback.play_bar.update(PlayBar::hide);
+            crate::root::play_bar::hide(ui.owner);
             crate::playback::multiview_picker::open(ui);
         }
         Outcome::SearchChannel => {
-            ui.playback.play_bar.update(PlayBar::hide);
+            crate::root::play_bar::hide(ui.owner);
             crate::root::search::open_to_pick(ui.owner);
         }
         Outcome::Retry(surface) => crate::playback::player::retry_surface(ui, surface),

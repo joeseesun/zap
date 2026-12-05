@@ -10,7 +10,7 @@ const UI_TOP_LEVEL_FIELDS: usize = 7;
 /// in `ui.rs`. New features belong in their own store rather than growing these
 /// handles; listing `ScreensUi` fields lets parallel lanes delete different lines.
 const SCREENS_UI_FIELDS: &[&str] = &[];
-const PLAYBACK_UI_FIELDS: usize = 17;
+const PLAYBACK_UI_FIELDS: usize = 15;
 
 const ALL_TREES: &[&str] = &[
     "crate",
@@ -974,7 +974,7 @@ const UI_PARAMETER_LIMITS: &[(&str, usize)] = &[
     ("host", 0),
     ("kit", 7),
     ("library_ui", 0),
-    ("playback", 260),
+    ("playback", 259),
     ("root", 42),
     ("screens", 0),
     ("shell", 55),
@@ -2833,6 +2833,7 @@ const ROOT_FILE_LIMITS: &[(&str, usize, usize, usize)] = &[
     ("root/menu.rs", 28, 1, 25),
     ("root/organization.rs", 22, 3, 19),
     ("root/panels.rs", 18, 0, 17),
+    ("root/play_bar.rs", 11, 0, 10),
     ("root/playlists.rs", 7, 3, 6),
     ("root/recordings.rs", 19, 1, 18),
     ("root/remote_editor.rs", 2, 0, 1),
@@ -2937,6 +2938,12 @@ const CONVERTED_STORES: &[ConvertedStore] = &[
         store_files: &["stores/parental.rs"],
         page_files: &["screens/parental_view.rs"],
         port_files: &["shell/ports/parental.rs"],
+    },
+    ConvertedStore {
+        name: "play_bar",
+        store_files: &["stores/play_bar.rs"],
+        page_files: &[],
+        port_files: &[],
     },
     ConvertedStore {
         name: "playlists",
@@ -4295,6 +4302,28 @@ const STORE_ROOT_OPERATION_EDGES: &[(&str, &str)] = &[
     ("stores/window.rs", "stores::panels::PanelsStore"),
     ("wiring/settings_wiring.rs", "root::panels::PanelCommand"),
     ("wiring/settings_wiring.rs", "root::panels::command"),
+    ("playback/multiview.rs", "root::play_bar::hide"),
+    ("playback/multiview/pointer.rs", "root::play_bar::shown"),
+    ("playback/pip.rs", "root::play_bar::hide"),
+    ("playback/play_bar.rs", "root::play_bar::PlayBarCommand"),
+    ("playback/play_bar.rs", "root::play_bar::clear_size_if_live"),
+    ("playback/play_bar.rs", "root::play_bar::command"),
+    ("playback/play_bar.rs", "root::play_bar::focus"),
+    ("playback/play_bar.rs", "root::play_bar::focus_untracked"),
+    ("playback/play_bar.rs", "root::play_bar::hide"),
+    ("playback/play_bar.rs", "root::play_bar::set_size"),
+    ("playback/play_bar.rs", "root::play_bar::shown"),
+    ("playback/play_bar.rs", "root::play_bar::shown_untracked"),
+    ("playback/play_bar.rs", "root::play_bar::size"),
+    ("root/play_bar.rs", "stores::play_bar::PlayBarCommand"),
+    ("root/play_bar.rs", "stores::play_bar::PlayBarPort"),
+    ("root/play_bar.rs", "stores::play_bar::PlayBarStore"),
+    ("root/play_bar.rs", "stores::window::WindowStores"),
+    ("root/play_bar.rs", "stores::window::WindowStores.play_bar"),
+    ("shell/app.rs", "root::play_bar::build_play_bar_store"),
+    ("shell/back.rs", "root::play_bar::hide"),
+    ("shell/input.rs", "root::play_bar::holding_untracked"),
+    ("stores/window.rs", "stores::play_bar::PlayBarStore"),
 ];
 
 /// Trend-only shrink-only per-tree counts: shipped `.set(` / `.update(` /
@@ -4306,10 +4335,10 @@ const EXTERNAL_SIGNAL_WRITE_LIMITS: &[(&str, usize)] = &[
     ("host", 0),
     ("kit", 0),
     ("library_ui", 0),
-    ("playback", 134),
+    ("playback", 120),
     ("root", 9),
     ("screens", 0),
-    ("shell", 31),
+    ("shell", 30),
     ("stores", 0),
     ("wiring", 29),
 ];

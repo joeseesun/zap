@@ -266,9 +266,7 @@ pub fn on_state(ui: Ui, supported: bool, tv: bool, active: bool) {
 fn entered(ui: Ui) {
     log::info!("iptv pip: entered");
     crate::root::panels::command(ui.owner, crate::root::panels::PanelCommand::Hide);
-    ui.playback
-        .play_bar
-        .update(iptv_presentation::play_bar::PlayBar::hide);
+    crate::root::play_bar::hide(ui.owner);
     crate::wiring::navigation::close_chooser(ui.owner);
     crate::wiring::navigation::close_menu(ui.owner);
     if crate::root::channels_list::is_open_untracked(ui.owner) {

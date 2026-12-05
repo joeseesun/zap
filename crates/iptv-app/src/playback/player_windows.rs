@@ -563,6 +563,7 @@ fn player_content(
         organization: local_organization,
         panels: _local_panels,
         parental: local_parental,
+        play_bar: _local_play_bar,
         search: local_search,
     } = install_stores(local, parent);
     // A window opened on a channel plays it full screen; New window's opens
@@ -875,7 +876,7 @@ fn player_content(
                         },
                         move || {
                             if crate::playback::play_bar::shows(local) {
-                                crate::playback::play_bar::height(local.playback) + 8.0
+                                crate::playback::play_bar::height(local.owner, local.playback) + 8.0
                             } else {
                                 40.0
                             }
@@ -897,7 +898,8 @@ fn player_content(
                         false,
                         move || {
                             if crate::playback::play_bar::shows(local) {
-                                crate::playback::play_bar::height(local.playback) + 16.0
+                                crate::playback::play_bar::height(local.owner, local.playback)
+                                    + 16.0
                             } else {
                                 40.0
                             }
@@ -920,6 +922,7 @@ fn player_content(
                 && crate::playback::play_bar::shows(local)
             {
                 crate::kit::toast::Placement::BottomAbove(crate::playback::play_bar::height(
+                    local.owner,
                     local.playback,
                 ))
             } else {

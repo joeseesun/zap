@@ -16,6 +16,7 @@ pub(crate) mod media;
 pub(crate) mod menu;
 pub(crate) mod organization;
 pub(crate) mod panels;
+pub(crate) mod play_bar;
 pub(crate) mod playlists;
 pub(crate) mod recordings;
 pub(crate) mod remote_editor;

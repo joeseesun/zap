@@ -516,6 +516,7 @@ fn ready_app(input: Stored<Option<input::InputScope>>) -> impl IntoElement {
         crate::root::favorites_editor::build_favorites_editor_store(ui, Rc::clone(&rt));
     let media = crate::root::media::build_media_store(ui);
     let panels = crate::root::panels::build_panels_store(ui.app.epoch);
+    let play_bar = crate::root::play_bar::build_play_bar_store(ui.owner, ui.app.epoch);
     let channels_list = crate::root::channels_list::build_channels_list_store(ui);
     let chooser = crate::root::chooser::build_chooser_store(ui, Rc::clone(&rt));
     effect(move || {
@@ -554,6 +555,7 @@ fn ready_app(input: Stored<Option<input::InputScope>>) -> impl IntoElement {
         organization: Some(organization),
         panels: Some(panels),
         parental: Some(parental),
+        play_bar: Some(play_bar),
         playlists: Some(playlists),
         recordings: Some(recordings),
         remote_editor: Some(remote_editor),
@@ -770,6 +772,7 @@ fn install_secondary_window_stores(
     );
     let local_media = crate::root::media::build_media_store(local);
     let local_panels = crate::root::panels::build_panels_store(local.app.epoch);
+    let local_play_bar = crate::root::play_bar::build_play_bar_store(local.owner, local.app.epoch);
     let local_channels_list = crate::root::channels_list::build_channels_list_store(local);
     let local_chooser = crate::root::chooser::build_chooser_store(local, Rc::clone(&rt));
     let local_menu = crate::root::menu::build_menu_store(local, rt);
@@ -793,6 +796,7 @@ fn install_secondary_window_stores(
         organization: Some(local_organization),
         panels: Some(local_panels),
         parental: Some(local_parental),
+        play_bar: Some(local_play_bar),
         playlists: None,
         recordings: None,
         remote_editor: None,
@@ -828,6 +832,7 @@ fn install_secondary_window_stores(
         organization: local_organization,
         panels: local_panels,
         parental: local_parental,
+        play_bar: local_play_bar,
         search: local_search,
     }
 }
@@ -954,7 +959,7 @@ fn ui_layers(ui: Ui, stores: MainStores, touch: TouchHook) -> View {
             move || Overlay::Description.accessibility_hidden(ui),
             move || {
                 if play_bar::shows(ui) {
-                    play_bar::height(ui.playback) + 8.0
+                    play_bar::height(ui.owner, ui.playback) + 8.0
                 } else {
                     40.0
                 }
@@ -967,7 +972,7 @@ fn ui_layers(ui: Ui, stores: MainStores, touch: TouchHook) -> View {
             false,
             move || {
                 if play_bar::shows(ui) {
-                    play_bar::height(ui.playback) + 16.0
+                    play_bar::height(ui.owner, ui.playback) + 16.0
                 } else {
                     40.0
                 }
@@ -996,7 +1001,7 @@ fn ui_layers(ui: Ui, stores: MainStores, touch: TouchHook) -> View {
             move || Overlay::Description.accessibility_hidden(ui),
             move || {
                 if play_bar::shows(ui) {
-                    play_bar::height(ui.playback) + 8.0
+                    play_bar::height(ui.owner, ui.playback) + 8.0
                 } else {
                     40.0
                 }
@@ -1096,7 +1101,7 @@ fn ui_layers(ui: Ui, stores: MainStores, touch: TouchHook) -> View {
                     true,
                     move || {
                         if play_bar::shows(ui) {
-                            play_bar::height(ui.playback) + 16.0
+                            play_bar::height(ui.owner, ui.playback) + 16.0
                         } else {
                             40.0
                         }
@@ -1110,7 +1115,7 @@ fn ui_layers(ui: Ui, stores: MainStores, touch: TouchHook) -> View {
             if updates.overlay_open() || updates.notice_open() {
                 toast::Placement::Top
             } else if play_bar::shows(ui) {
-                toast::Placement::BottomAbove(play_bar::height(ui.playback))
+                toast::Placement::BottomAbove(play_bar::height(ui.owner, ui.playback))
             } else {
                 toast::Placement::Bottom
             }
