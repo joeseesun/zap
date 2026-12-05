@@ -376,7 +376,7 @@ impl<'a> Walk<'a> {
                 }
                 match receiver {
                     Value::Window => {
-                        let field = if matches!(method.as_str(), "main" | "both") {
+                        let field = if method == "main" {
                             let Expr::Closure(projection) = call.args.first()? else {
                                 return None;
                             };

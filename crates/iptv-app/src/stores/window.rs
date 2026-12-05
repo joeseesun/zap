@@ -119,14 +119,16 @@ impl WindowSet {
 
 // The secondary layout and the projections share the same field list.
 macro_rules! shared_stores {
-    ($($field:ident: $ty:ty),+ $(,)?) => {
+    ($($field:ident: $ty:ty $(=> $copy:ident)?),+ $(,)?) => {
         pub(crate) struct SecondaryStores {
             $(pub(crate) $field: $ty,)+
-            pub(crate) picker: Picker,
         }
         impl WindowLookup {
             $(pub(crate) fn $field(self) -> Option<$ty> {
-                self.both(|main| main.$field, |secondary| secondary.$field)
+                self.project(|window| Some(match window {
+                    WindowSet::Main(stores) => stores.$field$(.$copy())?,
+                    WindowSet::Secondary(stores) => stores.$field$(.$copy())?,
+                }))
             })+
         }
     };
@@ -155,20 +157,6 @@ impl WindowLookup {
             WindowSet::Secondary(_) => None,
         })
     }
-
-    /// Select a handle both kinds of window provide.
-    pub(crate) fn both<T: Clone + 'static>(
-        self,
-        main: impl FnOnce(&MainStores) -> T,
-        secondary: impl FnOnce(&SecondaryStores) -> T,
-    ) -> Option<T> {
-        self.project(|window| {
-            Some(match window {
-                WindowSet::Main(stores) => main(stores),
-                WindowSet::Secondary(stores) => secondary(stores),
-            })
-        })
-    }
 }
 
 shared_stores!(
@@ -181,6 +169,7 @@ shared_stores!(
     organization: OrganizationStore,
     panels: PanelsStore,
     parental: ParentalStore,
+    picker: Picker => clone,
     pip: PipStore,
     play_bar: PlayBarStore,
     player: PlayerStore,

@@ -25,10 +25,7 @@ impl Picker {
         }
         owner
             .run(WindowSet::lookup)
-            .both(
-                |main| main.picker.clone(),
-                |secondary| secondary.picker.clone(),
-            )
+            .picker()
             .filter(|picker| picker.window_owner() == owner)
     }
 }

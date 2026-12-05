@@ -74,7 +74,7 @@ fn a_forwarder_and_a_direct_call_have_the_same_record() {
         r#"
             use crate::stores::window::WindowSet as Set;
             fn next(ui: Owner) {
-                if let Some(player) = ui.run(Set::lookup).both(|main| main.player, |secondary| secondary.player) {
+                if let Some(player) = ui.run(Set::lookup).player() {
                     player.pause();
                 }
             }
@@ -579,7 +579,7 @@ fn direct_window_methods_keep_the_forwarded_payload_identity() {
             "root/pilot.rs",
             "pilot",
             "fn send(owner: Owner, rows: Vec<String>) {
-                if let Some(store) = owner.run(WindowSet::lookup).both(|main| main.guide, |secondary| secondary.guide) {
+                if let Some(store) = owner.run(WindowSet::lookup).guide() {
                     store.set_search(rows);
                 }
             }",

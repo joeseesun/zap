@@ -108,15 +108,7 @@ fn secondary_fixture(
     WindowSet::begin_secondary(owner);
     assert!(WindowSet::of(owner).is_none());
     assert!(owner.run(WindowSet::lookup).chooser().is_none());
-    assert!(
-        owner
-            .run(WindowSet::lookup)
-            .both(
-                |main| main.picker.clone(),
-                |secondary| secondary.picker.clone()
-            )
-            .is_none()
-    );
+    assert!(owner.run(WindowSet::lookup).picker().is_none());
     assert!(Picker::of(owner).is_none());
 
     let directory = tempfile::tempdir().unwrap();
