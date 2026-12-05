@@ -646,7 +646,10 @@ fn multiview_keys(app: &mut Headless) {
     // second hides it.
     // (A first tap may only hide what the last pick showed.)
     step(app.press("label:Video"));
-    if !app.screen().matches("id:player-card").unwrap() {
+    if app
+        .wait_for_within("id:player-card", Duration::from_secs(1))
+        .is_err()
+    {
         step(app.press("label:Video"));
         step(app.wait_for("id:player-card"));
     }
