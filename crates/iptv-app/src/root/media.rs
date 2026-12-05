@@ -36,11 +36,14 @@ pub(crate) fn build_media_store(ui: Ui) -> MediaStore {
     let hooks = MediaHooks {
         cast_volume: Rc::new(move |cmd| crate::root::cast::volume(ui.owner, cmd)),
         other_window_audible: Rc::new(move || {
-            is_main && ui.playback.player_windows.with(|w| w.audible().is_some())
+            is_main && crate::root::player_windows::audible(ui.owner).is_some()
         }),
         listen_to_main: Rc::new(move || {
             if is_main {
-                ui.playback.player_windows.update(|w| w.listen_to_main());
+                crate::root::player_windows::command(
+                    ui.owner,
+                    crate::root::player_windows::WindowCommand::ListenToMain,
+                );
             }
         }),
         stop_playback: Rc::new(move || {

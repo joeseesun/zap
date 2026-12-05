@@ -300,13 +300,15 @@ fn sound_badge(ui: Ui) -> impl IntoElement {
         .pointer_events(PointerEvents::None)
         .child(when(
             move || {
-                crate::wiring::listen::choice(ui.playback) && crate::wiring::listen::sounding(ui)
+                crate::wiring::listen::choice(ui.owner, ui.playback)
+                    && crate::wiring::listen::sounding(ui)
             },
             move || badge("pip-heard", || tr("Sound on"), Icon::Volume),
         ))
         .child(when(
             move || {
-                crate::wiring::listen::choice(ui.playback) && !crate::wiring::listen::sounding(ui)
+                crate::wiring::listen::choice(ui.owner, ui.playback)
+                    && !crate::wiring::listen::sounding(ui)
             },
             move || badge("pip-muted", || tr("Muted"), Icon::Muted),
         ))
@@ -390,7 +392,10 @@ fn controls(ui: Ui) -> impl IntoElement {
             .right(px(8.0)),
         )
         .child(when(
-            move || crate::wiring::listen::choice(ui.playback) && !crate::wiring::listen::heard(ui),
+            move || {
+                crate::wiring::listen::choice(ui.owner, ui.playback)
+                    && !crate::wiring::listen::heard(ui)
+            },
             move || {
                 button(
                     "pip-listen",

@@ -174,7 +174,7 @@ pub fn exit(ui: Ui, how: Exit) -> bool {
         // window going away.
         if how == Exit::Close
             && let Some(id) =
-                crate::playback::player_windows::session_on(ui.playback, ui.playback.player_surface)
+                crate::playback::player_windows::session_on(ui.owner, ui.playback.player_surface)
         {
             crate::playback::player_windows::close(ui, id);
         } else {

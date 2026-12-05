@@ -244,22 +244,19 @@ pub fn layer(ui: Ui, surface: usize) -> impl IntoElement {
         audio_track: Box::new(move || stream.choice.with(|c| c.audio.clone())),
         text_track: Box::new(move || stream.choice.with(|c| c.text.clone())),
         volume: Box::new(move || {
-            ui.playback
-                .player_windows
-                .with(|w| w.on_surface(surface).map(|s| s.volume.level))
+            crate::root::player_windows::on_surface(ui.owner, surface)
+                .map(|s| s.volume.level)
                 .unwrap_or_else(|| crate::root::media::volume_level(ui.owner))
         }),
         muted: Box::new(move || {
-            ui.playback
-                .player_windows
-                .with(|w| w.on_surface(surface).map(|s| s.volume.muted))
+            crate::root::player_windows::on_surface(ui.owner, surface)
+                .map(|s| s.volume.muted)
                 .unwrap_or_else(|| crate::root::media::is_local_muted(ui.owner))
                 || !crate::playback::multiview::audible(ui, surface)
         }),
         audio_delay: Box::new(move || {
-            ui.playback
-                .player_windows
-                .with(|w| w.on_surface(surface).map(|s| s.audio_delay))
+            crate::root::player_windows::on_surface(ui.owner, surface)
+                .map(|s| s.audio_delay)
                 .unwrap_or_else(|| crate::root::media::delay_ms(ui.owner))
         }),
         pip: Box::new(move || crate::playback::pip::prop(ui, surface)),

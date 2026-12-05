@@ -9,11 +9,8 @@ use nsh_core::desktop::{WindowMode, WindowState};
 use nsh_core::element::desktop::WindowRef;
 use nsh_core::prelude::*;
 
-pub fn mounted(playback: crate::PlaybackUi, surface: usize) -> bool {
-    crate::host::PLAYER_POPUPS
-        && playback
-            .player_windows
-            .with(|w| w.on_surface(surface).is_some())
+pub fn mounted(owner: Owner, surface: usize) -> bool {
+    crate::host::PLAYER_POPUPS && crate::root::player_windows::on_surface(owner, surface).is_some()
 }
 
 thread_local! {
@@ -32,7 +29,7 @@ fn multiview_open(playback: crate::PlaybackUi) -> bool {
             .is_some_and(|main| main.multiview.try_get().flatten().is_some())
 }
 
-pub fn can_open(playback: crate::PlaybackUi, channel: usize) -> bool {
+pub fn can_open(owner: Owner, playback: crate::PlaybackUi, channel: usize) -> bool {
     if playback.player_surface != 0 || !crate::host::PLAYER_POPUPS || multiview_open(playback) {
         return false;
     }
@@ -40,13 +37,10 @@ pub fn can_open(playback: crate::PlaybackUi, channel: usize) -> bool {
         return false;
     };
     // A window playing it already: opening it finds that window.
-    if playback
-        .player_windows
-        .with(|w| w.sessions().iter().any(|s| s.playing && s.channel == key))
-    {
+    if crate::root::player_windows::is_playing_channel(owner, &key) {
         return true;
     }
-    let windows = playback.player_windows.with(|w| w.sessions().len());
+    let windows = crate::root::player_windows::session_count(owner);
     // Every window holds a surface; only the playing ones hold a stream.
     windows < crate::playback::player::SURFACES - 1 && live_stream_fits(None, channel)
 }
@@ -66,12 +60,10 @@ fn live_stream_fits(replacing: Option<usize>, channel: usize) -> bool {
 /// Whether New window can open another window now: on the desktops with
 /// player windows, outside multiview, while a player surface is free. The
 /// new window plays nothing, so no connection is needed.
-pub fn can_open_window(playback: crate::PlaybackUi) -> bool {
+pub fn can_open_window(owner: Owner, playback: crate::PlaybackUi) -> bool {
     crate::host::PLAYER_POPUPS
         && !multiview_open(playback)
-        && playback
-            .player_windows
-            .with(|w| w.sessions().len() < crate::playback::player::SURFACES - 1)
+        && crate::root::player_windows::session_count(owner) < crate::playback::player::SURFACES - 1
 }
 
 thread_local! {
@@ -131,7 +123,7 @@ pub fn open_window(owner: Owner, playback: crate::PlaybackUi, guide: crate::Guid
         crate::wiring::navigation::show_main();
         return;
     }
-    if untracked(|| !can_open_window(playback)) {
+    if untracked(|| !can_open_window(owner, playback)) {
         return;
     }
     // From the list on screen: a key settled an owed groups column step
@@ -153,31 +145,29 @@ pub fn open_window(owner: Owner, playback: crate::PlaybackUi, guide: crate::Guid
         return;
     };
     opening_from(playback.player_surface);
-    playback.player_windows.update(|w| {
-        w.open_idle(key);
-    });
+    crate::root::player_windows::command(
+        owner,
+        crate::root::player_windows::WindowCommand::OpenIdle(key),
+    );
 }
 
 pub fn open(ui: Ui, channel: usize) {
-    if !can_open(ui.playback, channel) {
+    if !can_open(ui.owner, ui.playback, channel) {
         return;
     }
     let Some(key) = crate::wiring::runtime_owner::schedule().channel_key(channel) else {
         return;
     };
-    if ui
-        .playback
-        .player_windows
-        .with_untracked(|w| w.sessions().iter().any(|s| s.playing && s.channel == key))
-    {
+    if crate::root::player_windows::is_playing_channel_untracked(ui.owner, &key) {
         return;
     }
     opening_from(ui.playback.player_surface);
-    admit_session(ui.playback.player_windows, key, |surface| {
+    crate::root::player_windows::admit_auxiliary(ui.owner, key, |surface| {
         crate::playback::player::start_surface(ui, surface, channel)
     });
 }
 
+#[cfg(test)]
 fn admit_session(
     workspace: Signal<iptv_presentation::playback_windows::Workspace<String>>,
     key: String,
@@ -242,31 +232,32 @@ fn follow_lists(local: Ui) {
 /// it; moving the keyboard focus between windows never changes which
 /// (only Listen to this, its own Mute or volume, or the main player's
 /// sound controls do; `listen.rs`).
-pub fn audible(playback: crate::PlaybackUi, id: SessionId) -> bool {
-    playback.player_windows.with(|w| {
-        w.audible() == Some(id) && w.sessions().iter().any(|s| s.id == id && !s.volume.muted)
-    })
+pub fn audible(owner: Owner, id: SessionId) -> bool {
+    crate::root::player_windows::is_audible(owner, id)
 }
 
 pub fn close(ui: Ui, id: SessionId) {
-    let surface = ui
-        .playback
-        .player_windows
-        .with_untracked(|w| w.sessions().iter().find(|s| s.id == id).map(|s| s.surface));
+    let surface = crate::root::player_windows::sessions_untracked(ui.owner)
+        .into_iter()
+        .find(|s| s.id == id)
+        .map(|s| s.surface);
     if let Some(surface) = surface {
         crate::wiring::navigation::pointer_forget(surface);
         // One change: the window goes with its stream, never first showing
         // its guide as a stream that ends does.
         batch(|| {
             crate::playback::player::stop_surface(ui, surface);
-            ui.playback.player_windows.update(|w| w.close(id));
+            crate::root::player_windows::command(
+                ui.owner,
+                crate::root::player_windows::WindowCommand::Close(id),
+            );
         });
     }
 }
 
 /// Whether any player window is open.
-pub fn any_open(playback: crate::PlaybackUi) -> bool {
-    playback.player_windows.with(|w| !w.sessions().is_empty())
+pub fn any_open(owner: Owner) -> bool {
+    crate::root::player_windows::any_open(owner)
 }
 
 /// Whether the player window `playback` may play `channel`: its stream,
@@ -278,10 +269,8 @@ pub fn stream_fits(playback: crate::PlaybackUi, channel: usize) -> bool {
 }
 
 /// The session of the player window on `surface`, if one is open.
-pub fn session_on(playback: crate::PlaybackUi, surface: usize) -> Option<SessionId> {
-    playback
-        .player_windows
-        .with_untracked(|w| w.on_surface(surface).map(|session| session.id))
+pub fn session_on(owner: Owner, surface: usize) -> Option<SessionId> {
+    crate::root::player_windows::on_surface_untracked(owner, surface).map(|session| session.id)
 }
 
 /// Closes every player window, as Patina does itself (another playlist is
@@ -291,10 +280,10 @@ pub fn close_all(ui: Ui) {
     if crate::wiring::navigation::main_hidden() {
         crate::wiring::navigation::show_main();
     }
-    let ids: Vec<_> = ui
-        .playback
-        .player_windows
-        .with_untracked(|w| w.sessions().iter().map(|s| s.id).collect());
+    let ids: Vec<_> = crate::root::player_windows::sessions_untracked(ui.owner)
+        .into_iter()
+        .map(|s| s.id)
+        .collect();
     for id in ids {
         close(ui, id);
     }
@@ -306,7 +295,7 @@ pub fn bind(ui: Ui) {
     effect(move || {
         ui.app.data_version.get();
         untracked(|| {
-            let sessions = ui.playback.player_windows.with(|w| w.sessions().to_vec());
+            let sessions = crate::root::player_windows::sessions(ui.owner);
             let schedule = crate::wiring::runtime_owner::schedule();
             for session in sessions.into_iter().filter(|s| s.playing) {
                 match schedule.find_channel(&session.channel) {
@@ -332,7 +321,7 @@ pub fn windows(
 ) -> impl IntoElement {
     view().children((1..crate::playback::player::SURFACES).map(move |surface| {
         when(
-            move || mounted(ui.playback, surface),
+            move || mounted(ui.owner, surface),
             move || player_window(ui, surface, back_action, install_stores),
         )
     }))
@@ -344,11 +333,7 @@ fn player_window(
     back_action: fn(Ui) -> bool,
     install_stores: fn(Ui, Ui) -> crate::stores::window::SecondaryStores,
 ) -> impl IntoElement {
-    let session = ui
-        .playback
-        .player_windows
-        .with_untracked(|w| w.on_surface(surface).cloned())
-        .unwrap();
+    let session = crate::root::player_windows::on_surface_untracked(ui.owner, surface).unwrap();
     let id = session.id;
     let from = WINDOWS.with(|w| w.borrow().opened_from);
     let area = from
@@ -357,9 +342,7 @@ fn player_window(
         .map(|display| display.visible_bounds);
     let size = opening_size(from, area);
     let compact = move || {
-        ui.playback
-            .player_windows
-            .with(|w| w.on_surface(surface).is_some_and(|s| s.compact))
+        crate::root::player_windows::on_surface(ui.owner, surface).is_some_and(|s| s.compact)
     };
     let window = nsh_core::element::desktop::window()
         .id(format!("player-window-{}", id.0))
@@ -380,7 +363,7 @@ fn player_window(
             };
             // Which window has the sound shows in its title, where the
             // taskbar and window switcher show it too (`docs/interaction.md`).
-            if audible(ui.playback, id) {
+            if audible(ui.owner, id) {
                 channel
             } else {
                 crate::kit::i18n::trf("{channel} · muted", &[("channel", channel.as_str().into())])
@@ -484,17 +467,16 @@ fn bind_pip(
         }
         untracked(|| {
             // A window going away keeps its presentation.
-            if parent
-                .playback
-                .player_windows
-                .with(|w| !w.sessions().iter().any(|s| s.id == id))
+            if !crate::root::player_windows::sessions(parent.owner)
+                .iter()
+                .any(|s| s.id == id)
             {
                 return;
             }
-            parent
-                .playback
-                .player_windows
-                .update(|w| w.set_compact(id, compact));
+            crate::root::player_windows::command(
+                parent.owner,
+                crate::root::player_windows::WindowCommand::SetCompact(id, compact),
+            );
             if compact {
                 saved.set(window.state().map(|s| s.placement));
                 let (w, h) =
@@ -542,11 +524,7 @@ fn player_content(
     back_action: fn(Ui) -> bool,
     install_stores: fn(Ui, Ui) -> crate::stores::window::SecondaryStores,
 ) -> impl IntoElement {
-    let initial = parent
-        .playback
-        .player_windows
-        .with_untracked(|w| w.on_surface(surface).cloned())
-        .unwrap();
+    let initial = crate::root::player_windows::on_surface_untracked(parent.owner, surface).unwrap();
     // Before anything reads a size: this window's guide, controls and video
     // lay out in it, not in the main window.
     let viewport = crate::kit::viewport::provide(size);
@@ -567,6 +545,7 @@ fn player_content(
         parental: local_parental,
         pip: _local_pip,
         play_bar: _local_play_bar,
+        player_windows: _local_player_windows,
         search: local_search,
     } = install_stores(local, parent);
     // A window opened on a channel plays it full screen; New window's opens
@@ -608,41 +587,41 @@ fn player_content(
     effect(move || {
         let paused = local.playback.paused.get();
         untracked(|| {
-            parent
-                .playback
-                .player_windows
-                .update(|w| w.set_paused(id, paused))
+            crate::root::player_windows::command(
+                parent.owner,
+                crate::root::player_windows::WindowCommand::SetPaused(id, paused),
+            )
         });
     });
     effect(move || {
         let volume = local_media.volume();
         untracked(|| {
-            parent
-                .playback
-                .player_windows
-                .update(|w| w.set_volume(id, volume))
+            crate::root::player_windows::command(
+                parent.owner,
+                crate::root::player_windows::WindowCommand::SetVolume(id, volume),
+            )
         });
     });
     effect(move || {
         let delay = local_media.delay_ms();
         untracked(|| {
-            parent
-                .playback
-                .player_windows
-                .update(|w| w.set_audio_delay(id, delay))
+            crate::root::player_windows::command(
+                parent.owner,
+                crate::root::player_windows::WindowCommand::SetAudioDelay(id, delay),
+            )
         });
     });
     effect(move || {
-        let muted = !audible(parent.playback, id);
+        let muted = !audible(parent.owner, id);
         untracked(|| local_media.set_local_muted(muted));
     });
     effect(move || {
         if let Some(key) = parent.playback.player.stream(surface).key.get() {
             untracked(|| {
-                parent
-                    .playback
-                    .player_windows
-                    .update(|w| w.retarget(id, key))
+                crate::root::player_windows::command(
+                    parent.owner,
+                    crate::root::player_windows::WindowCommand::Retarget(id, key),
+                )
             });
         }
     });
@@ -660,10 +639,10 @@ fn player_content(
     // playing.
     let was_playing = std::cell::Cell::new(initial.playing);
     effect(move || {
-        let playing = parent
-            .playback
-            .player_windows
-            .with(|w| w.sessions().iter().find(|s| s.id == id).map(|s| s.playing));
+        let playing = crate::root::player_windows::sessions(parent.owner)
+            .into_iter()
+            .find(|s| s.id == id)
+            .map(|s| s.playing);
         let Some(playing) = playing else { return };
         if was_playing.replace(playing) && !playing {
             untracked(|| {

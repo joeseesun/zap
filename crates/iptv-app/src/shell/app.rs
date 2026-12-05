@@ -518,6 +518,7 @@ fn ready_app(input: Stored<Option<input::InputScope>>) -> impl IntoElement {
     let panels = crate::root::panels::build_panels_store(ui.app.epoch);
     let pip = crate::root::pip::build_pip_store();
     let play_bar = crate::root::play_bar::build_play_bar_store(ui.owner, ui.app.epoch);
+    let player_windows = crate::root::player_windows::build_player_windows_store();
     let rate_match = crate::root::rate_match::build_rate_match_store(ui.owner, ui.app.epoch);
     let channels_list = crate::root::channels_list::build_channels_list_store(ui);
     let chooser = crate::root::chooser::build_chooser_store(ui, Rc::clone(&rt));
@@ -559,6 +560,7 @@ fn ready_app(input: Stored<Option<input::InputScope>>) -> impl IntoElement {
         parental: Some(parental),
         pip: Some(pip),
         play_bar: Some(play_bar),
+        player_windows: Some(player_windows),
         playlists: Some(playlists),
         rate_match: Some(rate_match),
         recordings: Some(recordings),
@@ -666,9 +668,7 @@ fn ready_app(input: Stored<Option<input::InputScope>>) -> impl IntoElement {
         .child(video::layer(ui, 0))
         .children((1..player::SURFACES).map(move |s| {
             when(
-                move || {
-                    multiview::mounted(ui.playback, s) || player_windows::mounted(ui.playback, s)
-                },
+                move || multiview::mounted(ui.playback, s) || player_windows::mounted(ui.owner, s),
                 move || video::layer(ui, s),
             )
         }))
@@ -779,6 +779,9 @@ fn install_secondary_window_stores(
     let local_panels = crate::root::panels::build_panels_store(local.app.epoch);
     let local_pip = crate::root::pip::build_pip_store();
     let local_play_bar = crate::root::play_bar::build_play_bar_store(local.owner, local.app.epoch);
+    let local_player_windows = WindowStores::of(parent.owner)
+        .player_windows
+        .unwrap_or_else(crate::root::player_windows::build_player_windows_store);
     let local_channels_list = crate::root::channels_list::build_channels_list_store(local);
     let local_chooser = crate::root::chooser::build_chooser_store(local, Rc::clone(&rt));
     let local_menu = crate::root::menu::build_menu_store(local, rt);
@@ -804,6 +807,7 @@ fn install_secondary_window_stores(
         parental: Some(local_parental),
         pip: Some(local_pip),
         play_bar: Some(local_play_bar),
+        player_windows: Some(local_player_windows),
         playlists: None,
         rate_match: None,
         recordings: None,
@@ -842,6 +846,7 @@ fn install_secondary_window_stores(
         parental: local_parental,
         pip: local_pip,
         play_bar: local_play_bar,
+        player_windows: local_player_windows,
         search: local_search,
     }
 }

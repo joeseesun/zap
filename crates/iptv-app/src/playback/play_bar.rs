@@ -736,7 +736,7 @@ fn enabled(ui: Ui, control: Control) -> bool {
         Control::NewWindow => {
             DESKTOP
                 && idiom() == Idiom::Desktop
-                && crate::playback::player_windows::can_open_window(ui.playback)
+                && crate::playback::player_windows::can_open_window(ui.owner, ui.playback)
         }
         Control::PlayPause => crate::root::cast::supports(
             ui.owner,
@@ -752,7 +752,8 @@ fn enabled(ui: Ui, control: Control) -> bool {
         }
         Control::Fullscreen => desktop_controls(),
         Control::Listen => {
-            crate::wiring::listen::choice(ui.playback) && !crate::wiring::listen::heard(ui)
+            crate::wiring::listen::choice(ui.owner, ui.playback)
+                && !crate::wiring::listen::heard(ui)
         }
         _ => true,
     }

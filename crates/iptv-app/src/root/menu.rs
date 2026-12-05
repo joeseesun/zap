@@ -52,7 +52,7 @@ pub(crate) fn build_menu_store(ui: Ui, rt: Rc<Runtime>) -> MenuStore {
         }),
         hold_browse_playback: Rc::new(move || crate::playback::browse_playback::hold(ui)),
         can_open_player_window: Rc::new(move |ch| {
-            crate::playback::player_windows::can_open(ui.playback, ch)
+            crate::playback::player_windows::can_open(ui.owner, ui.playback, ch)
         }),
         open_player_window: Rc::new(move |ch| crate::playback::player_windows::open(ui, ch)),
         select_archive: Rc::new(move |list, ch, program, playing_context| {
@@ -190,7 +190,7 @@ pub(crate) fn bind(
         app.settings.get();
         app.favorites.with(|_| ());
         guide.focus.with(|f| f.now);
-        playback.player_windows.with(|_| ());
+        crate::root::player_windows::subscribe(owner);
         playback.multiview.with(|_| ());
         crate::root::recordings::subscribe(owner);
         untracked(|| {

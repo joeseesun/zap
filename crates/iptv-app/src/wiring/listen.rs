@@ -19,11 +19,11 @@ use crate::Ui;
 /// Several players play at once: which one is heard shows, and the ones
 /// not heard offer Listen to this. A detour (one tile full screen) shows
 /// one player only.
-pub fn choice(playback: crate::PlaybackUi) -> bool {
+pub fn choice(owner: Owner, playback: crate::PlaybackUi) -> bool {
     playback.multiview.with(|m| {
         m.as_ref()
             .is_some_and(|m| m.detour().is_none() && m.tiles().len() > 1)
-    }) || playback.player_windows.with(|w| !w.sessions().is_empty())
+    }) || crate::root::player_windows::any_open(owner)
 }
 
 /// Whether `ui`'s own player (the main one, or a window's) is the heard
@@ -36,10 +36,7 @@ pub fn heard(ui: Ui) -> bool {
 pub fn sounding(ui: Ui) -> bool {
     match ui.playback.player_surface {
         0 => heard(ui) && !crate::root::media::is_muted(ui.owner),
-        surface => ui.playback.player_windows.with(|w| {
-            w.on_surface(surface)
-                .is_some_and(|s| w.audible() == Some(s.id) && !s.volume.muted)
-        }),
+        surface => crate::root::player_windows::is_surface_sounding(ui.owner, surface),
     }
 }
 
@@ -51,16 +48,19 @@ pub fn listen(ui: Ui) {
     ui.touched();
     if surface == 0 {
         batch(|| {
-            ui.playback.player_windows.update(|w| w.listen_to_main());
+            crate::root::player_windows::command(
+                ui.owner,
+                crate::root::player_windows::WindowCommand::ListenToMain,
+            );
             crate::root::media::unmute_if_muted(ui.owner);
         });
         return;
     }
-    let id = ui
-        .playback
-        .player_windows
-        .with_untracked(|w| w.on_surface(surface).map(|s| s.id));
+    let id = crate::root::player_windows::on_surface_untracked(ui.owner, surface).map(|s| s.id);
     if let Some(id) = id {
-        ui.playback.player_windows.update(|w| w.listen(id));
+        crate::root::player_windows::command(
+            ui.owner,
+            crate::root::player_windows::WindowCommand::Listen(id),
+        );
     }
 }

@@ -24,6 +24,7 @@ use crate::stores::panels::PanelsStore;
 use crate::stores::parental::ParentalStore;
 use crate::stores::pip::PipStore;
 use crate::stores::play_bar::PlayBarStore;
+use crate::stores::player_windows::PlayerWindowsStore;
 use crate::stores::playlists::PlaylistsStore;
 use crate::stores::rate_match::RateMatchStore;
 use crate::stores::recordings::RecordingsStore;
@@ -54,6 +55,7 @@ pub(crate) struct WindowStores {
     pub(crate) parental: Option<ParentalStore>,
     pub(crate) pip: Option<PipStore>,
     pub(crate) play_bar: Option<PlayBarStore>,
+    pub(crate) player_windows: Option<PlayerWindowsStore>,
     pub(crate) playlists: Option<PlaylistsStore>,
     pub(crate) rate_match: Option<RateMatchStore>,
     pub(crate) recordings: Option<RecordingsStore>,
@@ -77,6 +79,7 @@ pub(crate) struct SecondaryStores {
     pub(crate) parental: ParentalStore,
     pub(crate) pip: PipStore,
     pub(crate) play_bar: PlayBarStore,
+    pub(crate) player_windows: PlayerWindowsStore,
     pub(crate) search: SearchStore,
 }
 

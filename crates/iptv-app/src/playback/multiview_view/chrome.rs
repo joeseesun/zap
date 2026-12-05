@@ -149,7 +149,7 @@ pub fn tile_buttons(ui: Ui, index: usize) -> impl IntoElement {
     // every tile offers Listen to this.
     let heard = move || {
         with_state(ui.playback, |m| m.heard_index() == index).unwrap_or(true)
-            && ui.playback.player_windows.with(|w| w.audible().is_none())
+            && crate::root::player_windows::audible(ui.owner).is_none()
     };
     let size = target();
     let buttons_w = move || {

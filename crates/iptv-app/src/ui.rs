@@ -184,7 +184,6 @@ pub(crate) struct PlaybackUi {
     pub player_surface: usize,
     /// Several channels at once, while open (`multiview.rs`).
     pub multiview: Signal<Option<multiview::State>>,
-    pub player_windows: Signal<iptv_presentation::playback_windows::Workspace<String>>,
     /// Group and search selection while adding or replacing a multiview tile.
     pub channel_picker: Signal<Option<multiview_picker::Screen>>,
 }
@@ -206,8 +205,6 @@ impl PlaybackUi {
     pub(crate) fn for_secondary_window(self, parent: Self, surface: usize) -> Self {
         Self {
             player_surface: surface,
-            // Every window observes and changes the same audible player.
-            player_windows: parent.player_windows,
             playing: parent.player.stream(surface).channel,
             ..self
         }
@@ -336,7 +333,6 @@ impl Ui {
                 player,
                 player_surface: 0,
                 multiview: signal(None),
-                player_windows: signal(Default::default()),
                 channel_picker: signal(None),
             },
             screens: ScreensUi {},

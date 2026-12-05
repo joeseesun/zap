@@ -672,8 +672,11 @@ pub fn stop_surface(ui: Ui, surface: usize) {
     close(ui.playback, surface);
     // A player window's stream ended (Stop, a refused or locked channel):
     // the window stays, playing nothing.
-    if let Some(id) = crate::playback::player_windows::session_on(ui.playback, surface) {
-        ui.playback.player_windows.update(|w| w.stop(id));
+    if let Some(id) = crate::playback::player_windows::session_on(ui.owner, surface) {
+        crate::root::player_windows::command(
+            ui.owner,
+            crate::root::player_windows::WindowCommand::Stop(id),
+        );
     }
 }
 
@@ -1099,7 +1102,7 @@ fn fail_capacity(ui: Ui, surface: usize, session: u64, error: &iptv_runtime::Err
     // A player window's stream past the playlist's streams at once: retrying
     // Patina's own refusal only reconnects forever. Say so, as the check
     // before playing does, and leave the window on its guide.
-    if surface != 0 && crate::playback::player_windows::mounted(ui.playback, surface) {
+    if surface != 0 && crate::playback::player_windows::mounted(ui.owner, surface) {
         if ui
             .playback
             .player
