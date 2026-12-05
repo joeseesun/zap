@@ -183,7 +183,10 @@ impl Picker {
         if !owner.is_live() {
             return None;
         }
-        owner.run(use_context::<Self>)
+        // An unfinished secondary window can still see the parent context.
+        owner
+            .run(use_context::<Self>)
+            .filter(|picker| picker.owner == owner)
     }
 
     pub(crate) fn open(&self, control: Control) {
