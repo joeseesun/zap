@@ -9,20 +9,20 @@ use iptv_presentation::layout::Class;
 
 /// `pacing`: each surface's frame-pacing session so far
 /// (`crate::playback::pacing::so_far`), added after the log; numbers only.
-pub(super) fn run(create_picker: bool, pacing: Vec<String>) {
+pub(crate) fn run(runtime: &iptv_runtime::Runtime, create_picker: bool, pacing: Vec<String>) {
     let device = crate::wiring::device::current();
     let window_class = match device.window {
         Class::Compact => "compact",
         Class::Medium => "medium",
         Class::Expanded => "expanded",
     };
-    let store_lanes = Some(crate::wiring::runtime_owner::runtime().store_queue_stats());
+    let store_lanes = Some(runtime.store_queue_stats());
     let header = DiagnosticHeader {
         app_version: env!("CARGO_PKG_VERSION"),
         git_hash: env!("IPTV_GIT_HASH"),
         store_schema_version: iptv_runtime::model::STORE_SCHEMA_VERSION,
         settings_schema_version: iptv_settings::backup::VERSION,
-        nsh_rev: include_str!("../../../../../nsh.rev").trim(),
+        nsh_rev: include_str!("../../../../nsh.rev").trim(),
         platform: diagnostics::platform_label(device.host.platform),
         target: env!("IPTV_TARGET"),
         form_factor: device.form_factor().name(),

@@ -9,12 +9,7 @@ const UI_TOP_LEVEL_FIELDS: usize = 7;
 /// Shrink-only sorted field list for `ScreensUi` and field count for `PlaybackUi`
 /// in `ui.rs`. New features belong in their own store rather than growing these
 /// handles; listing `ScreensUi` fields lets parallel lanes delete different lines.
-const SCREENS_UI_FIELDS: &[&str] = &[
-    "description",
-    "description_scroll",
-    "menu",
-    "settings_screen",
-];
+const SCREENS_UI_FIELDS: &[&str] = &["description", "description_scroll", "menu"];
 const PLAYBACK_UI_FIELDS: usize = 24;
 
 const ALL_TREES: &[&str] = &[
@@ -270,8 +265,6 @@ const SHELL_STATICS: &[(&str, &str)] = &[
     ("playback/seek.rs", "HOLD"),                      // Held-key gesture state.
     ("wiring/settings.rs", "REVISION"),                // Reactive settings subscription handle.
     ("playback/pip.rs", "PIP_SUPPORTED"), // The host's picture-in-picture report, for the settings offer.
-    ("screens/settings_view.rs", "PAGES"), // Immutable screen definitions.
-    ("screens/settings_view.rs", "LAST"), // Last selected settings tab.
     ("kit/toast.rs", "NOTICES"),          // Each window's toast signal handle.
     ("kit/toast.rs", "ACTIVE"),           // The window the viewer used last, for its toasts.
     ("host/native/simulator_entitlements.rs", "ENTITLEMENTS"), // Immutable iOS simulator plist section.
@@ -540,7 +533,6 @@ const CROSS_SCREEN_IMPORTS: &[(&str, &str)] = &[
     ("guide/header.rs", "playback::panels"),
     ("guide/header.rs", "playback::play_bar"),
     ("guide/lists.rs", "playback::on_demand"),
-    ("guide/lists.rs", "screens::settings_view"),
     ("guide/rail.rs", "playback::panels"),
     ("playback/archive_playback.rs", "guide::favorites"),
     ("playback/archive_playback.rs", "guide::unix_of"),
@@ -598,7 +590,6 @@ const CROSS_SCREEN_IMPORTS: &[(&str, &str)] = &[
     ("playback/player_windows.rs", "screens::channels_view"),
     ("playback/player_windows.rs", "screens::parental_view"),
     ("playback/player_windows.rs", "screens::search_view"),
-    ("playback/rate_match.rs", "screens::settings_offer"),
     ("playback/seek.rs", "guide::clock"),
     ("playback/seek.rs", "guide::unix_of"),
     ("playback/touch_zap.rs", "guide::listing_labels"),
@@ -615,15 +606,6 @@ const CROSS_SCREEN_IMPORTS: &[(&str, &str)] = &[
     ("screens/channels_view.rs", "playback::panels"),
     ("screens/channels_view.rs", "playback::play_bar"),
     ("screens/channels_view.rs", "playback::player_keys"),
-    ("screens/settings_offer.rs", "guide::lists"),
-    ("screens/settings_offer.rs", "playback::browse_playback"),
-    ("screens/settings_offer.rs", "playback::pip"),
-    ("screens/settings_offer.rs", "playback::touch_zap"),
-    ("screens/settings_view.rs", "guide::clock"),
-    ("screens/settings_view.rs", "guide::lists"),
-    ("screens/settings_view.rs", "playback::pacing"),
-    ("screens/settings_view.rs", "playback::player"),
-    ("screens/settings_view/view.rs", "playback::play_bar"),
 ];
 
 fn host_file(name: &str) -> bool {
@@ -1007,11 +989,11 @@ const UI_PARAMETER_LIMITS: &[(&str, usize)] = &[
     ("crate", 0),
     ("guide", 55),
     ("host", 0),
-    ("kit", 13),
+    ("kit", 8),
     ("library_ui", 0),
     ("playback", 263),
-    ("root", 31),
-    ("screens", 42),
+    ("root", 33),
+    ("screens", 13),
     ("shell", 90),
     ("stores", 0),
     ("wiring", 14),
@@ -2311,10 +2293,13 @@ const KNOWN_NEED_OWNERS: &[&str] = &[
     "playback",
     "playlists",
     "recordings",
+    "remote_editor",
     "root::live_tune",
+    "search",
     "settings",
     "shared",
     "shell",
+    "updates",
     "wizard",
 ];
 
@@ -2566,6 +2551,38 @@ const CONVERTED_STORE_NEEDS: &[(&str, &str, &str)] = &[
     ("search", "SearchHooks::return_to_browse", "shell"),
     ("search", "SearchHooks::show_history", "shared"),
     ("search", "SearchHooks::watch", "playback"),
+    // SettingsStore (19)
+    ("settings", "SettingsHooks::airplay_ports", "cast"),
+    ("settings", "SettingsHooks::backup_command", "backup"),
+    ("settings", "SettingsHooks::backup_create_picker", "backup"),
+    ("settings", "SettingsHooks::change_pin", "parental"),
+    ("settings", "SettingsHooks::clear_search_history", "search"),
+    ("settings", "SettingsHooks::favorites_changed", "guide"),
+    ("settings", "SettingsHooks::format_timestamp", "guide"),
+    (
+        "settings",
+        "SettingsHooks::open_remote_editor",
+        "remote_editor",
+    ),
+    ("settings", "SettingsHooks::open_updates", "updates"),
+    ("settings", "SettingsHooks::pacing_so_far", "playback"),
+    ("settings", "SettingsHooks::playlist_action", "playlists"),
+    ("settings", "SettingsHooks::playlist_summary", "playlists"),
+    (
+        "settings",
+        "SettingsHooks::playlists_task_hint",
+        "playlists",
+    ),
+    ("settings", "SettingsHooks::protected_settings", "parental"),
+    ("settings", "SettingsHooks::refresh_settings_ui", "shared"),
+    (
+        "settings",
+        "SettingsHooks::request_parental_settings",
+        "parental",
+    ),
+    ("settings", "SettingsHooks::reset_watch_history", "playback"),
+    ("settings", "SettingsHooks::settings_guarded", "parental"),
+    ("settings", "SettingsHooks::show_airplay_setup", "cast"),
     // UpdatesStore (7)
     ("updates", "UpdatesHooks::back_controls", "shell"),
     ("updates", "UpdatesHooks::close_after_shutdown", "playback"),
@@ -2617,6 +2634,7 @@ const ROOT_FILE_LIMITS: &[(&str, usize, usize)] = &[
     ("root/recordings.rs", 19, 1),
     ("root/remote_editor.rs", 2, 0),
     ("root/search.rs", 11, 1),
+    ("root/settings_screen.rs", 12, 2),
     ("root/updates.rs", 8, 1),
     ("root/vod.rs", 5, 4),
     ("root/wizard.rs", 3, 2),
@@ -2624,11 +2642,7 @@ const ROOT_FILE_LIMITS: &[(&str, usize, usize)] = &[
 /// Shrink-only list of shipped files outside `shell/`, `root/`, and `stores/`
 /// that name `WindowStores`. Features that need another feature's store call a
 /// `root::*` operation instead so `WindowStores` never becomes the next `Ui`.
-const WINDOW_STORES_OUTSIDE_SHELL_AND_ROOT: &[&str] = &[
-    "guide/lists.rs",
-    "screens/settings_view.rs",
-    "wiring/navigation.rs",
-];
+const WINDOW_STORES_OUTSIDE_SHELL_AND_ROOT: &[&str] = &["guide/lists.rs", "wiring/navigation.rs"];
 
 const CONVERTED_STORES: &[ConvertedStore] = &[
     ConvertedStore {
@@ -2729,9 +2743,19 @@ const CONVERTED_STORES: &[ConvertedStore] = &[
         port_files: &["shell/ports/search.rs"],
     },
     ConvertedStore {
+        name: "settings",
+        store_files: &["stores/settings_screen.rs"],
+        page_files: &[
+            "screens/settings_view.rs",
+            "screens/settings_view/view.rs",
+            "screens/settings_view/editors.rs",
+        ],
+        port_files: &["shell/ports/settings.rs"],
+    },
+    ConvertedStore {
         name: "updates",
         store_files: &["stores/updates.rs"],
-        page_files: &["screens/settings_view/updates.rs"],
+        page_files: &["screens/updates_view.rs"],
         port_files: &["shell/ports/updates.rs"],
     },
     ConvertedStore {
@@ -2894,17 +2918,6 @@ const STORE_ROOT_OPERATION_EDGES: &[(&str, &str)] = &[
         "stores::parental::PromptHeading",
     ),
     ("screens/parental_view.rs", "stores::parental::StatusFact"),
-    ("screens/settings_offer.rs", "root::backup::offered"),
-    ("screens/settings_offer.rs", "root::backup::pickers"),
-    ("screens/settings_view.rs", "root::backup::export"),
-    ("screens/settings_view.rs", "root::backup::pickers"),
-    ("screens/settings_view.rs", "root::backup::probe_pickers"),
-    ("screens/settings_view.rs", "root::backup::request_restore"),
-    ("screens/settings_view.rs", "stores::window::WindowStores"),
-    (
-        "screens/settings_view.rs",
-        "stores::window::WindowStores.parental",
-    ),
     // VOD views read fact projections and dispatch typed commands on VodStore.
     ("screens/vod_view.rs", "stores::vod::VodMessage"),
     ("screens/vod_view.rs", "stores::vod::VodStatusFact"),
@@ -3211,16 +3224,6 @@ const STORE_ROOT_OPERATION_EDGES: &[(&str, &str)] = &[
         "root/playlists.rs",
         "stores::window::WindowStores.playlists",
     ),
-    ("screens/settings_view/view.rs", "root::playlists::hint"),
-    (
-        "screens/settings_view/view.rs",
-        "root::playlists::open_only",
-    ),
-    ("screens/settings_view/view.rs", "root::playlists::summary"),
-    (
-        "screens/settings_view/view.rs",
-        "root::playlists::task_open",
-    ),
     ("shell/app.rs", "stores::playlists::LibrarySync"),
     ("shell/app.rs", "stores::playlists::PlaylistsHooks"),
     ("shell/app.rs", "stores::playlists::PlaylistsOrgRequest"),
@@ -3261,15 +3264,8 @@ const STORE_ROOT_OPERATION_EDGES: &[(&str, &str)] = &[
     ("root/updates.rs", "stores::updates::UpdatesStore"),
     ("root/updates.rs", "stores::window::WindowStores"),
     ("root/updates.rs", "stores::window::WindowStores.updates"),
-    ("screens/settings_view.rs", "root::updates::open"),
-    (
-        "screens/settings_view/updates.rs",
-        "stores::updates::PendingPrompt",
-    ),
-    (
-        "screens/settings_view/updates.rs",
-        "stores::updates::UpdatesStore",
-    ),
+    ("screens/updates_view.rs", "stores::updates::PendingPrompt"),
+    ("screens/updates_view.rs", "stores::updates::UpdatesStore"),
     ("shell/app.rs", "root::updates::hooks"),
     ("shell/app.rs", "stores::updates::UpdatesStore"),
     ("shell/back.rs", "root::updates::back"),
@@ -3329,8 +3325,6 @@ const STORE_ROOT_OPERATION_EDGES: &[(&str, &str)] = &[
         "stores::cast::firewall_commands_for",
     ),
     ("screens/cast_pairing.rs", "stores::cast::firewall_source"),
-    ("screens/settings_view.rs", "root::cast::show_airplay_setup"),
-    ("screens/settings_view/view.rs", "root::cast::airplay_ports"),
     ("shell/app.rs", "root::cast::hooks"),
     ("shell/app.rs", "stores::cast::CastStore"),
     ("shell/app.rs", "stores::cast::PairingAction"),
@@ -3364,7 +3358,6 @@ const STORE_ROOT_OPERATION_EDGES: &[(&str, &str)] = &[
     ("screens/search_view.rs", "stores::search::LIMIT"),
     ("screens/search_view.rs", "stores::search::ProgramSearch"),
     ("screens/search_view.rs", "stores::search::SearchStore"),
-    ("screens/settings_view.rs", "root::search::clear_history"),
     ("shell/app.rs", "root::search::hooks"),
     ("shell/app.rs", "stores::search::SearchRegistry"),
     ("shell/app.rs", "stores::search::SearchStore"),
@@ -3700,7 +3693,6 @@ const STORE_ROOT_OPERATION_EDGES: &[(&str, &str)] = &[
         "stores/window.rs",
         "stores::remote_editor::RemoteEditorStore",
     ),
-    ("wiring/navigation.rs", "root::remote_editor::open"),
     ("playback/play_bar.rs", "root::chooser::is_any_open"),
     ("playback/play_bar.rs", "root::chooser::open_kind"),
     ("playback/play_bar.rs", "root::chooser::open_kind_untracked"),
@@ -3753,6 +3745,117 @@ const STORE_ROOT_OPERATION_EDGES: &[(&str, &str)] = &[
     ("wiring/navigation.rs", "root::chooser::open"),
     ("wiring/navigation.rs", "root::chooser::open_more"),
     ("wiring/navigation.rs", "root::chooser::open_remove_missing"),
+    ("guide/lists.rs", "root::settings_screen::open"),
+    ("root/organization.rs", "root::settings_screen::close"),
+    ("root/organization.rs", "root::settings_screen::is_open"),
+    ("root/settings_screen.rs", "root::backup::export"),
+    ("root/settings_screen.rs", "root::backup::pickers"),
+    ("root/settings_screen.rs", "root::backup::probe_pickers"),
+    ("root/settings_screen.rs", "root::backup::request_restore"),
+    ("root/settings_screen.rs", "root::cast::airplay_ports"),
+    ("root/settings_screen.rs", "root::cast::show_airplay_setup"),
+    ("root/settings_screen.rs", "root::playlists::hint"),
+    ("root/settings_screen.rs", "root::playlists::open_only"),
+    ("root/settings_screen.rs", "root::playlists::summary"),
+    ("root/settings_screen.rs", "root::playlists::task_open"),
+    ("root/settings_screen.rs", "root::remote_editor::open"),
+    ("root/settings_screen.rs", "root::search::clear_history"),
+    ("root/settings_screen.rs", "root::updates::open"),
+    (
+        "root/settings_screen.rs",
+        "stores::settings_screen::BackupCommand",
+    ),
+    (
+        "root/settings_screen.rs",
+        "stores::settings_screen::SettingsHooks",
+    ),
+    (
+        "root/settings_screen.rs",
+        "stores::settings_screen::SettingsPlaylistAction",
+    ),
+    (
+        "root/settings_screen.rs",
+        "stores::settings_screen::SettingsStore",
+    ),
+    ("root/settings_screen.rs", "stores::window::WindowStores"),
+    (
+        "root/settings_screen.rs",
+        "stores::window::WindowStores.parental",
+    ),
+    (
+        "root/settings_screen.rs",
+        "stores::window::WindowStores.settings",
+    ),
+    (
+        "screens/settings_view/editors.rs",
+        "stores::settings_screen::EditorAction",
+    ),
+    (
+        "screens/settings_view/editors.rs",
+        "stores::settings_screen::EditorKind",
+    ),
+    (
+        "screens/settings_view/editors.rs",
+        "stores::settings_screen::SettingsStore",
+    ),
+    (
+        "screens/settings_view/view.rs",
+        "stores::settings_screen::SettingsRowKind",
+    ),
+    (
+        "screens/settings_view/view.rs",
+        "stores::settings_screen::SettingsRowView",
+    ),
+    (
+        "screens/settings_view/view.rs",
+        "stores::settings_screen::SettingsStore",
+    ),
+    (
+        "shell/app.rs",
+        "root::settings_screen::accessibility_covered",
+    ),
+    (
+        "shell/app.rs",
+        "root::settings_screen::build_settings_store",
+    ),
+    ("shell/app.rs", "root::settings_screen::close"),
+    ("shell/app.rs", "root::settings_screen::is_open"),
+    ("shell/app.rs", "stores::settings_screen::SettingsStore"),
+    ("shell/back.rs", "root::settings_screen::back"),
+    ("shell/desktop.rs", "root::settings_screen::open"),
+    ("shell/input.rs", "root::settings_screen::focused_playlist"),
+    ("shell/input/modal_actions.rs", "root::settings_screen::key"),
+    (
+        "shell/menu_view/actions.rs",
+        "root::settings_screen::notify_setting_error",
+    ),
+    ("shell/menu_view/actions.rs", "root::settings_screen::open"),
+    (
+        "shell/menu_view/actions.rs",
+        "root::settings_screen::save_setting",
+    ),
+    (
+        "shell/menu_view/actions.rs",
+        "root::settings_screen::set_playlist_visibility",
+    ),
+    ("shell/overlays.rs", "root::settings_screen::is_open"),
+    ("shell/ports/settings.rs", "stores::ports::BoxFuture"),
+    (
+        "shell/ports/settings.rs",
+        "stores::settings_screen::SettingsPort",
+    ),
+    ("stores/settings_screen.rs", "stores::ports::BoxFuture"),
+    ("stores/settings_screen.rs", "stores::ports::KeyboardPort"),
+    ("stores/settings_screen.rs", "stores::ports::NoticePort"),
+    ("stores/settings_screen.rs", "stores::ports::StoreNotice"),
+    ("stores/settings_screen.rs", "stores::ports::TaskPort"),
+    ("stores/window.rs", "stores::settings_screen::SettingsStore"),
+    (
+        "wiring/runtime_events.rs",
+        "root::settings_screen::save_failed",
+    ),
+    ("wiring/settings_offer.rs", "root::backup::offered"),
+    ("wiring/settings_offer.rs", "root::backup::pickers"),
 ];
 
 /// Trend-only shrink-only per-tree counts: shipped `.set(` / `.update(` /
@@ -3765,7 +3868,7 @@ const EXTERNAL_SIGNAL_WRITE_LIMITS: &[(&str, usize)] = &[
     ("kit", 0),
     ("library_ui", 0),
     ("playback", 160),
-    ("root", 15),
+    ("root", 16),
     ("screens", 8),
     ("shell", 72),
     ("stores", 0),
@@ -3778,7 +3881,7 @@ const VIEW_RUNTIME_SETTINGS_REF_LIMITS: &[(&str, usize)] = &[
     ("guide", 62),
     ("library_ui", 0),
     ("playback", 52),
-    ("screens", 29),
+    ("screens", 7),
     ("shell", 83),
 ];
 

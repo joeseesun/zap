@@ -63,7 +63,7 @@ impl Overlay {
                 .is_some_and(|store| store.is_open()),
             Overlay::AppUpdateNotice => crate::root::updates::notice_open(ui.owner),
             Overlay::AppUpdate => crate::root::updates::overlay_open(ui.owner),
-            Overlay::Settings => crate::screens::settings_view::is_open(ui.screens),
+            Overlay::Settings => crate::root::settings_screen::is_open(ui.owner),
             Overlay::FavoritesEditor => WindowStores::of(ui.owner)
                 .favorites_editor
                 .is_some_and(|store| store.is_open()),

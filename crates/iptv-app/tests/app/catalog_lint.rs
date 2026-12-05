@@ -124,14 +124,9 @@ const TRANSLATING_HELPERS: &[(&str, &str, usize)] = &[
     ("iptv-app/src/playback/multiview_view/chrome.rs", "pill", 0),
     ("iptv-app/src/playback/multiview_view/chrome.rs", "label", 0),
     ("iptv-app/src/screens/search_view.rs", "button", 2),
-    ("iptv-app/src/screens/settings_view/editors.rs", "button", 2),
-    (
-        "iptv-app/src/screens/settings_view/words.rs",
-        "with_unit",
-        0,
-    ),
+    ("iptv-app/src/screens/settings_view/editors.rs", "button", 3),
+    ("iptv-app/src/kit/settings_words.rs", "with_unit", 0),
     ("iptv-app/src/library_ui/wizard_view.rs", "button", 2),
-    ("iptv-app/src/kit/ui_kit/entry.rs", "button", 2),
 ];
 
 /// Files whose every literal that reads as text is a message shown later
@@ -177,16 +172,13 @@ const CARRIED_MESSAGES: &[(&str, &str)] = &[
     ("iptv-app/src/stores/updates.rs", "key"),
     ("iptv-app/src/stores/updates.rs", "stage"),
     ("iptv-app/src/stores/updates.rs", "feedback"),
-    ("iptv-app/src/screens/settings_view/updates.rs", "label"),
-    ("iptv-app/src/screens/settings_view/updates.rs", "title"),
-    (
-        "iptv-app/src/screens/settings_view/updates.rs",
-        "dismiss_label",
-    ),
+    ("iptv-app/src/screens/updates_view.rs", "label"),
+    ("iptv-app/src/screens/updates_view.rs", "title"),
+    ("iptv-app/src/screens/updates_view.rs", "dismiss_label"),
     // App-owned schema summaries are key-marked at their declaration. The
     // footer translates only those fields, never a persisted/user value.
-    ("iptv-app/src/screens/settings_view/view.rs", "st"),
-    ("iptv-app/src/screens/settings_view/view.rs", "c"),
+    ("iptv-app/src/stores/settings_screen.rs", "st"),
+    ("iptv-app/src/stores/settings_screen.rs", "c"),
     // Core parental entry and native errors are checked MESSAGE_FILES.
     ("iptv-app/src/screens/parental_view.rs", "message"),
     // Record now's start notices: key-marked in presentation capabilities.rs.
@@ -217,8 +209,7 @@ const CARRIED_MESSAGES: &[(&str, &str)] = &[
     // Each typed control label arm is a checked key(…) message.
     ("iptv-app/src/playback/play_bar.rs", "control_label"),
     ("iptv-app/src/screens/settings_view/editors.rs", "label"),
-    ("iptv-app/src/screens/settings_view/words.rs", "message"),
-    ("iptv-app/src/kit/ui_kit/entry.rs", "label"),
+    ("iptv-app/src/kit/settings_words.rs", "message"),
 ];
 
 /// Calls whose text goes to the log, a panic or the platform, never to
@@ -2336,11 +2327,11 @@ fn extracted_runtime_messages_and_shell_failures_remain_checked() {
             "Could not lock application storage",
         ),
         (
-            "iptv-app/src/screens/settings_view/words.rs",
+            "iptv-app/src/kit/settings_words.rs",
             "Settings could not be saved. Check storage permissions and try again.",
         ),
         (
-            "iptv-app/src/screens/settings_view/words.rs",
+            "iptv-app/src/kit/settings_words.rs",
             "Settings updated, but we could not confirm they were saved safely. Check storage and try again.",
         ),
     ] {

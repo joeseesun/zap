@@ -122,7 +122,7 @@ fn surface(ui: &Ui) -> Surface {
                 .with(|list| list.map(|list| InputOwner::ChannelList(list.pane)))
                 .unwrap_or(InputOwner::Overlay(overlay))
         } else if overlay == crate::shell::overlays::Overlay::Settings
-            && let Some(id) = crate::screens::settings_view::focused_playlist(ui.screens)
+            && let Some(id) = crate::root::settings_screen::focused_playlist(ui.owner)
         {
             InputOwner::SettingsPlaylist(id)
         } else {

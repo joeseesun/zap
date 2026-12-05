@@ -35,7 +35,7 @@ pub(crate) fn apply(ui: Ui, event: RuntimeEvent) {
         }
         RuntimeEvent::Message(message) => crate::kit::toast::notify(&message),
         RuntimeEvent::SettingsSaveFailed(failure) => {
-            crate::screens::settings_view::save_failed(failure)
+            crate::root::settings_screen::save_failed(failure)
         }
         RuntimeEvent::BackupProgress(phase) => {
             log::debug!("iptv backup: {phase:?}");

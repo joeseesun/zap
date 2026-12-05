@@ -320,7 +320,7 @@ pub fn menus(ui: Ui) {
                     MenuItem::separator(),
                     MenuItem::new(tr("Settings…"))
                         .shortcut("mod+,")
-                        .on_select(move || crate::screens::settings_view::open(ui)),
+                        .on_select(move || crate::root::settings_screen::open(ui.owner)),
                     MenuItem::separator(),
                     role(MenuRole::Hide),
                     role(MenuRole::HideOthers),

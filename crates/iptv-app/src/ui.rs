@@ -238,7 +238,6 @@ pub(crate) struct ScreensUi {
     /// The program description popover, if open.
     pub description: Signal<Option<Origin>>,
     pub(crate) description_scroll: ui_kit::FocusScroll,
-    pub settings_screen: Signal<Option<iptv_presentation::settings::screen::Screen>>,
 }
 
 #[derive(Clone, Copy)]
@@ -378,7 +377,6 @@ impl Ui {
                 menu: signal(None),
                 description: signal(None),
                 description_scroll: ui_kit::FocusScroll::new(),
-                settings_screen: signal(None),
             },
             chrome: ChromeUi {
                 // Until a press reports its pointer: a finger on phones and

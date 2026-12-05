@@ -73,10 +73,8 @@ const FILE: &str = "display_modes";
 /// Advanced page) and switched on. A stored value elsewhere does nothing.
 fn enabled(app: SharedUi) -> bool {
     let on = crate::wiring::settings_wiring::read(app).bool(keys::AFR, &Target::Global);
-    on && crate::screens::settings_offer::offer(
-        crate::wiring::device::current(),
-        keys::AFR.as_str(),
-    ) != Offer::Hidden
+    on && crate::wiring::settings_offer::offer(crate::wiring::device::current(), keys::AFR.as_str())
+        != Offer::Hidden
 }
 
 /// The display as the policy reads it.

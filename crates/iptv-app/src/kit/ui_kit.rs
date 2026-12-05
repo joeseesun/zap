@@ -117,8 +117,8 @@ pub const MARGIN_X: f32 = 48.0;
 pub const MARGIN_Y: f32 = 24.0;
 
 /// The checkbox used by playlist visibility rows.
-pub(crate) fn playlist_checkbox(
-    ui: Ui,
+pub(crate) fn playlist_checkbox_kit(
+    kit: crate::kit::facts::Kit,
     size: Scale,
     shown: impl Fn() -> bool + Copy + 'static,
     checked: impl Fn() -> bool + Copy + 'static,
@@ -136,7 +136,7 @@ pub(crate) fn playlist_checkbox(
         .border_color(move || mark().text())
         .bg(move || {
             if checked() {
-                rgb(ui.app.theme.with(|t| t.accent.main))
+                rgb(kit.with_theme(|t| t.accent.main))
             } else {
                 tint(WHITE, 0)
             }
@@ -145,6 +145,17 @@ pub(crate) fn playlist_checkbox(
             list_rows::second(size, move || if checked() { "✓" } else { "" }, SANS)
                 .text_color(rgb(WHITE)),
         )
+}
+
+/// The checkbox used by playlist visibility rows.
+pub(crate) fn playlist_checkbox(
+    ui: Ui,
+    size: Scale,
+    shown: impl Fn() -> bool + Copy + 'static,
+    checked: impl Fn() -> bool + Copy + 'static,
+    mark: impl Fn() -> Mark + Copy + 'static,
+) -> View {
+    playlist_checkbox_kit(ui.kit(), size, shown, checked, mark)
 }
 
 const WHITE: u32 = 0xFFFFFF;

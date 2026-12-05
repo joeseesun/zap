@@ -15,12 +15,6 @@ use crate::kit::scale::Scale;
 use crate::kit::ui_kit;
 use crate::stores::updates::{PendingPrompt, UpdatesStore};
 
-pub(super) use crate::host::updates::RELEASES;
-
-pub(super) fn label() -> &'static str {
-    tr("Check for updates")
-}
-
 pub(crate) fn layer(
     store: UpdatesStore,
     kit: Kit,

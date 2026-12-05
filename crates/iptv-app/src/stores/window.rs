@@ -22,6 +22,7 @@ use crate::stores::playlists::PlaylistsStore;
 use crate::stores::recordings::RecordingsStore;
 use crate::stores::remote_editor::RemoteEditorStore;
 use crate::stores::search::SearchStore;
+use crate::stores::settings_screen::SettingsStore;
 use crate::stores::updates::UpdatesStore;
 use crate::stores::vod::VodStore;
 use crate::stores::wizard::WizardStore;
@@ -44,6 +45,7 @@ pub(crate) struct WindowStores {
     pub(crate) recordings: Option<RecordingsStore>,
     pub(crate) remote_editor: Option<RemoteEditorStore>,
     pub(crate) search: Option<SearchStore>,
+    pub(crate) settings: Option<SettingsStore>,
     pub(crate) updates: Option<UpdatesStore>,
     pub(crate) vod: Option<VodStore>,
     pub(crate) wizard: Option<WizardStore>,

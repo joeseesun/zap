@@ -395,7 +395,9 @@ fn ready_app(input: Stored<Option<input::InputScope>>) -> impl IntoElement {
             protected_settings_if: std::rc::Rc::new(move |current, done| {
                 parental.protected_settings_if(current, done);
             }),
-            settings_is_open: std::rc::Rc::new(move || settings_view::is_open(ui.screens)),
+            settings_is_open: std::rc::Rc::new(move || {
+                crate::root::settings_screen::is_open(ui.owner)
+            }),
             open_inspect: std::rc::Rc::new(move |playlist| {
                 guide_inspect.open(playlist);
             }),
@@ -424,7 +426,7 @@ fn ready_app(input: Stored<Option<input::InputScope>>) -> impl IntoElement {
                 if let Some(playlists) = WindowStores::of(ui.owner).playlists {
                     playlists.close();
                 }
-                settings_view::close(ui.screens);
+                crate::root::settings_screen::close(ui.owner);
             }),
             ask_before_leaving: std::rc::Rc::new(move || {
                 crate::wiring::navigation::ask_before_leaving(ui)
@@ -524,6 +526,7 @@ fn ready_app(input: Stored<Option<input::InputScope>>) -> impl IntoElement {
         untracked(|| chooser.sync_tracks(live));
     });
     let remote_editor = crate::root::remote_editor::build_remote_editor_store(Rc::clone(&rt));
+    let settings_store = crate::root::settings_screen::build_settings_store(ui, Rc::clone(&rt));
     effect(move || {
         ui.app.settings.get();
         untracked(|| remote_editor.on_settings_changed());
@@ -553,6 +556,7 @@ fn ready_app(input: Stored<Option<input::InputScope>>) -> impl IntoElement {
         recordings: Some(recordings),
         remote_editor: Some(remote_editor),
         search: Some(search),
+        settings: Some(settings_store),
         updates: Some(updates),
         vod: Some(vod),
         wizard: Some(wizard),
@@ -677,6 +681,7 @@ fn ready_app(input: Stored<Option<input::InputScope>>) -> impl IntoElement {
                 recordings,
                 remote_editor,
                 search,
+                settings: settings_store,
                 updates,
                 vod,
                 wizard,
@@ -779,6 +784,7 @@ fn install_secondary_window_stores(
         recordings: None,
         remote_editor: None,
         search: Some(local_search),
+        settings: None,
         updates: None,
         vod: None,
         wizard: None,
@@ -848,6 +854,7 @@ struct MainStores {
     recordings: crate::stores::recordings::RecordingsStore,
     remote_editor: crate::stores::remote_editor::RemoteEditorStore,
     search: crate::stores::search::SearchStore,
+    settings: crate::stores::settings_screen::SettingsStore,
     updates: crate::stores::updates::UpdatesStore,
     vod: VodStore,
     wizard: WizardStore,
@@ -870,6 +877,7 @@ fn ui_layers(ui: Ui, stores: MainStores, touch: TouchHook) -> View {
         recordings,
         remote_editor,
         search,
+        settings,
         updates,
         vod,
         wizard,
@@ -934,7 +942,9 @@ fn ui_layers(ui: Ui, stores: MainStores, touch: TouchHook) -> View {
             touch,
             move || Overlay::FavoritesEditor.accessibility_hidden(ui),
         ))
-        .child(settings_view::layer(ui))
+        .child(settings_view::layer(settings, ui.kit(), touch, move || {
+            crate::root::settings_screen::accessibility_covered(ui)
+        }))
         .child(menu_view::playlist_layer(ui))
         .child(vod_view::layer(vod, ui.kit(), touch, move || {
             Overlay::Vod.accessibility_covered(ui)
@@ -1002,7 +1012,7 @@ fn ui_layers(ui: Ui, stores: MainStores, touch: TouchHook) -> View {
         .child(backup::layer(backup, ui.kit(), touch, move || {
             Overlay::RestoreReview.accessibility_covered(ui)
         }))
-        .child(settings_view::updates::layer(
+        .child(crate::screens::updates_view::layer(
             updates,
             ui.kit(),
             touch,

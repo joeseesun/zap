@@ -1,0 +1,1296 @@
+//! Feature store for the settings screen (`screens/settings_view.rs`).
+
+use std::rc::Rc;
+use std::sync::Arc;
+
+use iptv_nav::Action;
+use iptv_presentation::settings as presentation_settings;
+use iptv_runtime::data::Playlist;
+use iptv_runtime::model::{GuideStatus, SaveError, SaveFailure, SourceId};
+use iptv_settings::schema::ValueType;
+use iptv_settings::{Section, Settings, Target, Value, keys};
+use nsh_core::prelude::*;
+use presentation_settings::screen::{
+    self as settings_screen, Ctx, Editor, Effect, Key, Offer, Page, Pane, Part, PlaylistRow, Row,
+    RowId, Screen, Status, grid,
+};
+
+use crate::kit::i18n::{tr, trf};
+use crate::kit::settings_words::{self as words, PRIVACY_POLICY_URL};
+use crate::stores::ports::{BoxFuture, KeyboardPort, NoticePort, StoreNotice, TaskPort};
+
+/// The pages, in the order the reference shows its settings.
+pub(crate) const PAGES: &[Page] = &[
+    Page {
+        key: "general",
+        parts: &[
+            Part::Section(Section::General),
+            Part::Section(Section::History),
+        ],
+    },
+    Page {
+        key: "playlists",
+        parts: &[
+            Part::Playlists,
+            Part::Offered(&[
+                "playlists.max_connections",
+                "playlists.add",
+                "playlists.update_all",
+                "playlists.sort",
+                "playlists.reorder",
+                "playlists.show_all",
+                "playlists.manage",
+            ]),
+        ],
+    },
+    Page {
+        key: "epg",
+        parts: &[Part::Section(Section::Epg)],
+    },
+    Page {
+        key: "appearance",
+        parts: &[
+            Part::Section(Section::Appearance),
+            Part::Section(Section::Guide),
+            Part::Section(Section::Channels),
+            Part::Section(Section::Logos),
+        ],
+    },
+    Page {
+        key: "playback",
+        parts: &[
+            Part::Section(Section::Player),
+            Part::Section(Section::Playback),
+            Part::Section(Section::Catchup),
+        ],
+    },
+    Page {
+        key: "remote",
+        parts: &[Part::Section(Section::Remote)],
+    },
+    Page {
+        key: "parental",
+        parts: &[Part::Section(Section::Parental)],
+    },
+    Page {
+        key: "other",
+        parts: &[
+            Part::Section(Section::Search),
+            Part::Section(Section::Recordings),
+            Part::Section(Section::Vod),
+        ],
+    },
+    Page {
+        key: "advanced",
+        parts: &[Part::Advanced],
+    },
+    Page {
+        key: "about",
+        parts: &[
+            Part::Keys(&["general.about"]),
+            Part::Offered(&["general.check_updates"]),
+            Part::Keys(&["about.privacy_policy"]),
+        ],
+    },
+];
+
+/// Backup actions triggered from the settings screen.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum BackupCommand {
+    ProbePickers,
+    Export,
+    RequestRestore,
+}
+
+/// Playlist actions triggered from the settings screen.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum SettingsPlaylistAction {
+    Manage,
+    Add,
+    Reorder,
+    Options(SourceId),
+    Delete(SourceId),
+    GuideSources(Option<SourceId>),
+}
+
+/// Editor mutations dispatched from the settings editors view.
+pub(crate) enum EditorAction {
+    Cancel,
+    Commit,
+    Pick(usize),
+    Step(i64),
+    SetText(String),
+}
+
+/// Which editor overlay is open.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum EditorKind {
+    Choice,
+    Number,
+    Text,
+    Confirm,
+}
+
+/// Row kind for accessibility and layout in `screens/settings_view/view.rs`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum SettingsRowKind {
+    Heading,
+    Playlist { id: i64, enabled: bool },
+    Switch { on: bool },
+    Button,
+}
+
+/// Projected facts for one row in the settings screen.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct SettingsRowView {
+    pub(crate) id: Option<RowId>,
+    pub(crate) kind: SettingsRowKind,
+    pub(crate) title: String,
+    pub(crate) note: String,
+    pub(crate) value: String,
+    pub(crate) swatch: Option<u32>,
+    pub(crate) lit: bool,
+}
+
+/// Projected facts for one page tab in the settings screen.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct SettingsPageView {
+    pub(crate) key: &'static str,
+    pub(crate) lit: bool,
+}
+
+/// Projected choice editor state.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct ChoiceEditorView {
+    pub(crate) subject: &'static str,
+    pub(crate) focus: usize,
+    pub(crate) selected: usize,
+    pub(crate) options: Vec<(String, Option<u32>)>,
+}
+
+/// Projected number/duration stepper editor state.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct NumberEditorView {
+    pub(crate) subject: &'static str,
+    pub(crate) shown: String,
+    pub(crate) range: String,
+}
+
+/// Projected text editor state.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct TextEditorView {
+    pub(crate) subject: &'static str,
+    pub(crate) text: String,
+    pub(crate) invalid: bool,
+}
+
+/// Projected confirmation dialog state.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct ConfirmEditorView {
+    pub(crate) subject: &'static str,
+    pub(crate) question: &'static str,
+}
+
+/// Narrow runtime and host port for [`SettingsStore`].
+pub(crate) trait SettingsPort {
+    fn settings(&self) -> Arc<Settings>;
+    fn set_setting(&self, key: &str, value: Value) -> Result<(), SaveError>;
+    fn offer(&self, key: &str) -> Offer;
+    fn playlists(&self) -> Vec<Playlist>;
+    fn update_playlist_enabled(&self, id: SourceId, show: bool) -> BoxFuture<Result<(), bool>>;
+    fn parental_has_pin(&self) -> bool;
+    fn parental_settings_allowed(&self) -> bool;
+    fn parental_content_closed(&self);
+    fn restore_is_pending(&self) -> bool;
+    fn guide_status(&self) -> GuideStatus;
+    fn shown_source(&self) -> Option<SourceId>;
+    fn shown_sources_summary(&self) -> Option<(usize, usize, usize)>;
+    fn clear_watch_history(&self) -> BoxFuture<bool>;
+    fn refresh_watch_order(&self);
+    fn update_guide_now(&self, on_done: Box<dyn FnOnce()>) -> bool;
+    fn clear_guide_data(&self, on_done: Box<dyn FnOnce(bool)>) -> bool;
+    fn switch_all_playlists(&self);
+    fn refresh_all_playlists(&self);
+    fn open_url(&self, url: &'static str) -> BoxFuture<bool>;
+    fn run_diagnostics(&self, create_picker: bool, pacing: Vec<String>);
+    fn system_never_matches_frame_rate(&self) -> bool;
+    fn is_linux(&self) -> bool;
+    fn text_factor(&self) -> f32;
+    fn notify_raw(&self, message: &str);
+}
+
+/// Callback passed through a parental/settings guard.
+pub(crate) type GuardedCallback = Rc<dyn Fn(Box<dyn FnOnce()>)>;
+/// Callback opening the parental PIN change flow.
+pub(crate) type ChangePinCallback = Rc<dyn Fn(Box<dyn Fn() -> bool>, Box<dyn Fn()>)>;
+
+/// Root-wired hooks for cross-owner actions needed by [`SettingsStore`].
+#[derive(Clone)]
+pub(crate) struct SettingsHooks {
+    pub(crate) request_parental_settings: GuardedCallback,
+    pub(crate) protected_settings: GuardedCallback,
+    pub(crate) settings_guarded: GuardedCallback,
+    pub(crate) change_pin: ChangePinCallback,
+    pub(crate) backup_command: Rc<dyn Fn(BackupCommand)>,
+    pub(crate) backup_create_picker: Rc<dyn Fn() -> bool>,
+    pub(crate) open_updates: Rc<dyn Fn()>,
+    pub(crate) open_remote_editor: Rc<dyn Fn()>,
+    pub(crate) clear_search_history: Rc<dyn Fn()>,
+    pub(crate) show_airplay_setup: Rc<dyn Fn()>,
+    pub(crate) airplay_ports: Rc<dyn Fn() -> (u16, u16)>,
+    pub(crate) playlist_action: Rc<dyn Fn(SettingsPlaylistAction)>,
+    pub(crate) playlist_summary: Rc<dyn Fn(&Playlist) -> String>,
+    pub(crate) playlists_task_hint: Rc<dyn Fn() -> Option<&'static str>>,
+    pub(crate) reset_watch_history: Rc<dyn Fn()>,
+    pub(crate) pacing_so_far: Rc<dyn Fn() -> Vec<String>>,
+    pub(crate) favorites_changed: Rc<dyn Fn()>,
+    pub(crate) format_timestamp: Rc<dyn Fn(i64) -> String>,
+    pub(crate) refresh_settings_ui: Rc<dyn Fn()>,
+}
+
+fn screen_key(action: Action) -> Option<Key> {
+    Some(match action {
+        Action::MoveUp => Key::Up,
+        Action::MoveDown => Key::Down,
+        Action::MoveLeft => Key::Left,
+        Action::MoveRight => Key::Right,
+        Action::Select => Key::Ok,
+        Action::Back => Key::Back,
+        Action::PageUp | Action::ChannelUp => Key::PageUp,
+        Action::PageDown | Action::ChannelDown => Key::PageDown,
+        Action::ShowMenu => Key::Menu,
+        _ => return None,
+    })
+}
+
+fn swatch_color(ty: &ValueType, variant: &str) -> Option<u32> {
+    let ValueType::Color { palette, .. } = ty else {
+        return None;
+    };
+    let key = |name: &str| crate::theme::palette_key(name);
+    match palette.family {
+        "accent" => crate::theme::ACCENTS
+            .iter()
+            .find(|a| key(a.name) == variant)
+            .map(|a| a.light),
+        _ => crate::theme::BACKGROUNDS
+            .iter()
+            .find(|b| key(b.name) == variant)
+            .map(|b| b.panel),
+    }
+}
+
+pub(crate) fn confirm_question_for(key: &str, restore_pending: bool) -> &'static str {
+    match key {
+        "general.restore" if restore_pending => {
+            tr("A restore is already scheduled. Next, choose what happens to it.")
+        }
+        "general.restore" => tr(
+            "Choose a backup to apply when you next open Patina. You can cancel the scheduled restore before closing the app.",
+        ),
+        "general.send_logs" => tr(
+            "Includes the app version, platform, and redacted event log; no playlists, URLs or passwords.",
+        ),
+        "epg.clear" => tr(
+            "The stored programs are deleted. The guide stays empty until it is downloaded again.",
+        ),
+        _ => tr("This cannot be undone."),
+    }
+}
+
+/// Feature store owning the settings screen state and commands.
+#[derive(Clone, Copy)]
+pub(crate) struct SettingsStore {
+    owner: Owner,
+    screen: Signal<Option<Screen>>,
+    last_page: Signal<&'static str>,
+    revision: Signal<u64>,
+    port: Stored<Rc<dyn SettingsPort>>,
+    tasks: Stored<Rc<dyn TaskPort>>,
+    notices: Stored<Rc<dyn NoticePort>>,
+    keyboard: Stored<Rc<dyn KeyboardPort>>,
+    hooks: Stored<SettingsHooks>,
+}
+
+impl SettingsStore {
+    pub(crate) fn new(
+        port: impl SettingsPort + 'static,
+        tasks: impl TaskPort + 'static,
+        notices: impl NoticePort + 'static,
+        keyboard: impl KeyboardPort + 'static,
+        hooks: SettingsHooks,
+    ) -> Self {
+        Self {
+            owner: Owner::current(),
+            screen: signal(None),
+            last_page: signal("general"),
+            revision: signal(0),
+            port: stored(Rc::new(port) as Rc<dyn SettingsPort>),
+            tasks: stored(Rc::new(tasks) as Rc<dyn TaskPort>),
+            notices: stored(Rc::new(notices) as Rc<dyn NoticePort>),
+            keyboard: stored(Rc::new(keyboard) as Rc<dyn KeyboardPort>),
+            hooks: stored(hooks),
+        }
+    }
+
+    fn port(&self) -> Rc<dyn SettingsPort> {
+        self.port.with(|p| Rc::clone(p))
+    }
+
+    fn tasks(&self) -> Rc<dyn TaskPort> {
+        self.tasks.with(|t| Rc::clone(t))
+    }
+
+    fn notices(&self) -> Rc<dyn NoticePort> {
+        self.notices.with(|n| Rc::clone(n))
+    }
+
+    fn keyboard(&self) -> Rc<dyn KeyboardPort> {
+        self.keyboard.with(|k| Rc::clone(k))
+    }
+
+    fn hooks(&self) -> SettingsHooks {
+        self.hooks.with(|h| h.clone())
+    }
+
+    fn playlist_rows(&self) -> Vec<PlaylistRow> {
+        self.port()
+            .playlists()
+            .into_iter()
+            .map(|p| PlaylistRow {
+                id: p.id.0,
+                enabled: p.policy.enabled,
+            })
+            .collect()
+    }
+
+    fn editing_text(&self) -> bool {
+        self.screen.with_untracked(|s| {
+            s.as_ref()
+                .is_some_and(|s| matches!(s.editor(), Some(Editor::Text { .. })))
+        })
+    }
+
+    fn apply_effect(&self, effect: Effect) {
+        let store = *self;
+        let port = self.port();
+        let hooks = self.hooks();
+        match effect {
+            Effect::None => {}
+            Effect::Set { key, value } => {
+                if (key.starts_with("parental.")
+                    || port
+                        .settings()
+                        .choice(keys::PARENTAL_REQUIRE_PIN_FOR, &Target::Global)
+                        == "blocked_content_and_settings")
+                    && (!port.parental_has_pin() || !port.parental_settings_allowed())
+                {
+                    (hooks.protected_settings)(Box::new(move || store.save_and_notify(key, value)));
+                } else {
+                    self.save_and_notify(key, value);
+                }
+            }
+            Effect::ShowPlaylist(id, show) => {
+                self.set_playlist_visibility(SourceId(id), show);
+            }
+            Effect::PlaylistActions(id) => {
+                let playlist_action = Rc::clone(&hooks.playlist_action);
+                (hooks.settings_guarded)(Box::new(move || {
+                    playlist_action(SettingsPlaylistAction::Options(SourceId(id)));
+                }));
+            }
+            Effect::Run(key) => self.run(key),
+            Effect::Close => self.close(),
+        }
+    }
+
+    fn save_and_notify(&self, key: &'static str, value: Value) {
+        let port = self.port();
+        let enabling_linux_airplay =
+            port.is_linux() && key == keys::AIRPLAY_CASTING.as_str() && value == Value::Bool(true);
+        match port.set_setting(key, value) {
+            Ok(()) if enabling_linux_airplay => (self.hooks().show_airplay_setup)(),
+            Ok(()) => {}
+            Err(error) => self.notify_setting_error(error),
+        }
+    }
+
+    pub(crate) fn notify_setting_error(&self, error: SaveError) {
+        let port = self.port();
+        match error {
+            SaveError::ParentalLocked => {
+                port.notify_raw(tr("Unlock parental controls before changing settings"))
+            }
+            SaveError::Storage(_) => {
+                port.notify_raw(words::save_failure(SaveFailure::NotPublished))
+            }
+            SaveError::Durability(_) => {
+                port.notify_raw(words::save_failure(SaveFailure::DurabilityUnconfirmed))
+            }
+            SaveError::Invalid(_) => port.notify_raw(&error.to_string()),
+        }
+    }
+
+    pub(crate) fn save_setting(&self, key: &str, value: Value) -> Result<(), SaveError> {
+        self.port().set_setting(key, value)
+    }
+
+    pub(crate) fn on_external_changed(&self) {
+        self.revision.update(|r| *r = r.wrapping_add(1));
+    }
+
+    pub(crate) fn refresh_screen(&self) {
+        if !self.screen.with_untracked(Option::is_some) {
+            return;
+        }
+        let typing = self.editing_text();
+        let port = self.port();
+        let settings = port.settings();
+        let offer = |key: &str| port.offer(key);
+        let ctx = Ctx {
+            settings: &settings,
+            offer: &offer,
+        };
+        self.screen.update(|s| {
+            if let Some(s) = s {
+                s.refresh(&ctx);
+            }
+        });
+        if typing && !self.editing_text() {
+            self.keyboard().dismiss_keyboard();
+        }
+    }
+
+    pub(crate) fn playlists_changed(&self) {
+        if !self.screen.with_untracked(Option::is_some) {
+            return;
+        }
+        let rows = self.playlist_rows();
+        let port = self.port();
+        let settings = port.settings();
+        let offer = |key: &str| port.offer(key);
+        let ctx = Ctx {
+            settings: &settings,
+            offer: &offer,
+        };
+        self.screen.update(|s| {
+            if let Some(s) = s {
+                s.set_playlists(rows);
+                s.refresh(&ctx);
+            }
+        });
+        self.on_external_changed();
+    }
+
+    pub(crate) fn is_open(&self) -> bool {
+        self.screen.with(Option::is_some)
+    }
+
+    pub(crate) fn is_open_untracked(&self) -> bool {
+        self.screen.with_untracked(Option::is_some)
+    }
+
+    pub(crate) fn open(&self) {
+        let port = self.port();
+        if port
+            .settings()
+            .choice(keys::PARENTAL_REQUIRE_PIN_FOR, &Target::Global)
+            == "blocked_content_and_settings"
+            && !port.parental_settings_allowed()
+        {
+            let store = *self;
+            (self.hooks().request_parental_settings)(Box::new(move || store.open()));
+            return;
+        }
+        if !self.is_open() {
+            (self.hooks().backup_command)(BackupCommand::ProbePickers);
+            let settings = port.settings();
+            let offer = |key: &str| port.offer(key);
+            let ctx = Ctx {
+                settings: &settings,
+                offer: &offer,
+            };
+            let mut screen = Screen::opened(PAGES, self.last_page.get_untracked(), &ctx);
+            screen.set_playlists(self.playlist_rows());
+            self.screen.set(Some(screen));
+            log::info!("iptv settings: open");
+        }
+    }
+
+    pub(crate) fn close(&self) {
+        self.port().parental_content_closed();
+        if let Some(page) = self
+            .screen
+            .with_untracked(|s| s.as_ref().map(|s| s.page().key))
+        {
+            self.last_page.set(page);
+        }
+        let typing = self.editing_text();
+        if self.screen.with_untracked(Option::is_some) {
+            log::info!("iptv settings: close");
+        }
+        self.screen.set(None);
+        if typing {
+            self.keyboard().dismiss_keyboard();
+        }
+    }
+
+    pub(crate) fn set_playlist_visibility(&self, id: SourceId, show: bool) {
+        let store = *self;
+        (self.hooks().settings_guarded)(Box::new(move || {
+            let port = store.port();
+            let notices = store.notices();
+            let owner = store.owner;
+            let fut = port.update_playlist_enabled(id, show);
+            store.tasks().spawn(Box::pin(async move {
+                if let Err(locked) = fut.await {
+                    if locked {
+                        if owner.is_live() {
+                            store.notify_setting_error(SaveError::ParentalLocked);
+                        }
+                    } else {
+                        notices.notify(StoreNotice::ChangeSaveFailed);
+                    }
+                }
+                if owner.is_live() {
+                    store.playlists_changed();
+                }
+            }));
+        }));
+    }
+
+    pub(crate) fn delete_playlist(&self, id: i64) {
+        let playlist_action = Rc::clone(&self.hooks().playlist_action);
+        (self.hooks().settings_guarded)(Box::new(move || {
+            playlist_action(SettingsPlaylistAction::Delete(SourceId(id)));
+        }));
+    }
+
+    pub(crate) fn key(&self, action: Action) {
+        let Some(key) = screen_key(action) else {
+            return;
+        };
+        let typing = self.editing_text();
+        let mut effect = Effect::None;
+        let port = self.port();
+        let settings = port.settings();
+        let offer = |key: &str| port.offer(key);
+        let ctx = Ctx {
+            settings: &settings,
+            offer: &offer,
+        };
+        self.screen.update(|s| {
+            if let Some(s) = s {
+                effect = s.key(key, &ctx);
+            }
+        });
+        if typing && !self.editing_text() {
+            self.keyboard().dismiss_keyboard();
+        }
+        self.apply_effect(effect);
+    }
+
+    pub(crate) fn back(&self) -> bool {
+        self.key(Action::Back);
+        true
+    }
+
+    pub(crate) fn tap_page(&self, index: usize) {
+        self.screen.update(|s| {
+            if let Some(s) = s {
+                s.tap_page(index);
+            }
+        });
+    }
+
+    pub(crate) fn tap_row(&self, id: RowId) {
+        let typing = self.editing_text();
+        let mut effect = Effect::None;
+        let port = self.port();
+        let settings = port.settings();
+        let offer = |key: &str| port.offer(key);
+        let ctx = Ctx {
+            settings: &settings,
+            offer: &offer,
+        };
+        self.screen.update(|s| {
+            if let Some(s) = s {
+                effect = s.tap(id, &ctx);
+            }
+        });
+        if typing && !self.editing_text() {
+            self.keyboard().dismiss_keyboard();
+        }
+        self.apply_effect(effect);
+    }
+
+    pub(crate) fn hold_row(&self, id: RowId) {
+        let mut effect = Effect::None;
+        let port = self.port();
+        let settings = port.settings();
+        let offer = |key: &str| port.offer(key);
+        let ctx = Ctx {
+            settings: &settings,
+            offer: &offer,
+        };
+        self.screen.update(|s| {
+            if let Some(s) = s {
+                effect = s.hold_row(id, &ctx);
+            }
+        });
+        self.apply_effect(effect);
+    }
+
+    pub(crate) fn editor_action(&self, action: EditorAction) {
+        let typing = self.editing_text();
+        let mut effect = Effect::None;
+        self.screen.update(|s| {
+            if let Some(s) = s {
+                match action {
+                    EditorAction::Cancel => s.cancel(),
+                    EditorAction::Commit => effect = s.commit(),
+                    EditorAction::Pick(i) => effect = s.pick(i),
+                    EditorAction::Step(by) => s.step(by),
+                    EditorAction::SetText(ref text) => s.set_text(text),
+                }
+            }
+        });
+        if typing && !self.editing_text() {
+            self.keyboard().dismiss_keyboard();
+        }
+        self.apply_effect(effect);
+    }
+
+    pub(crate) fn focused_playlist(&self) -> Option<i64> {
+        match self.screen.with(|s| {
+            s.as_ref().and_then(|s| {
+                (s.pane() == Pane::Rows && s.editor().is_none())
+                    .then(|| s.focus_id())
+                    .flatten()
+            })
+        })? {
+            RowId::Playlist(id) => Some(id),
+            RowId::Key(_) => None,
+        }
+    }
+
+    pub(crate) fn pages_view(&self) -> (Vec<SettingsPageView>, Option<usize>, bool) {
+        self.revision.get();
+        let port = self.port();
+        let settings = port.settings();
+        let offer = |key: &str| port.offer(key);
+        let ctx = Ctx {
+            settings: &settings,
+            offer: &offer,
+        };
+        self.screen.with(|s| {
+            let Some(s) = s.as_ref() else {
+                return (Vec::new(), None, false);
+            };
+            let pages = s
+                .pages()
+                .iter()
+                .map(|p| {
+                    let lit = settings_screen::rows(p, &ctx).iter().any(|r| {
+                        r.key().is_some()
+                            && matches!(ctx.status(r), Status::Active | Status::ReadOnly)
+                    });
+                    SettingsPageView { key: p.key, lit }
+                })
+                .collect();
+            let pane_focused = s.pane() == Pane::Pages && s.editor().is_none();
+            (pages, Some(s.page_index()), pane_focused)
+        })
+    }
+
+    pub(crate) fn current_page_key(&self) -> Option<&'static str> {
+        self.screen.with(|s| s.as_ref().map(|s| s.page().key))
+    }
+
+    pub(crate) fn focused_row_id(&self) -> Option<RowId> {
+        self.screen.with(|s| {
+            s.as_ref().and_then(|s| {
+                (s.pane() == Pane::Rows && s.editor().is_none())
+                    .then(|| s.focus_id())
+                    .flatten()
+            })
+        })
+    }
+
+    pub(crate) fn rows_view(&self) -> Vec<SettingsRowView> {
+        self.revision.get();
+        let port = self.port();
+        let hooks = self.hooks();
+        let settings = port.settings();
+        let offer = |key: &str| port.offer(key);
+        let ctx = Ctx {
+            settings: &settings,
+            offer: &offer,
+        };
+        let playlists = port.playlists();
+        let raw_rows = self
+            .screen
+            .with(|s| s.as_ref().map(|s| s.rows(&ctx)))
+            .unwrap_or_default();
+        raw_rows
+            .into_iter()
+            .map(|r| {
+                let status = ctx.status(&r);
+                let lit = matches!(status, Status::Active | Status::ReadOnly);
+                let id = r.id();
+                match r {
+                    Row::Heading {
+                        section,
+                        subsection,
+                    } => SettingsRowView {
+                        id,
+                        kind: SettingsRowKind::Heading,
+                        title: words::heading(section, subsection).to_owned(),
+                        note: String::new(),
+                        value: String::new(),
+                        swatch: None,
+                        lit,
+                    },
+                    Row::Playlist(p) => {
+                        let pl = playlists.iter().find(|pl| pl.id.0 == p.id);
+                        SettingsRowView {
+                            id,
+                            kind: SettingsRowKind::Playlist {
+                                id: p.id,
+                                enabled: p.enabled,
+                            },
+                            title: pl.map(|pl| pl.name.clone()).unwrap_or_default(),
+                            note: pl
+                                .map(|pl| (hooks.playlist_summary)(pl))
+                                .unwrap_or_default(),
+                            value: String::new(),
+                            swatch: None,
+                            lit: true,
+                        }
+                    }
+                    Row::Setting(s) => {
+                        let val = settings.get(s.key).unwrap_or_else(|_| s.default_value());
+                        let swatch = match &val {
+                            Value::Color(v) => swatch_color(&s.ty, v),
+                            _ => None,
+                        };
+                        let kind = if matches!(s.ty, ValueType::Bool { .. }) {
+                            SettingsRowKind::Switch {
+                                on: val == Value::Bool(true),
+                            }
+                        } else {
+                            SettingsRowKind::Button
+                        };
+                        let note = match status {
+                            Status::Active
+                                if s.key == keys::AFR.as_str()
+                                    && port.system_never_matches_frame_rate() =>
+                            {
+                                tr("Turned off in the TV's display settings").to_owned()
+                            }
+                            Status::NotYet => tr("Not available yet").to_owned(),
+                            Status::Later => tr("In a later version").to_owned(),
+                            Status::Active if s.flags.requires_restart => {
+                                tr("Takes effect after a restart").to_owned()
+                            }
+                            _ => String::new(),
+                        };
+                        SettingsRowView {
+                            id,
+                            kind,
+                            title: words::label(s.key).to_owned(),
+                            note,
+                            value: words::value(s, &val),
+                            swatch,
+                            lit,
+                        }
+                    }
+                    Row::Command(c) => {
+                        let note = match status {
+                            Status::NotYet => tr("Not available yet").to_owned(),
+                            Status::Later => tr("In a later version").to_owned(),
+                            Status::Active if c.requires_restart => {
+                                tr("Takes effect after a restart").to_owned()
+                            }
+                            _ => String::new(),
+                        };
+                        SettingsRowView {
+                            id,
+                            kind: SettingsRowKind::Button,
+                            title: words::label(c.key).to_owned(),
+                            note,
+                            value: self.command_value(c.key),
+                            swatch: None,
+                            lit,
+                        }
+                    }
+                }
+            })
+            .collect()
+    }
+
+    pub(crate) fn shown_pages(&self) -> Vec<&'static str> {
+        self.revision.get();
+        let port = self.port();
+        let settings = port.settings();
+        let offer = |key: &str| port.offer(key);
+        let ctx = Ctx {
+            settings: &settings,
+            offer: &offer,
+        };
+        PAGES
+            .iter()
+            .filter(|page| {
+                settings_screen::rows(page, &ctx)
+                    .iter()
+                    .any(|row| row.key().is_some())
+            })
+            .map(|page| page.key)
+            .collect()
+    }
+
+    pub(crate) fn editor_kind(&self) -> Option<EditorKind> {
+        self.screen.with(|s| {
+            s.as_ref().and_then(|s| {
+                s.editor().map(|e| match e {
+                    Editor::Choice { .. } => EditorKind::Choice,
+                    Editor::Number { .. } => EditorKind::Number,
+                    Editor::Text { .. } => EditorKind::Text,
+                    Editor::Confirm { .. } => EditorKind::Confirm,
+                })
+            })
+        })
+    }
+
+    pub(crate) fn choice_editor(&self) -> Option<ChoiceEditorView> {
+        self.screen.with(|s| {
+            let e = s.as_ref()?.editor()?;
+            let Editor::Choice {
+                focus, selected, ..
+            } = e
+            else {
+                return None;
+            };
+            let setting = e.setting()?;
+            let choices = setting.ty.editor_choices()?;
+            let options = choices
+                .variants
+                .iter()
+                .map(|v| {
+                    (
+                        words::choice(choices.family, v).to_owned(),
+                        swatch_color(&setting.ty, v),
+                    )
+                })
+                .collect();
+            Some(ChoiceEditorView {
+                subject: words::label(e.key()),
+                focus: *focus,
+                selected: *selected,
+                options,
+            })
+        })
+    }
+
+    pub(crate) fn number_editor(&self) -> Option<NumberEditorView> {
+        self.screen.with(|s| {
+            let e = s.as_ref()?.editor()?;
+            let Editor::Number { setting, value } = e else {
+                return None;
+            };
+            let val = match setting.ty {
+                ValueType::Int { .. } => Value::Int(*value),
+                _ => Value::Duration(*value),
+            };
+            let shown = words::value(setting, &val);
+            let range = grid(&setting.ty).map_or(String::new(), |(min, max, step)| {
+                trf(
+                    "From {min} to {max}, in steps of {step}",
+                    &[
+                        ("min", (&words::amount(&setting.ty, min)).into()),
+                        ("max", (&words::amount(&setting.ty, max)).into()),
+                        ("step", (&words::amount(&setting.ty, step)).into()),
+                    ],
+                )
+            });
+            Some(NumberEditorView {
+                subject: words::label(e.key()),
+                shown,
+                range,
+            })
+        })
+    }
+
+    pub(crate) fn text_editor(&self) -> Option<TextEditorView> {
+        self.screen.with(|s| {
+            let e = s.as_ref()?.editor()?;
+            let Editor::Text { text, invalid, .. } = e else {
+                return None;
+            };
+            Some(TextEditorView {
+                subject: words::label(e.key()),
+                text: text.clone(),
+                invalid: *invalid,
+            })
+        })
+    }
+
+    pub(crate) fn confirm_editor(&self) -> Option<ConfirmEditorView> {
+        let pending = self.port().restore_is_pending();
+        self.screen.with(|s| {
+            let e = s.as_ref()?.editor()?;
+            let Editor::Confirm { .. } = e else {
+                return None;
+            };
+            Some(ConfirmEditorView {
+                subject: words::label(e.key()),
+                question: confirm_question_for(e.key(), pending),
+            })
+        })
+    }
+
+    pub(crate) fn footer_text(&self) -> String {
+        self.revision.get();
+        let port = self.port();
+        let hooks = self.hooks();
+        let settings = port.settings();
+        let offer = |key: &str| port.offer(key);
+        let ctx = Ctx {
+            settings: &settings,
+            offer: &offer,
+        };
+        self.screen
+            .with(|s| {
+                let s = s.as_ref()?;
+                Some(match s.focused_row(&ctx) {
+                    Some(Row::Setting(st))
+                        if port.is_linux() && st.key == keys::AIRPLAY_CASTING.as_str() =>
+                    {
+                        let (tcp, udp) = (hooks.airplay_ports)();
+                        trf(
+                            "Show AirPlay receivers alongside Chromecast. By default, this computer's firewall must allow TCP {tcp} and UDP {udp} from your TV or AirPlay device.",
+                            &[
+                                ("tcp", tcp.to_string().as_str().into()),
+                                ("udp", udp.to_string().as_str().into()),
+                            ],
+                        )
+                    }
+                    Some(Row::Setting(st)) => tr(st.summary).replace('`', ""),
+                    Some(Row::Command(c)) => words::description(c.key)
+                        .unwrap_or_else(|| tr(c.summary))
+                        .to_owned(),
+                    _ => {
+                        let rows = settings_screen::rows(s.page(), &ctx);
+                        let keyed = rows.iter().filter(|r| r.key().is_some());
+                        let active = keyed
+                            .clone()
+                            .filter(|r| ctx.status(r) == Status::Active)
+                            .count();
+                        let all = keyed.count();
+                        match (active, all) {
+                            (_, 0) | (0, 1) => String::new(),
+                            (0, all) => trf(
+                                "{count, plural, one {# setting here, not available yet} \
+                                 other {# settings here, none available yet}}",
+                                &[("count", all.into())],
+                            ),
+                            (active, all) => trf(
+                                "{active} of {all} settings here can be changed now",
+                                &[("active", active.into()), ("all", all.into())],
+                            ),
+                        }
+                    }
+                })
+            })
+            .unwrap_or_default()
+    }
+
+    pub(crate) fn hint(&self, keys_shown: bool) -> &'static str {
+        if let Some(hint) = (self.hooks().playlists_task_hint)() {
+            return hint;
+        }
+        if !keys_shown {
+            return tr("Tap a page, then a setting to change it");
+        }
+        let at = self
+            .screen
+            .with(|s| s.as_ref().map(|s| (s.pane(), s.editor().cloned())))
+            .unwrap_or((Pane::Pages, None));
+        match at {
+            (_, Some(Editor::Choice { .. })) => tr("▲▼ choose   OK keep   Back cancel"),
+            (_, Some(Editor::Number { .. })) => tr("◀▶ change   OK keep   Back cancel"),
+            (_, Some(Editor::Text { .. })) => tr("Type, then OK to keep   Back cancel"),
+            (_, Some(Editor::Confirm { .. })) => tr("OK go ahead   Back cancel"),
+            (Pane::Pages, None) => tr("▲▼ page   ▶ OK its settings   Back close"),
+            (Pane::Rows, None) if self.focused_playlist().is_some() => {
+                tr("▲▼ move   OK show or hide   Menu its settings   ◀ Back pages")
+            }
+            (Pane::Rows, None) => tr("▲▼ move   OK change   ◀ Back pages"),
+        }
+    }
+
+    pub(crate) fn text_factor(&self) -> f32 {
+        self.revision.get();
+        self.port().text_factor()
+    }
+
+    fn command_value(&self, key: &str) -> String {
+        let port = self.port();
+        match key {
+            "general.restore" if port.restore_is_pending() => {
+                tr("Scheduled for next launch").to_owned()
+            }
+            "epg.update_now" => match port.guide_status() {
+                GuideStatus::NoSource => tr("No playlist").to_owned(),
+                GuideStatus::Updating => tr("Updating…").to_owned(),
+                GuideStatus::Empty => tr("Not downloaded").to_owned(),
+                GuideStatus::Updated { at, channels } => trf(
+                    "{count, plural, one {Updated {when} · # channel} \
+                     other {Updated {when} · # channels}}",
+                    &[
+                        ("when", (&(self.hooks().format_timestamp)(at)).into()),
+                        ("count", channels.into()),
+                    ],
+                ),
+                GuideStatus::Failed { at, .. } => trf(
+                    "Failed {when}",
+                    &[("when", (&(self.hooks().format_timestamp)(at)).into())],
+                ),
+            },
+            "epg.manage_sources" => match port.shown_sources_summary() {
+                None => tr("No enabled playlist").to_owned(),
+                Some((all, on, failed)) => {
+                    let mut value = match (all, on) {
+                        (0, _) => tr("None").to_owned(),
+                        (all, on) if on == all => trf(
+                            "{count, plural, one {# source} other {# sources}}",
+                            &[("count", all.into())],
+                        ),
+                        (all, on) => trf(
+                            "{on} of {all} on",
+                            &[("on", on.into()), ("all", all.into())],
+                        ),
+                    };
+                    if failed > 0 {
+                        let failed = trf("{count} failed", &[("count", failed.into())]);
+                        value = format!("{value} · {failed}");
+                    }
+                    value
+                }
+            },
+            "remote.customize" => {
+                let setting = iptv_settings::catalog::setting(keys::KEY_OVERRIDES.as_str());
+                setting.map_or_else(String::new, |setting| {
+                    let value = port
+                        .settings()
+                        .get(setting.key)
+                        .unwrap_or_else(|_| setting.default_value());
+                    words::value(setting, &value)
+                })
+            }
+            "general.about" => format!("v{}({})", env!("CARGO_PKG_VERSION"), env!("IPTV_GIT_HASH")),
+            _ => String::new(),
+        }
+    }
+
+    fn run(&self, key: &'static str) {
+        let port = self.port();
+        let hooks = self.hooks();
+        let store = *self;
+        if key != "parental.change_pin"
+            && port
+                .settings()
+                .choice(keys::PARENTAL_REQUIRE_PIN_FOR, &Target::Global)
+                == "blocked_content_and_settings"
+            && !port.parental_settings_allowed()
+        {
+            (hooks.protected_settings)(Box::new(move || store.run(key)));
+            return;
+        }
+        match key {
+            "history.clear" => {
+                (hooks.reset_watch_history)();
+                let saved = port.clear_watch_history();
+                let port_done = Rc::clone(&port);
+                let notices = self.notices();
+                let favorites_changed = Rc::clone(&hooks.favorites_changed);
+                let owner = self.owner;
+                self.tasks().spawn(Box::pin(async move {
+                    if saved.await {
+                        if owner.is_live() {
+                            favorites_changed();
+                        }
+                        port_done.refresh_watch_order();
+                    } else {
+                        notices.notify(StoreNotice::RecentChannelChangesSaveFailed);
+                    }
+                }));
+            }
+            "search.clear_history" => (hooks.clear_search_history)(),
+            "parental.change_pin" => {
+                let refresh = Rc::clone(&hooks.refresh_settings_ui);
+                (hooks.change_pin)(
+                    Box::new(move || store.is_open_untracked()),
+                    Box::new(move || refresh()),
+                );
+            }
+            "general.check_updates" => (hooks.open_updates)(),
+            "about.privacy_policy" => {
+                let opened = port.open_url(PRIVACY_POLICY_URL);
+                let port_done = Rc::clone(&port);
+                self.tasks().spawn(Box::pin(async move {
+                    if !opened.await {
+                        port_done.notify_raw(PRIVACY_POLICY_URL);
+                    }
+                }));
+            }
+            "general.backup" => {
+                let backup = Rc::clone(&hooks.backup_command);
+                (hooks.request_parental_settings)(Box::new(move || {
+                    backup(BackupCommand::Export);
+                }));
+            }
+            "general.restore" => (hooks.backup_command)(BackupCommand::RequestRestore),
+            "general.send_logs" => {
+                port.run_diagnostics((hooks.backup_create_picker)(), (hooks.pacing_so_far)());
+            }
+            "epg.update_now" => {
+                let refresh = Rc::clone(&hooks.refresh_settings_ui);
+                if port.update_guide_now(Box::new(move || refresh())) {
+                    (hooks.refresh_settings_ui)();
+                } else {
+                    port.notify_raw(tr("This playlist has no guide source switched on"));
+                }
+            }
+            "epg.manage_sources" | "epg.add_source" => {
+                (hooks.playlist_action)(SettingsPlaylistAction::GuideSources(port.shown_source()));
+            }
+            "epg.clear" => {
+                let notices = self.notices();
+                let refresh = Rc::clone(&hooks.refresh_settings_ui);
+                let cleared = port.clear_guide_data(Box::new(move |deleted| {
+                    notices.notify(if deleted {
+                        StoreNotice::GuideDataDeleted
+                    } else {
+                        StoreNotice::GuideDataDeleteFailed
+                    });
+                    refresh();
+                }));
+                if !cleared {
+                    self.notices().notify(StoreNotice::NoPlaylistOnScreen);
+                }
+            }
+            "remote.customize" => (hooks.open_remote_editor)(),
+            "playlists.manage" => (hooks.playlist_action)(SettingsPlaylistAction::Manage),
+            "playlists.show_all" => {
+                self.close();
+                port.switch_all_playlists();
+            }
+            "playlists.add" => (hooks.playlist_action)(SettingsPlaylistAction::Add),
+            "playlists.update_all" => port.refresh_all_playlists(),
+            "playlists.reorder" => (hooks.playlist_action)(SettingsPlaylistAction::Reorder),
+            other => log::info!("iptv settings: {other} is not implemented yet"),
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use iptv_settings::catalog;
+
+    use super::*;
+
+    fn row(page: &str, key: &str, settings: &Settings) -> Row {
+        let page = PAGES.iter().find(|p| p.key == page).unwrap();
+        settings_screen::rows(
+            page,
+            &Ctx {
+                settings,
+                offer: &crate::wiring::settings_offer::offer_now,
+            },
+        )
+        .into_iter()
+        .find(|r| r.key() == Some(key))
+        .unwrap()
+    }
+
+    #[test]
+    fn every_setting_has_a_page_or_is_not_offered() {
+        let placed = |section: Section| {
+            PAGES
+                .iter()
+                .any(|p| p.parts.contains(&Part::Section(section)))
+        };
+        for section in Section::ALL {
+            if section != Section::Playlists && !catalog::section(section).is_empty() {
+                assert!(placed(section), "{section:?} has no page");
+            }
+        }
+        let privacy = row("about", "about.privacy_policy", &Settings::new());
+        let status = Ctx {
+            settings: &Settings::new(),
+            offer: &crate::wiring::settings_offer::offer_now,
+        }
+        .status(&privacy);
+        assert_eq!(status, Status::Active);
+        for key in ["playlists.manage", "general.about"] {
+            assert!(catalog::command(key).is_some(), "{key}");
+        }
+        for p in PAGES {
+            assert!(!words::page(p.key).is_empty(), "{}", p.key);
+        }
+        let page = PAGES.iter().find(|p| p.key == "playlists").unwrap();
+        let shown: Vec<_> = settings_screen::rows(
+            page,
+            &Ctx {
+                settings: &Settings::new(),
+                offer: &crate::wiring::settings_offer::offer_now,
+            },
+        )
+        .into_iter()
+        .filter_map(|r| r.key().map(str::to_owned))
+        .collect();
+        for setting in catalog::section(Section::Playlists) {
+            let offered = crate::wiring::settings_offer::offer_now(setting.key);
+            if offered != Offer::Hidden && setting.scope == iptv_settings::Scope::Global {
+                assert!(
+                    shown.iter().any(|k| k == setting.key),
+                    "{} has no row",
+                    setting.key
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn no_wired_setting_is_switched_off_by_another() {
+        use iptv_settings::schema::Effect as DependencyEffect;
+        for key in crate::wiring::settings_offer::WIRED {
+            let s = catalog::setting(key).unwrap();
+            assert!(
+                s.depends
+                    .iter()
+                    .all(|d| d.effect != DependencyEffect::Enabled),
+                "{key}"
+            );
+        }
+    }
+
+    #[test]
+    fn remote_keys_map_to_the_screen() {
+        assert_eq!(screen_key(Action::MoveLeft), Some(Key::Left));
+        assert_eq!(screen_key(Action::Select), Some(Key::Ok));
+        assert_eq!(screen_key(Action::ChannelDown), Some(Key::PageDown));
+        assert_eq!(screen_key(Action::Digit(3)), None);
+        assert_eq!(screen_key(Action::ShowMenu), Some(Key::Menu));
+    }
+
+    #[test]
+    fn a_confirmation_says_what_goes() {
+        assert!(confirm_question_for("epg.clear", false).contains("stored programs are deleted"));
+        assert_eq!(
+            confirm_question_for("general.reset_watch_time", false),
+            "This cannot be undone."
+        );
+    }
+}

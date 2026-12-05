@@ -75,7 +75,7 @@ pub(super) fn apply(ui: Ui, action: Action) -> bool {
         }
         Some(Overlay::AppUpdateNotice) => crate::root::updates::notice_key(ui.owner, action),
         Some(Overlay::AppUpdate) => crate::root::updates::key(ui.owner, action),
-        Some(Overlay::Settings) => crate::screens::settings_view::key(ui, action),
+        Some(Overlay::Settings) => crate::root::settings_screen::key(ui.owner, action),
         Some(Overlay::GuideAssign) => {
             if let Some(store) = crate::stores::window::WindowStores::of(ui.owner).guide_assign {
                 store.key(action);

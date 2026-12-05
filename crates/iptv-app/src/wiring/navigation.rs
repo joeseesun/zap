@@ -74,7 +74,6 @@ pub(crate) use crate::root::chooser::{
     close as close_chooser, open as open_chooser, open_more as open_more_chooser,
     open_remove_missing,
 };
-pub(crate) use crate::root::remote_editor::open as open_remote_editor;
 pub(crate) use crate::shell::app::guide_layer;
 pub(crate) use crate::shell::app::{guide_chrome_pointer_events, pointer_moved, toggle_panels};
 pub(crate) use crate::shell::back::ask_before_leaving;

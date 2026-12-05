@@ -5,7 +5,7 @@ use nsh_core::prelude::*;
 use crate::guide::{Pane, lists};
 use crate::kit::{mode, overlay::Overlay};
 use crate::playback::{browse_playback, external_player, multiview, multiview_picker, play_bar};
-use crate::screens::{channels_view, settings_view};
+use crate::screens::channels_view;
 use crate::shell::{desktop, exit_confirmation, input, menu_view, startup_view};
 use crate::{Ui, ViewMode};
 
@@ -222,7 +222,7 @@ pub(crate) fn go_back(ui: Ui) -> bool {
                     .playlists
                     .is_some_and(|store| store.back())
             }
-            _ if top == Some(Overlay::Settings) => settings_view::back(ui),
+            _ if top == Some(Overlay::Settings) => crate::root::settings_screen::back(ui.owner),
             _ if top == Some(Overlay::GuideAssign) => {
                 crate::stores::window::WindowStores::of(ui.owner)
                     .guide_assign

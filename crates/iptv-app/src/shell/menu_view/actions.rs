@@ -29,11 +29,12 @@ pub fn perform(ui: Ui, item: MenuItem) {
     if let Some(value) = playlist_order {
         ui.screens.menu.set(None);
         crate::wiring::navigation::settings_guarded(ui.owner, move || {
-            if let Err(error) = crate::screens::settings_view::save_setting(
+            if let Err(error) = crate::root::settings_screen::save_setting(
+                ui.owner,
                 iptv_settings::keys::PLAYLIST_SORT.as_str(),
                 iptv_settings::Value::Enum(value.to_owned()),
             ) {
-                crate::screens::settings_view::notify_setting_error(error);
+                crate::root::settings_screen::notify_setting_error(ui.owner, error);
             }
         });
         return;
@@ -41,8 +42,8 @@ pub fn perform(ui: Ui, item: MenuItem) {
     if let MenuItem::TogglePlaylist(id) = item {
         focus_item(ui.screens, item);
         if let Some(playlist) = playlist_by_id(id) {
-            crate::screens::settings_view::set_playlist_visibility(
-                ui,
+            crate::root::settings_screen::set_playlist_visibility(
+                ui.owner,
                 id,
                 !playlist.policy.enabled,
             );
@@ -264,7 +265,7 @@ fn dispatch(ui: Ui, item: MenuItem, selection: Selection) {
             }
         }
         MenuItem::Search => crate::root::search::open(ui.owner),
-        MenuItem::Settings => crate::screens::settings_view::open(ui),
+        MenuItem::Settings => crate::root::settings_screen::open(ui.owner),
         MenuItem::ToggleFavorite => {
             if let Some(channel) = channel {
                 crate::guide::favorites::toggle(ui, channel);
