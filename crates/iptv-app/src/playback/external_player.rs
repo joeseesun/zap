@@ -323,8 +323,8 @@ pub(crate) fn open_archive(
 }
 
 /// Archive fallback calls this only after authorization starts playback.
-pub(crate) fn missing_handler(screens: crate::ScreensUi, list: ListId) {
-    crate::wiring::navigation::offer_external_player_reset(screens, list);
+pub(crate) fn missing_handler(owner: nsh_core::prelude::Owner, list: ListId) {
+    crate::wiring::navigation::offer_external_player_reset(owner, list);
     crate::kit::toast::notify(tr(
         "No external player is installed, so this channel plays here.",
     ));
@@ -355,7 +355,7 @@ fn open_from(
     // group's preference off.
     let available = host::external_player_available();
     if !available && choice.is_none() {
-        missing_handler(ui.screens, list);
+        missing_handler(ui.owner, list);
         return Outcome::Internal;
     }
     let owner = crate::wiring::runtime_owner::runtime();

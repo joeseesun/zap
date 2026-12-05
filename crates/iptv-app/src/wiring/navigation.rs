@@ -70,13 +70,41 @@ pub(crate) fn reorder_playlists(ui: Ui) {
 }
 
 // Shell dispatch entry points exposed to feature trees without naming `shell/`.
+pub(crate) use crate::root::chooser::{
+    close as close_chooser, open as open_chooser, open_more as open_more_chooser,
+    open_remove_missing,
+};
 pub(crate) use crate::shell::app::guide_layer;
 pub(crate) use crate::shell::app::{guide_chrome_pointer_events, pointer_moved, toggle_panels};
 pub(crate) use crate::shell::back::ask_before_leaving;
-pub(crate) use crate::shell::chooser::{
-    Kind as ChooserKind, close as close_chooser, layer as chooser_layer, open as open_chooser,
-    open_more as open_more_chooser, open_remove_missing, picture_identity, picture_name,
-    show_receivers as show_cast_receivers,
+pub(crate) use crate::shell::chooser::layer as chooser_layer;
+pub(crate) use iptv_presentation::chooser::Kind as ChooserKind;
+
+/// Stable source-scoped identity; on-demand content uses the global size.
+pub(crate) fn picture_identity(ui: crate::PlaybackUi, surface: usize) -> Option<String> {
+    if surface == 0 && crate::playback::on_demand::active(ui) {
+        return None;
+    }
+    let key = ui.player.stream(surface).key.get()?;
+    let schedule = crate::wiring::runtime_owner::schedule();
+    let channel = schedule.find_channel(&key)?;
+    let identity =
+        crate::wiring::runtime_owner::runtime().search_channel_identity(&*schedule, channel)?;
+    Some(serde_json::json!([identity.source, identity.incarnation(), identity.content]).to_string())
+}
+
+/// The current picture size's name (the control row shows it).
+pub(crate) fn picture_name(app: crate::SharedUi, playback: crate::PlaybackUi) -> &'static str {
+    let ch = picture_identity(playback, playback.player_surface);
+    crate::kit::i18n::picture_label(app.picture.with(|p| p.for_channel(ch.as_deref())))
+}
+#[cfg(feature = "test-support")]
+pub(crate) use crate::root::menu::perform as perform_menu;
+pub(crate) use crate::root::menu::{
+    close as close_menu, empty_group_settings_available, has_group_options,
+    offer_external_player_reset, open as open_menu, open_at as open_menu_at,
+    open_channel as open_channel_menu, open_empty_group_settings, open_group_options,
+    open_playlist_options, open_playlist_order, open_timeline_context,
 };
 pub(crate) use crate::shell::desktop::{
     close_after_shutdown, focus_main, keep_reachable as keep_window_reachable, main_hidden,
@@ -85,13 +113,6 @@ pub(crate) use crate::shell::desktop::{
 pub(crate) use crate::shell::input::{
     bind as bind_input, context as input_context, window as input_window,
 };
-#[cfg(feature = "test-support")]
-pub(crate) use crate::shell::menu_view::perform as perform_menu;
-pub(crate) use crate::shell::menu_view::{
-    close as close_menu, empty_group_settings_available, has_group_options, layer as menu_layer,
-    offer_external_player_reset, open as open_menu, open_at as open_menu_at,
-    open_channel as open_channel_menu, open_empty_group_settings, open_group_options,
-    open_playlist_options, open_playlist_order, open_timeline_context,
-};
-pub(crate) use crate::shell::remote_editor::{media_toggle_override, open as open_remote_editor};
+pub(crate) use crate::shell::keymap::media_toggle_override;
+pub(crate) use crate::shell::menu_view::layer as menu_layer;
 pub(crate) use crate::shell::startup_view::set_restore_available;

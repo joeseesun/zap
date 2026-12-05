@@ -269,8 +269,8 @@ fn entered(ui: Ui) {
     ui.playback
         .play_bar
         .update(iptv_presentation::play_bar::PlayBar::hide);
-    crate::wiring::navigation::close_chooser(ui);
-    crate::wiring::navigation::close_menu(ui);
+    crate::wiring::navigation::close_chooser(ui.owner);
+    crate::wiring::navigation::close_menu(ui.owner);
     if ui.playback.channels.with_untracked(Option::is_some) {
         crate::screens::channels_view::close(ui.playback);
     }

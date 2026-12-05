@@ -101,46 +101,19 @@ pub(crate) fn choices(missing: &[Key]) -> Vec<String> {
     ]
 }
 
-/// The favorites a confirmation names, carried in its removal entry's
-/// value: a JSON list of [playlist id, channel id] pairs, so any channel id
-/// round-trips.
-pub(crate) fn encode(missing: &[Key]) -> String {
-    let pairs: Vec<(i64, &str)> = missing
-        .iter()
-        .map(|(source, channel)| (source.0, channel.as_str()))
-        .collect();
-    serde_json::to_string(&pairs).unwrap_or_default()
-}
-
-pub(crate) fn decode(value: &str) -> Vec<Key> {
-    serde_json::from_str::<Vec<(i64, String)>>(value)
-        .unwrap_or_default()
-        .into_iter()
-        .map(|(source, channel)| (SourceId(source), channel))
-        .collect()
-}
-
 /// Asks before removing the favorites missing from the view on screen:
 /// Keep is focused.
-pub fn confirm_removal(screens: crate::ScreensUi) {
+pub fn confirm_removal(owner: Owner) {
     let missing = crate::guide::favorites::missing();
     if missing.is_empty() {
         return;
     }
-    crate::wiring::navigation::open_remove_missing(screens, &missing);
-}
-
-/// Removes exactly the confirmed favorites.
-pub(crate) fn remove(value: &str) {
-    let keys = decode(value);
-    if keys.is_empty() {
-        return;
-    }
-    let removed = crate::wiring::runtime_owner::runtime().remove_missing_favorites(keys);
-    crate::wiring::tasks::spawn_in_app(async move {
-        // A failure says so itself (a notice from the runtime).
-        removed.await;
-    });
+    crate::wiring::navigation::open_remove_missing(
+        owner,
+        question(&missing),
+        choices(&missing),
+        missing,
+    );
 }
 
 /// The Favorites view is on screen in the guide.
@@ -166,15 +139,11 @@ pub(crate) fn empty_offers_removal(app: crate::SharedUi, guide: crate::GuideUi) 
 }
 
 /// OK on the empty Favorites view: the removal it offers.
-pub(crate) fn open_from_empty(
-    app: crate::SharedUi,
-    guide: crate::GuideUi,
-    screens: crate::ScreensUi,
-) -> bool {
+pub(crate) fn open_from_empty(app: crate::SharedUi, guide: crate::GuideUi, owner: Owner) -> bool {
     if !untracked(|| empty_offers_removal(app, guide)) {
         return false;
     }
-    confirm_removal(screens);
+    confirm_removal(owner);
     true
 }
 
@@ -213,23 +182,4 @@ pub(crate) fn dismiss(app: crate::SharedUi) {
 pub(crate) fn empty_list_text() -> Option<String> {
     let missing = crate::guide::favorites::missing();
     (!missing.is_empty()).then(|| empty_text(&missing))
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn a_confirmation_carries_exactly_its_favorites() {
-        let keys = vec![
-            (SourceId(1), "generated:a".to_owned()),
-            (SourceId(12), "https://example.invalid/b?x=1".to_owned()),
-            (
-                SourceId(3),
-                "generated\u{1e}with\u{1f}separators\",\"]".to_owned(),
-            ),
-        ];
-        assert_eq!(decode(&encode(&keys)), keys);
-        assert!(decode("").is_empty());
-    }
 }

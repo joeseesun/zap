@@ -10,7 +10,7 @@ pub(super) fn apply(ui: Ui, key: RemoteKey, action: Action) {
             let combined =
                 crate::wiring::data::combined::active(&crate::wiring::runtime_owner::runtime());
             if ((key == RemoteKey::Menu && !combined && entry == iptv_presentation::lists::ALL)
-                || (!crate::shell::menu_view::open_group_options(ui, entry)
+                || (!crate::root::menu::open_group_options(ui.owner, entry)
                     && ui.app.library.shown.get_untracked().is_none()
                     && !combined))
                 && let Some(store) = crate::stores::window::WindowStores::of(ui.owner).wizard
@@ -23,9 +23,9 @@ pub(super) fn apply(ui: Ui, key: RemoteKey, action: Action) {
             if ui.chrome.mode.get() != ViewMode::Fullscreen
                 && ui.guide.focus.with(|f| f.pane) == Pane::Guide =>
         {
-            crate::shell::menu_view::open_timeline_context(ui);
+            crate::root::menu::open_timeline_context(ui.owner);
         }
-        Action::ShowMenu => crate::shell::menu_view::open(ui),
+        Action::ShowMenu => crate::root::menu::open(ui.owner),
         Action::MoveUp => mv(Move::Up),
         Action::MoveDown => mv(Move::Down),
         Action::MoveLeft => mv(Move::Left),
@@ -35,8 +35,8 @@ pub(super) fn apply(ui: Ui, key: RemoteKey, action: Action) {
                 .guide
                 .focus
                 .with(|f| matches!(f.pane, Pane::Guide | Pane::Groups))
-                || !(crate::guide::missing_favorites::open_from_empty(ui.app, ui.guide, ui.screens)
-                    || crate::shell::menu_view::open_empty_group_settings(ui))
+                || !(crate::guide::missing_favorites::open_from_empty(ui.app, ui.guide, ui.owner)
+                    || crate::root::menu::open_empty_group_settings(ui.owner))
             {
                 crate::guide::lists::ok(ui);
             }

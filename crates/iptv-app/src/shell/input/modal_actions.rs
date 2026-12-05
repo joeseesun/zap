@@ -53,7 +53,11 @@ pub(super) fn apply(ui: Ui, action: Action) -> bool {
                 store.key(action);
             }
         }
-        Some(Overlay::RemoteEditor) => crate::shell::remote_editor::key(ui, action),
+        Some(Overlay::RemoteEditor) => {
+            if let Some(store) = crate::stores::window::WindowStores::of(ui.owner).remote_editor {
+                store.key(action);
+            }
+        }
         Some(Overlay::Organization) => {
             if let Some(store) = crate::stores::window::WindowStores::of(ui.owner).organization {
                 store.key(action);
@@ -71,13 +75,18 @@ pub(super) fn apply(ui: Ui, action: Action) -> bool {
         }
         Some(Overlay::AppUpdateNotice) => crate::root::updates::notice_key(ui.owner, action),
         Some(Overlay::AppUpdate) => crate::root::updates::key(ui.owner, action),
-        Some(Overlay::Settings) => crate::screens::settings_view::key(ui, action),
+        Some(Overlay::Settings) => crate::root::settings_screen::key(ui.owner, action),
         Some(Overlay::GuideAssign) => {
             if let Some(store) = crate::stores::window::WindowStores::of(ui.owner).guide_assign {
                 store.key(action);
             }
         }
-        Some(Overlay::FavoritesEditor) => crate::guide::fav_editor::key(ui, action),
+        Some(Overlay::FavoritesEditor) => {
+            if let Some(store) = crate::stores::window::WindowStores::of(ui.owner).favorites_editor
+            {
+                store.key(action);
+            }
+        }
         Some(Overlay::ChannelPicker) => crate::playback::multiview_picker::key(ui, action),
         Some(Overlay::ChannelList) => crate::screens::channels_view::key(ui, action),
         Some(Overlay::Search) => crate::root::search::key(ui.owner, action),
@@ -90,70 +99,24 @@ pub(super) fn apply(ui: Ui, action: Action) -> bool {
 }
 
 fn chooser(ui: Ui, action: Action, leave: bool) {
+    let Some(store) = crate::stores::window::WindowStores::of(ui.owner).chooser else {
+        return;
+    };
     match action {
-        Action::MoveUp => crate::shell::chooser::move_focus(ui.screens, -1),
-        Action::MoveDown => crate::shell::chooser::move_focus(ui.screens, 1),
-        Action::MoveLeft if leave => crate::shell::chooser::focus_leave(ui.screens, false),
-        Action::MoveRight if leave => crate::shell::chooser::focus_leave(ui.screens, true),
-        Action::Select => {
-            if let Some(i) = ui
-                .screens
-                .chooser
-                .with(|c| c.as_ref().map(|c| c.list.focus))
-            {
-                crate::shell::chooser::pick(ui, i);
-            }
-        }
-        Action::Back | Action::ShowMenu => crate::shell::chooser::close(ui),
+        Action::MoveUp => store.move_focus(-1),
+        Action::MoveDown => store.move_focus(1),
+        Action::MoveLeft if leave => store.focus_leave(false),
+        Action::MoveRight if leave => store.focus_leave(true),
+        Action::Select => store.pick_focused(),
+        Action::Back | Action::ShowMenu => store.close(),
         _ => {}
     }
 }
 
 fn description(ui: Ui, action: Action) {
-    // Select and Record press the details' Record button, which only a
-    // program on now shows (`recordings_view::record_details`).
-    if matches!(action, Action::Select | Action::Record)
-        && let Some(origin) = ui.screens.description.get_untracked()
-    {
-        crate::root::recordings::record_details(ui.owner, origin);
-        return;
-    }
-    // Back (or Menu) closes program details.
-    match action {
-        Action::MoveUp => crate::shell::menu_view::scroll_description(ui.screens, -1.0),
-        Action::MoveDown => crate::shell::menu_view::scroll_description(ui.screens, 1.0),
-        Action::Back => crate::shell::menu_view::back(ui),
-        Action::ShowMenu => crate::shell::menu_view::close(ui),
-        _ => {}
-    }
+    crate::root::menu::key_description(ui.owner, action);
 }
 
 fn menu(ui: Ui, action: Action) {
-    match action {
-        Action::MoveUp => ui
-            .screens
-            .menu
-            .update(|m| m.as_mut().into_iter().for_each(|m| m.move_focus(-1))),
-        Action::MoveDown => ui
-            .screens
-            .menu
-            .update(|m| m.as_mut().into_iter().for_each(|m| m.move_focus(1))),
-        Action::MoveLeft | Action::MoveRight => ui.screens.menu.update(|menu| {
-            if let Some(menu) = menu {
-                menu.step_group_offset(if action == Action::MoveLeft { -1 } else { 1 });
-            }
-        }),
-        Action::Select => {
-            if let Some(item) = ui
-                .screens
-                .menu
-                .with(|m| m.as_ref().and_then(|m| m.focused()))
-            {
-                crate::shell::menu_view::perform(ui, item);
-            }
-        }
-        Action::Back => crate::shell::menu_view::back(ui),
-        Action::ShowMenu => crate::shell::menu_view::close(ui),
-        _ => {}
-    }
+    crate::root::menu::key_menu(ui.owner, action);
 }

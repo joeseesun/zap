@@ -176,6 +176,7 @@ pub(crate) trait VodPort {
         restart: bool,
     ) -> BoxFuture<Result<(Playing, PlaySource), ()>>;
     fn vod_target(&self, key: &Key) -> Target;
+    fn refresh_playlist(&self, source: SourceId);
 }
 
 type ParentalRequestFn = Rc<dyn Fn(Target, Box<dyn Fn() -> bool>, Box<dyn FnOnce()>)>;
@@ -197,7 +198,6 @@ pub(crate) struct VodHooks {
     pub(crate) open_recordings: Rc<dyn Fn()>,
     pub(crate) open_add_playlist: Rc<dyn Fn()>,
     pub(crate) open_playlist_on_demand: Rc<dyn Fn(SourceId)>,
-    pub(crate) refresh_playlist: Rc<dyn Fn(SourceId)>,
     pub(crate) source_vods: Rc<dyn Fn(Kind) -> Vec<SourceVod>>,
     pub(crate) navigation_offered: Rc<dyn Fn() -> (bool, bool)>,
 }
@@ -222,7 +222,6 @@ impl Default for VodHooks {
             open_recordings: Rc::new(|| {}),
             open_add_playlist: Rc::new(|| {}),
             open_playlist_on_demand: Rc::new(|_| {}),
-            refresh_playlist: Rc::new(|_| {}),
             source_vods: Rc::new(|_| Vec::new()),
             navigation_offered: Rc::new(|| (true, false)),
         }
@@ -815,7 +814,7 @@ impl VodStore {
                 (deps.hooks.open_playlist_on_demand)(SourceId(id));
             }
             EmptyAction::Retry(id) | EmptyAction::Refresh(id) => {
-                (deps.hooks.refresh_playlist)(SourceId(id));
+                deps.port.refresh_playlist(SourceId(id));
             }
         }
     }
@@ -1680,6 +1679,7 @@ mod tests {
         fn vod_target(&self, key: &Key) -> Target {
             Target::live(key.source, key.id.as_str())
         }
+        fn refresh_playlist(&self, _source: SourceId) {}
     }
 
     fn card(id: &str) -> Card {

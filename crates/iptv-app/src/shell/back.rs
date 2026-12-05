@@ -2,13 +2,11 @@
 
 use nsh_core::prelude::*;
 
-use crate::guide::{Pane, fav_editor, lists};
+use crate::guide::{Pane, lists};
 use crate::kit::{mode, overlay::Overlay};
 use crate::playback::{browse_playback, external_player, multiview, multiview_picker, play_bar};
-use crate::screens::{channels_view, settings_view};
-use crate::shell::{
-    chooser, desktop, exit_confirmation, input, menu_view, remote_editor, startup_view,
-};
+use crate::screens::channels_view;
+use crate::shell::{desktop, exit_confirmation, input, startup_view};
 use crate::{Ui, ViewMode};
 
 /// How the host leaves the app after the viewer confirmed it, where it
@@ -33,7 +31,7 @@ fn asks_before_leaving() -> bool {
 /// Where Back would leave the app: the prompt instead, where the host asks
 /// first ([`confirm_leaving`]); `false` (leave) elsewhere.
 pub(crate) fn ask_before_leaving(ui: Ui) -> bool {
-    asks_before_leaving() && chooser::ask_to_leave(ui)
+    asks_before_leaving() && crate::root::chooser::ask_to_leave(ui.owner)
 }
 
 /// Yes in the prompt [`confirm_leaving`] asked for: the host leaves.
@@ -52,10 +50,12 @@ pub(crate) fn bind_back(ui: Ui) {
         let panels = ui.playback.panels.with(|p| p.shown)
             != iptv_presentation::panels::Shown::Hidden
             || play_bar::shows(ui);
-        let menu = ui.screens.menu.with(Option::is_some)
-            || ui.screens.description.with(Option::is_some)
-            || ui.screens.chooser.with(Option::is_some)
-            || ui.screens.editor.with(Option::is_some)
+        let menu = crate::root::menu::is_menu_open(ui.owner)
+            || crate::root::menu::is_description_open(ui.owner)
+            || crate::root::chooser::is_any_open(ui.owner)
+            || crate::stores::window::WindowStores::of(ui.owner)
+                .favorites_editor
+                .is_some_and(|store| store.is_open())
             || ui.guide.focus.with(|f| f.hint)
             || channels_view::is_open(ui.playback)
             || multiview_picker::is_open(ui.playback);
@@ -130,10 +130,12 @@ pub(crate) fn go_back(ui: Ui) -> bool {
         let panels = ui.playback.panels.with(|p| p.shown)
             != iptv_presentation::panels::Shown::Hidden
             || play_bar::shows(ui);
-        let menu = ui.screens.menu.with(Option::is_some)
-            || ui.screens.description.with(Option::is_some)
-            || ui.screens.chooser.with(Option::is_some)
-            || ui.screens.editor.with(Option::is_some);
+        let menu = crate::root::menu::is_menu_open(ui.owner)
+            || crate::root::menu::is_description_open(ui.owner)
+            || crate::root::chooser::is_any_open(ui.owner)
+            || crate::stores::window::WindowStores::of(ui.owner)
+                .favorites_editor
+                .is_some_and(|store| store.is_open());
         match (
             ui.chrome.mode.get(),
             ui.guide.focus.with(|f| f.pane),
@@ -141,7 +143,7 @@ pub(crate) fn go_back(ui: Ui) -> bool {
         ) {
             _ if top == Some(Overlay::QuitConfirm) => desktop::quit_confirm::back(ui.chrome),
             _ if top == Some(Overlay::Leave) => {
-                chooser::close(ui);
+                crate::root::chooser::close(ui.owner);
                 true
             }
             _ if top == Some(Overlay::KeepPictureMode) => {
@@ -200,7 +202,11 @@ pub(crate) fn go_back(ui: Ui) -> bool {
                     .guide_inspect
                     .is_some_and(|store| store.back())
             }
-            _ if top == Some(Overlay::RemoteEditor) => remote_editor::back(ui.screens),
+            _ if top == Some(Overlay::RemoteEditor) => {
+                crate::stores::window::WindowStores::of(ui.owner)
+                    .remote_editor
+                    .is_some_and(|store| store.back())
+            }
             _ if top == Some(Overlay::Organization) => {
                 crate::stores::window::WindowStores::of(ui.owner)
                     .organization
@@ -216,18 +222,22 @@ pub(crate) fn go_back(ui: Ui) -> bool {
                     .playlists
                     .is_some_and(|store| store.back())
             }
-            _ if top == Some(Overlay::Settings) => settings_view::back(ui),
+            _ if top == Some(Overlay::Settings) => crate::root::settings_screen::back(ui.owner),
             _ if top == Some(Overlay::GuideAssign) => {
                 crate::stores::window::WindowStores::of(ui.owner)
                     .guide_assign
                     .is_some_and(|store| store.back())
             }
             _ if top == Some(Overlay::FavoritesEditor) => {
-                fav_editor::key(ui, iptv_nav::Action::Back);
+                if let Some(store) =
+                    crate::stores::window::WindowStores::of(ui.owner).favorites_editor
+                {
+                    store.key(iptv_nav::Action::Back);
+                }
                 true
             }
             _ if top == Some(Overlay::Chooser) => {
-                chooser::close(ui);
+                crate::root::chooser::close(ui.owner);
                 true
             }
             _ if matches!(
@@ -235,7 +245,7 @@ pub(crate) fn go_back(ui: Ui) -> bool {
                 Some(Overlay::Menu | Overlay::PlaylistMenu | Overlay::Description)
             ) =>
             {
-                menu_view::back(ui);
+                crate::root::menu::back(ui.owner);
                 true
             }
             _ if top == Some(Overlay::Search) => {

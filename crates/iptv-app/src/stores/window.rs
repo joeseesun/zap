@@ -9,16 +9,21 @@ use nsh_core::prelude::{Owner, provide_context, use_context};
 
 use crate::stores::backup::BackupStore;
 use crate::stores::cast::CastStore;
+use crate::stores::chooser::ChooserStore;
 use crate::stores::custom_groups::CustomGroupsStore;
 use crate::stores::epg_sources::EpgSourcesStore;
+use crate::stores::favorites_editor::FavoritesEditorStore;
 use crate::stores::guide_assign::GuideAssignStore;
 use crate::stores::guide_inspect::GuideInspectStore;
 use crate::stores::guide_repair::GuideRepairStore;
+use crate::stores::menu::MenuStore;
 use crate::stores::organization::OrganizationStore;
 use crate::stores::parental::ParentalStore;
 use crate::stores::playlists::PlaylistsStore;
 use crate::stores::recordings::RecordingsStore;
+use crate::stores::remote_editor::RemoteEditorStore;
 use crate::stores::search::SearchStore;
+use crate::stores::settings_screen::SettingsStore;
 use crate::stores::updates::UpdatesStore;
 use crate::stores::vod::VodStore;
 use crate::stores::wizard::WizardStore;
@@ -28,19 +33,34 @@ use crate::stores::wizard::WizardStore;
 pub(crate) struct WindowStores {
     pub(crate) backup: Option<BackupStore>,
     pub(crate) cast: Option<CastStore>,
+    pub(crate) chooser: Option<ChooserStore>,
     pub(crate) custom_groups: Option<CustomGroupsStore>,
     pub(crate) epg_sources: Option<EpgSourcesStore>,
+    pub(crate) favorites_editor: Option<FavoritesEditorStore>,
     pub(crate) guide_assign: Option<GuideAssignStore>,
     pub(crate) guide_inspect: Option<GuideInspectStore>,
     pub(crate) guide_repair: Option<GuideRepairStore>,
+    pub(crate) menu: Option<MenuStore>,
     pub(crate) organization: Option<OrganizationStore>,
     pub(crate) parental: Option<ParentalStore>,
     pub(crate) playlists: Option<PlaylistsStore>,
     pub(crate) recordings: Option<RecordingsStore>,
+    pub(crate) remote_editor: Option<RemoteEditorStore>,
     pub(crate) search: Option<SearchStore>,
+    pub(crate) settings: Option<SettingsStore>,
     pub(crate) updates: Option<UpdatesStore>,
     pub(crate) vod: Option<VodStore>,
     pub(crate) wizard: Option<WizardStore>,
+}
+
+/// Feature stores installed for each secondary player window.
+#[derive(Clone, Copy)]
+pub(crate) struct SecondaryStores {
+    pub(crate) chooser: ChooserStore,
+    pub(crate) menu: MenuStore,
+    pub(crate) organization: OrganizationStore,
+    pub(crate) parental: ParentalStore,
+    pub(crate) search: SearchStore,
 }
 
 impl WindowStores {

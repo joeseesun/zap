@@ -117,8 +117,8 @@ pub const MARGIN_X: f32 = 48.0;
 pub const MARGIN_Y: f32 = 24.0;
 
 /// The checkbox used by playlist visibility rows.
-pub(crate) fn playlist_checkbox(
-    ui: Ui,
+pub(crate) fn playlist_checkbox_kit(
+    kit: crate::kit::facts::Kit,
     size: Scale,
     shown: impl Fn() -> bool + Copy + 'static,
     checked: impl Fn() -> bool + Copy + 'static,
@@ -136,7 +136,7 @@ pub(crate) fn playlist_checkbox(
         .border_color(move || mark().text())
         .bg(move || {
             if checked() {
-                rgb(ui.app.theme.with(|t| t.accent.main))
+                rgb(kit.with_theme(|t| t.accent.main))
             } else {
                 tint(WHITE, 0)
             }
@@ -548,27 +548,6 @@ pub(crate) fn action_kit(
         )
 }
 
-/// An action in a sheet's list (a playlist's actions, Keep and Delete):
-/// a list row whose name is `color` (an error tone for what deletes).
-pub fn action(
-    ui: Ui,
-    size: Scale,
-    label: impl IntoReactive<SharedString>,
-    focused: impl Fn() -> bool + Copy + 'static,
-    color: u32,
-    on_press: impl Fn() + 'static,
-) -> View {
-    action_kit(
-        ui.kit(),
-        crate::kit::facts::TouchHook::new(move || ui.touched()),
-        size,
-        label,
-        focused,
-        color,
-        on_press,
-    )
-}
-
 /// A field's padding above and below its line: with the item size's line
 /// (about 1.2 × 20 sp) the field is [`TOUCH`] tall or more.
 pub const FIELD_PAD_Y: f32 = 13.0;
@@ -657,23 +636,6 @@ pub(crate) fn screen_kit(kit: crate::kit::facts::Kit, size: Scale) -> View {
 }
 
 /// A screen's top line: its title and a Close button for touch and pointer use.
-pub fn header(
-    ui: Ui,
-    size: Scale,
-    content: impl IntoReactive<SharedString>,
-    close: fn(Ui),
-) -> View {
-    view()
-        .flex_row()
-        .items_center()
-        .gap(move || size.px(12.0))
-        .child(title(size, content).flex_1())
-        .child(when(
-            move || ui.back_controls(),
-            move || button(ui, size, move || tr("Close"), || false, move || close(ui)),
-        ))
-}
-
 pub(crate) fn header_kit(
     kit: crate::kit::facts::Kit,
     touch: crate::kit::facts::TouchHook,

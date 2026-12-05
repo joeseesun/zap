@@ -1,11 +1,6 @@
 //! Shell entry points for favorite actions; state and persistence live in Runtime.
 use crate::Ui;
-use iptv_presentation::favorites::History;
-use std::collections::BTreeSet;
 
-pub fn edit(_ui: Ui, change: impl FnOnce(&mut BTreeSet<usize>)) {
-    crate::wiring::runtime_owner::runtime().edit_favorites(change);
-}
 pub fn toggle(_ui: Ui, channel: usize) {
     crate::wiring::runtime_owner::runtime().toggle_favorite(channel);
 }
@@ -23,11 +18,6 @@ pub fn favorite_channels() -> Vec<usize> {
 /// The recently watched channels on screen, newest first.
 pub fn recent_channels() -> Vec<usize> {
     crate::wiring::runtime_owner::runtime().recent_channels()
-}
-/// The player's History: the recently watched channels (newest first) and
-/// the row of `playing` among them.
-pub fn history(playing: Option<usize>) -> History {
-    iptv_presentation::favorites::history(recent_channels(), playing)
 }
 /// The catalog channel with `key`.
 pub fn channel_of(key: &str) -> Option<usize> {

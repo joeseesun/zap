@@ -749,7 +749,7 @@ fn open(ui: Ui, item: RailItem) {
             }
         }
         RailItem::Recordings => crate::root::recordings::open(ui.owner),
-        RailItem::Settings => crate::screens::settings_view::open(ui),
+        RailItem::Settings => crate::root::settings_screen::open(ui.owner),
         other => log::info!("iptv rail: {other:?} not implemented yet"),
     }
 }

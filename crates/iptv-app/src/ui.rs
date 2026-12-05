@@ -4,9 +4,7 @@
 use std::collections::BTreeSet;
 use std::rc::Rc;
 
-use iptv_presentation::editor::FavoritesEditor;
 use iptv_presentation::lists::ChannelList;
-use iptv_presentation::menu::{Menu, Origin};
 use iptv_presentation::panels::Panels;
 use iptv_presentation::player_options::{PictureSettings, SleepTimer};
 use nsh_core::prelude::*;
@@ -18,7 +16,7 @@ use crate::playback::{
     browse_playback, external_player, media, multiview, multiview_picker, player, player_panels,
     touch_zap,
 };
-use crate::shell::{chooser, desktop, startup_view};
+use crate::shell::{desktop, startup_view};
 use crate::theme::{self, Theme};
 #[cfg(feature = "test-support")]
 use crate::wiring::performance_probe;
@@ -233,19 +231,7 @@ impl PlaybackUi {
 }
 
 #[derive(Clone, Copy)]
-pub(crate) struct ScreensUi {
-    /// The open context menu, if any.
-    pub menu: Signal<Option<Menu>>,
-    /// The program description popover, if open.
-    pub description: Signal<Option<Origin>>,
-    pub(crate) description_scroll: ui_kit::FocusScroll,
-    /// The open chooser over the video (picture size, sleep timer).
-    pub chooser: Signal<Option<chooser::Open>>,
-    /// The favorites editor, when open.
-    pub editor: Signal<Option<FavoritesEditor>>,
-    pub remote_editor: Signal<Option<iptv_nav::remap::Editor>>,
-    pub settings_screen: Signal<Option<iptv_presentation::settings::screen::Screen>>,
-}
+pub(crate) struct ScreensUi {}
 
 #[derive(Clone, Copy)]
 pub(crate) struct ChromeUi {
@@ -380,15 +366,7 @@ impl Ui {
                 pip: signal(Default::default()),
                 rate_match: crate::playback::rate_match::RateMatch::new(),
             },
-            screens: ScreensUi {
-                menu: signal(None),
-                description: signal(None),
-                description_scroll: ui_kit::FocusScroll::new(),
-                chooser: signal(None),
-                editor: signal(None),
-                remote_editor: signal(None),
-                settings_screen: signal(None),
-            },
+            screens: ScreensUi {},
             chrome: ChromeUi {
                 // Until a press reports its pointer: a finger on phones and
                 // tablets, the mouse on desktops.

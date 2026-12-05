@@ -1,63 +1,28 @@
-//! The settings screen's editors and dialogs, over the screen: a list for
-//! a choice (colors with their swatch), a stepper for numbers and
-//! durations, the text sheet the wizard uses, and the confirmation of a
-//! command. Each says what it is about; the remote drives them through
-//! `iptv_presentation::settings::screen`, taps directly.
-
-use crate::kit::i18n::{tr, trf};
+//! Pure view for the settings screen's editors and dialogs (`SettingsStore`).
 
 use std::rc::Rc;
 
-use iptv_presentation::settings::screen::{Editor, Effect, grid};
-use iptv_settings::{Setting, Value, ValueType};
 use nsh_core::Checked;
 use nsh_core::prelude::*;
 
-use super::view::swatch_color;
-use super::{WHITE, state, update, words};
+use super::WHITE;
+use crate::kit::facts::{Kit, TouchHook};
 use crate::kit::fonts::TITLE;
+use crate::kit::i18n::tr;
 use crate::kit::list_rows::{self, Mark, ROW};
 use crate::kit::scale::Scale;
 use crate::kit::ui_kit;
-use crate::kit::ui_kit::entry::{self, Sheet};
+use crate::kit::ui_kit::entry::{self, KitSheet};
+use crate::stores::settings_screen::{EditorAction, EditorKind, SettingsStore};
 use crate::theme::{LIST_TEXT, RADIUS, RESTING_ALPHA};
-use crate::{Ui, tint};
+use crate::tint;
 
 /// The side panels' widths and the dialogs' (dp at full size).
 const CHOICE_W: f32 = 400.0;
 const DIALOG_W: f32 = 480.0;
 
-/// Which editor is open (rebuilt only when this changes).
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum Kind {
-    Choice,
-    Number,
-    Text,
-    Confirm,
-}
-
-fn editor<R>(screens: crate::ScreensUi, f: impl FnOnce(&Editor) -> R) -> Option<R> {
-    state(screens, |s| s.editor().map(f)).flatten()
-}
-
-fn setting(screens: crate::ScreensUi) -> Option<&'static Setting> {
-    editor(screens, Editor::setting).flatten()
-}
-
-/// What the open editor is about: its setting's or command's name.
-fn subject(screens: crate::ScreensUi) -> &'static str {
-    editor(screens, |e| words::label(e.key())).unwrap_or("")
-}
-
-pub fn layer(ui: Ui) -> impl IntoElement {
-    let kind = computed(move || {
-        editor(ui.screens, |e| match e {
-            Editor::Choice { .. } => Kind::Choice,
-            Editor::Number { .. } => Kind::Number,
-            Editor::Text { .. } => Kind::Text,
-            Editor::Confirm { .. } => Kind::Confirm,
-        })
-    });
+pub(super) fn layer(store: SettingsStore, kit: Kit, touch: TouchHook) -> impl IntoElement {
+    let kind = computed(move || store.editor_kind());
     view()
         .test_id("settings-editor")
         .absolute()
@@ -65,116 +30,92 @@ pub fn layer(ui: Ui) -> impl IntoElement {
         .child(dynamic(move || {
             let shown = kind.get();
             untracked(move || match shown {
-                Some(Kind::Choice) => choice(ui).into_element(),
-                Some(Kind::Number) => stepper(ui).into_element(),
-                Some(Kind::Text) => text_sheet(ui).into_element(),
-                Some(Kind::Confirm) => confirm(ui).into_element(),
+                Some(EditorKind::Choice) => choice(store, kit, touch).into_element(),
+                Some(EditorKind::Number) => stepper(store, kit, touch).into_element(),
+                Some(EditorKind::Text) => text_sheet(store, kit, touch).into_element(),
+                Some(EditorKind::Confirm) => confirm(store, kit, touch).into_element(),
                 None => view().into_element(),
             })
         }))
 }
 
-fn cancel(ui: Ui) {
-    update(ui, |screen, _| {
-        screen.cancel();
-        Effect::None
-    });
-}
-
-fn keep(ui: Ui) {
-    update(ui, |screen, _| screen.commit());
-}
-
-/// A dimmed backdrop: a tap outside the editor cancels it.
-fn backdrop(ui: Ui) -> View {
+fn backdrop(store: SettingsStore, touch: TouchHook) -> View {
     view()
         .absolute()
         .inset_0()
         .bg(tint(0x000000, 0x60))
         .on_press(move || {
-            ui.touched();
-            cancel(ui);
+            touch.notify();
+            store.editor_action(EditorAction::Cancel);
         })
 }
 
-fn title(ui: Ui, size: Scale) -> impl IntoElement {
-    ui_kit::title(size, move || subject(ui.screens))
-        .px(move || size.px(14.0))
-        .py(move || size.px(8.0))
+fn button(
+    kit: Kit,
+    touch: TouchHook,
+    size: Scale,
+    label: &'static str,
+    on_press: impl Fn() + 'static,
+) -> impl IntoElement {
+    ui_kit::button_kit(kit, touch, size, move || tr(label), || false, on_press)
 }
 
-fn button(ui: Ui, size: Scale, label: &'static str, act: fn(Ui)) -> impl IntoElement {
-    ui_kit::button(ui, size, move || tr(label), || false, move || act(ui))
+fn entry_mark(kit: Kit, focused: bool) -> Mark {
+    Mark::of(focused && kit.keys_shown(), false)
 }
 
-/// A focused entry's mark (the keys shown).
-fn entry_mark(chrome: crate::ChromeUi, focused: bool) -> Mark {
-    Mark::of(focused && chrome.keys_shown(), false)
-}
-
-/// A side panel at the right (a choice, the key list) over a backdrop.
-fn side(ui: Ui, size: Scale, width: f32) -> View {
+fn side(kit: Kit, size: Scale, width: f32) -> View {
     view()
         .w(move || size.px(width))
         .pt_safe_area()
         .p(move || size.px(14.0))
         .gap(move || size.px(4.0))
-        .bg(move || rgb(ui.app.theme.with(|t| t.background.alt)))
+        .bg(move || rgb(kit.with_theme(|t| t.background.alt)))
 }
 
-/// A dialog in the middle over a backdrop.
-fn dialog(ui: Ui, size: Scale) -> View {
-    ui_kit::card(ui, size, DIALOG_W)
+fn dialog(kit: Kit, size: Scale) -> View {
+    ui_kit::card_kit(kit, size, DIALOG_W)
         .gap(move || size.px(14.0))
-        .bg(move || rgb(ui.app.theme.with(|t| t.background.alt)))
+        .bg(move || rgb(kit.with_theme(|t| t.background.alt)))
 }
 
-/// A choice: the variants, the current one marked; on the right like the
-/// settings panel itself.
-fn choice(ui: Ui) -> impl IntoElement {
-    let variants = move || {
-        setting(ui.screens)
-            .and_then(|s| s.ty.editor_choices())
-            .map_or(&[][..], |c| c.variants)
-    };
+fn choice(store: SettingsStore, kit: Kit, touch: TouchHook) -> impl IntoElement {
     let size = Scale::new();
     let list = element_ref();
-    let focus = computed(move || {
-        editor(ui.screens, |e| match e {
-            Editor::Choice { focus, .. } => Some(*focus),
-            _ => None,
-        })
-        .flatten()
-    });
+    let state = computed(move || store.choice_editor());
+    let focus = computed(move || state.with(|c| c.as_ref().map(|c| c.focus)));
     effect(move || {
         if let Some(i) = focus.get() {
             list.scroll_to_index(i as u32, percentage(0.5), px(0.0), false);
         }
     });
     let entry = move |at: Position| {
-        let variant = move || variants().get(at.index()).copied();
-        let selected = move || {
-            editor(ui.screens, |e| match e {
-                Editor::Choice { selected, .. } => *selected == at.index(),
-                _ => false,
-            }) == Some(true)
-        };
+        let selected = move || state.with(|c| c.as_ref().is_some_and(|c| c.selected == at.index()));
         let swatch = move || {
-            let s = setting(ui.screens)?;
-            swatch_color(&s.ty, variant()?)
+            state.with(|c| {
+                c.as_ref()
+                    .and_then(|c| c.options.get(at.index()).and_then(|(_, s)| *s))
+            })
         };
         let label = move || {
-            let (Some(s), Some(v)) = (setting(ui.screens), variant()) else {
-                return String::new();
-            };
-            let family = s.ty.editor_choices().map_or("", |c| c.family);
-            format!(
-                "{}{}",
-                if selected() { "✓  " } else { "    " },
-                words::choice(family, v)
-            )
+            state.with(|c| {
+                let Some(c) = c.as_ref() else {
+                    return String::new();
+                };
+                let Some((name, _)) = c.options.get(at.index()) else {
+                    return String::new();
+                };
+                format!(
+                    "{}{name}",
+                    if c.selected == at.index() {
+                        "✓  "
+                    } else {
+                        "    "
+                    }
+                )
+            })
         };
-        let mark = move || entry_mark(ui.chrome, focus.get() == Some(at.index()));
+        let mark = move || entry_mark(kit, focus.get() == Some(at.index()));
         list_rows::row(size, ROW, mark)
             .role(AccessibilityRole::Option)
             .accessibility_state(move || AccessibilityState {
@@ -191,9 +132,8 @@ fn choice(ui: Ui) -> impl IntoElement {
             .justify_start()
             .gap(move || size.px(10.0))
             .on_press(move || {
-                ui.touched();
-                let i = at.index();
-                update(ui, move |screen, _| screen.pick(i));
+                touch.notify();
+                store.editor_action(EditorAction::Pick(at.index()));
             })
             .child(
                 list_rows::name(size, label)
@@ -216,46 +156,34 @@ fn choice(ui: Ui) -> impl IntoElement {
         .inset_0()
         .flex_row()
         .justify_end()
-        .child(backdrop(ui))
+        .child(backdrop(store, touch))
         .child(
-            side(ui, size, CHOICE_W).child(title(ui, size)).child(
-                virtual_list(move || variants().len(), entry)
+            side(kit, size, CHOICE_W)
+                .child(
+                    ui_kit::title(size, move || {
+                        state.with(|c| c.as_ref().map_or("", |c| c.subject))
+                    })
+                    .px(move || size.px(14.0))
+                    .py(move || size.px(8.0)),
+                )
+                .child(
+                    virtual_list(
+                        move || state.with(|c| c.as_ref().map_or(0, |c| c.options.len())),
+                        entry,
+                    )
                     .estimated_item_size(list_rows::pitch(size, ROW))
                     .element_ref(&list)
                     .flex_1(),
-            ),
+                ),
         )
 }
 
-/// The stepper's value and its range, in the setting's unit.
-fn number_text(screens: crate::ScreensUi) -> (String, String) {
-    let Some((s, value)) = editor(screens, |e| match e {
-        Editor::Number { setting, value } => Some((*setting, *value)),
-        _ => None,
-    })
-    .flatten() else {
-        return Default::default();
-    };
-    let value = match s.ty {
-        ValueType::Int { .. } => Value::Int(value),
-        _ => Value::Duration(value),
-    };
-    let shown = words::value(s, &value);
-    let range = grid(&s.ty).map_or(String::new(), |(min, max, step)| {
-        trf(
-            "From {min} to {max}, in steps of {step}",
-            &[
-                ("min", (&words::amount(&s.ty, min)).into()),
-                ("max", (&words::amount(&s.ty, max)).into()),
-                ("step", (&words::amount(&s.ty, step)).into()),
-            ],
-        )
-    });
-    (shown, range)
-}
-
-/// − or + beside the stepper's value (touch and mouse).
-fn step_button(ui: Ui, size: Scale, label: &'static str, act: impl Fn(Ui) + 'static) -> View {
+fn step_button(
+    touch: TouchHook,
+    size: Scale,
+    label: &'static str,
+    act: impl Fn() + 'static,
+) -> View {
     view()
         .role(AccessibilityRole::Button)
         .label(label)
@@ -266,8 +194,8 @@ fn step_button(ui: Ui, size: Scale, label: &'static str, act: impl Fn(Ui) + 'sta
         .rounded(px(RADIUS))
         .bg(tint(WHITE, RESTING_ALPHA * 2))
         .on_press(move || {
-            ui.touched();
-            act(ui);
+            touch.notify();
+            act();
         })
         .child(
             text(label)
@@ -276,161 +204,130 @@ fn step_button(ui: Ui, size: Scale, label: &'static str, act: impl Fn(Ui) + 'sta
         )
 }
 
-/// A number or duration: − value +, the range, Cancel and Keep.
-fn stepper(ui: Ui) -> impl IntoElement {
+fn stepper(store: SettingsStore, kit: Kit, touch: TouchHook) -> impl IntoElement {
     let size = Scale::new();
-    let step = |by: i64| {
-        move |ui: Ui| {
-            update(ui, move |screen, _| {
-                screen.step(by);
-                Effect::None
-            })
-        }
-    };
+    let state = computed(move || store.number_editor());
     view()
         .absolute()
         .inset_0()
         .items_center()
         .justify_center()
-        .child(backdrop(ui))
+        .child(backdrop(store, touch))
         .child(
-            dialog(ui, size)
-                .child(title(ui, size))
+            dialog(kit, size)
+                .child(
+                    ui_kit::title(size, move || {
+                        state.with(|n| n.as_ref().map_or("", |n| n.subject))
+                    })
+                    .px(move || size.px(14.0))
+                    .py(move || size.px(8.0)),
+                )
                 .child(
                     view()
                         .flex_row()
                         .items_center()
                         .justify_center()
                         .gap(move || size.px(20.0))
-                        .child(step_button(ui, size, "−", step(-1)))
+                        .child(step_button(touch, size, "−", move || {
+                            store.editor_action(EditorAction::Step(-1));
+                        }))
                         .child(
                             ui_kit::title(size, move || {
-                                format!("◀  {}  ▶", number_text(ui.screens).0)
+                                state.with(|n| {
+                                    format!("◀  {}  ▶", n.as_ref().map_or("", |n| n.shown.as_str()))
+                                })
                             })
-                            .text_color(move || rgb(ui.app.theme.with(|t| t.accent.light))),
+                            .text_color(move || rgb(kit.with_theme(|t| t.accent.light))),
                         )
-                        .child(step_button(ui, size, "+", step(1))),
+                        .child(step_button(touch, size, "+", move || {
+                            store.editor_action(EditorAction::Step(1));
+                        })),
                 )
                 .child(
-                    ui_kit::caption(size, move || number_text(ui.screens).1)
-                        .px(move || size.px(14.0)),
+                    ui_kit::caption(size, move || {
+                        state.with(|n| n.as_ref().map_or_else(String::new, |n| n.range.clone()))
+                    })
+                    .px(move || size.px(14.0)),
                 )
                 .child(
                     view()
                         .flex_row()
                         .gap(move || size.px(12.0))
                         .justify_end()
-                        .child(button(ui, size, "Cancel", cancel))
-                        .child(button(ui, size, "Keep", keep)),
+                        .child(button(kit, touch, size, "Cancel", move || {
+                            store.editor_action(EditorAction::Cancel);
+                        }))
+                        .child(button(kit, touch, size, "Keep", move || {
+                            store.editor_action(EditorAction::Commit);
+                        })),
                 ),
         )
 }
 
-/// Text: the wizard's entry sheet.
-fn text_sheet(ui: Ui) -> View {
-    let current = move || {
-        editor(ui.screens, |e| match e {
-            Editor::Text { text, .. } => text.clone(),
-            _ => String::new(),
-        })
-        .unwrap_or_default()
-    };
+fn text_sheet(store: SettingsStore, kit: Kit, touch: TouchHook) -> View {
+    let initial_label = store
+        .text_editor()
+        .map_or_else(String::new, |t| t.subject.to_owned());
+    let current = move || store.text_editor().map_or_else(String::new, |t| t.text);
     let note = move || {
-        let invalid = editor(ui.screens, |e| {
-            matches!(e, Editor::Text { invalid: true, .. })
-        });
-        if invalid == Some(true) {
+        if store.text_editor().is_some_and(|t| t.invalid) {
             tr("That is not a valid value here").to_owned()
         } else {
             String::new()
         }
     };
-    entry::panel(
-        ui,
-        Sheet {
-            label: subject(ui.screens).to_owned(),
+    entry::panel_kit(
+        kit,
+        touch,
+        KitSheet {
+            label: initial_label,
             placeholder: "",
             keyboard: KeyboardType::Default,
             masked: false,
             current: Rc::new(current),
             note: Rc::new(note),
             set: Rc::new(move |t: &str| {
-                let t = t.to_owned();
-                update(ui, move |screen, _| {
-                    screen.set_text(&t);
-                    Effect::None
-                });
+                store.editor_action(EditorAction::SetText(t.to_owned()));
             }),
-            done: keep,
-            cancel,
+            done: Rc::new(move || store.editor_action(EditorAction::Commit)),
+            cancel: Rc::new(move || store.editor_action(EditorAction::Cancel)),
         },
     )
 }
 
-/// The question before a command that cannot be undone.
-fn question(key: &str) -> &'static str {
-    match key {
-        // Its review keeps, cancels or (with a picker) replaces it.
-        "general.restore" if crate::wiring::runtime_owner::runtime().restore_is_pending() => {
-            tr("A restore is already scheduled. Next, choose what happens to it.")
-        }
-        "general.restore" => tr(
-            "Choose a backup to apply when you next open Patina. You can cancel the scheduled restore before closing the app.",
-        ),
-        "general.send_logs" => tr(
-            "Includes the app version, platform, and redacted event log; no playlists, URLs or passwords.",
-        ),
-        "epg.clear" => tr(
-            "The stored programs are deleted. The guide stays empty until it is downloaded again.",
-        ),
-        _ => tr("This cannot be undone."),
-    }
-}
-
-/// "Really?" before a command: what it does, Cancel and the command.
-fn confirm(ui: Ui) -> impl IntoElement {
+fn confirm(store: SettingsStore, kit: Kit, touch: TouchHook) -> impl IntoElement {
     let size = Scale::new();
-    let key = move || editor(ui.screens, Editor::key).unwrap_or("");
+    let state = computed(move || store.confirm_editor());
     view()
         .absolute()
         .inset_0()
         .items_center()
         .justify_center()
-        .child(backdrop(ui))
+        .child(backdrop(store, touch))
         .child(
-            dialog(ui, size)
+            dialog(kit, size)
                 .child(ui_kit::title(size, move || {
-                    format!("{}?", subject(ui.screens))
+                    state.with(|c| format!("{}?", c.as_ref().map_or("", |c| c.subject)))
                 }))
-                .child(ui_kit::body(size, move || question(key())))
+                .child(ui_kit::body(size, move || {
+                    state.with(|c| c.as_ref().map_or("", |c| c.question))
+                }))
                 .child(
                     view()
                         .flex_row()
                         .gap(move || size.px(12.0))
                         .justify_end()
-                        .child(button(ui, size, "Cancel", cancel))
-                        // OK goes ahead: the focused button.
-                        .child(ui_kit::button(
-                            ui,
+                        .child(button(kit, touch, size, "Cancel", move || {
+                            store.editor_action(EditorAction::Cancel);
+                        }))
+                        .child(ui_kit::button_kit(
+                            kit,
+                            touch,
                             size,
-                            move || subject(ui.screens),
+                            move || state.with(|c| c.as_ref().map_or("", |c| c.subject)),
                             || true,
-                            move || keep(ui),
+                            move || store.editor_action(EditorAction::Commit),
                         )),
                 ),
         )
-}
-
-#[cfg(test)]
-mod tests {
-    use super::question;
-
-    #[test]
-    fn a_confirmation_says_what_goes() {
-        assert!(question("epg.clear").contains("stored programs are deleted"));
-        assert_eq!(
-            question("general.reset_watch_time"),
-            "This cannot be undone."
-        );
-    }
 }

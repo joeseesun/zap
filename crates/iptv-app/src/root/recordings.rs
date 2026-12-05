@@ -154,7 +154,7 @@ pub(crate) fn hooks(ui: Ui) -> RecordingsHooks {
             ui.chrome.mode.get_untracked() == crate::ViewMode::Fullscreen
         }),
         close_description: Rc::new(move || {
-            ui.screens.description.set(None);
+            crate::root::menu::close_description(ui.owner);
         }),
     }
 }

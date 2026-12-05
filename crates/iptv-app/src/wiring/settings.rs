@@ -4,8 +4,8 @@
 //! - [`get`]: the effective settings, from any thread (the import threads
 //!   read the guide's refresh and storage settings).
 //! - [`crate::wiring::settings_wiring::read`]: the same inside a reactive closure; it subscribes to
-//!   `Ui::app.settings`, which [`set`] bumps after every change.
-//! - [`set`]: validates and applies at once; the file is saved in the
+//!   `Ui::app.settings`, which bumps after every change.
+//! - `Runtime::set_setting`: validates and applies at once; the file is saved in the
 //!   background (`file_writer`), and a save that fails is reported and
 //!   undone, so the live settings never stay ahead of what a restart
 //!   reads. Only the UI thread writes.
@@ -18,8 +18,8 @@
 //!
 use std::sync::Arc;
 
+use iptv_settings::Settings;
 use iptv_settings::keys;
-use iptv_settings::{Settings, Value};
 
 use nsh_core::prelude::{Signal, font_scale};
 
@@ -61,13 +61,9 @@ pub fn get() -> Arc<Settings> {
     crate::wiring::runtime_owner::runtime().settings()
 }
 
-pub use iptv_runtime::model::SaveError;
 /// Loads the saved settings (startup).
 pub fn load() {
     crate::wiring::runtime_owner::runtime().load_settings();
-}
-pub fn set(key: &str, value: Value) -> Result<(), SaveError> {
-    crate::wiring::runtime_owner::runtime().set_setting(key, value)
 }
 
 pub fn flag(key: iptv_settings::keys::BoolKey) -> bool {

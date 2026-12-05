@@ -102,7 +102,7 @@ pub(crate) fn hooks(ui: Ui) -> SearchHooks {
             ui.show_playing();
         }),
         open_description: Rc::new(move |origin| {
-            ui.screens.description.set(Some(origin));
+            crate::root::menu::open_description(ui.owner, origin);
         }),
     }
 }

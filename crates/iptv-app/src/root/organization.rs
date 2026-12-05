@@ -238,8 +238,8 @@ pub(crate) fn hooks(ui: Ui) -> crate::stores::organization::OrganizationHooks {
             crate::guide::favorites::reorder(ui, id, to);
         }),
         prepare_playlist_reorder: Rc::new(move || {
-            if crate::screens::settings_view::is_open(ui.screens) {
-                crate::screens::settings_view::close(ui.screens);
+            if crate::root::settings_screen::is_open(ui.owner) {
+                crate::root::settings_screen::close(ui.owner);
             }
             crate::screens::channels_view::close(ui.playback);
             ui.playback.panels.update(|p| p.hide());

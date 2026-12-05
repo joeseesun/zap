@@ -93,7 +93,8 @@ pub(super) fn cell(
             }
             if let Some(ch) = channel.get() {
                 crate::guide::lists::forgo_preview(ui.guide);
-                crate::wiring::navigation::open_menu_at(ui, ch);
+                ui.touched();
+                crate::wiring::navigation::open_menu_at(ui.owner, ch);
             }
         })
         .on_context_menu(move |_: &nsh_core::ContextMenuEvent| {
@@ -103,7 +104,8 @@ pub(super) fn cell(
                 && let Some(ch) = channel.get()
             {
                 crate::guide::lists::forgo_preview(ui.guide);
-                crate::wiring::navigation::open_menu_at(ui, ch);
+                ui.touched();
+                crate::wiring::navigation::open_menu_at(ui.owner, ch);
             }
         })
         .role(move || {

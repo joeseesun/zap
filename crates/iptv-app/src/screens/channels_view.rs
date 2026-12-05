@@ -230,7 +230,7 @@ pub fn key(ui: Ui, action: Action) {
             if let Some(list) = ui.playback.channels.get_untracked() {
                 match list.pane {
                     ListPane::Groups => {
-                        crate::wiring::navigation::open_group_options(ui, list.entry);
+                        crate::wiring::navigation::open_group_options(ui.owner, list.entry);
                     }
                     ListPane::Channels => open_channel_menu(ui, list.row),
                 }
@@ -272,7 +272,7 @@ fn open_channel_menu(ui: Ui, row: usize) {
                 }
             });
             crate::playback::browse_playback::hold(ui);
-            crate::wiring::navigation::open_channel_menu(ui, channel);
+            crate::wiring::navigation::open_channel_menu(ui.owner, channel);
         });
     }
 }
@@ -479,7 +479,7 @@ fn entry_row(
             if !crate::playback::multiview::picking(ui.playback)
                 && let Some(entry) = visible()
             {
-                crate::wiring::navigation::open_group_options(ui, entry);
+                crate::wiring::navigation::open_group_options(ui.owner, entry);
             }
         })
         .on_context_menu(move |_: &nsh_core::ContextMenuEvent| {
@@ -487,7 +487,7 @@ fn entry_row(
             if !crate::playback::multiview::picking(ui.playback)
                 && let Some(entry) = visible()
             {
-                crate::wiring::navigation::open_group_options(ui, entry);
+                crate::wiring::navigation::open_group_options(ui.owner, entry);
             }
         })
         .child(
@@ -530,7 +530,7 @@ pub(crate) fn group_more(
             current()
                 && allowed()
                 && !ui.keys_shown()
-                && crate::wiring::navigation::has_group_options(ui.app, entry())
+                && crate::wiring::navigation::has_group_options(ui.owner, entry())
         },
         move || {
             view()
@@ -555,7 +555,7 @@ pub(crate) fn group_more(
                         },
                         move || {
                             ui.touched();
-                            crate::wiring::navigation::open_group_options(ui, entry());
+                            crate::wiring::navigation::open_group_options(ui.owner, entry());
                         },
                     )
                     .test_id("group-more"),
@@ -569,7 +569,7 @@ const GROUP_MORE: f32 = 28.0;
 /// The room a group's name leaves at its end for the ⋯ on its row:
 /// `shown` when [`group_more`]'s row and `allowed` conditions hold.
 pub(crate) fn group_more_room(ui: Ui, shown: bool, entry: usize) -> f32 {
-    if shown && !ui.keys_shown() && crate::wiring::navigation::has_group_options(ui.app, entry) {
+    if shown && !ui.keys_shown() && crate::wiring::navigation::has_group_options(ui.owner, entry) {
         GROUP_MORE + 4.0
     } else {
         0.0

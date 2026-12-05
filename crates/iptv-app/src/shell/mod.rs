@@ -7,6 +7,7 @@ pub(crate) mod chooser;
 pub(crate) mod desktop;
 pub(crate) mod exit_confirmation;
 pub(crate) mod input;
+pub(crate) mod keymap;
 pub(crate) mod menu_view;
 pub(crate) mod overlays;
 pub(crate) mod ports;

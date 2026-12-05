@@ -4,209 +4,60 @@
 //! "Remove all" asks for confirmation with Cancel focused. Changes are saved
 //! by channel key (`favorites.rs`) at once.
 
-use crate::kit::i18n::{tr, trf};
-
-use iptv_presentation::editor::FavoritesEditor;
-use iptv_presentation::lists::{ChannelList, ListId};
 use nsh_core::Checked;
 use nsh_core::prelude::*;
 
-use crate::Ui;
+use crate::kit::facts::{Kit, TouchHook};
 use crate::kit::fonts::{CAPTION, LIST_ITEM, SANS, TITLE};
+use crate::kit::i18n::{tr, trf};
 use crate::kit::list_rows::{self, Mark, ROW};
 use crate::kit::scale::Scale;
+use crate::stores::favorites_editor::FavoritesEditorStore;
 use crate::theme::LIST_TEXT;
 
-/// Opens the editor on the list that owns the action, at its selected channel.
-pub fn open(ui: Ui, list: &ListId, channel: Option<usize>) {
-    let catalog = crate::wiring::runtime_owner::schedule();
-    let Some(group) = list.resolve(&*catalog) else {
-        return;
-    };
-    let channels = ui.guide.list.get_untracked();
-    let channels = if channels.entry() == group {
-        channels
-    } else {
-        std::rc::Rc::new(ChannelList::build(
-            group,
-            &*catalog,
-            &crate::guide::favorites::favorite_channels(),
-            &crate::guide::favorites::recent_channels(),
-        ))
-    };
-    let mut editor = FavoritesEditor::new(group, channels.channels().to_vec());
-    editor.focus = channel.and_then(|ch| channels.row_of(ch)).unwrap_or(0);
-    ui.screens.editor.set(Some(editor));
-}
-
-pub fn close(screens: crate::ScreensUi) {
-    screens.editor.set(None);
-}
-
-pub fn move_focus(screens: crate::ScreensUi, step: isize) {
-    screens
-        .editor
-        .update(|e| e.iter_mut().for_each(|e| e.move_focus(step)));
-}
-
-fn with_favorites(
-    ui: Ui,
-    f: impl FnOnce(&FavoritesEditor, &mut std::collections::BTreeSet<usize>),
-) {
-    if let Some(editor) = ui.screens.editor.get() {
-        crate::guide::favorites::edit(ui, |fav| f(&editor, fav));
-    }
-}
-
-pub fn toggle(ui: Ui) {
-    with_favorites(ui, |e, fav| e.toggle(fav));
-}
-
-pub fn request_clear(screens: crate::ScreensUi) {
-    screens.editor.update(|editor| {
-        if let Some(editor) = editor {
-            editor.request_clear();
-        }
-    });
-}
-
-fn resolve_clear(ui: Ui, confirmed: bool) {
-    if let Some(mut editor) = ui.screens.editor.get_untracked() {
-        if confirmed {
-            crate::guide::favorites::edit(ui, |fav| editor.resolve_clear(fav, true));
-        } else {
-            editor.clear_confirmation = None;
-        }
-        ui.screens.editor.set(Some(editor));
-    }
-}
-
-pub fn key(ui: Ui, action: iptv_nav::Action) {
-    use iptv_nav::Action;
-    let Some(editor) = ui.screens.editor.get_untracked() else {
-        return;
-    };
-    if let Some(remove) = editor.clear_confirmation {
-        match action {
-            Action::MoveUp | Action::MoveDown | Action::MoveLeft | Action::MoveRight => {
-                ui.screens
-                    .editor
-                    .update(|e| e.as_mut().unwrap().clear_confirmation = Some(!remove));
-            }
-            Action::Select => resolve_clear(ui, remove),
-            Action::Back => resolve_clear(ui, false),
-            _ => {}
-        }
-    } else if let Some(control) = editor.control {
-        match action {
-            Action::MoveLeft | Action::MoveRight => {
-                let next = if action == Action::MoveLeft {
-                    control.saturating_sub(1)
-                } else {
-                    (control + 1).min(2)
-                };
-                ui.screens
-                    .editor
-                    .update(|e| e.as_mut().unwrap().control = Some(next));
-            }
-            Action::MoveDown => ui
-                .screens
-                .editor
-                .update(|e| e.as_mut().unwrap().control = None),
-            Action::Select => match control {
-                0 => set_group(ui),
-                1 => request_clear(ui.screens),
-                _ => close(ui.screens),
-            },
-            Action::Back => close(ui.screens),
-            _ => {}
-        }
-    } else {
-        match action {
-            Action::MoveUp if editor.focus == 0 => {
-                ui.screens
-                    .editor
-                    .update(|e| e.as_mut().unwrap().control = Some(0));
-            }
-            Action::MoveUp => move_focus(ui.screens, -1),
-            Action::MoveDown => move_focus(ui.screens, 1),
-            Action::Select => toggle(ui),
-            Action::MoveRight => set_group(ui),
-            Action::Back => close(ui.screens),
-            _ => {}
-        }
-    }
-}
-
-pub fn set_group(ui: Ui) {
-    with_favorites(ui, |e, fav| e.set_group(fav));
-}
-
-pub fn layer(ui: Ui) -> impl IntoElement {
-    let open = move || ui.screens.editor.with(Option::is_some);
+pub(crate) fn layer(
+    store: FavoritesEditorStore,
+    kit: Kit,
+    touch: TouchHook,
+    covered: impl Fn() -> bool + 'static,
+) -> impl IntoElement {
+    let open = move || store.is_open();
     let size = Scale::new();
     let list = element_ref();
-    let focus = computed(move || ui.screens.editor.with(|e| e.as_ref().map(|e| e.focus)));
+    let focus = computed(move || store.focus());
     effect(move || {
         if let Some(i) = focus.get() {
             list.scroll_to_index(i as u32, percentage(0.5), px(0.0), false);
         }
     });
-    let count = move || {
-        ui.screens
-            .editor
-            .with(|e| e.as_ref().map_or(0, FavoritesEditor::len))
-    };
+    let count = move || store.len();
     let title = move || {
-        ui.screens.editor.with(|e| {
-            e.as_ref().map_or(String::new(), |e| {
-                let starred = ui.app.favorites.with(|f| e.starred(f));
-                let group = crate::guide::lists::entry_name(
-                    e.group,
-                    &*crate::wiring::runtime_owner::schedule(),
-                );
-                trf(
-                    "Favorites · {group} · {starred} of {total}",
-                    &[
-                        ("group", (&group).into()),
-                        ("starred", starred.into()),
-                        ("total", e.len().into()),
-                    ],
-                )
-            })
+        store.header().map_or_else(String::new, |h| {
+            let group = crate::kit::i18n::group_label(h.group);
+            trf(
+                "Favorites · {group} · {starred} of {total}",
+                &[
+                    ("group", group.as_str().into()),
+                    ("starred", h.starred.into()),
+                    ("total", h.total.into()),
+                ],
+            )
         })
     };
-    let button = move |label: &'static str, control: usize, act: fn(Ui)| {
-        crate::kit::ui_kit::button(
-            ui,
+    let button = move |label: &'static str, control: usize, act: fn(FavoritesEditorStore)| {
+        crate::kit::ui_kit::button_kit(
+            kit,
+            touch,
             size,
             move || tr(label),
-            move || {
-                ui.screens.editor.with(|e| {
-                    e.as_ref().is_some_and(|e| {
-                        e.control == Some(control) && e.clear_confirmation.is_none()
-                    })
-                })
-            },
-            move || act(ui),
+            move || store.focused_control() == Some(control),
+            move || act(store),
         )
     };
     let row = move |at: Position| {
-        let channel = move || {
-            ui.screens
-                .editor
-                .with(|e| e.as_ref().and_then(|e| e.channel(at.index())))
-        };
-        let starred =
-            move || channel().is_some_and(|ch| ui.app.favorites.with(|f| f.contains(&ch)));
-        let focused = move || {
-            ui.keys_shown()
-                && focus.get() == Some(at.index())
-                && ui.screens.editor.with(|e| {
-                    e.as_ref()
-                        .is_some_and(|e| e.control.is_none() && e.clear_confirmation.is_none())
-                })
-        };
+        let entry = computed(move || store.row(at.index()));
+        let starred = move || entry.with(|r| r.as_ref().is_some_and(|r| r.starred));
+        let focused = move || kit.keys_shown() && store.row_focused(at.index());
         let mark = move || Mark::of(focused(), false);
         list_rows::row(size, ROW, mark)
             .role(AccessibilityRole::Checkbox)
@@ -223,14 +74,8 @@ pub fn layer(ui: Ui) -> impl IntoElement {
             .justify_start()
             .gap(px(16.0))
             .on_press(move || {
-                ui.touched();
-                ui.screens.editor.update(|e| {
-                    e.iter_mut().for_each(|e| {
-                        e.focus = at.index();
-                        e.control = None;
-                    })
-                });
-                toggle(ui);
+                touch.notify();
+                store.press_row(at.index());
             })
             .child(
                 text(move || if starred() { "★" } else { "☆" })
@@ -238,7 +83,7 @@ pub fn layer(ui: Ui) -> impl IntoElement {
                     .text_size(move || size.text_px(LIST_ITEM))
                     .text_color(move || {
                         if starred() && mark() != Mark::Focused {
-                            rgb(ui.app.theme.with(|t| t.accent.light))
+                            rgb(kit.with_theme(|t| t.accent.light))
                         } else if starred() {
                             mark().text()
                         } else {
@@ -248,9 +93,7 @@ pub fn layer(ui: Ui) -> impl IntoElement {
             )
             .child(
                 list_rows::name(size, move || {
-                    channel().map_or(String::new(), |ch| {
-                        crate::wiring::runtime_owner::schedule().channel_name(ch)
-                    })
+                    entry.with(|r| r.as_ref().map_or_else(String::new, |r| r.name.clone()))
                 })
                 .text_color(move || mark().text()),
             )
@@ -262,11 +105,9 @@ pub fn layer(ui: Ui) -> impl IntoElement {
         .px(px(48.0))
         .py(px(24.0))
         .gap(px(12.0))
-        .bg(move || rgb(ui.app.theme.with(|t| t.background.window)))
+        .bg(move || rgb(kit.with_theme(|t| t.background.window)))
         .test_id("favorites-editor")
-        .accessibility_elements_hidden(move || {
-            crate::kit::overlay::Overlay::FavoritesEditor.accessibility_hidden(ui)
-        })
+        .accessibility_elements_hidden(covered)
         .opacity(move || if open() { 1.0_f32 } else { 0.0 })
         .pointer_events(move || {
             if open() {
@@ -277,9 +118,9 @@ pub fn layer(ui: Ui) -> impl IntoElement {
         })
         .child(
             view()
-                .accessibility_elements_hidden(move || ui.screens.editor.with(|e| e.as_ref().is_some_and(|e| e.clear_confirmation.is_some())))
+                .accessibility_elements_hidden(move || store.clear_confirmation().is_some())
                 .pointer_events(move || {
-                    if ui.screens.editor.with(|e| e.as_ref().is_some_and(|e| e.clear_confirmation.is_none())) {
+                    if store.is_open() && store.clear_confirmation().is_none() {
                         PointerEvents::Auto
                     } else {
                         PointerEvents::None
@@ -295,13 +136,13 @@ pub fn layer(ui: Ui) -> impl IntoElement {
                         .text_size(move || size.text_px(TITLE))
                         .text_color(rgb(LIST_TEXT)),
                 )
-                .child(button("Add all", 0, set_group))
-                .child(button("Remove all", 1, |ui| request_clear(ui.screens)))
-                .child(button("Done", 2, |ui| close(ui.screens))),
+                .child(button("Add all", 0, |s| s.set_group()))
+                .child(button("Remove all", 1, |s| s.request_clear()))
+                .child(button("Done", 2, |s| s.close())),
         )
         .child(
             text(move || {
-                if ui.keys_shown() {
+                if kit.keys_shown() {
                     tr("OK add or remove   ▲ toolbar above first channel   ▶ add all in this list   Back done")
                 } else {
                     tr("Tap a channel to add or remove it")
@@ -310,13 +151,13 @@ pub fn layer(ui: Ui) -> impl IntoElement {
             .font_family(SANS)
             .text_size(move || size.text_px(CAPTION))
             .text_color(Mark::Plain.secondary())
-            .accessibility_elements_hidden(move || ui.screens.editor.with(|e| e.as_ref().is_some_and(|e| e.clear_confirmation.is_some()))),
+            .accessibility_elements_hidden(move || store.clear_confirmation().is_some()),
         )
         .child(
             virtual_list(count, row)
-                .accessibility_elements_hidden(move || ui.screens.editor.with(|e| e.as_ref().is_some_and(|e| e.clear_confirmation.is_some())))
+                .accessibility_elements_hidden(move || store.clear_confirmation().is_some())
                 .pointer_events(move || {
-                    if ui.screens.editor.with(|e| e.as_ref().is_some_and(|e| e.clear_confirmation.is_none())) {
+                    if store.is_open() && store.clear_confirmation().is_none() {
                         PointerEvents::Auto
                     } else {
                         PointerEvents::None
@@ -326,18 +167,19 @@ pub fn layer(ui: Ui) -> impl IntoElement {
                 .element_ref(&list)
                 .flex_1(),
         )
-        .child(clear_confirmation(ui, size))
+        .child(clear_confirmation(store, kit, touch, size))
 }
 
-fn clear_confirmation(ui: Ui, size: Scale) -> impl IntoElement {
+fn clear_confirmation(
+    store: FavoritesEditorStore,
+    kit: Kit,
+    touch: TouchHook,
+    size: Scale,
+) -> impl IntoElement {
     when(
+        move || store.clear_confirmation().is_some(),
         move || {
-            ui.screens
-                .editor
-                .with(|e| e.as_ref().is_some_and(|e| e.clear_confirmation.is_some()))
-        },
-        move || {
-            let (outer, card) = crate::kit::ui_kit::entry::frame(ui, size);
+            let (outer, card) = crate::kit::ui_kit::entry::frame_kit(kit, size);
             outer
                 .on_press(|| {})
                 .test_id("favorites-clear-confirmation")
@@ -348,29 +190,21 @@ fn clear_confirmation(ui: Ui, size: Scale) -> impl IntoElement {
                     .child(crate::kit::ui_kit::body(size, move || {
                         tr("Only channels in this list will be removed from favorites.")
                     }))
-                    .child(crate::kit::ui_kit::button(
-                        ui,
+                    .child(crate::kit::ui_kit::button_kit(
+                        kit,
+                        touch,
                         size,
                         move || tr("Cancel"),
-                        move || {
-                            ui.screens.editor.with(|e| {
-                                e.as_ref()
-                                    .is_some_and(|e| e.clear_confirmation == Some(false))
-                            })
-                        },
-                        move || resolve_clear(ui, false),
+                        move || store.clear_confirmation() == Some(false),
+                        move || store.resolve_clear(false),
                     ))
-                    .child(crate::kit::ui_kit::button(
-                        ui,
+                    .child(crate::kit::ui_kit::button_kit(
+                        kit,
+                        touch,
                         size,
                         move || tr("Remove all"),
-                        move || {
-                            ui.screens.editor.with(|e| {
-                                e.as_ref()
-                                    .is_some_and(|e| e.clear_confirmation == Some(true))
-                            })
-                        },
-                        move || resolve_clear(ui, true),
+                        move || store.clear_confirmation() == Some(true),
+                        move || store.resolve_clear(true),
                     )),
                 )
         },

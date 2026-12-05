@@ -227,9 +227,8 @@ fn follow_lists(local: Ui) {
                 let kept = crate::guide::lists::keep_in(local, previous);
                 crate::guide::lists::restore(local, kept, next);
                 // These open presentations also contain catalog row indices.
-                local.screens.menu.set(None);
-                local.screens.description.set(None);
-                local.screens.chooser.set(None);
+                crate::root::menu::close_silent(local.owner);
+                crate::root::chooser::close_silent(local.owner);
             } else {
                 crate::guide::lists::favorites_changed(local);
             }
@@ -327,14 +326,7 @@ pub fn bind(ui: Ui) {
 pub fn windows(
     ui: Ui,
     back_action: fn(Ui) -> bool,
-    install_stores: fn(
-        Ui,
-        Ui,
-    ) -> (
-        crate::stores::parental::ParentalStore,
-        crate::stores::organization::OrganizationStore,
-        crate::stores::search::SearchStore,
-    ),
+    install_stores: fn(Ui, Ui) -> crate::stores::window::SecondaryStores,
 ) -> impl IntoElement {
     view().children((1..crate::playback::player::SURFACES).map(move |surface| {
         when(
@@ -348,14 +340,7 @@ fn player_window(
     ui: Ui,
     surface: usize,
     back_action: fn(Ui) -> bool,
-    install_stores: fn(
-        Ui,
-        Ui,
-    ) -> (
-        crate::stores::parental::ParentalStore,
-        crate::stores::organization::OrganizationStore,
-        crate::stores::search::SearchStore,
-    ),
+    install_stores: fn(Ui, Ui) -> crate::stores::window::SecondaryStores,
 ) -> impl IntoElement {
     let session = ui
         .playback
@@ -553,14 +538,7 @@ fn player_content(
     id: SessionId,
     size: nsh_core::Size<nsh_core::Points>,
     back_action: fn(Ui) -> bool,
-    install_stores: fn(
-        Ui,
-        Ui,
-    ) -> (
-        crate::stores::parental::ParentalStore,
-        crate::stores::organization::OrganizationStore,
-        crate::stores::search::SearchStore,
-    ),
+    install_stores: fn(Ui, Ui) -> crate::stores::window::SecondaryStores,
 ) -> impl IntoElement {
     let initial = parent
         .playback
@@ -577,7 +555,13 @@ fn player_content(
         .playback
         .for_secondary_window(parent.playback, surface);
     let local_touch = crate::kit::facts::TouchHook::new(move || local.touched());
-    let (local_parental, local_organization, local_search) = install_stores(local, parent);
+    let crate::stores::window::SecondaryStores {
+        chooser: local_chooser,
+        menu: local_menu,
+        organization: local_organization,
+        parental: local_parental,
+        search: local_search,
+    } = install_stores(local, parent);
     // A window opened on a channel plays it full screen; New window's opens
     // on its guide.
     if initial.playing {
@@ -876,7 +860,25 @@ fn player_content(
                         local_touch,
                         move || crate::kit::overlay::Overlay::Search.accessibility_covered(local),
                     ))
-                    .child(crate::wiring::navigation::menu_layer(local))
+                    .child(crate::wiring::navigation::menu_layer(
+                        local_menu,
+                        local.kit(),
+                        local_touch,
+                        move || crate::kit::overlay::Overlay::Menu.accessibility_hidden(local),
+                        move || {
+                            crate::kit::overlay::Overlay::Description.accessibility_covered(local)
+                        },
+                        move || {
+                            crate::kit::overlay::Overlay::Description.accessibility_hidden(local)
+                        },
+                        move || {
+                            if crate::playback::play_bar::shows(local) {
+                                crate::playback::play_bar::height(local.playback) + 8.0
+                            } else {
+                                40.0
+                            }
+                        },
+                    ))
                     .child(crate::library_ui::organization_view::layer(
                         local_organization,
                         local.kit(),
@@ -886,7 +888,21 @@ fn player_content(
                         },
                         move || crate::root::organization::inline_layout(local.guide),
                     ))
-                    .child(crate::wiring::navigation::chooser_layer(local, false))
+                    .child(crate::wiring::navigation::chooser_layer(
+                        local_chooser,
+                        local.kit(),
+                        local_touch,
+                        false,
+                        move || {
+                            if crate::playback::play_bar::shows(local) {
+                                crate::playback::play_bar::height(local.playback) + 16.0
+                            } else {
+                                40.0
+                            }
+                        },
+                        move || crate::kit::overlay::Overlay::Chooser.accessibility_hidden(local),
+                        move || crate::root::cast::airplay_picker(local, local_touch),
+                    ))
                     // A protected channel's PIN, asked where it was picked.
                     .child(crate::screens::parental_view::layer(
                         local_parental,

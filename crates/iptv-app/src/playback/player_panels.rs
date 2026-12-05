@@ -136,7 +136,7 @@ fn label(ui: Ui, control: Control) -> String {
         ),
         Scaling => with(
             tr("Picture size"),
-            Some(crate::wiring::navigation::picture_name(ui).into()),
+            Some(crate::wiring::navigation::picture_name(ui.app, ui.playback).into()),
         ),
         SleepTimer => with(
             tr("Sleep timer"),

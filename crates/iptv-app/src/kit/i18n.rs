@@ -117,6 +117,36 @@ pub fn trf(source: &str, args: &Args<'_>) -> String {
     i18n::format(language(), source, args)
 }
 
+/// Formats a typed guide group name at the app's current language.
+pub(crate) fn group_label(name: iptv_core::guide::GroupName) -> String {
+    #[cfg(feature = "test-support")]
+    {
+        match name {
+            iptv_core::guide::GroupName::Favorites => return tr("Favorites").to_owned(),
+            iptv_core::guide::GroupName::Recent => return tr("Recently watched").to_owned(),
+            iptv_core::guide::GroupName::AllChannels => return tr("All channels").to_owned(),
+            iptv_core::guide::GroupName::AllPlaylists => return tr("All playlists").to_owned(),
+            iptv_core::guide::GroupName::Named(_) | iptv_core::guide::GroupName::Ungrouped => {}
+        }
+    }
+    iptv_presentation::listings::group_text(name, language())
+}
+
+/// Localized label for a player picture size option.
+pub(crate) fn picture_label(size: iptv_presentation::player_options::PictureSize) -> &'static str {
+    use iptv_presentation::player_options::PictureSize;
+    match size {
+        PictureSize::Normal => tr("Normal"),
+        PictureSize::Full => tr("Stretch to fill"),
+        PictureSize::Zoom => tr("Zoom"),
+        PictureSize::CinemaZoom => tr("Zoom wide films"),
+        PictureSize::Reduced => tr("Smaller"),
+        PictureSize::Ratio4x3 => "4:3",
+        PictureSize::Ratio16x9 => "16:9",
+        PictureSize::Ratio235 => "2.35:1",
+    }
+}
+
 /// Marks `source` as a catalog message that is translated where it is
 /// shown, not here: the text of an error or of a notice that travels as
 /// data. Returns it unchanged.

@@ -3,16 +3,21 @@
 
 pub(crate) mod backup;
 pub(crate) mod cast;
+pub(crate) mod chooser;
 pub(crate) mod custom_groups;
 pub(crate) mod epg_sources;
+pub(crate) mod favorites_editor;
 pub(crate) mod guide_assign;
 pub(crate) mod guide_inspect;
 pub(crate) mod guide_repair;
+pub(crate) mod menu;
 pub(crate) mod organization;
 pub(crate) mod parental;
 pub(crate) mod playlists;
 pub(crate) mod recordings;
+pub(crate) mod remote_editor;
 pub(crate) mod search;
+pub(crate) mod settings;
 pub(crate) mod updates;
 pub(crate) mod vod;
 pub(crate) mod wizard;

@@ -25,6 +25,9 @@ fn keyboard() -> bool {
     crate::kit::input::keys_now() == Some(iptv_presentation::capabilities::Keys::Keyboard)
 }
 
+pub(crate) const PRIVACY_POLICY_URL: &str =
+    "https://teng-lin.github.io/patina-iptv/privacy-policy/";
+
 /// The name of a settings page (`settings_view::PAGES`). The keys' page
 /// is named after the keys connected now (reactive).
 pub fn page(key: &str) -> &'static str {
@@ -154,7 +157,7 @@ pub fn label(key: &str) -> &'static str {
         "general.reset_watch_time" => tr("Forget viewing time"),
         "general.restart" => tr("Restart the app"),
         "general.send_logs" => tr("Send a diagnostic log"),
-        "general.check_updates" => super::updates::label(),
+        "general.check_updates" => tr("Check for updates"),
         "general.about" => tr("About this app"),
         "about.privacy_policy" => tr("Privacy policy"),
         "playlists.include_live" => tr("Live channels"),
@@ -316,8 +319,8 @@ pub fn description(key: &str) -> Option<&'static str> {
         "remote.customize" => {
             tr("Choose a key, press and action per screen; capture keys or restore defaults.")
         }
-        "general.check_updates" => super::updates::RELEASES,
-        "about.privacy_policy" => super::PRIVACY_POLICY_URL,
+        "general.check_updates" => crate::host::updates::RELEASES,
+        "about.privacy_policy" => PRIVACY_POLICY_URL,
         "general.about" => tr(
             "The version of this app. Text is set in Roboto and Roboto Condensed (Google, \
              SIL Open Font License 1.1).",

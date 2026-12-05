@@ -173,7 +173,7 @@ pub(super) fn cell(
         };
         ui.touched();
         if focus_program(p) {
-            crate::wiring::navigation::open_timeline_context(ui);
+            crate::wiring::navigation::open_timeline_context(ui.owner);
         }
     };
     view()

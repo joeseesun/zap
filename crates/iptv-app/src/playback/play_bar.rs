@@ -109,7 +109,8 @@ pub fn shows(ui: Ui) -> bool {
         // A chooser needs usable list rows on a short landscape screen.
         // The held bar returns with its original focus when the popup closes.
         && (crate::kit::viewport::size().height.0 - safe_area().top.0 - safe_area().bottom.0 >= 400.0
-            || !(ui.screens.chooser.with(Option::is_some) || ui.screens.description.with(Option::is_some)))
+            || !(crate::root::chooser::is_any_open(ui.owner)
+                || crate::root::menu::is_description_open(ui.owner)))
 }
 
 /// Leaving full screen or a key (off a TV) hides the bar; it stays while
@@ -142,8 +143,8 @@ pub fn bind(ui: Ui) {
         }
     });
     let popup = computed(move || {
-        ui.screens.chooser.with(Option::is_some)
-            || ui.screens.description.with(Option::is_some)
+        crate::root::chooser::is_any_open(ui.owner)
+            || crate::root::menu::is_description_open(ui.owner)
             || crate::root::cast::picker_open(ui.owner)
     });
     effect(move || {
@@ -533,10 +534,8 @@ fn button(ui: Ui, control: Control, size: f32) -> View {
             selected: focused(ui, control),
             has_popup: control == Control::More,
             expanded: (control == Control::More).then(|| {
-                ui.screens.chooser.with(|c| {
-                    c.as_ref()
-                        .is_some_and(|c| c.kind == crate::wiring::navigation::ChooserKind::More)
-                })
+                crate::root::chooser::open_kind(ui.owner)
+                    == Some(crate::wiring::navigation::ChooserKind::More)
             }),
             pressed: match control {
                 Control::PlayPause => Some(if crate::root::cast::paused(ui.owner, ui.playback) {
@@ -625,13 +624,11 @@ fn button(ui: Ui, control: Control, size: f32) -> View {
 
 /// Beside each other (macOS), Cast's chooser or Apple's AirPlay menu open
 /// from its button keeps that button's focused look meanwhile.
-fn destination_open(screens: crate::ScreensUi, owner: Owner, control: Control) -> bool {
+fn destination_open(_screens: crate::ScreensUi, owner: Owner, control: Control) -> bool {
     match control {
         Control::Cast if crate::root::cast::airplay_beside_cast(owner) => {
-            screens.chooser.with(|c| {
-                c.as_ref()
-                    .is_some_and(|c| c.kind == crate::wiring::navigation::ChooserKind::Cast)
-            })
+            crate::root::chooser::open_kind(owner)
+                == Some(crate::wiring::navigation::ChooserKind::Cast)
         }
         Control::AirPlay => crate::root::cast::picker_open(owner),
         _ => false,
@@ -816,18 +813,14 @@ pub(crate) fn activate(
             | Control::Search
             | Control::Volume
     ) {
-        if ui.screens.description.with_untracked(Option::is_some) {
-            crate::wiring::navigation::close_menu(ui);
+        if crate::root::menu::is_description_open_untracked(ui.owner) {
+            crate::wiring::navigation::close_menu(ui.owner);
             if control == Control::Details {
                 return;
             }
         }
-        if let Some(kind) = ui
-            .screens
-            .chooser
-            .with_untracked(|c| c.as_ref().map(|c| c.kind))
-        {
-            close_chooser(ui);
+        if let Some(kind) = crate::root::chooser::open_kind_untracked(ui.owner) {
+            close_chooser(ui.owner);
             if matches!(
                 (control, kind),
                 (Control::More, Kind::More)
@@ -841,7 +834,7 @@ pub(crate) fn activate(
     match control {
         Control::Mute => crate::playback::media::toggle_mute(ui),
         Control::More => open_more_chooser(
-            ui.screens,
+            ui.owner,
             layout(ui)
                 .more
                 .into_iter()
@@ -850,7 +843,7 @@ pub(crate) fn activate(
             target_window,
         ),
         Control::Listen => crate::wiring::listen::listen(ui),
-        Control::Volume => open_chooser(ui, Kind::Volume),
+        Control::Volume => open_chooser(ui.owner, Kind::Volume),
         Control::PreviousChannel => {
             crate::playback::touch_zap::zap(ui, iptv_presentation::touch_zap::Direction::Previous)
         }
@@ -876,9 +869,9 @@ pub(crate) fn activate(
             }
         }
         // Subtitles first; it links to the audio and video choices.
-        Control::Tracks => open_chooser(ui, Kind::Track(Track::Text)),
+        Control::Tracks => open_chooser(ui.owner, Kind::Track(Track::Text)),
         Control::Details => details(ui),
-        Control::Picture => open_chooser(ui, Kind::Picture),
+        Control::Picture => open_chooser(ui.owner, Kind::Picture),
         Control::Channels => {
             crate::screens::channels_view::open(ui, ListMode::Overlay);
             ui.playback.play_bar.update(PlayBar::hide);
@@ -1197,8 +1190,11 @@ fn details(ui: Ui) {
             program_start: p.start,
         },
     );
-    ui.screens.description.set(Some(Origin {
-        channel,
-        program_start: p.start,
-    }));
+    crate::root::menu::open_description(
+        ui.owner,
+        Origin {
+            channel,
+            program_start: p.start,
+        },
+    );
 }

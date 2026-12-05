@@ -35,7 +35,7 @@ pub(crate) fn apply(ui: Ui, event: RuntimeEvent) {
         }
         RuntimeEvent::Message(message) => crate::kit::toast::notify(&message),
         RuntimeEvent::SettingsSaveFailed(failure) => {
-            crate::screens::settings_view::save_failed(failure)
+            crate::root::settings_screen::save_failed(failure)
         }
         RuntimeEvent::BackupProgress(phase) => {
             log::debug!("iptv backup: {phase:?}");
@@ -49,6 +49,7 @@ pub(crate) fn apply(ui: Ui, event: RuntimeEvent) {
             ui.app.favorites.set(channels);
             ui.app.has_vod.set(has_vod);
             ui.app.any_vod.set(any_vod);
+            crate::guide::lists::favorites_changed(ui);
             ui.app.list_version.update(|version| *version += 1);
         }
         RuntimeEvent::FavoriteOrderChanged => {
@@ -123,7 +124,16 @@ fn schedule_changed(
     batch(|| {
         let kept = crate::guide::lists::keep_in(ui, previous.clone());
         crate::playback::player::stop_archive_after_clock_edit(ui, &*previous, &*current);
-        crate::shell::menu_view::invalidate_shifted_context(ui, &*previous, &*current);
+        crate::root::menu::invalidate_shifted_context(ui.owner, previous.clone(), current.clone());
+        crate::root::recordings::invalidate_context(ui.owner, |channel| {
+            previous
+                .channel_key(channel)
+                .and_then(|key| current.find_channel(&key))
+                .is_some_and(|next| {
+                    crate::playback::player::guide_offset(&*previous, channel)
+                        != crate::playback::player::guide_offset(&*current, next)
+                })
+        });
         if let ScheduleCause::Catalog { has_vod, any_vod } = cause {
             crate::guide::clock::mark_shown();
             if !ui.app.library.catalog_shown.get_untracked() {
@@ -148,9 +158,8 @@ fn schedule_changed(
             if clamped != rows {
                 ui.guide.visible_rows.set(clamped);
             }
-            crate::shell::menu_view::catalog_changed(ui.screens);
-            ui.screens.description.set(None);
-            ui.screens.editor.set(None);
+            crate::root::menu::catalog_changed(ui.owner);
+            crate::root::favorites_editor::close(ui);
             ui.app.data_version.update(|version| *version += 1);
         }
         crate::playback::player::enforce_guide_blocks(ui, &*current);

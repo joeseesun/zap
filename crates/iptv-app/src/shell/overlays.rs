@@ -18,7 +18,7 @@ impl Overlay {
     pub(crate) fn is_open(self, ui: Ui) -> bool {
         match self {
             Overlay::QuitConfirm => crate::shell::desktop::quit_confirm::is_open(ui.chrome),
-            Overlay::Leave => crate::shell::chooser::is_open(ui.screens, true),
+            Overlay::Leave => crate::root::chooser::is_open(ui.owner, true),
             Overlay::KeepPictureMode => crate::playback::rate_match::prompt_open(ui.playback),
             Overlay::StoreStartupFailure => ui.chrome.store_startup_failure.with(Option::is_some),
             Overlay::Parental => crate::stores::window::WindowStores::of(ui.owner)
@@ -52,7 +52,9 @@ impl Overlay {
             Overlay::CustomGroups => crate::stores::window::WindowStores::of(ui.owner)
                 .custom_groups
                 .is_some_and(|store| store.is_open()),
-            Overlay::RemoteEditor => crate::shell::remote_editor::is_open(ui.screens),
+            Overlay::RemoteEditor => WindowStores::of(ui.owner)
+                .remote_editor
+                .is_some_and(|store| store.is_open()),
             Overlay::Playlists => WindowStores::of(ui.owner)
                 .playlists
                 .is_some_and(|store| store.is_open()),
@@ -61,14 +63,16 @@ impl Overlay {
                 .is_some_and(|store| store.is_open()),
             Overlay::AppUpdateNotice => crate::root::updates::notice_open(ui.owner),
             Overlay::AppUpdate => crate::root::updates::overlay_open(ui.owner),
-            Overlay::Settings => crate::screens::settings_view::is_open(ui.screens),
-            Overlay::FavoritesEditor => ui.screens.editor.with(Option::is_some),
-            Overlay::Chooser => crate::shell::chooser::is_open(ui.screens, false),
-            Overlay::Description => ui.screens.description.with(Option::is_some),
-            Overlay::PlaylistMenu => crate::shell::menu_view::playlist_popup_open(ui.screens),
+            Overlay::Settings => crate::root::settings_screen::is_open(ui.owner),
+            Overlay::FavoritesEditor => WindowStores::of(ui.owner)
+                .favorites_editor
+                .is_some_and(|store| store.is_open()),
+            Overlay::Chooser => crate::root::chooser::is_open(ui.owner, false),
+            Overlay::Description => crate::root::menu::is_description_open(ui.owner),
+            Overlay::PlaylistMenu => crate::root::menu::is_playlist_popup_open(ui.owner),
             Overlay::Menu => {
-                ui.screens.menu.with(Option::is_some)
-                    && !crate::shell::menu_view::playlist_popup_open(ui.screens)
+                crate::root::menu::is_menu_open(ui.owner)
+                    && !crate::root::menu::is_playlist_popup_open(ui.owner)
             }
             Overlay::Search => crate::root::search::is_open(ui.owner),
             Overlay::ChannelPicker => crate::playback::multiview_picker::is_open(ui.playback),
