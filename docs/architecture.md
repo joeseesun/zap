@@ -508,6 +508,18 @@ saved the same way, by its content key.
 The scenario tests in `crates/iptv-app/tests/app/` run this whole loop
 headless, with the synthetic fixtures, each in its own process.
 
+Page tests in `crates/iptv-app/tests/app/page_states.rs` mount one real
+view and its store on in-memory ports. They exercise rendered state and
+page actions at explicit viewport sizes and idioms. The full app
+scenarios cover shell navigation, input routing, and runtime integration.
+Page tests and the native preview share the `test-support` entry
+`iptv_app::mount_page_state`. That entry lists the VOD, Guide Assign,
+and Settings fixture names.
+
+```sh
+cargo run -p iptv-app --features test-support --example page_state -- vod-loaded
+```
+
 ### Feature stores, root coordinators, and port inventory
 
 All 33 window/app state areas in `iptv-app` live in feature stores tracked by

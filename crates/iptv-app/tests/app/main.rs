@@ -68,6 +68,7 @@ mod library_refresh;
 mod multiview_by_device;
 mod multiview_heard;
 mod multiview_menu;
+mod page_states;
 mod pane_collapse;
 mod parental;
 mod personalization_appearance;

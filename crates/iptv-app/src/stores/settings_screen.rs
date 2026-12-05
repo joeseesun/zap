@@ -1188,8 +1188,57 @@ impl SettingsStore {
 #[cfg(test)]
 mod tests {
     use iptv_settings::catalog;
+    use nsh_core::element::create_root;
 
     use super::*;
+    use crate::stores::fakes::{guide_assign::FakePort, settings as fake_settings};
+
+    #[test]
+    fn clearing_watch_history_refreshes_on_success_and_reports_failure() {
+        let runtime = nsh_core::element::Runtime::default();
+        let _entered = runtime.enter();
+        let (owner, ()) = create_root(|| {
+            for saved in [true, false] {
+                let mut port =
+                    fake_settings::FakeSettingsPort::new(signal(Arc::new(Settings::new())));
+                port.history_clear_saved = saved;
+                let host = Rc::new(FakePort::default());
+                let resets = signal(0);
+                let mut hooks = fake_settings::hooks();
+                hooks.reset_watch_history = Rc::new(move || resets.update(|count| *count += 1));
+                let store = SettingsStore::new(
+                    port,
+                    Rc::clone(&host),
+                    Rc::clone(&host),
+                    Rc::clone(&host),
+                    hooks,
+                );
+
+                store.open();
+                store.tap_row(RowId::Key("history.clear"));
+                assert!(store.confirm_editor().is_some());
+                assert_eq!(resets.get_untracked(), 0);
+                store.editor_action(EditorAction::Commit);
+                assert!(store.confirm_editor().is_none());
+                assert_eq!(resets.get_untracked(), 1);
+
+                host.poll_tasks();
+                assert_eq!(
+                    port.watch_order_refreshes.get_untracked(),
+                    usize::from(saved)
+                );
+                if saved {
+                    assert!(host.notices.borrow().is_empty());
+                } else {
+                    assert_eq!(
+                        host.notices.borrow().as_slice(),
+                        [StoreNotice::RecentChannelChangesSaveFailed]
+                    );
+                }
+            }
+        });
+        owner.dispose();
+    }
 
     fn row(page: &str, key: &str, settings: &Settings) -> Row {
         let page = PAGES.iter().find(|p| p.key == page).unwrap();

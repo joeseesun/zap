@@ -82,6 +82,13 @@ pub(super) fn app_sources() -> (PathBuf, Vec<PathBuf>) {
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
     let mut files = Vec::new();
     sources(&root, &mut files);
+    // Unit test fakes and preview fixtures are outside the production graph.
+    let synthetic = [root.join("stores/fakes"), root.join("test_support")];
+    files.retain(|file| {
+        !synthetic
+            .iter()
+            .any(|directory| file.starts_with(directory))
+    });
     (root, files)
 }
 

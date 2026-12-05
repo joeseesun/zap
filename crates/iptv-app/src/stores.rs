@@ -12,6 +12,8 @@ pub(crate) mod chrome;
 pub(crate) mod custom_groups;
 pub(crate) mod epg_sources;
 pub(crate) mod external_player;
+#[cfg(any(test, feature = "test-support"))]
+pub(crate) mod fakes;
 pub(crate) mod favorites_editor;
 pub(crate) mod guide;
 pub(crate) mod guide_assign;

@@ -1,0 +1,248 @@
+//! Mounts real page views with synthetic in-memory data and no application root.
+
+use std::{cell::RefCell, io, rc::Rc, sync::Arc};
+
+use iptv_core::vod::Kind;
+use iptv_epg::{FeedId, MatchKind};
+use iptv_library::{Choice, Current, GuideChannel, SourceId};
+use iptv_presentation::{settings::screen::RowId, vod::SourceVod};
+use iptv_runtime::data::assign::Applied;
+use iptv_settings::Settings;
+use nsh_core::{element::Root, prelude::*};
+
+use crate::{
+    Input,
+    kit::{
+        facts::{InputFacts, Kit, ThemeFacts, TouchHook},
+        toast::{self, Placement},
+    },
+    library_ui::guide_assign_view,
+    screens::{settings_view, vod_view},
+    shell::ports::{LiveKeyboardPort, LiveNoticePort},
+    stores::{
+        fakes::{guide_assign::FakePort, settings, vod},
+        guide_assign::{GuideAssignStore, LoadedGuideData},
+        ports::{BoxFuture, TaskPort},
+        settings_screen::SettingsStore,
+        vod::{VodHooks, VodStore},
+    },
+    theme::Theme,
+    wiring::settings::FixtureSettings,
+};
+
+#[derive(Clone, Copy)]
+enum State {
+    VodEmpty,
+    VodLoaded,
+    VodError,
+    GuideMatched,
+    GuideNoData,
+    GuideFiltered,
+    SettingsGeneral,
+    SettingsFontSize,
+    SettingsClearHistory,
+}
+
+impl State {
+    fn named(name: &str) -> Option<Self> {
+        Some(match name {
+            "vod-empty" => Self::VodEmpty,
+            "vod-loaded" => Self::VodLoaded,
+            "vod-error" => Self::VodError,
+            "guide-assign-matched" => Self::GuideMatched,
+            "guide-assign-no-data" => Self::GuideNoData,
+            "guide-assign-filtered" => Self::GuideFiltered,
+            "settings-general" => Self::SettingsGeneral,
+            "settings-font-size" => Self::SettingsFontSize,
+            "settings-clear-history" => Self::SettingsClearHistory,
+            _ => return None,
+        })
+    }
+}
+
+/// Mount a real page with synthetic data and isolated in-memory ports.
+///
+/// Supported states are `vod-empty`, `vod-loaded`, `vod-error`,
+/// `guide-assign-matched`, `guide-assign-no-data`, `guide-assign-filtered`,
+/// `settings-general`, `settings-font-size`, and `settings-clear-history`.
+/// An unknown state returns an invalid-input error.
+pub fn mount_page_state(name: &str) -> io::Result<Root> {
+    if State::named(name).is_none() {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            format!("unknown page state {name:?}"),
+        ));
+    }
+    let name = name.to_owned();
+    Ok(Root::new::<PageFixture>(move || PageFixtureProps {
+        name: name.clone(),
+    }))
+}
+
+#[derive(Clone, Copy)]
+struct FixtureTasks(Owner);
+
+impl TaskPort for FixtureTasks {
+    fn spawn(&self, task: BoxFuture<()>) {
+        self.0.run(|| drop(spawn(task)));
+    }
+}
+
+#[derive(Clone, PartialEq, Props)]
+struct PageFixtureProps {
+    name: String,
+}
+
+#[component]
+fn PageFixture(props: PageFixtureProps) -> impl IntoElement {
+    let state = State::named(&props.name).expect("mount_page_state validates the fixture name");
+    crate::kit::fonts::register();
+    let settings = signal(Arc::new(Settings::new()));
+    provide_context(FixtureSettings(settings));
+    let theme = Theme::default();
+    // This mount drives actions directly through the views. Only the TV
+    // layout fixtures need the focus treatment of the shell’s key mode.
+    let input = if idiom() == nsh_core::platform::Idiom::Tv {
+        Input::Keys
+    } else {
+        Input::Pointer
+    };
+    let kit = Kit::new(
+        ThemeFacts::new(signal(theme)),
+        InputFacts::new(signal(input)),
+    );
+    let touch = TouchHook::new(|| {});
+    let tasks = FixtureTasks(Owner::current());
+    let notice = toast::layer(|| Placement::Bottom);
+    let page = match state {
+        State::VodEmpty | State::VodLoaded | State::VodError => {
+            mount_vod(state, tasks, kit, touch).into_element()
+        }
+        State::GuideMatched | State::GuideNoData | State::GuideFiltered => {
+            mount_guide(state, kit, touch).into_element()
+        }
+        State::SettingsGeneral | State::SettingsFontSize | State::SettingsClearHistory => {
+            mount_settings(state, settings, tasks, kit, touch).into_element()
+        }
+    };
+    view()
+        .flex_1()
+        .bg(rgb(theme.background.window))
+        .child(page)
+        .child(notice)
+}
+
+fn mount_vod(state: State, tasks: FixtureTasks, kit: Kit, touch: TouchHook) -> impl IntoElement {
+    let has_titles = !matches!(state, State::VodEmpty);
+    let cards = if has_titles {
+        let mut card = vod::card("Aurora");
+        card.poster = None;
+        card.plot = Some("A synthetic film for trying the title details view.".into());
+        vec![card]
+    } else {
+        Vec::new()
+    };
+    let port = vod::FakeVodPort(Rc::new(RefCell::new(vod::FakeVodState {
+        cards,
+        fail_next_catalog: matches!(state, State::VodError),
+        ..Default::default()
+    })));
+    let store = VodStore::new(
+        port,
+        tasks,
+        VodHooks {
+            source_vods: Rc::new(move |_| {
+                vec![SourceVod {
+                    source: 1,
+                    eligible: true,
+                    imports_enabled: true,
+                    has_titles,
+                    ..Default::default()
+                }]
+            }),
+            ..Default::default()
+        },
+    );
+    store.open(Kind::Movie);
+    vod_view::layer(store, kit, touch, || false)
+}
+
+fn mount_guide(state: State, kit: Kit, touch: TouchHook) -> impl IntoElement {
+    let port = Rc::new(FakePort::default());
+    port.push_channel(SourceId(1), "pilot", "Pilot Channel");
+    let feed = FeedId(1);
+    let matched = matches!(state, State::GuideMatched);
+    let current = if matched {
+        Current {
+            choice: None,
+            bound: Some((feed, "pilot".into(), MatchKind::TvgId)),
+        }
+    } else {
+        Current {
+            choice: Some(Choice::NoGuide),
+            bound: None,
+        }
+    };
+    let guide_channel = |id: &str, name: &str, assigned| GuideChannel {
+        feed,
+        epg_channel: id.into(),
+        name: Some(name.into()),
+        assigned,
+    };
+    assert!(
+        port.push_load()
+            .send(LoadedGuideData {
+                channels: vec![
+                    guide_channel("pilot", "Pilot Channel HD", matched),
+                    guide_channel("spare", "Spare Channel", false),
+                ],
+                feeds: vec![(feed, "Pilot Guide".into())],
+                current,
+            })
+            .is_ok()
+    );
+    port.answer_choices(Applied::Now);
+    let store = GuideAssignStore::new(
+        Rc::clone(&port),
+        Rc::clone(&port),
+        LiveNoticePort,
+        LiveKeyboardPort,
+    );
+    store.open(0);
+    port.poll_tasks();
+    if matches!(state, State::GuideFiltered) {
+        store.set_query("Spare");
+    }
+    guide_assign_view::layer(store, kit, touch, || false)
+}
+
+fn mount_settings(
+    state: State,
+    values: Signal<Arc<Settings>>,
+    tasks: FixtureTasks,
+    kit: Kit,
+    touch: TouchHook,
+) -> impl IntoElement {
+    let store = SettingsStore::new(
+        settings::FakeSettingsPort::new(values),
+        tasks,
+        LiveNoticePort,
+        LiveKeyboardPort,
+        settings::hooks(),
+    );
+    store.open();
+    match state {
+        State::SettingsFontSize => {
+            let appearance = store
+                .shown_pages()
+                .iter()
+                .position(|page| *page == "appearance")
+                .expect("the fixture offers Appearance");
+            store.tap_page(appearance);
+            store.tap_row(RowId::Key("appearance.font_size"));
+        }
+        State::SettingsClearHistory => store.tap_row(RowId::Key("history.clear")),
+        _ => {}
+    }
+    settings_view::layer(store, kit, touch, || false)
+}
