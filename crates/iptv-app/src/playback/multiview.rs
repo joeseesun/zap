@@ -284,7 +284,7 @@ pub fn open(ui: Ui) {
     }
     ui.playback.paused.set(false);
     ui.playback.panels.update(|p| p.hide());
-    crate::screens::channels_view::close(ui.playback);
+    crate::root::channels_list::close(ui.owner);
     let limits = Limits {
         decoders: untracked(|| tiles(ui)),
         // The limit multiview is offered by (`account_streams`).

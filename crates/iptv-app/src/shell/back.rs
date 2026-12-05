@@ -5,7 +5,6 @@ use nsh_core::prelude::*;
 use crate::guide::{Pane, lists};
 use crate::kit::{mode, overlay::Overlay};
 use crate::playback::{browse_playback, external_player, multiview, multiview_picker, play_bar};
-use crate::screens::channels_view;
 use crate::shell::{desktop, exit_confirmation, input, startup_view};
 use crate::{Ui, ViewMode};
 
@@ -57,7 +56,7 @@ pub(crate) fn bind_back(ui: Ui) {
                 .favorites_editor
                 .is_some_and(|store| store.is_open())
             || ui.guide.focus.with(|f| f.hint)
-            || channels_view::is_open(ui.playback)
+            || crate::root::channels_list::is_open(ui.owner)
             || multiview_picker::is_open(ui.playback);
         (
             ui.chrome.mode.get(),
@@ -253,7 +252,7 @@ pub(crate) fn go_back(ui: Ui) -> bool {
                 true
             }
             _ if top == Some(Overlay::ChannelList) => {
-                channels_view::back(ui);
+                crate::root::channels_list::back(ui.owner);
                 true
             }
             _ if top == Some(Overlay::ChannelPicker) => {

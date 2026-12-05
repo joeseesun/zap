@@ -556,6 +556,7 @@ fn player_content(
         .for_secondary_window(parent.playback, surface);
     let local_touch = crate::kit::facts::TouchHook::new(move || local.touched());
     let crate::stores::window::SecondaryStores {
+        channels_list: local_channels_list,
         chooser: local_chooser,
         media: local_media,
         menu: local_menu,
@@ -849,7 +850,11 @@ fn player_content(
                     }))
                     .child(crate::playback::player_panels::status(local))
                     .child(crate::playback::player_panels::layer(local))
-                    .child(crate::screens::channels_view::layer(local))
+                    .child(crate::screens::channels_view::layer(
+                        local_channels_list,
+                        local.kit(),
+                        local_touch,
+                    ))
                     .child(crate::screens::search_view::layer(
                         local_search,
                         local.kit(),

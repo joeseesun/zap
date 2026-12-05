@@ -117,9 +117,8 @@ type Surface = (Context, InputOwner);
 fn surface(ui: &Ui) -> Surface {
     let owner = if let Some(overlay) = ui.top_overlay() {
         if overlay == crate::shell::overlays::Overlay::ChannelList {
-            ui.playback
-                .channels
-                .with(|list| list.map(|list| InputOwner::ChannelList(list.pane)))
+            crate::root::channels_list::pane(ui.owner)
+                .map(InputOwner::ChannelList)
                 .unwrap_or(InputOwner::Overlay(overlay))
         } else if overlay == crate::shell::overlays::Overlay::Settings
             && let Some(id) = crate::root::settings_screen::focused_playlist(ui.owner)

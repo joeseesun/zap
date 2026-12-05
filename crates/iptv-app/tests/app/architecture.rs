@@ -10,7 +10,7 @@ const UI_TOP_LEVEL_FIELDS: usize = 7;
 /// in `ui.rs`. New features belong in their own store rather than growing these
 /// handles; listing `ScreensUi` fields lets parallel lanes delete different lines.
 const SCREENS_UI_FIELDS: &[&str] = &[];
-const PLAYBACK_UI_FIELDS: usize = 22;
+const PLAYBACK_UI_FIELDS: usize = 20;
 
 const ALL_TREES: &[&str] = &[
     "crate",
@@ -541,11 +541,9 @@ const CROSS_SCREEN_IMPORTS: &[(&str, &str)] = &[
     ("playback/browse_playback.rs", "guide::favorites"),
     ("playback/browse_playback.rs", "guide::lists"),
     ("playback/browse_playback.rs", "guide::timeline"),
-    ("playback/browse_playback.rs", "screens::channels_view"),
     ("playback/external_player.rs", "guide::clock"),
     ("playback/external_player.rs", "guide::unix_of"),
     ("playback/multiview.rs", "guide::lists"),
-    ("playback/multiview.rs", "screens::channels_view"),
     ("playback/multiview_picker.rs", "guide::clock"),
     ("playback/multiview_picker.rs", "guide::favorites"),
     ("playback/multiview_picker.rs", "guide::listing_labels"),
@@ -555,9 +553,7 @@ const CROSS_SCREEN_IMPORTS: &[(&str, &str)] = &[
     ("playback/panels.rs", "guide::Pane"),
     ("playback/panels.rs", "guide::lists"),
     ("playback/panels.rs", "guide::rail"),
-    ("playback/pip.rs", "screens::channels_view"),
     ("playback/play_bar.rs", "guide::favorites"),
-    ("playback/play_bar.rs", "screens::channels_view"),
     ("playback/play_bar/info.rs", "guide::clock"),
     ("playback/play_bar/info.rs", "guide::listing_labels"),
     ("playback/play_bar/info.rs", "guide::lists"),
@@ -572,7 +568,6 @@ const CROSS_SCREEN_IMPORTS: &[(&str, &str)] = &[
     ("playback/player/resume.rs", "guide::lists"),
     ("playback/player_keys.rs", "guide::favorites"),
     ("playback/player_keys.rs", "guide::lists"),
-    ("playback/player_keys.rs", "screens::channels_view"),
     ("playback/player_panels.rs", "guide::clock"),
     ("playback/player_panels.rs", "guide::unix_of"),
     ("playback/player_panels/card.rs", "guide::Airing"),
@@ -594,17 +589,6 @@ const CROSS_SCREEN_IMPORTS: &[(&str, &str)] = &[
     ("playback/seek.rs", "guide::unix_of"),
     ("playback/touch_zap.rs", "guide::listing_labels"),
     ("playback/video.rs", "guide::unix_of"),
-    ("playback/video.rs", "screens::channels_view"),
-    ("screens/channels_view.rs", "guide::clock"),
-    ("screens/channels_view.rs", "guide::grid"),
-    ("screens/channels_view.rs", "guide::listing_labels"),
-    ("screens/channels_view.rs", "guide::lists"),
-    ("screens/channels_view.rs", "guide::missing_favorites"),
-    ("screens/channels_view.rs", "playback::browse_playback"),
-    ("screens/channels_view.rs", "playback::multiview"),
-    ("screens/channels_view.rs", "playback::panels"),
-    ("screens/channels_view.rs", "playback::play_bar"),
-    ("screens/channels_view.rs", "playback::player_keys"),
 ];
 
 fn host_file(name: &str) -> bool {
@@ -991,8 +975,8 @@ const UI_PARAMETER_LIMITS: &[(&str, usize)] = &[
     ("kit", 7),
     ("library_ui", 0),
     ("playback", 260),
-    ("root", 41),
-    ("screens", 13),
+    ("root", 42),
+    ("screens", 0),
     ("shell", 55),
     ("stores", 0),
     ("wiring", 14),
@@ -2290,6 +2274,7 @@ const KNOWN_NEED_OWNERS: &[&str] = &[
     "guide_inspect",
     "guide_repair",
     "media",
+    "menu",
     "organization",
     "parental",
     "playback",
@@ -2329,6 +2314,66 @@ const CONVERTED_STORE_NEEDS: &[(&str, &str, &str)] = &[
     ("cast", "CastHooks::live_target", "root::live_tune"),
     ("cast", "CastHooks::main_channel_key", "playback"),
     ("cast", "CastHooks::playing_channel", "playback"),
+    (
+        "channels_list",
+        "ChannelsListHooks::has_group_options",
+        "menu",
+    ),
+    (
+        "channels_list",
+        "ChannelsListHooks::hide_panels",
+        "playback",
+    ),
+    (
+        "channels_list",
+        "ChannelsListHooks::is_accessibility_hidden",
+        "shell",
+    ),
+    ("channels_list", "ChannelsListHooks::is_fullscreen", "shell"),
+    (
+        "channels_list",
+        "ChannelsListHooks::is_picking_multiview",
+        "playback",
+    ),
+    ("channels_list", "ChannelsListHooks::on_drag", "playback"),
+    (
+        "channels_list",
+        "ChannelsListHooks::on_list_closed",
+        "playback",
+    ),
+    (
+        "channels_list",
+        "ChannelsListHooks::on_multiview_picked",
+        "playback",
+    ),
+    (
+        "channels_list",
+        "ChannelsListHooks::open_channel_menu",
+        "menu",
+    ),
+    (
+        "channels_list",
+        "ChannelsListHooks::open_group_options",
+        "menu",
+    ),
+    ("channels_list", "ChannelsListHooks::pick_from", "playback"),
+    (
+        "channels_list",
+        "ChannelsListHooks::play_channel",
+        "playback",
+    ),
+    (
+        "channels_list",
+        "ChannelsListHooks::playing_channel",
+        "playback",
+    ),
+    ("channels_list", "ChannelsListHooks::preview_group", "guide"),
+    (
+        "channels_list",
+        "ChannelsListHooks::toggle_pause",
+        "playback",
+    ),
+    ("channels_list", "ChannelsListHooks::zap", "playback"),
     ("chooser", "ChooserHooks::audible_volume", "media"),
     ("chooser", "ChooserHooks::audio_delay_ms", "media"),
     ("chooser", "ChooserHooks::cast_action::PlayHere", "cast"),
@@ -2778,6 +2823,7 @@ const CONVERTED_STORE_NEEDS: &[(&str, &str, &str)] = &[
 const ROOT_FILE_LIMITS: &[(&str, usize, usize, usize)] = &[
     ("root/backup.rs", 5, 3, 3),
     ("root/cast.rs", 31, 2, 25),
+    ("root/channels_list.rs", 13, 1, 11),
     ("root/chooser.rs", 15, 1, 13),
     ("root/epg_sources.rs", 1, 1, 1),
     ("root/favorites_editor.rs", 2, 2, 1),
@@ -2811,6 +2857,12 @@ const CONVERTED_STORES: &[ConvertedStore] = &[
         store_files: &["stores/cast.rs"],
         page_files: &["screens/airplay.rs", "screens/cast_pairing.rs"],
         port_files: &["shell/ports/cast.rs"],
+    },
+    ConvertedStore {
+        name: "channels_list",
+        store_files: &["stores/channels_list.rs"],
+        page_files: &["screens/channels_view.rs"],
+        port_files: &[],
     },
     ConvertedStore {
         name: "chooser",
@@ -4098,6 +4150,68 @@ const STORE_ROOT_OPERATION_EDGES: &[(&str, &str)] = &[
     ("stores/window.rs", "stores::media::MediaStore"),
     ("wiring/listen.rs", "root::media::is_muted"),
     ("wiring/listen.rs", "root::media::unmute_if_muted"),
+    ("guide/lists.rs", "root::channels_list::set_state"),
+    ("guide/lists.rs", "root::channels_list::state"),
+    ("guide/lists.rs", "root::channels_list::state_untracked"),
+    ("playback/browse_playback.rs", "root::channels_list::close"),
+    ("playback/browse_playback.rs", "root::channels_list::follow"),
+    (
+        "playback/browse_playback.rs",
+        "root::channels_list::is_open",
+    ),
+    ("playback/browse_playback.rs", "root::channels_list::state"),
+    ("playback/multiview.rs", "root::channels_list::close"),
+    ("playback/pip.rs", "root::channels_list::close"),
+    ("playback/pip.rs", "root::channels_list::is_open_untracked"),
+    ("playback/play_bar.rs", "root::channels_list::open"),
+    ("playback/player_keys.rs", "root::channels_list::open"),
+    ("playback/video.rs", "root::channels_list::preview_rect"),
+    (
+        "root/channels_list.rs",
+        "stores::channels_list::ChannelRowFact",
+    ),
+    (
+        "root/channels_list.rs",
+        "stores::channels_list::ChannelsListHooks",
+    ),
+    (
+        "root/channels_list.rs",
+        "stores::channels_list::ChannelsListPort",
+    ),
+    (
+        "root/channels_list.rs",
+        "stores::channels_list::ChannelsListStore",
+    ),
+    (
+        "root/channels_list.rs",
+        "stores::channels_list::PreviewInfoFact",
+    ),
+    ("root/channels_list.rs", "stores::window::WindowStores"),
+    (
+        "root/channels_list.rs",
+        "stores::window::WindowStores.channels_list",
+    ),
+    ("root/organization.rs", "root::channels_list::close"),
+    (
+        "screens/channels_view.rs",
+        "stores::channels_list::ChannelsListStore",
+    ),
+    (
+        "shell/app.rs",
+        "root::channels_list::build_channels_list_store",
+    ),
+    ("shell/app.rs", "root::channels_list::close"),
+    ("shell/app.rs", "root::channels_list::is_open"),
+    ("shell/app.rs", "stores::channels_list::ChannelsListStore"),
+    ("shell/back.rs", "root::channels_list::back"),
+    ("shell/back.rs", "root::channels_list::is_open"),
+    ("shell/input.rs", "root::channels_list::pane"),
+    ("shell/input/modal_actions.rs", "root::channels_list::key"),
+    ("shell/overlays.rs", "root::channels_list::is_open"),
+    (
+        "stores/window.rs",
+        "stores::channels_list::ChannelsListStore",
+    ),
 ];
 
 /// Trend-only shrink-only per-tree counts: shipped `.set(` / `.update(` /
@@ -4105,13 +4219,13 @@ const STORE_ROOT_OPERATION_EDGES: &[(&str, &str)] = &[
 /// module.
 const EXTERNAL_SIGNAL_WRITE_LIMITS: &[(&str, usize)] = &[
     ("crate", 4),
-    ("guide", 27),
+    ("guide", 26),
     ("host", 0),
     ("kit", 0),
     ("library_ui", 0),
-    ("playback", 151),
-    ("root", 9),
-    ("screens", 8),
+    ("playback", 150),
+    ("root", 12),
+    ("screens", 0),
     ("shell", 44),
     ("stores", 0),
     ("wiring", 30),
@@ -4123,7 +4237,7 @@ const VIEW_RUNTIME_SETTINGS_REF_LIMITS: &[(&str, usize)] = &[
     ("guide", 62),
     ("library_ui", 0),
     ("playback", 51),
-    ("screens", 7),
+    ("screens", 0),
     ("shell", 38),
 ];
 

@@ -873,7 +873,7 @@ pub(crate) fn activate(
         Control::Details => details(ui),
         Control::Picture => open_chooser(ui.owner, Kind::Picture),
         Control::Channels => {
-            crate::screens::channels_view::open(ui, ListMode::Overlay);
+            crate::root::channels_list::open(ui.owner, ListMode::Overlay);
             ui.playback.play_bar.update(PlayBar::hide);
         }
         Control::Multiview => {

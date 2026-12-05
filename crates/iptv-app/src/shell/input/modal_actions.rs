@@ -88,7 +88,7 @@ pub(super) fn apply(ui: Ui, action: Action) -> bool {
             }
         }
         Some(Overlay::ChannelPicker) => crate::playback::multiview_picker::key(ui, action),
-        Some(Overlay::ChannelList) => crate::screens::channels_view::key(ui, action),
+        Some(Overlay::ChannelList) => crate::root::channels_list::key(ui.owner, action),
         Some(Overlay::Search) => crate::root::search::key(ui.owner, action),
         Some(Overlay::Chooser | Overlay::Leave) => chooser(ui, action, top == Some(Overlay::Leave)),
         Some(Overlay::Description) => description(ui, action),

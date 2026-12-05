@@ -204,7 +204,7 @@ fn rebuild_in(ui: Ui, keep: bool, explicit_entry: Option<usize>) {
             }
             f.restore(row, &view);
         });
-        restore_player_list(ui.playback, player, &view, entries);
+        restore_player_list(ui.owner, player, &view, entries);
     });
 }
 
@@ -309,7 +309,7 @@ pub(crate) fn restore(ui: Ui, mut kept: Kept, catalog: Rc<dyn Schedule>) {
     batch(|| {
         ui.guide.list.set(list);
         ui.guide.focus.set(focus);
-        restore_player_list(ui.playback, player, &view, entries);
+        restore_player_list(ui.owner, player, &view, entries);
     });
 }
 
@@ -346,7 +346,7 @@ struct KeptPlayerList {
 }
 
 fn keep_player_list(ui: Ui, catalog: &dyn Schedule) -> Option<KeptPlayerList> {
-    let state = ui.playback.channels.get_untracked()?;
+    let state = crate::root::channels_list::state_untracked(ui.owner)?;
     let key = ui
         .guide
         .list
@@ -362,7 +362,7 @@ fn keep_player_list(ui: Ui, catalog: &dyn Schedule) -> Option<KeptPlayerList> {
 // A missing group falls back to All channels. A missing channel starts at the
 // first row of the restored list, or has no selectable row when it is empty.
 fn restore_player_list(
-    playback: crate::PlaybackUi,
+    owner: Owner,
     kept: Option<KeptPlayerList>,
     view: &ListView,
     entries: VisibleEntries,
@@ -379,7 +379,7 @@ fn restore_player_list(
             .key
             .and_then(|key| view.find_channel(&key))
             .unwrap_or(0);
-        playback.channels.set(Some(state));
+        crate::root::channels_list::set_state(owner, Some(state));
     }
 }
 
@@ -513,10 +513,8 @@ pub(crate) fn bind_categories(ui: Ui) {
             let entries = entries_in(ui.app, &*catalog);
             let invalid = |entry| entries.retain(entry) != entry;
             if ui.guide.focus.with(|f| invalid(f.group))
-                || ui
-                    .playback
-                    .channels
-                    .with(|list| list.is_some_and(|list| invalid(list.entry)))
+                || crate::root::channels_list::state(ui.owner)
+                    .is_some_and(|list| invalid(list.entry))
             {
                 rebuild(ui, true);
             }

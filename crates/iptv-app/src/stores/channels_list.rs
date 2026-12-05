@@ -1,0 +1,555 @@
+//! Standalone store for the full-screen player's channel list overlay / preview panel.
+
+use std::rc::Rc;
+use std::time::Duration;
+
+use iptv_nav::Action;
+use iptv_presentation::channel_list::{ChannelList, ListMode, ListPane, Outcome};
+use iptv_presentation::lists::{ChannelList as Rows, VisibleEntries};
+use nsh_core::prelude::*;
+
+use crate::kit::layout::ListPanel;
+
+/// The list's width at full size (scaled with the guide, as is the groups column's).
+pub(crate) const LIST_W: f32 = 460.0;
+/// Groups column width at full size (matches `playback::panels::GROUPS_W`).
+pub(crate) const GROUPS_W: f32 = 260.0;
+/// Page Up/Down moves this many rows.
+const PAGE: isize = 8;
+
+/// Renderable data for one channel row in the player's channel list.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct ChannelRowFact {
+    pub(crate) heading: String,
+    pub(crate) detail: String,
+    pub(crate) channel_name: String,
+    pub(crate) logo: String,
+}
+
+/// Renderable data for the focused channel's program shown under the video preview.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct PreviewInfoFact {
+    pub(crate) channel_line: String,
+    pub(crate) title: String,
+    pub(crate) times: String,
+}
+
+/// Host/guide data port for [`ChannelsListStore`].
+pub(crate) trait ChannelsListPort {
+    fn browse_mode_is_preview(&self) -> bool;
+    fn window_is_compact(&self) -> bool;
+    fn show_channel_logos(&self) -> bool;
+    fn group_rest_delay(&self) -> Duration;
+    fn schedule_timeout(&self, duration: Duration, on_fire: Box<dyn FnOnce()>);
+    fn visible_entries(&self) -> VisibleEntries;
+    fn entry_name(&self, entry: usize) -> String;
+    fn list_name(&self) -> String;
+    fn list_len(&self) -> usize;
+    fn empty_text(&self) -> String;
+    fn current_entry(&self) -> usize;
+    fn current_list_untracked(&self) -> Rc<Rows>;
+    fn channel_row(&self, row: usize) -> Option<ChannelRowFact>;
+    fn preview_info(&self, row: usize) -> Option<PreviewInfoFact>;
+}
+
+/// Cross-feature callbacks for [`ChannelsListStore`].
+#[derive(Clone)]
+pub(crate) struct ChannelsListHooks {
+    pub(crate) is_fullscreen: Rc<dyn Fn() -> bool>,
+    pub(crate) is_accessibility_hidden: Rc<dyn Fn() -> bool>,
+    pub(crate) hide_panels: Rc<dyn Fn()>,
+    pub(crate) pick_from: Rc<dyn Fn() -> Option<usize>>,
+    pub(crate) playing_channel: Rc<dyn Fn() -> Option<usize>>,
+    pub(crate) is_picking_multiview: Rc<dyn Fn() -> bool>,
+    pub(crate) on_list_closed: Rc<dyn Fn()>,
+    pub(crate) on_multiview_picked: Rc<dyn Fn(usize) -> bool>,
+    pub(crate) preview_group: Rc<dyn Fn(usize)>,
+    pub(crate) play_channel: Rc<dyn Fn(usize)>,
+    pub(crate) zap: Rc<dyn Fn(isize)>,
+    pub(crate) toggle_pause: Rc<dyn Fn()>,
+    pub(crate) has_group_options: Rc<dyn Fn(usize) -> bool>,
+    pub(crate) open_group_options: Rc<dyn Fn(usize)>,
+    pub(crate) open_channel_menu: Rc<dyn Fn(usize)>,
+    pub(crate) on_drag: Rc<dyn Fn()>,
+}
+
+/// Per-window store for the full-screen channel list.
+#[derive(Clone, Copy)]
+pub(crate) struct ChannelsListStore {
+    state: Signal<Option<ChannelList>>,
+    preview_generation: Stored<u64>,
+    port: Stored<Rc<dyn ChannelsListPort>>,
+    hooks: Stored<ChannelsListHooks>,
+}
+
+impl ChannelsListStore {
+    pub(crate) fn new(port: impl ChannelsListPort + 'static, hooks: ChannelsListHooks) -> Self {
+        Self {
+            state: signal(None),
+            preview_generation: stored(0),
+            port: stored(Rc::new(port) as Rc<dyn ChannelsListPort>),
+            hooks: stored(hooks),
+        }
+    }
+
+    fn port(self) -> Rc<dyn ChannelsListPort> {
+        self.port.with(|p| Rc::clone(p))
+    }
+
+    fn hooks(self) -> ChannelsListHooks {
+        self.hooks.with(|h| h.clone())
+    }
+
+    pub(crate) fn is_open(self) -> bool {
+        self.state.with(Option::is_some)
+    }
+
+    pub(crate) fn is_open_untracked(self) -> bool {
+        self.state.with_untracked(Option::is_some)
+    }
+
+    pub(crate) fn state(self) -> Option<ChannelList> {
+        self.state.get()
+    }
+
+    pub(crate) fn state_untracked(self) -> Option<ChannelList> {
+        self.state.get_untracked()
+    }
+
+    pub(crate) fn set_state(self, state: Option<ChannelList>) {
+        self.state.set(state);
+    }
+
+    pub(crate) fn is_accessibility_hidden(self) -> bool {
+        (self.hooks().is_accessibility_hidden)()
+    }
+
+    pub(crate) fn is_picking_multiview(self) -> bool {
+        (self.hooks().is_picking_multiview)()
+    }
+
+    pub(crate) fn visible_entries(self) -> VisibleEntries {
+        self.port().visible_entries()
+    }
+
+    pub(crate) fn entry_name(self, entry: usize) -> String {
+        self.port().entry_name(entry)
+    }
+
+    pub(crate) fn list_name(self) -> String {
+        self.port().list_name()
+    }
+
+    pub(crate) fn list_len(self) -> usize {
+        self.port().list_len()
+    }
+
+    pub(crate) fn empty_text(self) -> String {
+        self.port().empty_text()
+    }
+
+    pub(crate) fn current_entry(self) -> usize {
+        self.port().current_entry()
+    }
+
+    pub(crate) fn show_channel_logos(self) -> bool {
+        self.port().show_channel_logos()
+    }
+
+    pub(crate) fn channel_row(self, row: usize) -> Option<ChannelRowFact> {
+        self.port().channel_row(row)
+    }
+
+    pub(crate) fn preview_info(self) -> Option<PreviewInfoFact> {
+        let row = self.state.get()?.row;
+        self.port().preview_info(row)
+    }
+
+    pub(crate) fn has_group_options(self, entry: usize) -> bool {
+        (self.hooks().has_group_options)(entry)
+    }
+
+    pub(crate) fn panel(self, width: f32, scale: f32) -> ListPanel {
+        let groups = if self
+            .state
+            .with(|c| c.is_some_and(|c| c.pane == ListPane::Groups))
+        {
+            (GROUPS_W * scale).round()
+        } else {
+            0.0
+        };
+        ListPanel::of(width, (LIST_W * scale).round(), groups)
+    }
+
+    /// The video's rectangle while the list shows beside it: right of the list, 16:9, at the top.
+    pub(crate) fn preview_rect(self, width: f32, scale: f32) -> Option<(f32, f32, f32, f32)> {
+        let port = self.port();
+        let preview = self
+            .state
+            .with(|c| c.is_some_and(|c| c.mode == ListMode::Preview || port.window_is_compact()));
+        if !preview {
+            return None;
+        }
+        self.panel(width, scale).preview(width)
+    }
+
+    /// Opens the list over (or beside) full-screen video.
+    pub(crate) fn open(self, mode: ListMode) {
+        let port = self.port();
+        let hooks = self.hooks();
+        let mode = if mode == ListMode::Overlay && port.browse_mode_is_preview() {
+            ListMode::Preview
+        } else {
+            mode
+        };
+        if !untracked(|| (hooks.is_fullscreen)()) {
+            return;
+        }
+        (hooks.hide_panels)();
+        let list = port.current_list_untracked();
+        let from = (hooks.pick_from)().or_else(|| (hooks.playing_channel)());
+        self.state.set(Some(ChannelList::open(mode, from, &list)));
+    }
+
+    pub(crate) fn close(self) {
+        self.state.set(None);
+        (self.hooks().on_list_closed)();
+    }
+
+    pub(crate) fn follow(self, channel: usize, list: &Rows) {
+        self.state
+            .update(|c| c.iter_mut().for_each(|c| c.follow(channel, list)));
+    }
+
+    pub(crate) fn on_fullscreen_changed(self, fullscreen: bool) {
+        if !fullscreen && self.is_open_untracked() {
+            self.close();
+        }
+    }
+
+    pub(crate) fn on_visible_entries_changed(self) {
+        if self
+            .state
+            .with(|c| c.is_some_and(|c| c.pane == ListPane::Groups))
+            && self.visible_entries().is_empty()
+        {
+            untracked(|| self.back());
+        }
+    }
+
+    pub(crate) fn on_drag(self) {
+        (self.hooks().on_drag)();
+    }
+
+    pub(crate) fn back(self) {
+        self.update_state(false, |state, _, _| state.back());
+    }
+
+    pub(crate) fn open_groups_column(self) {
+        self.update_state(false, |c, l, entries| {
+            if !entries.is_empty() {
+                c.left(l);
+            }
+            Outcome::Stay
+        });
+    }
+
+    pub(crate) fn tap_entry(self, entry: usize) {
+        self.forgo_preview();
+        self.update_state(false, |c, l, _| c.tap_entry(entry, l));
+    }
+
+    pub(crate) fn open_group_options(self, entry: usize) {
+        let hooks = self.hooks();
+        if !(hooks.is_picking_multiview)() {
+            (hooks.open_group_options)(entry);
+        }
+    }
+
+    pub(crate) fn tap_row(self, row: usize) {
+        self.forgo_preview();
+        let playing = self.playing_for_select();
+        self.update_state(false, |c, l, _| c.tap_row(row, playing, l));
+    }
+
+    pub(crate) fn open_channel_menu_for_row(self, row: usize) {
+        self.forgo_preview();
+        self.open_channel_menu(row);
+    }
+
+    /// Handles a remote / keyboard action while the list is open.
+    pub(crate) fn key(self, action: Action) {
+        let playing = self.playing_for_select();
+        let step = |by: isize| self.update_state(true, move |c, l, n| c.move_focus(by, l, n));
+        match action {
+            Action::MoveUp => step(-1),
+            Action::MoveDown => step(1),
+            Action::PageUp => step(-PAGE),
+            Action::PageDown => step(PAGE),
+            Action::MoveLeft => self.open_groups_column(),
+            Action::MoveRight => self.update_state(false, |c, l, _| {
+                c.right(l);
+                Outcome::Stay
+            }),
+            Action::Select => self.update_state(false, |c, l, _| c.select(playing, l)),
+            Action::ShowMenu if !(self.hooks().is_picking_multiview)() => {
+                if let Some(list) = self.state.get_untracked() {
+                    match list.pane {
+                        ListPane::Groups => (self.hooks().open_group_options)(list.entry),
+                        ListPane::Channels => self.open_channel_menu(list.row),
+                    }
+                }
+            }
+            Action::Back => self.back(),
+            Action::ChannelUp | Action::ChannelDown | Action::PlayPause
+                if (self.hooks().is_picking_multiview)() => {}
+            Action::ChannelUp | Action::ChannelDown => {
+                self.update_state(false, rest);
+                (self.hooks().zap)(if action == Action::ChannelUp { -1 } else { 1 });
+                if let Some(ch) = (self.hooks().playing_channel)() {
+                    self.update_state(false, |c, l, _| {
+                        c.follow(ch, l);
+                        Outcome::Stay
+                    });
+                }
+            }
+            Action::PlayPause => (self.hooks().toggle_pause)(),
+            _ => {}
+        }
+    }
+
+    fn playing_for_select(self) -> Option<usize> {
+        let hooks = self.hooks();
+        if (hooks.is_picking_multiview)() {
+            None
+        } else {
+            (hooks.playing_channel)()
+        }
+    }
+
+    fn open_channel_menu(self, row: usize) {
+        let hooks = self.hooks();
+        if (hooks.is_picking_multiview)() {
+            return;
+        }
+        let list = self.port().current_list_untracked();
+        if let Some(channel) = list.channel(row) {
+            batch(|| {
+                self.state.update(|state| {
+                    if let Some(state) = state {
+                        state.focus_row(row);
+                    }
+                });
+                (hooks.open_channel_menu)(channel);
+            });
+        }
+    }
+
+    fn forgo_preview(self) {
+        let shown = self.port().current_list_untracked();
+        let owed = self.state.with_untracked(|c| {
+            c.as_ref()
+                .is_some_and(|c| c.pending_preview(&shown).is_some())
+        });
+        if owed {
+            self.preview_generation.with(|g| *g = g.wrapping_add(1));
+            self.state.update(|c| {
+                if let Some(c) = c.as_mut() {
+                    c.entry = shown.entry();
+                }
+            });
+        }
+    }
+
+    fn update_state(
+        self,
+        defer: bool,
+        f: impl FnOnce(&mut ChannelList, &Rows, VisibleEntries) -> Outcome,
+    ) {
+        let port = self.port();
+        let hooks = self.hooks();
+        let show = |entry: usize| {
+            (hooks.preview_group)(entry);
+            let list = port.current_list_untracked();
+            self.state
+                .update(|c| c.iter_mut().for_each(|c| c.shown(&list)));
+        };
+        if !defer {
+            let shown = port.current_list_untracked();
+            if let Some(entry) = self
+                .state
+                .with_untracked(|c| c.as_ref().and_then(|c| c.pending_preview(&shown)))
+            {
+                show(entry);
+            }
+        }
+        let list = port.current_list_untracked();
+        let entries = port.visible_entries();
+        let mut outcome = Outcome::Stay;
+        self.state.update(|c| {
+            if let Some(c) = c.as_mut() {
+                outcome = f(c, &list, entries);
+            }
+        });
+        match outcome {
+            Outcome::Stay => {}
+            Outcome::Close => self.close(),
+            Outcome::Play(channel) if (hooks.is_picking_multiview)() => {
+                if (hooks.on_multiview_picked)(channel) {
+                    self.close();
+                }
+            }
+            Outcome::Play(channel) => {
+                log::info!("iptv channel list: play {channel}");
+                (hooks.play_channel)(channel);
+            }
+            Outcome::Preview(_) if defer => {
+                let generation = self.preview_generation.with(|g| {
+                    *g = g.wrapping_add(1);
+                    *g
+                });
+                port.schedule_timeout(
+                    port.group_rest_delay(),
+                    Box::new(move || {
+                        if self.preview_generation.try_with(|g| *g == generation) == Some(true) {
+                            self.update_state(false, rest);
+                        }
+                    }),
+                );
+            }
+            Outcome::Preview(entry) => show(entry),
+        }
+    }
+}
+
+fn rest(_: &mut ChannelList, _: &Rows, _: VisibleEntries) -> Outcome {
+    Outcome::Stay
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use iptv_presentation::lists::ALL;
+    use nsh_core::element::create_root;
+    use std::cell::{Cell, RefCell};
+
+    struct FakePort {
+        preview_mode: Cell<bool>,
+        compact: Cell<bool>,
+        list: RefCell<Rows>,
+        entries: RefCell<VisibleEntries>,
+        timers: RefCell<Vec<Box<dyn FnOnce()>>>,
+    }
+
+    impl Default for FakePort {
+        fn default() -> Self {
+            Self {
+                preview_mode: Cell::new(false),
+                compact: Cell::new(false),
+                list: RefCell::new(Rows::new(ALL, vec![10, 20, 30])),
+                entries: RefCell::new(VisibleEntries::all(2)),
+                timers: RefCell::new(Vec::new()),
+            }
+        }
+    }
+
+    impl ChannelsListPort for Rc<FakePort> {
+        fn browse_mode_is_preview(&self) -> bool {
+            self.preview_mode.get()
+        }
+        fn window_is_compact(&self) -> bool {
+            self.compact.get()
+        }
+        fn show_channel_logos(&self) -> bool {
+            false
+        }
+        fn group_rest_delay(&self) -> Duration {
+            Duration::from_millis(150)
+        }
+        fn schedule_timeout(&self, _duration: Duration, on_fire: Box<dyn FnOnce()>) {
+            self.timers.borrow_mut().push(on_fire);
+        }
+        fn visible_entries(&self) -> VisibleEntries {
+            *self.entries.borrow()
+        }
+        fn entry_name(&self, entry: usize) -> String {
+            format!("Group {entry}")
+        }
+        fn list_name(&self) -> String {
+            "All channels".to_owned()
+        }
+        fn list_len(&self) -> usize {
+            self.list.borrow().len()
+        }
+        fn empty_text(&self) -> String {
+            String::new()
+        }
+        fn current_entry(&self) -> usize {
+            self.list.borrow().entry()
+        }
+        fn current_list_untracked(&self) -> Rc<Rows> {
+            Rc::new(self.list.borrow().clone())
+        }
+        fn channel_row(&self, _row: usize) -> Option<ChannelRowFact> {
+            None
+        }
+        fn preview_info(&self, _row: usize) -> Option<PreviewInfoFact> {
+            None
+        }
+    }
+
+    #[test]
+    fn open_select_plays_and_close_notifies_multiview() {
+        let rt = nsh_core::element::Runtime::default();
+        let _entered = rt.enter();
+        let port = Rc::new(FakePort::default());
+        let played = Rc::new(RefCell::new(Vec::new()));
+        let closed = Rc::new(Cell::new(0usize));
+
+        let (owner, store) = create_root(|| {
+            ChannelsListStore::new(
+                Rc::clone(&port),
+                ChannelsListHooks {
+                    is_fullscreen: Rc::new(|| true),
+                    is_accessibility_hidden: Rc::new(|| false),
+                    hide_panels: Rc::new(|| {}),
+                    pick_from: Rc::new(|| None),
+                    playing_channel: Rc::new(|| Some(10)),
+                    is_picking_multiview: Rc::new(|| false),
+                    on_list_closed: {
+                        let closed = Rc::clone(&closed);
+                        Rc::new(move || closed.set(closed.get() + 1))
+                    },
+                    on_multiview_picked: Rc::new(|_| false),
+                    preview_group: Rc::new(|_| {}),
+                    play_channel: {
+                        let played = Rc::clone(&played);
+                        Rc::new(move |ch| played.borrow_mut().push(ch))
+                    },
+                    zap: Rc::new(|_| {}),
+                    toggle_pause: Rc::new(|| {}),
+                    has_group_options: Rc::new(|_| false),
+                    open_group_options: Rc::new(|_| {}),
+                    open_channel_menu: Rc::new(|_| {}),
+                    on_drag: Rc::new(|| {}),
+                },
+            )
+        });
+
+        store.open(ListMode::Overlay);
+        assert!(store.is_open());
+        assert_eq!(store.state().map(|c| c.pane), Some(ListPane::Channels));
+
+        // Move down to channel 20 and select it.
+        store.key(Action::MoveDown);
+        store.key(Action::Select);
+        assert_eq!(*played.borrow(), vec![20]);
+
+        // Back closes the list and notifies multiview.
+        store.key(Action::Back);
+        assert!(!store.is_open());
+        assert_eq!(closed.get(), 1);
+
+        owner.dispose();
+    }
+}

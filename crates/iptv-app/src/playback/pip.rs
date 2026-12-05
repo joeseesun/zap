@@ -271,8 +271,8 @@ fn entered(ui: Ui) {
         .update(iptv_presentation::play_bar::PlayBar::hide);
     crate::wiring::navigation::close_chooser(ui.owner);
     crate::wiring::navigation::close_menu(ui.owner);
-    if ui.playback.channels.with_untracked(Option::is_some) {
-        crate::screens::channels_view::close(ui.playback);
+    if crate::root::channels_list::is_open_untracked(ui.owner) {
+        crate::root::channels_list::close(ui.owner);
     }
     // The grid leaves to its active tile; a tile watched full screen ends
     // the session (its hidden tiles stop).

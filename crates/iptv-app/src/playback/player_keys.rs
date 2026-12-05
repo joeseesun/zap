@@ -130,8 +130,10 @@ pub(crate) fn apply(ui: Ui, key: RemoteKey, press: Press, action: Action, repeat
         Action::ChannelUp => zap(ui, -1),
         Action::ChannelDown => zap(ui, 1),
         Action::PreviousChannel => crate::playback::player::previous_channel(ui),
-        Action::ShowChannels => crate::screens::channels_view::open(ui, ListMode::Overlay),
-        Action::ShowChannelsPreview => crate::screens::channels_view::open(ui, ListMode::Preview),
+        Action::ShowChannels => crate::root::channels_list::open(ui.owner, ListMode::Overlay),
+        Action::ShowChannelsPreview => {
+            crate::root::channels_list::open(ui.owner, ListMode::Preview)
+        }
         Action::Stop => stop_playback(ui),
         Action::GoLive => crate::playback::player::go_live(ui),
         _ => return false,
@@ -256,7 +258,7 @@ pub fn press_quick(ui: Ui, action: QuickAction) {
             ui.owner,
             crate::wiring::navigation::ChooserKind::History,
         ),
-        QuickAction::Channels => crate::screens::channels_view::open(ui, ListMode::Overlay),
+        QuickAction::Channels => crate::root::channels_list::open(ui.owner, ListMode::Overlay),
         QuickAction::Favorite => press_control(ui, Control::Favorite),
         QuickAction::Multiview => press_control(ui, Control::Multiview),
         QuickAction::Controls => ui.update_panels(|p, now| p.show_controls(now)),
@@ -284,7 +286,7 @@ pub fn press_control(ui: Ui, control: Control) {
         Control::Record => crate::root::recordings::current(ui.owner),
         Control::Search => crate::root::search::open(ui.owner),
         Control::Multiview => crate::playback::multiview::open(ui),
-        Control::ChannelList => crate::screens::channels_view::open(ui, ListMode::Overlay),
+        Control::ChannelList => crate::root::channels_list::open(ui.owner, ListMode::Overlay),
         Control::Scaling => crate::wiring::navigation::open_chooser(ui.owner, Kind::Picture),
         Control::SleepTimer => crate::wiring::navigation::open_chooser(ui.owner, Kind::Sleep),
         Control::VideoTracks => {

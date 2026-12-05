@@ -199,11 +199,6 @@ pub(crate) struct PlaybackUi {
     /// Several channels at once, while open (`multiview.rs`).
     pub multiview: Signal<Option<multiview::State>>,
     pub player_windows: Signal<iptv_presentation::playback_windows::Workspace<String>>,
-    /// The channel list over full-screen video, while open.
-    pub channels: Signal<Option<iptv_presentation::channel_list::ChannelList>>,
-    /// Counts the groups column's deferred previews: only the latest
-    /// step's timer shows its list (`channels_view::update`).
-    pub channels_preview: Stored<u64>,
     /// Group and search selection while adding or replacing a multiview tile.
     pub channel_picker: Signal<Option<multiview_picker::Screen>>,
     /// The picture-in-picture window, as the host reports it (`pip.rs`).
@@ -366,8 +361,6 @@ impl Ui {
                 player_surface: 0,
                 multiview: signal(None),
                 player_windows: signal(Default::default()),
-                channels: signal(None),
-                channels_preview: stored(0),
                 channel_picker: signal(None),
                 pip: signal(Default::default()),
                 rate_match: crate::playback::rate_match::RateMatch::new(),
