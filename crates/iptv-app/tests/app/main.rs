@@ -105,6 +105,7 @@ mod vod_empty_compact;
 mod vod_episode_end;
 mod vod_finished_back;
 mod vod_library;
+mod window_store_workflows;
 
 mod store_latency;
 
