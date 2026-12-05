@@ -585,7 +585,7 @@ mod tests {
     fn more_channel_rows_use_zap_touch_before_dispatch() {
         let runtime = Runtime::default();
         let _entered = runtime.enter();
-        let (owner, ()) = create_root(|| {
+        let (owner, (store, observed)) = create_root(|| {
             let events = signal(Vec::new());
             let mut chooser_hooks = fake::hooks();
             chooser_hooks.touch_zap = Rc::new(move || events.update(|xs| xs.push("zap touch")));
@@ -603,12 +603,28 @@ mod tests {
                     ))
                 }),
             );
-            store.press_row(0, store.presented_pick(0), move || {
-                events.update(|xs| xs.push("ordinary touch"))
+            let observed = Rc::new(RefCell::new(Vec::new()));
+            effect({
+                let observed = Rc::clone(&observed);
+                move || {
+                    observed
+                        .borrow_mut()
+                        .push((store.is_any_open(), events.get()))
+                }
             });
-            assert_eq!(events.get_untracked(), ["zap touch", "next channel"]);
-            assert!(!store.is_any_open());
+            (store, observed)
         });
+        observed.borrow_mut().clear();
+        store.press_row(0, store.presented_pick(0), || {
+            panic!("channel rows use zap touch")
+        });
+        assert_eq!(
+            *observed.borrow(),
+            [
+                (true, vec!["zap touch"]),
+                (false, vec!["zap touch", "next channel"]),
+            ]
+        );
         owner.dispose();
     }
 
@@ -656,6 +672,12 @@ mod tests {
         assert!(store.row(1).unwrap().checked);
         // The old index now denotes a different track.
         store.press_row(1, rendered, || {});
+        assert_eq!(chosen.get_untracked(), Some(TrackRow::Sets("b".into())));
+
+        tracks.set(initial.clone());
+        open();
+        chosen.set(None);
+        store.press_row(1, store.presented_pick(1), || tracks.set(reordered.clone()));
         assert_eq!(chosen.get_untracked(), Some(TrackRow::Sets("b".into())));
 
         tracks.set(initial);

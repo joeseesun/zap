@@ -581,37 +581,41 @@ impl ChooserStore {
             return;
         }
         if let Some(pick) = presented {
-            self.owner.run(move || {
-                self.choose_presented(pick, |zap| {
-                    if zap {
-                        (self.hooks().touch_zap)();
-                    } else {
-                        notify_touch();
-                    }
-                });
-            });
+            if !self.is_current_pick(&pick) {
+                return;
+            }
+            if pick.touch_zap {
+                (self.hooks().touch_zap)();
+            } else {
+                notify_touch();
+            }
+            if self.owner.is_live() {
+                self.owner.run(|| self.choose_presented(pick));
+            }
         } else if !matches!(self.open_kind_untracked(), Some(Kind::Presented(_))) {
             notify_touch();
             self.owner.run(move || self.pick(index));
         }
     }
 
-    fn choose_presented(&self, pick: PresentedPick, touch: impl FnOnce(bool)) {
-        let current = self.open.with_untracked(|open| {
+    fn is_current_pick(&self, pick: &PresentedPick) -> bool {
+        self.open.with_untracked(|open| {
             open.as_ref()
                 .and_then(|open| open.presented.as_ref())
                 .is_some_and(|presented| Rc::ptr_eq(&presented.hooks, &pick.hooks))
-        });
-        if current {
-            touch(pick.touch_zap);
+        })
+    }
+
+    fn choose_presented(&self, pick: PresentedPick) {
+        if self.is_current_pick(&pick) {
             self.close();
-            self.owner.run(|| (pick.hooks.pick)(pick.token));
+            (pick.hooks.pick)(pick.token);
         }
     }
 
     pub(crate) fn pick(&self, index: usize) {
         if let Some(pick) = untracked(|| self.presented_pick(index)) {
-            self.choose_presented(pick, |_| {});
+            self.choose_presented(pick);
             return;
         }
         let Some(open) = self.open.get_untracked() else {
