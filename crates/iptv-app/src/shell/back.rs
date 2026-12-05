@@ -5,7 +5,7 @@ use nsh_core::prelude::*;
 use crate::guide::{Pane, fav_editor, lists};
 use crate::kit::{mode, overlay::Overlay};
 use crate::playback::{browse_playback, external_player, multiview, multiview_picker, play_bar};
-use crate::screens::{cast_pairing, channels_view, search_view, settings_view};
+use crate::screens::{cast_pairing, channels_view, settings_view};
 use crate::shell::{
     chooser, desktop, exit_confirmation, input, menu_view, remote_editor, startup_view,
 };
@@ -239,7 +239,7 @@ pub(crate) fn go_back(ui: Ui) -> bool {
                 true
             }
             _ if top == Some(Overlay::Search) => {
-                search_view::apply(ui, iptv_presentation::search::SearchAction::Back);
+                crate::root::search::apply(ui.owner, iptv_presentation::search::SearchAction::Back);
                 true
             }
             _ if top == Some(Overlay::ChannelList) => {

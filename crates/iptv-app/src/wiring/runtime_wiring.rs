@@ -146,7 +146,7 @@ pub(crate) fn start(ui: Ui) {
         }
     });
     crate::wiring::data::stored::bind(ui.app);
-    crate::screens::search_view::load_saved_history(ui.screens);
+    crate::root::search::load_saved_history(ui.owner);
     let owner = runtime();
     {
         let gate = Rc::clone(&shutdown);

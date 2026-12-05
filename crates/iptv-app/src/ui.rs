@@ -18,7 +18,7 @@ use crate::playback::{
     browse_playback, external_player, media, multiview, multiview_picker, player, player_panels,
     touch_zap,
 };
-use crate::screens::{casting, search_view, settings_view};
+use crate::screens::{casting, settings_view};
 use crate::shell::{chooser, desktop, startup_view};
 use crate::theme::{self, Theme};
 #[cfg(feature = "test-support")]
@@ -232,9 +232,6 @@ pub(crate) struct ScreensUi {
     /// The favorites editor, when open.
     pub editor: Signal<Option<FavoritesEditor>>,
     pub remote_editor: Signal<Option<iptv_nav::remap::Editor>>,
-    /// The search screen, while open (also while a result it chose plays).
-    pub search: Signal<Option<search_view::Screen>>,
-    pub search_history_revision: Signal<u64>,
     pub settings_screen: Signal<Option<iptv_presentation::settings::screen::Screen>>,
     pub(crate) update_dialog_open: Signal<bool>,
     pub(crate) updates: Option<settings_view::updates::UpdateUi>,
@@ -380,8 +377,6 @@ impl Ui {
                 chooser: signal(None),
                 editor: signal(None),
                 remote_editor: signal(None),
-                search: signal(None),
-                search_history_revision: signal(0),
                 settings_screen: signal(None),
                 update_dialog_open: signal(false),
                 updates: crate::host::updates::AVAILABLE

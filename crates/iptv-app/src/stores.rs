@@ -15,6 +15,7 @@ pub(crate) mod parental;
 pub(crate) mod playlists;
 pub(crate) mod ports;
 pub(crate) mod recordings;
+pub(crate) mod search;
 pub(crate) mod vod;
 pub(crate) mod window;
 pub(crate) mod wizard;

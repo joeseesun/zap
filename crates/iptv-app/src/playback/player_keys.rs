@@ -282,7 +282,7 @@ pub fn press_control(ui: Ui, control: Control) {
     match control {
         Control::Recordings => crate::root::recordings::open(ui.owner),
         Control::Record => crate::root::recordings::current(ui.owner),
-        Control::Search => crate::screens::search_view::open(ui),
+        Control::Search => crate::root::search::open(ui.owner),
         Control::Multiview => crate::playback::multiview::open(ui),
         Control::ChannelList => crate::screens::channels_view::open(ui, ListMode::Overlay),
         Control::Scaling => crate::wiring::navigation::open_chooser(ui, Kind::Picture),

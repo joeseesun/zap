@@ -279,6 +279,15 @@ fn ready_app(input: Stored<Option<input::InputScope>>) -> impl IntoElement {
         LiveNoticePort,
         crate::root::recordings::hooks(ui),
     );
+    let search = crate::stores::search::SearchStore::new(
+        ui.playback.player_surface,
+        crate::stores::search::SearchRegistry::new(),
+        crate::shell::ports::search::LiveSearchPort::new(Rc::clone(&rt)),
+        LiveTaskPort,
+        LiveNoticePort,
+        LiveKeyboardPort,
+        crate::root::search::hooks(ui),
+    );
     let backup = BackupStore::new(
         LiveBackupPort::new(Rc::clone(&rt)),
         LiveTaskPort,
@@ -504,6 +513,7 @@ fn ready_app(input: Stored<Option<input::InputScope>>) -> impl IntoElement {
         parental: Some(parental),
         playlists: Some(playlists),
         recordings: Some(recordings),
+        search: Some(search),
         vod: Some(vod),
         wizard: Some(wizard),
     }
@@ -516,12 +526,17 @@ fn ready_app(input: Stored<Option<input::InputScope>>) -> impl IntoElement {
     interruption::bind(ui);
     desktop::bind(ui);
     desktop::menus(ui);
-    // Leaving full screen closes the panels.
+    // Leaving full screen closes the panels and any fullscreen-only search.
     effect(move || {
         if ui.chrome.mode.get() != ViewMode::Fullscreen {
             log::info!("iptv panels hidden: left full screen");
             ui.playback.panels.update(|p| p.hide());
+            search.on_left_fullscreen();
         }
+    });
+    effect(move || {
+        let _ = ui.app.data_version.get();
+        search.on_data_changed();
     });
     favorites::reset();
     input.replace(Some(input::bind(ui)));
@@ -610,6 +625,7 @@ fn ready_app(input: Stored<Option<input::InputScope>>) -> impl IntoElement {
             parental,
             playlists,
             recordings,
+            search,
             vod,
             wizard,
             touch,
@@ -639,7 +655,14 @@ fn ready_app(input: Stored<Option<input::InputScope>>) -> impl IntoElement {
         ))
 }
 
-fn install_secondary_window_stores(local: Ui, parent: Ui) -> (ParentalStore, OrganizationStore) {
+fn install_secondary_window_stores(
+    local: Ui,
+    parent: Ui,
+) -> (
+    ParentalStore,
+    OrganizationStore,
+    crate::stores::search::SearchStore,
+) {
     let rt = runtime();
     let mut local_parental = ParentalStore::new(
         LiveParentalPort::new(Rc::clone(&rt)),
@@ -662,7 +685,7 @@ fn install_secondary_window_stores(local: Ui, parent: Ui) -> (ParentalStore, Org
         local_parental = local_parental.with_fallback(main_parental);
     }
     let local_organization = OrganizationStore::new(
-        LiveOrganizationPort::new(rt),
+        LiveOrganizationPort::new(Rc::clone(&rt)),
         LiveTaskPort,
         LiveNoticePort,
         LiveKeyboardPort,
@@ -673,6 +696,19 @@ fn install_secondary_window_stores(local: Ui, parent: Ui) -> (ParentalStore, Org
         local.app.settings.get();
         untracked(|| local_organization.reload());
     });
+    let search_registry = WindowStores::of(parent.owner)
+        .search
+        .map(|s| s.registry())
+        .unwrap_or_default();
+    let local_search = crate::stores::search::SearchStore::new(
+        local.playback.player_surface,
+        search_registry,
+        crate::shell::ports::search::LiveSearchPort::new(rt),
+        LiveTaskPort,
+        LiveNoticePort,
+        LiveKeyboardPort,
+        crate::root::search::hooks(local),
+    );
     WindowStores {
         backup: None,
         custom_groups: None,
@@ -684,12 +720,22 @@ fn install_secondary_window_stores(local: Ui, parent: Ui) -> (ParentalStore, Org
         parental: Some(local_parental),
         playlists: None,
         recordings: None,
+        search: Some(local_search),
         vod: None,
         wizard: None,
     }
     .provide();
     LiveTuneEpoch::new().provide();
-    (local_parental, local_organization)
+    effect(move || {
+        if local.chrome.mode.get() != ViewMode::Fullscreen {
+            local_search.on_left_fullscreen();
+        }
+    });
+    effect(move || {
+        let _ = local.app.data_version.get();
+        local_search.on_data_changed();
+    });
+    (local_parental, local_organization, local_search)
 }
 
 /// What covers the video while the iPad's picture-in-picture window plays
@@ -734,6 +780,7 @@ fn ui_layers(
     parental: ParentalStore,
     playlists: PlaylistsStore,
     recordings: crate::stores::recordings::RecordingsStore,
+    search: crate::stores::search::SearchStore,
     vod: VodStore,
     wizard: WizardStore,
     touch: TouchHook,
@@ -770,7 +817,9 @@ fn ui_layers(
         .child(multiview_view::layer(ui))
         .child(channels_view::layer(ui))
         .child(multiview_picker::layer(ui))
-        .child(search_view::layer(ui))
+        .child(search_view::layer(search, ui.kit(), touch, move || {
+            Overlay::Search.accessibility_covered(ui)
+        }))
         .child(menu_view::layer(ui))
         .child(chooser::layer(ui, false))
         // Over the popups it opens (choosers, program details), so its

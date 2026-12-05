@@ -70,7 +70,7 @@ impl Overlay {
                 ui.screens.menu.with(Option::is_some)
                     && !crate::shell::menu_view::playlist_popup_open(ui.screens)
             }
-            Overlay::Search => crate::screens::search_view::is_open(ui.screens),
+            Overlay::Search => crate::root::search::is_open(ui.owner),
             Overlay::ChannelPicker => crate::playback::multiview_picker::is_open(ui.playback),
             Overlay::ChannelList => crate::screens::channels_view::is_open(ui.playback),
         }

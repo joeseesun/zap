@@ -466,9 +466,9 @@ fn reveal_delta(top: f32, height: f32, viewport: f32) -> f32 {
 }
 
 /// A tab or chip (search's Channels and Programs): the selected one in
-/// the accent's light tone on a subtle fill, the focused one the pill.
-pub fn tab(
-    ui: Ui,
+pub(crate) fn tab_kit(
+    kit: crate::kit::facts::Kit,
+    touch: crate::kit::facts::TouchHook,
     size: Scale,
     label: impl IntoReactive<SharedString>,
     selected: impl Fn() -> bool + Copy + 'static,
@@ -477,7 +477,7 @@ pub fn tab(
 ) -> View {
     let label = label.into_reactive();
     let spoken = label.clone();
-    let pill = move || focused() && ui.keys_shown();
+    let pill = move || focused() && kit.keys_shown();
     view()
         .role(AccessibilityRole::Tab)
         .accessible(true)
@@ -500,7 +500,7 @@ pub fn tab(
             }
         })
         .on_press(move || {
-            ui.touched();
+            touch.notify();
             on_press();
         })
         .child(
@@ -511,7 +511,7 @@ pub fn tab(
                     if pill() {
                         Mark::Focused.text()
                     } else if selected() {
-                        rgb(ui.app.theme.with(|t| t.accent.light))
+                        rgb(kit.with_theme(|t| t.accent.light))
                     } else {
                         secondary()
                     }

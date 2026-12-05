@@ -87,7 +87,7 @@ pub(crate) fn apply(ui: Ui, event: RuntimeEvent) {
             crate::root::recordings::on_startup_recovered(ui.owner);
             // A failed initial read left recent searches unloaded. Reload
             // before unblocking input so a new search cannot overwrite them.
-            crate::screens::search_view::refresh_saved_history(ui.screens).await;
+            crate::root::search::refresh_saved_history(ui.owner).await;
             ui.chrome.store_startup_failure.set(None);
         }),
         RuntimeEvent::StoreStartupFailed { path, error } => {

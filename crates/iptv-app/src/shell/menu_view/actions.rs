@@ -258,7 +258,7 @@ fn dispatch(ui: Ui, item: MenuItem, selection: Selection) {
             }
         }
         MenuItem::ManageFavorites => crate::guide::fav_editor::open(ui, &list, channel),
-        MenuItem::Search => crate::screens::search_view::open(ui),
+        MenuItem::Search => crate::root::search::open(ui.owner),
         MenuItem::Settings => crate::screens::settings_view::open(ui),
         MenuItem::ToggleFavorite => {
             if let Some(channel) = channel {

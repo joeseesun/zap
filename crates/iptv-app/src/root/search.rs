@@ -1,0 +1,108 @@
+//! Cross-feature root coordinator for per-window search screens.
+
+use std::rc::Rc;
+
+use iptv_nav::Action;
+use iptv_presentation::search::SearchAction;
+use nsh_core::prelude::*;
+
+use crate::Ui;
+use crate::stores::ports::BoxFuture;
+use crate::stores::search::{SearchHooks, SearchStore};
+use crate::stores::window::WindowStores;
+
+fn store(owner: Owner) -> Option<SearchStore> {
+    WindowStores::of(owner).search
+}
+
+pub(crate) fn open(owner: Owner) {
+    if let Some(s) = store(owner) {
+        s.open();
+    }
+}
+
+pub(crate) fn open_to_pick(owner: Owner) {
+    if let Some(s) = store(owner) {
+        s.open_to_pick();
+    }
+}
+
+pub(crate) fn picking(owner: Owner) -> bool {
+    store(owner).is_some_and(|s| s.picking())
+}
+
+pub(crate) fn close(owner: Owner) {
+    if let Some(s) = store(owner) {
+        s.close();
+    }
+}
+
+pub(crate) fn clear_history(owner: Owner) {
+    if let Some(s) = store(owner) {
+        s.clear_history();
+    }
+}
+
+pub(crate) fn load_saved_history(owner: Owner) {
+    if let Some(s) = store(owner) {
+        s.load_saved_history();
+    }
+}
+
+pub(crate) fn refresh_saved_history(owner: Owner) -> BoxFuture<()> {
+    match store(owner) {
+        Some(s) => s.refresh_saved_history(),
+        None => Box::pin(async {}),
+    }
+}
+
+pub(crate) fn is_open(owner: Owner) -> bool {
+    store(owner).is_some_and(|s| s.is_open())
+}
+
+pub(crate) fn key(owner: Owner, action: Action) {
+    if let Some(s) = store(owner) {
+        s.key(action);
+    }
+}
+
+pub(crate) fn apply(owner: Owner, action: SearchAction) {
+    if let Some(s) = store(owner) {
+        s.apply(action);
+    }
+}
+
+pub(crate) fn hooks(ui: Ui) -> SearchHooks {
+    SearchHooks {
+        data_version: Rc::new(move || ui.app.data_version.get()),
+        show_history: Rc::new(move || {
+            crate::wiring::settings::flag(iptv_settings::keys::SEARCH_SHOW_HISTORY)
+        }),
+        favorites: Rc::new(move || ui.app.favorites.get()),
+        playing_channel: Rc::new(move || ui.playback.playing.get()),
+        now_minute: Rc::new(crate::guide::clock::now_minute),
+        return_to_browse: Rc::new(move || {
+            if ui.chrome.mode.get_untracked() == crate::ViewMode::Fullscreen {
+                ui.chrome
+                    .mode
+                    .apply(crate::kit::mode::Action::ReturnToBrowse);
+            }
+        }),
+        multiview_list_closed: Rc::new(move || {
+            crate::playback::multiview::list_closed(ui.playback);
+        }),
+        multiview_picked: Rc::new(move |channel| crate::playback::multiview::picked(ui, channel)),
+        watch: Rc::new(move |channel, playback| {
+            let now = ui.guide.focus.with(|f| f.now);
+            crate::guide::lists::tap(ui, channel, now);
+            ui.play(channel, playback);
+            ui.chrome
+                .mode
+                .apply(crate::kit::mode::Action::EnterFullscreen);
+            ui.show_playing();
+        }),
+        open_description: Rc::new(move |origin| {
+            ui.screens.description.set(Some(origin));
+        }),
+    }
+}

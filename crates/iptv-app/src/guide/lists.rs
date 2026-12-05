@@ -727,7 +727,7 @@ fn follow(ui: Ui, outcome: Outcome) {
 
 fn open(ui: Ui, item: RailItem) {
     match item {
-        RailItem::Search => crate::screens::search_view::open(ui),
+        RailItem::Search => crate::root::search::open(ui.owner),
         RailItem::Continue => {
             if let Some(store) = crate::stores::window::WindowStores::of(ui.owner).vod {
                 store.open_shelf(iptv_core::vod::Shelf::ContinueWatching);

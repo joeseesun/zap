@@ -333,6 +333,7 @@ pub fn windows(
     ) -> (
         crate::stores::parental::ParentalStore,
         crate::stores::organization::OrganizationStore,
+        crate::stores::search::SearchStore,
     ),
 ) -> impl IntoElement {
     view().children((1..crate::playback::player::SURFACES).map(move |surface| {
@@ -353,6 +354,7 @@ fn player_window(
     ) -> (
         crate::stores::parental::ParentalStore,
         crate::stores::organization::OrganizationStore,
+        crate::stores::search::SearchStore,
     ),
 ) -> impl IntoElement {
     let session = ui
@@ -557,6 +559,7 @@ fn player_content(
     ) -> (
         crate::stores::parental::ParentalStore,
         crate::stores::organization::OrganizationStore,
+        crate::stores::search::SearchStore,
     ),
 ) -> impl IntoElement {
     let initial = parent
@@ -574,7 +577,7 @@ fn player_content(
         .playback
         .for_secondary_window(parent.playback, surface);
     let local_touch = crate::kit::facts::TouchHook::new(move || local.touched());
-    let (local_parental, local_organization) = install_stores(local, parent);
+    let (local_parental, local_organization, local_search) = install_stores(local, parent);
     // A window opened on a channel plays it full screen; New window's opens
     // on its guide.
     if initial.playing {
@@ -867,7 +870,12 @@ fn player_content(
                     .child(crate::playback::player_panels::status(local))
                     .child(crate::playback::player_panels::layer(local))
                     .child(crate::screens::channels_view::layer(local))
-                    .child(crate::screens::search_view::layer(local))
+                    .child(crate::screens::search_view::layer(
+                        local_search,
+                        local.kit(),
+                        local_touch,
+                        move || crate::kit::overlay::Overlay::Search.accessibility_covered(local),
+                    ))
                     .child(crate::wiring::navigation::menu_layer(local))
                     .child(crate::library_ui::organization_view::layer(
                         local_organization,

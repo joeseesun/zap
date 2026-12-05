@@ -123,7 +123,7 @@ const TRANSLATING_HELPERS: &[(&str, &str, usize)] = &[
     // `.label(move || tr(name))`, and the tile buttons' `tr(what)`.
     ("iptv-app/src/playback/multiview_view/chrome.rs", "pill", 0),
     ("iptv-app/src/playback/multiview_view/chrome.rs", "label", 0),
-    ("iptv-app/src/screens/search_view/view.rs", "button", 2),
+    ("iptv-app/src/screens/search_view.rs", "button", 2),
     ("iptv-app/src/screens/settings_view/editors.rs", "button", 2),
     (
         "iptv-app/src/screens/settings_view/words.rs",
@@ -223,7 +223,6 @@ const CARRIED_MESSAGES: &[(&str, &str)] = &[
     ("iptv-app/src/playback/multiview_view/chrome.rs", "what"),
     // Each typed control label arm is a checked key(…) message.
     ("iptv-app/src/playback/play_bar.rs", "control_label"),
-    ("iptv-app/src/screens/search_view/view.rs", "label"),
     ("iptv-app/src/screens/settings_view/editors.rs", "label"),
     ("iptv-app/src/screens/settings_view/words.rs", "message"),
     ("iptv-app/src/kit/ui_kit/entry.rs", "label"),

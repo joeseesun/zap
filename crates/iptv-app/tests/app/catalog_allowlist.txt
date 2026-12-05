@@ -55,8 +55,8 @@ iptv-runtime/src/native/app_updates/state.rs	update schedule too large
 
 # The persisted fallback group name is also used to recognize the generated bucket.
 # CSS grid tracks for the wide and compact Search header.
-iptv-app/src/screens/search_view/view.rs	auto minmax(0, 1fr) auto
-iptv-app/src/screens/search_view/view.rs	minmax(0, 1fr) auto
+iptv-app/src/screens/search_view.rs	auto minmax(0, 1fr) auto
+iptv-app/src/screens/search_view.rs	minmax(0, 1fr) auto
 # Logical key name from the raw keyboard event.
 iptv-app/src/shell/input/keys.rs	Escape
 # Privacy command returns a fixed localized failure at the shell, never this diagnostic.
@@ -88,8 +88,6 @@ iptv-presentation/src/library/epg_sources.rs	Rename
 iptv-presentation/src/library/guide_inspect.rs	Screen
 iptv-presentation/src/library/playlists.rs	Editing
 # Search build errors are logged; the screen uses translated Programs status labels.
-iptv-app/src/screens/search_view/program_index.rs	Search guide is unavailable
-iptv-app/src/screens/search_view/program_index.rs	Search source is unavailable
 iptv-runtime/src/store_service/epg_repo.rs	search source changed while indexing
 # Guide identity diagnostics become typed failures in the import wizard;
 # guide edits log their error. Neither path displays the Display implementation.

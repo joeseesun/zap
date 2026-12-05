@@ -394,7 +394,7 @@ fn run(ui: Ui, key: &'static str) {
                 }
             });
         }
-        "search.clear_history" => crate::screens::search_view::clear_history(ui),
+        "search.clear_history" => crate::root::search::clear_history(ui.owner),
         "parental.change_pin" => {
             if let Some(store) = crate::stores::window::WindowStores::of(ui.owner).parental {
                 store.change_pin(

@@ -908,7 +908,7 @@ pub(crate) fn activate(
         }
         Control::NewWindow => crate::playback::player_windows::open_window(ui.playback, ui.guide),
         Control::Guide => crate::playback::player_keys::press_quick(ui, QuickAction::Guide),
-        Control::Search => crate::screens::search_view::open(ui),
+        Control::Search => crate::root::search::open(ui.owner),
         Control::Fullscreen => {
             let Some(window) = target_window else {
                 return;

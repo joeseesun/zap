@@ -493,7 +493,7 @@ fn apply(ui: Ui, f: impl FnOnce(&mut State, &dyn Fn(usize) -> bool) -> Outcome<u
         }
         Outcome::SearchChannel => {
             ui.playback.play_bar.update(PlayBar::hide);
-            crate::screens::search_view::open_to_pick(ui);
+            crate::root::search::open_to_pick(ui.owner);
         }
         Outcome::Retry(surface) => crate::playback::player::retry_surface(ui, surface),
         Outcome::FullScreen => {
