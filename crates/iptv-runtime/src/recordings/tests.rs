@@ -3,7 +3,11 @@ use iptv_providers::{
     SecretUrl,
     model::{M3uSourceConfig, Source},
 };
-use std::io::{Read, Write};
+use std::{
+    cell::Cell,
+    io::{Read, Write},
+    rc::Rc,
+};
 
 #[test]
 fn an_idle_unknown_playlist_does_not_lower_a_known_accounts_allowance() {
@@ -1651,6 +1655,42 @@ async fn a_raised_allowance_admits_the_next_stream_at_once() {
         owner.live_viewing_fits(None, source, "generated-other"),
         "a second stream fits once two are allowed"
     );
+}
+
+#[tokio::test]
+async fn account_streams_updates_catalog_and_recording_admission_before_the_event_sink() {
+    let directory = tempfile::tempdir().unwrap();
+    let owner = Rc::new(owner(&directory.path().join("generated-app")));
+    automatic_streams(&owner);
+    let request = seed(&owner, &server()).await;
+    let source = SourceId(request.source);
+    crate::stored::note_shown(&owner, Some(source));
+    refresh_accounts(&owner.services(), owner.recordings.shared())
+        .await
+        .unwrap();
+    assert!(owner.reserve_viewing(0, source));
+    owner.emit(crate::RuntimeEvent::AccountStreams(Some(1)));
+    assert!(!owner.live_viewing_fits(None, source, "generated-other"));
+
+    let observed = Rc::new(Cell::new(false));
+    let in_sink = Rc::clone(&observed);
+    let runtime = Rc::downgrade(&owner);
+    owner.bind(move |event| {
+        assert!(matches!(
+            event,
+            crate::RuntimeEvent::AccountStreams(Some(2))
+        ));
+        let runtime = runtime.upgrade().unwrap();
+        assert_eq!(runtime.account_limit(), Some(2));
+        assert_eq!(runtime.recorded_provider_limit(source), Some(2));
+        assert!(runtime.live_viewing_fits(None, source, "generated-other"));
+        in_sink.set(true);
+    });
+
+    owner.emit(crate::RuntimeEvent::AccountStreams(Some(2)));
+
+    assert!(observed.get());
+    owner.unbind();
 }
 
 #[test]

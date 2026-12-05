@@ -349,22 +349,38 @@ fn guide_context_menu_scenario(mut app: crate::Headless, props: Props) {
         step(app.press("id:auxiliary-player-1 >> label:Video"));
     }
 
-    // Native track events and the original chooser route back to B only.
-    app.engine().control().dispatch_event(
+    // The two windows report distinct tracks, and the chooser routes back to B.
+    let engine_control = app.engine().control().clone();
+    let report_audio = move |node, audio: Value, selected: &str| {
+        engine_control.dispatch_event(
+            node,
+            EventKind::NativeEvent,
+            EventPayload::Native {
+                name: "tracks".into(),
+                data: json!({
+                    "video": [],
+                    "audio": audio,
+                    "text": [],
+                    "selected": {"video": "auto", "audio": selected, "text": "off"}
+                }),
+            },
+        );
+    };
+    report_audio(
+        player_node(&props, 0),
+        json!([
+            {"id": "main-1", "label": "Main window dialogue"},
+            {"id": "main-2", "label": "Main window commentary"}
+        ]),
+        "main-1",
+    );
+    report_audio(
         auxiliary_node,
-        EventKind::NativeEvent,
-        EventPayload::Native {
-            name: "tracks".into(),
-            data: json!({
-                "video": [],
-                "audio": [
-                    {"id": "a1", "label": "First synthetic audio"},
-                    {"id": "a2", "label": "Second synthetic audio"}
-                ],
-                "text": [],
-                "selected": {"video": "auto", "audio": "a1", "text": "off"}
-            }),
-        },
+        json!([
+            {"id": "a1", "label": "First synthetic audio"},
+            {"id": "a2", "label": "Second synthetic audio"}
+        ]),
+        "a1",
     );
     step(app.wait_for("id:auxiliary-player-1 >> id:play-bar-tracks"));
     step(app.press("id:auxiliary-player-1 >> id:play-bar-tracks"));
@@ -381,6 +397,12 @@ fn guide_context_menu_scenario(mut app: crate::Headless, props: Props) {
     step(app.wait_for("id:auxiliary-player-1 >> text:/No subtitles available$/"));
     step(app.press(audio_link));
     step(app.wait_for("text:/Second synthetic audio/"));
+    assert_eq!(
+        app.screen()
+            .count("id:auxiliary-player-1 >> text:/Main window (dialogue|commentary)/")
+            .unwrap(),
+        0,
+    );
     step(app.press_key("escape"));
     assert!(app.window_state("player-window-1").unwrap().is_some());
     assert!(
@@ -391,10 +413,21 @@ fn guide_context_menu_scenario(mut app: crate::Headless, props: Props) {
     step(app.press("id:auxiliary-player-1 >> id:play-bar-tracks"));
     step(app.press(audio_link));
     step(app.wait_for("text:/Second synthetic audio/"));
-    step(app.press("text:/Second synthetic audio/"));
+    let main_audio_before = prop(&props, 0, "audioTrack");
+    report_audio(
+        auxiliary_node,
+        json!([
+            {"id": "a2", "label": "Updated second synthetic audio"},
+            {"id": "a1", "label": "First synthetic audio"}
+        ]),
+        "a1",
+    );
+    let updated = "id:auxiliary-player-1 >> text:/Updated second synthetic audio/";
+    step(app.wait_for(updated));
+    step(app.press(updated));
     app.settle();
     assert_eq!(prop(&props, 1, "audioTrack"), json!("a2"));
-    assert_eq!(prop(&props, 0, "audioTrack"), json!("auto"));
+    assert_eq!(prop(&props, 0, "audioTrack"), main_audio_before);
 
     // Drag the original volume control in B. Other players keep their level.
     let volume_bar = app

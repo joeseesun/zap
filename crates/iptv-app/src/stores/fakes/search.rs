@@ -1,0 +1,168 @@
+use std::{
+    cell::{Cell, RefCell},
+    collections::BTreeSet,
+    rc::Rc,
+};
+
+use iptv_epg::UnixTime;
+use iptv_search::{ChannelHit, ChannelId, ProgramHit, ProgramIndex};
+
+use crate::stores::{
+    ports::BoxFuture,
+    search::{SearchHooks, SearchPort},
+};
+
+/// The search repositories of multiple windows can share one history.
+#[derive(Clone, Default)]
+pub(crate) struct FakeSearchPort {
+    history: Rc<RefCell<Option<Vec<String>>>>,
+    saved: Rc<RefCell<Vec<String>>>,
+    ticket: Rc<Cell<u64>>,
+}
+
+impl FakeSearchPort {
+    pub(crate) fn new(history: Vec<String>) -> Self {
+        let port = Self::default();
+        port.saved.replace(history.clone());
+        port.install_search_history(history);
+        port
+    }
+}
+
+impl SearchPort for FakeSearchPort {
+    fn is_desktop(&self) -> bool {
+        true
+    }
+
+    fn search_history(&self) -> Vec<String> {
+        self.history.borrow().clone().unwrap_or_default()
+    }
+
+    fn search_history_loaded(&self) -> bool {
+        self.history.borrow().is_some()
+    }
+
+    fn search_history_matches(&self, list: &[String]) -> bool {
+        self.history.borrow().as_deref() == Some(list)
+    }
+
+    fn clear_loaded_search_history(&self) {
+        self.history.replace(None);
+    }
+
+    fn install_search_history(&self, list: Vec<String>) {
+        self.history.replace(Some(list));
+    }
+
+    fn load_search_history(&self) -> BoxFuture<Result<Vec<String>, ()>> {
+        let history = self.saved.borrow().clone();
+        Box::pin(async { Ok(history) })
+    }
+
+    fn clear_search_history(&self) -> BoxFuture<Result<(), ()>> {
+        let saved = Rc::clone(&self.saved);
+        Box::pin(async move {
+            saved.borrow_mut().clear();
+            Ok(())
+        })
+    }
+
+    fn save_search_history(&self, list: Vec<String>) -> BoxFuture<Result<(), ()>> {
+        let saved = Rc::clone(&self.saved);
+        Box::pin(async move {
+            saved.replace(list);
+            Ok(())
+        })
+    }
+
+    fn prepare_search_channels(&self, _version: u64) {}
+
+    fn has_program_source(&self) -> bool {
+        false
+    }
+
+    fn has_program_index(&self) -> bool {
+        false
+    }
+
+    fn begin_program_index(&self, _version: u64) -> bool {
+        false
+    }
+
+    fn finish_program_index(&self, _version: u64) -> bool {
+        false
+    }
+
+    fn build_program_index(&self) -> BoxFuture<Result<ProgramIndex, ()>> {
+        Box::pin(async { Err(()) })
+    }
+
+    fn install_program_index(&self, _index: ProgramIndex) {}
+
+    fn release_program_index(&self) {}
+
+    fn begin_search(&self) -> u64 {
+        let ticket = self.ticket.get().wrapping_add(1);
+        self.ticket.set(ticket);
+        ticket
+    }
+
+    fn search_is_current(&self, ticket: u64) -> bool {
+        self.ticket.get() == ticket
+    }
+
+    fn search_channels(
+        &self,
+        _query: &str,
+        _favorites: &BTreeSet<usize>,
+        _limit: usize,
+    ) -> Vec<ChannelHit> {
+        Vec::new()
+    }
+
+    fn search_programs(
+        &self,
+        _query: &str,
+        _favorites: &BTreeSet<usize>,
+        _past_without_replay: bool,
+        _limit: usize,
+    ) -> Vec<ProgramHit> {
+        Vec::new()
+    }
+
+    fn resolve_result_channel(&self, _id: &ChannelId) -> Option<usize> {
+        None
+    }
+
+    fn channel_info(&self, _id: &ChannelId) -> Option<(usize, String, String)> {
+        None
+    }
+
+    fn channel_name(&self, _channel: usize) -> String {
+        String::new()
+    }
+
+    fn guide_epoch(&self) -> UnixTime {
+        0
+    }
+
+    fn format_clock_minute(&self, _minute: i32, _now_minute: i32) -> String {
+        String::new()
+    }
+}
+
+/// Callbacks for a window with no active playback or search results.
+pub(crate) fn hooks() -> SearchHooks {
+    SearchHooks {
+        data_version: Rc::new(|| 0),
+        show_history: Rc::new(|| true),
+        favorites: Rc::new(BTreeSet::new),
+        playing_channel: Rc::new(|| None),
+        now_minute: Rc::new(|| 0),
+        return_to_browse: Rc::new(|| {}),
+        multiview_list_closed: Rc::new(|| {}),
+        multiview_picked: Rc::new(|_| false),
+        watch: Rc::new(|_, _| {}),
+        open_description: Rc::new(|_| {}),
+    }
+}

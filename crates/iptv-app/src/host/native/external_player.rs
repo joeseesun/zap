@@ -82,6 +82,14 @@ impl ExternalSession {
         }))
     }
 
+    #[cfg(test)]
+    pub(crate) fn retired_for_test() -> Self {
+        Self(Arc::new(Session {
+            connection: Mutex::new(None),
+            retired: watch::Sender::new(true),
+        }))
+    }
+
     pub(crate) fn is_open(&self) -> bool {
         self.0
             .connection
