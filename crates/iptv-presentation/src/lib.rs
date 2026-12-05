@@ -27,6 +27,7 @@ pub mod playback;
 pub mod playback_health;
 pub mod playback_windows;
 pub mod player_info;
+pub mod playback_picker;
 pub mod player_options;
 pub mod rate_match;
 pub mod recording;
