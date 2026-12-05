@@ -11,6 +11,7 @@ pub(crate) mod channels_list;
 pub(crate) mod chooser;
 pub(crate) mod epg_sources;
 pub(crate) mod favorites_editor;
+pub(crate) mod guide;
 pub(crate) mod live_tune;
 pub(crate) mod media;
 pub(crate) mod menu;

@@ -52,11 +52,12 @@ impl ChannelsListPort for LiveChannelsListPort {
     }
 
     fn list_len(&self) -> usize {
-        self.ui.guide.list.with(|l| l.len())
+        crate::root::guide::list_len(self.ui.owner)
     }
 
     fn empty_text(&self) -> String {
-        match self.ui.guide.list.with(|l| (l.is_empty(), l.entry())) {
+        let list = crate::root::guide::list_rc(self.ui.owner);
+        match (list.is_empty(), list.entry()) {
             (false, _) => String::new(),
             (true, FAVORITES) => crate::guide::missing_favorites::empty_list_text()
                 .unwrap_or_else(|| crate::kit::i18n::tr("No favorites yet").to_owned()),
@@ -65,18 +66,18 @@ impl ChannelsListPort for LiveChannelsListPort {
     }
 
     fn current_entry(&self) -> usize {
-        self.ui.guide.list.with(|l| l.entry())
+        crate::root::guide::list_entry(self.ui.owner)
     }
 
     fn current_list_untracked(&self) -> Rc<Rows> {
-        self.ui.guide.list.get_untracked()
+        crate::root::guide::list_rc_untracked(self.ui.owner)
     }
 
     fn channel_row(&self, row: usize) -> Option<ChannelRowFact> {
         self.ui.app.data_version.get();
-        let ch = self.ui.guide.list.with(|l| l.channel(row))?;
+        let ch = crate::root::guide::list_channel(self.ui.owner, row)?;
         let s = crate::wiring::runtime_owner::schedule();
-        let now = self.ui.guide.focus.with(|f| f.now);
+        let now = crate::root::guide::focus_now(self.ui.owner);
         let playing = if crate::root::player::playing(self.ui.owner) == Some(ch) {
             "  ▶"
         } else {
@@ -99,9 +100,9 @@ impl ChannelsListPort for LiveChannelsListPort {
 
     fn preview_info(&self, row: usize) -> Option<PreviewInfoFact> {
         self.ui.app.data_version.get();
-        let ch = self.ui.guide.list.with(|l| l.channel(row))?;
+        let ch = crate::root::guide::list_channel(self.ui.owner, row)?;
         let s = crate::wiring::runtime_owner::schedule();
-        let now = self.ui.guide.focus.with(|f| f.now);
+        let now = crate::root::guide::focus_now(self.ui.owner);
         let p = s.program_at(ch, now);
         Some(PreviewInfoFact {
             channel_line: format!("{}  {}", Rows::number(row), s.channel_name(ch)),

@@ -71,8 +71,10 @@ pub(crate) fn bind(ui: Ui) {
     });
 
     let guide = computed(move || {
-        (ui.chrome.mode.get() != ViewMode::Fullscreen)
-            .then(|| ui.guide.focus.with(|focus| (focus.group, focus.pane)))
+        (ui.chrome.mode.get() != ViewMode::Fullscreen).then(|| {
+            let focus = crate::root::guide::focus(ui.owner);
+            (focus.group, focus.pane)
+        })
     });
     effect(move || {
         if guide.get().is_some() {

@@ -15,8 +15,8 @@ use crate::kit::scale::Scale;
 pub const GROUPS_W: f32 = 260.0;
 
 /// The groups column's width now (0 while the guide has the focus).
-pub fn groups_width(ui: crate::GuideUi) -> f32 {
-    if crate::guide::lists::columns_shown(ui) {
+pub fn groups_width(owner: Owner) -> f32 {
+    if crate::guide::lists::columns_shown(owner) {
         (GROUPS_W * crate::kit::scale::now()).round()
     } else {
         0.0
@@ -97,7 +97,7 @@ pub fn backdrop(ui: Ui) -> impl IntoElement {
         }));
     }
     let rail_width = move || {
-        let width = crate::guide::rail::width(ui.guide);
+        let width = crate::guide::rail::width(ui.owner);
         if video_under_page && clear() {
             let w = crate::kit::viewport::size();
             let top = safe_area().top.0 + header_now().0;
@@ -167,10 +167,10 @@ pub fn group_column(ui: Ui, groups: ElementRef) -> impl IntoElement {
             let entry = move || lists::visible_entries(ui.app).entry(at.index());
             // The list shown; while a groups column step waits for the
             // focus to rest (`lists::navigate`), the focus is on another.
-            let current = move || entry() == Some(ui.guide.list.with(|l| l.entry()));
+            let current = move || entry() == Some(crate::root::guide::list_entry(ui.owner));
             let focused = move || {
-                entry() == Some(ui.guide.focus.with(|f| f.group))
-                    && ui.guide.focus.with(|f| f.pane) == Pane::Groups
+                entry() == Some(crate::root::guide::focus(ui.owner).group)
+                    && crate::root::guide::focus_pane(ui.owner) == Pane::Groups
                     && ui.keys_shown()
             };
             let mark = move || Mark::of(focused(), current());
@@ -238,10 +238,10 @@ pub fn group_column(ui: Ui, groups: ElementRef) -> impl IntoElement {
     )
     .test_id("guide-groups")
     .pointer_events(move || crate::wiring::navigation::guide_chrome_pointer_events(ui.screens))
-    .accessibility_elements_hidden(move || !crate::guide::lists::columns_shown(ui.guide))
+    .accessibility_elements_hidden(move || !crate::guide::lists::columns_shown(ui.owner))
     .estimated_item_size(list_rows::pitch(size, ROW))
     .element_ref(&groups)
-    .w(move || px(groups_width(ui.guide)))
+    .w(move || px(groups_width(ui.owner)))
     .py(px(6.0))
     .bg(move || ui.surface(ui.app.theme.with(|t| t.background.window)))
 }

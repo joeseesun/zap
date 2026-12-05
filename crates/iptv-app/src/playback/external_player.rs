@@ -276,9 +276,9 @@ impl PreviousPlayback {
     }
 }
 
-fn group(guide: crate::GuideUi) -> Option<(ListId, usize)> {
+fn group(owner: nsh_core::prelude::Owner) -> Option<(ListId, usize)> {
     let schedule = crate::wiring::runtime_owner::schedule();
-    let entry = guide.list.with_untracked(|list| list.entry());
+    let entry = crate::root::guide::list_entry_untracked(owner);
     let Entry::Group(group) = Entry::at(entry) else {
         return None;
     };
@@ -339,7 +339,7 @@ fn open_from(
     if !host::EXTERNAL_PLAYER || crate::root::player::surface(ui.owner) != 0 {
         return Outcome::Internal;
     }
-    let Some((list, group_index)) = group(ui.guide) else {
+    let Some((list, group_index)) = group(ui.owner) else {
         return Outcome::Internal;
     };
     let schedule = crate::wiring::runtime_owner::schedule();
@@ -454,7 +454,7 @@ fn open_from(
     crate::playback::browse_playback::hold(ui);
     let current = move || {
         ui.cast.external.request.get_untracked() == ticket
-            && group(ui.guide).is_some_and(|(now, _)| now == list)
+            && group(ui.owner).is_some_and(|(now, _)| now == list)
             && guarded
                 .as_ref()
                 .is_none_or(|choice| choice.resolve_handoff(ui).is_some())

@@ -41,7 +41,9 @@ pub(super) fn preview(ui: Ui, key: RemoteKey, press: Press, action: Action, repe
     let mv = |m: Move| crate::guide::lists::navigate(ui, m);
     // The preview owns focus, not the guide row left underneath it. Keep
     // program/list commands from acting on a different channel.
-    if ui.chrome.mode.get() == ViewMode::Guide && ui.guide.focus.with(|f| f.pane == Pane::Preview) {
+    if ui.chrome.mode.get() == ViewMode::Guide
+        && crate::root::guide::focus_pane(ui.owner) == Pane::Preview
+    {
         match action {
             Action::MoveUp => mv(Move::Up),
             Action::MoveDown => mv(Move::Down),

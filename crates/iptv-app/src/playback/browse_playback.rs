@@ -3,7 +3,7 @@ use crate::{Playback, Ui, ViewMode};
 use iptv_core::capabilities::{FormFactor, Host};
 use iptv_core::guide::Airing;
 use iptv_nav::Context;
-use iptv_presentation::browse_playback::{BrowsePlayback, Effect, Policy, Surface, Target};
+use iptv_presentation::browse_playback::{Effect, Policy, Surface, Target};
 use iptv_presentation::channel_list::ListPane;
 use iptv_settings::{Settings, keys};
 use nsh_core::prelude::*;
@@ -27,28 +27,27 @@ fn current(ui: Ui) -> Option<Target> {
             if c.pane != ListPane::Channels {
                 return None;
             }
-            (ui.guide.list.with(|l| l.channel(c.row))?, Surface::List)
+            (
+                crate::root::guide::list_channel(ui.owner, c.row)?,
+                Surface::List,
+            )
         }
         Context::Guide
             if ui.chrome.mode.get() != ViewMode::Fullscreen
-                && ui.guide.focus.with(|f| f.pane == crate::guide::Pane::Guide) =>
+                && crate::root::guide::focus_pane(ui.owner) == crate::guide::Pane::Guide =>
         {
-            let v = crate::guide::lists::view(ui.guide);
-            let live = ui
-                .guide
-                .focus
-                .with(|f| f.program(&v).airing(f.now) == Airing::Live);
-            let ch = crate::guide::lists::focused_channel(ui.guide)?;
+            let v = crate::guide::lists::view(ui.owner);
+            let focus = crate::root::guide::focus(ui.owner);
+            let live = focus.program(&v).airing(focus.now) == Airing::Live;
+            let ch = crate::guide::lists::focused_channel(ui.owner)?;
             // A pan from the live program moves the focus along the row
             // without leaving the channel: a waiting choice stays, and
             // panning back starts no preview again.
             if !live {
                 let key = crate::wiring::runtime_owner::schedule().channel_key(ch)?;
-                let held = ui.guide.focus.with(|f| {
-                    ui.guide
-                        .pan_anchor
-                        .with(|a| a.as_ref().is_some_and(|a| a.holds(&key, f)))
-                });
+                let held = crate::root::guide::pan_anchor(ui.owner)
+                    .as_ref()
+                    .is_some_and(|a| a.holds(&key, &focus));
                 if !held {
                     return None;
                 }
@@ -132,8 +131,10 @@ fn policy(app: crate::SharedUi, surface: Option<Surface>) -> Policy {
 /// right-click or long press moved the focus to open a menu (`menu_view`).
 pub fn hold(ui: Ui) {
     let focused = untracked(|| current(ui)).map(|t| t.key);
-    ui.guide.autoplay_held.set(Some(focused));
-    ui.guide.browse_playback.set(Default::default());
+    crate::root::guide::command(
+        ui.owner,
+        crate::root::guide::GuideCommand::HoldAutoplay(focused),
+    );
 }
 
 /// `policy`, with autoplay off while it is held on `target`; moving to
@@ -147,9 +148,14 @@ fn policy_for(ui: Ui, target: Option<&Target>) -> Policy {
         p.autoplay = false;
     }
     let key = target.map(|t| t.key.clone());
-    match ui.guide.autoplay_held.get() {
+    match crate::root::guide::autoplay_held(ui.owner) {
         Some(held) if held == key || key.is_none() => p.autoplay = false,
-        Some(_) => untracked(|| ui.guide.autoplay_held.set(None)),
+        Some(_) => untracked(|| {
+            crate::root::guide::command(
+                ui.owner,
+                crate::root::guide::GuideCommand::ClearAutoplayHold,
+            )
+        }),
         None => {}
     }
     p
@@ -158,13 +164,21 @@ fn sync(ui: Ui) {
     let target = current(ui);
     let p = policy_for(ui, target.as_ref());
     let now = ui.now_ms();
-    ui.guide.browse_playback.update(|b| b.focus(target, p, now));
+    crate::root::guide::command(
+        ui.owner,
+        crate::root::guide::GuideCommand::BrowseFocus {
+            target,
+            policy: p,
+            now_ms: now,
+            playing_live_key: None,
+        },
+    );
 }
 /// A touch or mouse drag in the guide or a list crossed the drag
 /// threshold: a preview waiting to start is canceled; a tap's choice
 /// still plays (`BrowsePlayback::dragged`).
 pub fn dragged(ui: Ui) {
-    ui.guide.browse_playback.update(|b| b.dragged());
+    crate::root::guide::command(ui.owner, crate::root::guide::GuideCommand::BrowseDragged);
     activity(ui);
 }
 /// The touches on `list` (the guide's rows, the channel list): a finger
@@ -200,23 +214,26 @@ pub fn watch_drags<E: Interactive>(list: E, ui: Ui) -> E {
     })
 }
 pub fn activity(ui: Ui) {
-    ui.guide.browse_playback.update(|b| b.activity(ui.now_ms()));
+    crate::root::guide::command(
+        ui.owner,
+        crate::root::guide::GuideCommand::BrowseActivity(ui.now_ms()),
+    );
     arm(ui);
 }
 pub fn select(ui: Ui) {
     // A choice hands playback to the viewer once it plays (`Ui::play`):
     // one a guard refuses changes nothing (`interruption.rs`).
     sync(ui);
-    ui.guide.browse_playback.update(|b| b.select(ui.now_ms()));
+    crate::root::guide::command(
+        ui.owner,
+        crate::root::guide::GuideCommand::BrowseSelect(ui.now_ms()),
+    );
     run(ui);
 }
 fn run(ui: Ui) {
     // Revalidate at callback time, before using a queued identity.
     sync(ui);
-    let mut effect = None;
-    ui.guide
-        .browse_playback
-        .update(|b| effect = b.tick(ui.now_ms()));
+    let effect = crate::root::guide::browse_tick(ui.owner, ui.now_ms());
     match effect {
         Some(Effect::Tune {
             target,
@@ -234,9 +251,12 @@ fn run(ui: Ui) {
                     return;
                 }
                 if !playing_live(ui.owner, channel) {
-                    let state = ui.guide.browse_playback.get_untracked();
+                    let state = crate::root::guide::browse_playback_untracked(ui.owner);
                     ui.play(channel, Playback::Live);
-                    ui.guide.browse_playback.set(state);
+                    crate::root::guide::command(
+                        ui.owner,
+                        crate::root::guide::GuideCommand::SetBrowsePlayback(state),
+                    );
                 }
                 if target.surface == Surface::Player {
                     crate::root::player::command(
@@ -244,7 +264,7 @@ fn run(ui: Ui) {
                         crate::root::player::PlayerCommand::SetPendingZap(None),
                     );
                     crate::guide::lists::show_channel(ui, channel);
-                    let list = ui.guide.list.get_untracked();
+                    let list = crate::root::guide::list_rc_untracked(ui.owner);
                     crate::root::channels_list::follow(ui.owner, channel, &list);
                     // A touch's zap always shows its banner (#285).
                     let touched = crate::root::player::touch_zapped_untracked(ui.owner);
@@ -263,9 +283,13 @@ fn run(ui: Ui) {
                 } else if fullscreen {
                     full(ui);
                 } else if playing_live(ui.owner, channel) {
-                    ui.guide
-                        .browse_playback
-                        .update(|state| state.playing(&target.key, ui.now_ms()));
+                    crate::root::guide::command(
+                        ui.owner,
+                        crate::root::guide::GuideCommand::BrowsePlaying {
+                            key: target.key.clone(),
+                            now_ms: ui.now_ms(),
+                        },
+                    );
                 }
             } else if target.surface == Surface::Player {
                 crate::root::player::command(
@@ -303,19 +327,13 @@ fn full(ui: Ui) {
     ui.show_playing();
 }
 fn arm(ui: Ui) {
-    if let Some(at) = ui
-        .guide
-        .browse_playback
-        .with_untracked(BrowsePlayback::deadline)
-    {
+    if let Some(at) = crate::root::guide::browse_deadline_untracked(ui.owner) {
         drop(set_timeout(
             Duration::from_millis(at.saturating_sub(ui.now_ms())),
             move || {
                 // Input may have extended this deadline; old timers do nothing.
-                if ui
-                    .guide
-                    .browse_playback
-                    .with_untracked(|b| b.deadline().is_some_and(|at| ui.now_ms() >= at))
+                if crate::root::guide::browse_deadline_untracked(ui.owner)
+                    .is_some_and(|at| ui.now_ms() >= at)
                 {
                     run(ui);
                 }
@@ -327,16 +345,17 @@ pub fn bind(ui: Ui) {
     // A pan's anchor ends once the focus moves anywhere it does not hold
     // (keys, a tap, another list, a zap): coming back later is no pan.
     effect(move || {
-        let focus = ui.guide.focus.get();
-        ui.guide.list.with(|_| ());
-        let channel = untracked(|| crate::guide::lists::focused_channel(ui.guide))
+        let focus = crate::root::guide::focus(ui.owner);
+        let _ = crate::root::guide::list_len(ui.owner);
+        let channel = untracked(|| crate::guide::lists::focused_channel(ui.owner))
             .and_then(|ch| crate::wiring::runtime_owner::schedule().channel_key(ch));
-        let stale = ui.guide.pan_anchor.with_untracked(|a| {
-            a.as_ref()
-                .is_some_and(|a| channel.as_deref().is_none_or(|c| !a.holds(c, &focus)))
-        });
+        let stale = crate::root::guide::pan_anchor_untracked(ui.owner)
+            .is_some_and(|a| channel.as_deref().is_none_or(|c| !a.holds(c, &focus)));
         if stale {
-            ui.guide.pan_anchor.set(None);
+            crate::root::guide::command(
+                ui.owner,
+                crate::root::guide::GuideCommand::SetPanAnchor(None),
+            );
         }
     });
     effect(move || {
@@ -346,12 +365,15 @@ pub fn bind(ui: Ui) {
             .and_then(|c| crate::wiring::runtime_owner::schedule().channel_key(c));
         let live = crate::root::player::playback(ui.owner) == Playback::Live;
         untracked(|| {
-            ui.guide.browse_playback.update(|b| {
-                b.focus(target, p, ui.now_ms());
-                if live && let Some(key) = playing {
-                    b.playing(&key, ui.now_ms());
-                }
-            });
+            crate::root::guide::command(
+                ui.owner,
+                crate::root::guide::GuideCommand::BrowseFocus {
+                    target,
+                    policy: p,
+                    now_ms: ui.now_ms(),
+                    playing_live_key: live.then_some(playing).flatten(),
+                },
+            );
             arm(ui);
         });
     });

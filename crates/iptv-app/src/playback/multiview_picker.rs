@@ -37,7 +37,10 @@ fn state<T>(owner: Owner, f: impl FnOnce(&ChannelPicker) -> T) -> Option<T> {
 
 pub fn open(ui: Ui) {
     let catalog = crate::wiring::runtime_owner::schedule();
-    let group = ListId::of(ui.guide.list.with_untracked(|l| l.entry()), &*catalog);
+    let group = ListId::of(
+        crate::root::guide::list_entry_untracked(ui.owner),
+        &*catalog,
+    );
     let channel =
         crate::playback::multiview::pick_from(ui.owner).and_then(|c| catalog.channel_key(c));
     crate::root::multiview::picker_command(
@@ -461,7 +464,7 @@ fn channel_row(ui: Ui, at: Position, size: Scale, row: Memo<Option<usize>>) -> i
                     let Some(channel) = channel() else {
                         return String::new();
                     };
-                    let now = ui.guide.focus.with(|f| f.now);
+                    let now = crate::root::guide::focus_now(ui.owner);
                     let catalog = catalog(ui.owner);
                     let program = catalog.program_at(channel.index, now);
                     format!(

@@ -145,8 +145,8 @@ pub(crate) fn hooks(ui: Ui) -> RecordingsHooks {
             crate::playback::play_bar::tapped(ui);
         }),
         focused_guide_origin: Rc::new(move || {
-            let channel = crate::guide::lists::focused_channel(ui.guide)?;
-            let program_start = ui.guide.focus.with_untracked(|f| f.cursor);
+            let channel = crate::guide::lists::focused_channel(ui.owner)?;
+            let program_start = crate::root::guide::focus_untracked(ui.owner).cursor;
             Some(Origin {
                 channel,
                 program_start,

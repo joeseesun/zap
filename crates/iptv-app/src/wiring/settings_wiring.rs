@@ -39,9 +39,12 @@ pub fn bind(ui: Ui) {
         let span = s.int(iptv_settings::keys::GUIDE_VISIBLE_MINUTES, &Target::Global) as i32;
         untracked(|| {
             ui.app.theme.set(theme);
-            if ui.guide.focus.with_untracked(|f| f.visible) != span {
-                let view = crate::guide::lists::view(ui.guide);
-                ui.guide.focus.update(|f| f.set_visible(span, &view));
+            if crate::root::guide::focus_untracked(ui.owner).visible != span {
+                let view = crate::guide::lists::view(ui.owner);
+                crate::root::guide::command(
+                    ui.owner,
+                    crate::root::guide::GuideCommand::SetVisibleSpan { span, view },
+                );
             }
             crate::root::panels::command(
                 ui.owner,

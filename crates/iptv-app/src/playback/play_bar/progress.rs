@@ -22,12 +22,12 @@ pub(super) fn program(ui: Ui) -> (usize, crate::guide::Program) {
     {
         return (
             channel,
-            schedule.program_at(channel, ui.guide.focus.with(|f| f.now)),
+            schedule.program_at(channel, crate::root::guide::focus_now(ui.owner)),
         );
     }
     let channel = crate::root::player::playing(ui.owner).unwrap_or(0);
     let minute = match crate::root::player::playback(ui.owner) {
-        Playback::Live => ui.guide.focus.with(|f| f.now),
+        Playback::Live => crate::root::guide::focus_now(ui.owner),
         Playback::CatchUp { start, .. } => start,
     };
     (channel, schedule.program_at(channel, minute))
@@ -53,7 +53,7 @@ pub(super) fn line(ui: Ui) -> impl IntoElement {
         }
         None => {
             let (_, p) = program(ui);
-            p.progress(ui.guide.focus.with(|f| f.now))
+            p.progress(crate::root::guide::focus_now(ui.owner))
         }
     };
     let ends = move || match crate::playback::seek::elapsed(ui.owner) {

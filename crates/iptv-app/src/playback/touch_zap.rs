@@ -362,7 +362,8 @@ pub(crate) fn layer(ui: Ui) -> impl IntoElement {
                                 let schedule = schedule_now();
                                 format!(
                                     "{}  {}",
-                                    ui.guide.facts().channel_number(channel, &*schedule),
+                                    crate::root::guide::facts(ui.owner)
+                                        .map_or(0, |f| f.channel_number(channel, &*schedule)),
                                     channel_name(channel)
                                 )
                             })
@@ -377,7 +378,7 @@ pub(crate) fn layer(ui: Ui) -> impl IntoElement {
                                 ui.guide_data();
                                 let channel = channel();
                                 let schedule = schedule_now();
-                                let now = ui.guide.facts().now_minute();
+                                let now = crate::root::guide::focus_now(ui.owner);
                                 crate::guide::listing_labels::listing(
                                     schedule.listing(channel, schedule.program_at(channel, now)),
                                 )

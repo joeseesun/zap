@@ -59,15 +59,16 @@ impl Pan {
     }
 
     pub(crate) fn new(ui: Ui, width: Signal<f32>) -> Pan {
-        let (window, now) = ui.guide.focus.with_untracked(|f| (f.window, f.now));
-        let bounds = view_range(&crate::guide::lists::view(ui.guide), now);
+        let focus = crate::root::guide::focus_untracked(ui.owner);
+        let (window, now) = (focus.window, focus.now);
+        let bounds = view_range(&crate::guide::lists::view(ui.owner), now);
         let model = Timeline::new(window, bounds);
         let band = Band::around(model.view());
         let pan = Pan {
             ui,
             model: stored(model),
             width,
-            span: computed(move || ui.guide.focus.with(|f| f.visible)),
+            span: computed(move || crate::root::guide::focus_visible(ui.owner)),
             band: signal(band),
             clip: signal(window),
             offset: animated_value(0.0),
@@ -120,8 +121,9 @@ impl Pan {
         let ui = self.ui;
         effect(move || {
             ui.guide_data();
-            let (window, now, span) = ui.guide.focus.with(|f| (f.window, f.now, f.visible));
-            let bounds = untracked(|| view_range(&crate::guide::lists::view(ui.guide), now));
+            let focus = crate::root::guide::focus(ui.owner);
+            let (window, now, span) = (focus.window, focus.now, focus.visible);
+            let bounds = untracked(|| view_range(&crate::guide::lists::view(ui.owner), now));
             self.model.with(|m| {
                 m.set_span(span);
                 m.set_bounds(bounds);
@@ -152,7 +154,7 @@ impl Pan {
         if self.slid.with(|s| std::mem::replace(s, slide)) != slide {
             self.offset.set(slide);
         }
-        let now = self.ui.guide.focus.with_untracked(|f| f.now);
+        let now = crate::root::guide::focus_now_untracked(self.ui.owner);
         let away = self.model.with(|m| m.away_from_now(now));
         if self.away.get_untracked() != away {
             self.away.set(away);
@@ -165,19 +167,14 @@ impl Pan {
             return;
         }
         let window = self.model.with(|m| m.window());
-        let view = crate::guide::lists::view(self.ui.guide);
+        let view = crate::guide::lists::view(self.ui.owner);
         // The pan moves the focus along its row: still the anchored
-        // channel. The anchor moves first, so browse playback never sees
-        // the new focus without it.
-        let mut next = self.ui.guide.focus.get_untracked();
-        next.pan_to(window, &view);
-        if self.ui.guide.pan_anchor.with_untracked(Option::is_some) {
-            self.ui
-                .guide
-                .pan_anchor
-                .update(|a| a.iter_mut().for_each(|a| a.panned(&next)));
-        }
-        self.ui.guide.focus.update(|f| f.pan_to(window, &view));
+        // channel. `PanTo` moves the anchor first, so browse playback never
+        // sees the new focus without it.
+        crate::root::guide::command(
+            self.ui.owner,
+            crate::root::guide::GuideCommand::PanTo { window, view },
+        );
         self.show();
     }
 
@@ -187,24 +184,30 @@ impl Pan {
     /// the focus keeps that anchor; any other focus has none.
     fn anchor(&self) {
         let ui = self.ui;
-        let focus = ui.guide.focus.get_untracked();
-        let Some(channel) = untracked(|| crate::guide::lists::focused_channel(ui.guide))
+        let focus = crate::root::guide::focus_untracked(ui.owner);
+        let Some(channel) = untracked(|| crate::guide::lists::focused_channel(ui.owner))
             .and_then(|ch| crate::wiring::runtime_owner::schedule().channel_key(ch))
         else {
-            return ui.guide.pan_anchor.set(None);
+            return crate::root::guide::command(
+                ui.owner,
+                crate::root::guide::GuideCommand::SetPanAnchor(None),
+            );
         };
-        let held = ui
-            .guide
-            .pan_anchor
-            .with_untracked(|a| a.as_ref().is_some_and(|a| a.holds(&channel, &focus)));
+        let current_anchor = crate::root::guide::pan_anchor_untracked(ui.owner);
+        let held = current_anchor
+            .as_ref()
+            .is_some_and(|a| a.holds(&channel, &focus));
         if held {
             return;
         }
-        let next = focused(ui.guide)
+        let next = focused(ui.owner)
             .2
             .then(|| iptv_presentation::browse_playback::PanAnchor::new(channel, &focus));
-        if next.is_some() || ui.guide.pan_anchor.with_untracked(Option::is_some) {
-            ui.guide.pan_anchor.set(next);
+        if next.is_some() || current_anchor.is_some() {
+            crate::root::guide::command(
+                ui.owner,
+                crate::root::guide::GuideCommand::SetPanAnchor(next),
+            );
         }
     }
 
@@ -241,7 +244,7 @@ impl Pan {
         let schedule = crate::wiring::runtime_owner::schedule();
         for minute in [
             rest - MARGIN,
-            rest + self.ui.guide.focus.with_untracked(|f| f.visible) + MARGIN,
+            rest + crate::root::guide::focus_untracked(self.ui.owner).visible + MARGIN,
         ] {
             crate::wiring::data::pages::want(&*schedule, minute);
         }
@@ -302,22 +305,21 @@ impl Pan {
         self.fling.with(|g| *g += 1);
         self.model.with(Timeline::cancel);
         // A click acts on the list on screen, not on a step still owed.
-        crate::guide::lists::forgo_preview(self.ui.guide);
-        self.ui.guide.focus.update(|f| f.jump_to_now());
+        crate::guide::lists::forgo_preview(self.ui.owner);
+        crate::root::guide::command(self.ui.owner, crate::root::guide::GuideCommand::JumpToNow);
     }
 }
 
 /// The focused row, its program's start, and whether that airs now.
-fn focused(ui: crate::GuideUi) -> (usize, i32, bool) {
-    let view = crate::guide::lists::view(ui);
-    ui.focus.with_untracked(|f| {
-        let p = f.program(&view);
-        (
-            f.channel,
-            p.start,
-            p.airing(f.now) == iptv_core::guide::Airing::Live,
-        )
-    })
+fn focused(owner: Owner) -> (usize, i32, bool) {
+    let view = crate::guide::lists::view(owner);
+    let f = crate::root::guide::focus_untracked(owner);
+    let p = f.program(&view);
+    (
+        f.channel,
+        p.start,
+        p.airing(f.now) == iptv_core::guide::Airing::Live,
+    )
 }
 
 /// The pan's touch handling on `area` (the grid around the channel list).

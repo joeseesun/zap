@@ -252,7 +252,7 @@ fn tile(ui: Ui, index: usize) -> impl IntoElement {
                         channel().map_or(String::new(), |ch| {
                             format!(
                                 "{}  {}",
-                                crate::guide::lists::number(ui.guide, ch),
+                                crate::guide::lists::number(ui.owner, ch),
                                 channel_name(ch)
                             )
                         })

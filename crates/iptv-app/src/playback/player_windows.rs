@@ -71,7 +71,7 @@ thread_local! {
     /// The player window the viewer is in (its surface and presentation),
     /// while one has the focus: what the macOS File menu's New window,
     /// one menu for the whole app, opens from.
-    static FOCUSED: std::cell::Cell<Option<(usize, Owner, crate::PlaybackUi, crate::GuideUi)>> =
+    static FOCUSED: std::cell::Cell<Option<(usize, Owner, crate::PlaybackUi)>> =
         const { std::cell::Cell::new(None) };
     /// The open player windows, and the window the next one opens from.
     static WINDOWS: std::cell::RefCell<Windows> = Default::default();
@@ -99,20 +99,18 @@ fn opening_from(surface: usize) {
 }
 
 /// New window from the window the viewer is in: the focused player
-/// window, else the main window (`playback` and `guide`).
-pub fn open_window_from_focused(owner: Owner, playback: crate::PlaybackUi, guide: crate::GuideUi) {
-    let (owner, playback, guide) = FOCUSED
+/// window, else the main window (`owner` and `playback`).
+pub fn open_window_from_focused(owner: Owner, playback: crate::PlaybackUi) {
+    let (owner, playback) = FOCUSED
         .get()
-        .map_or((owner, playback, guide), |(_, owner, playback, guide)| {
-            (owner, playback, guide)
-        });
-    open_window(owner, playback, guide);
+        .map_or((owner, playback), |(_, owner, playback)| (owner, playback));
+    open_window(owner, playback);
 }
 
 /// New window (the play bar's, Ctrl+N or the macOS File menu's): another
 /// window on its own guide, focused on the channel this window plays (else
 /// the one its guide focuses), playing nothing until the viewer picks one.
-pub fn open_window(owner: Owner, playback: crate::PlaybackUi, guide: crate::GuideUi) {
+pub fn open_window(owner: Owner, playback: crate::PlaybackUi) {
     // A compact window takes only the transport keys and Back: its shortcut
     // and the macOS menu open nothing from it.
     if untracked(|| crate::playback::pip::in_window(owner)) {
@@ -129,15 +127,15 @@ pub fn open_window(owner: Owner, playback: crate::PlaybackUi, guide: crate::Guid
     }
     // From the list on screen: a key settled an owed groups column step
     // already (Ctrl+N); the macOS menu drops it.
-    crate::guide::lists::forgo_preview(guide);
+    crate::guide::lists::forgo_preview(owner);
     // The channel this window plays, else its guide's focused one, else
     // its list's first, else the catalog's first one shown (an empty group
     // shown): the new window's guide opens in that channel's own group
     // (`player_content`), never on an empty one.
     let schedule = crate::wiring::runtime_owner::schedule();
     let channel = crate::root::player::playing_untracked(owner).or_else(|| {
-        let row = guide.focus.with_untracked(|f| f.channel);
-        let view = untracked(|| crate::guide::lists::view(guide));
+        let row = crate::root::guide::focus_channel_untracked(owner);
+        let view = untracked(|| crate::guide::lists::view(owner));
         view.channel(row)
             .or_else(|| view.channel(0))
             .or_else(|| (0..schedule.channel_count()).find(|&ch| !schedule.channel_hidden(ch)))
@@ -193,17 +191,15 @@ fn admit_session(
 }
 
 fn follow_clock(
-    parent: Signal<iptv_presentation::guide::Focus>,
-    local: Signal<iptv_presentation::guide::Focus>,
+    parent_now: impl Fn() -> i32 + 'static,
+    tick_local: impl Fn(i32, iptv_presentation::lists::ListView) + 'static,
     view: impl Fn() -> iptv_presentation::lists::ListView + 'static,
 ) {
-    let now = computed(move || parent.with(|f| f.now));
+    let now = computed(parent_now);
     effect(move || {
         let now = now.get();
         untracked(|| {
-            local.update(|f| {
-                f.tick(now, &view());
-            });
+            tick_local(now, view());
         });
     });
 }
@@ -533,6 +529,7 @@ fn player_content(
     let crate::stores::window::SecondaryStores {
         channels_list: local_channels_list,
         chooser: local_chooser,
+        guide: _local_guide,
         media: local_media,
         menu: local_menu,
         organization: local_organization,
@@ -558,30 +555,22 @@ fn player_content(
         local.owner,
         crate::root::player::PlayerCommand::SetPaused(initial.paused),
     );
-    // The main window's channel focus, at now: its guide scrolled to an
-    // older day must not hold that day for a window that opens elsewhere
-    // (`pages::bind_window`).
-    let mut focus = parent.guide.focus.get_untracked();
-    // The cursor with it, as `jump_to_now` moves both: never a program
-    // outside the time the guide shows.
-    focus.cursor = focus.now;
-    focus.window = crate::guide::home_window(focus.now);
-    let list = parent.guide.list.get_untracked();
-    // The list the parent shows, not a groups column step it still owes.
-    if focus.pending_preview(list.entry()).is_some() {
-        focus.group = list.entry();
-    }
-    local.guide.focus.set(focus);
-    local.guide.list.set(list);
     if !initial.playing
         && let Some(channel) =
             crate::wiring::runtime_owner::schedule().find_channel(&initial.channel)
     {
         crate::guide::lists::show_channel(local, channel);
     }
-    follow_clock(parent.guide.focus, local.guide.focus, move || {
-        crate::guide::lists::view(local.guide)
-    });
+    follow_clock(
+        move || crate::root::guide::focus_now(parent.owner),
+        move |now, view| {
+            crate::root::guide::command(
+                local.owner,
+                crate::root::guide::GuideCommand::Tick { now, view },
+            );
+        },
+        move || crate::guide::lists::view(local.owner),
+    );
     local_media.seed(initial.volume, initial.audio_delay);
     effect(move || {
         let paused = crate::root::player::paused(local.owner);
@@ -632,7 +621,7 @@ fn player_content(
     crate::wiring::navigation::keep_window_reachable(window.clone());
     WINDOWS.with(|w| w.borrow_mut().open.insert(surface, window.clone()));
     follow_lists(local);
-    crate::wiring::data::pages::bind_window(local.app, local.guide, surface);
+    crate::wiring::data::pages::bind_window(local.app, local.owner, surface);
     crate::guide::lists::bind_categories(local);
     let input = stored(Some(crate::wiring::navigation::bind_input(local)));
     crate::playback::pip::bind(local);
@@ -655,7 +644,10 @@ fn player_content(
                         local.owner,
                         crate::root::player::PlayerCommand::SetPendingZap(None),
                     );
-                    local.guide.browse_playback.set(Default::default());
+                    crate::root::guide::command(
+                        local.owner,
+                        crate::root::guide::GuideCommand::ResetBrowsePlayback,
+                    );
                     crate::root::player::command(
                         local.owner,
                         crate::root::player::PlayerCommand::SetPaused(false),
@@ -685,7 +677,7 @@ fn player_content(
         }
         FOCUSED.with(|f| {
             if focused {
-                f.set(Some((surface, local.owner, local.playback, local.guide)));
+                f.set(Some((surface, local.owner, local.playback)));
             } else if f.get().is_some_and(|(s, ..)| s == surface) {
                 f.set(None);
             }
@@ -880,7 +872,7 @@ fn player_content(
                         move || {
                             crate::kit::overlay::Overlay::Organization.accessibility_covered(local)
                         },
-                        move || crate::root::organization::inline_layout(local.guide),
+                        move || crate::root::organization::inline_layout(local.owner),
                     ))
                     .child(crate::wiring::navigation::chooser_layer(
                         local_chooser,
@@ -941,9 +933,15 @@ mod tests {
         let local = signal(focus);
         let catalog: Rc<dyn Schedule> = Rc::new(SyntheticSchedule);
         let list = Rc::new(ChannelList::build(ALL, &*catalog, &[], &[]));
-        follow_clock(parent, local, move || {
-            ListView::new(catalog.clone(), list.clone())
-        });
+        follow_clock(
+            move || parent.with(|f| f.now),
+            move |now, view| {
+                local.update(|f| {
+                    f.tick(now, &view);
+                });
+            },
+            move || ListView::new(catalog.clone(), list.clone()),
+        );
         let workspace = signal(Default::default());
         view()
             .child(text(move || {

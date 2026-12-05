@@ -574,7 +574,10 @@ fn stop_current(ui: Ui, handoff: Option<&iptv_core::parental::Target>) {
         ui.owner,
         crate::root::player::PlayerCommand::SetPendingZap(None),
     );
-    ui.guide.browse_playback.set(Default::default());
+    crate::root::guide::command(
+        ui.owner,
+        crate::root::guide::GuideCommand::ResetBrowsePlayback,
+    );
     crate::playback::on_demand::flush(ui, false);
     if let Some(target) = handoff {
         crate::wiring::runtime_owner::runtime().parental_content_transferred(target);
@@ -600,7 +603,10 @@ pub fn play_recording(ui: Ui, job: iptv_core::recording::Job, source: PlaySource
         ui.owner,
         crate::root::player::PlayerCommand::SetPendingZap(None),
     );
-    ui.guide.browse_playback.set(Default::default());
+    crate::root::guide::command(
+        ui.owner,
+        crate::root::guide::GuideCommand::ResetBrowsePlayback,
+    );
     crate::root::player::player(ui.owner).resume.set(false);
     crate::root::player::player(ui.owner).early.set(None);
     crate::root::player::command(
@@ -649,7 +655,10 @@ pub fn play_vod(ui: Ui, playing: iptv_core::vod::Playing, source: PlaySource, fu
         ui.owner,
         crate::root::player::PlayerCommand::SetPendingZap(None),
     );
-    ui.guide.browse_playback.set(Default::default());
+    crate::root::guide::command(
+        ui.owner,
+        crate::root::guide::GuideCommand::ResetBrowsePlayback,
+    );
     crate::root::player::player(ui.owner).resume.set(false);
     crate::root::player::player(ui.owner).early.set(None);
     crate::root::player::command(

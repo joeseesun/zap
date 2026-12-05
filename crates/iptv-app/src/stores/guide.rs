@@ -1,0 +1,580 @@
+//! Per-window guide state store and read-only guide facts.
+//!
+//! Owns the window's guide focus, channel list snapshot, visible row range,
+//! browse-playback state machine, autoplay hold, timeline pan anchor, and
+//! deferred group-preview tracking. Secondary desktop player windows build
+//! an independent [`GuideStore`] seeded from the main window's current focus
+//! and list snapshot via [`GuideStore::new_secondary`].
+
+use std::rc::Rc;
+
+use iptv_core::guide::Schedule;
+use iptv_presentation::browse::{Columns, Outcome, RailItem};
+use iptv_presentation::browse_playback::{
+    BrowsePlayback, Effect as BrowseEffect, PanAnchor, Policy as BrowsePolicy,
+    Target as BrowseTarget,
+};
+use iptv_presentation::guide::{Focus, Move, Pane, home_window, page_row};
+use iptv_presentation::lists::{ChannelList, ListView};
+use nsh_core::prelude::*;
+
+/// Read-only projection of one window's guide state.
+#[derive(Clone, Copy)]
+pub(crate) struct GuideFacts {
+    list: Signal<Rc<ChannelList>>,
+}
+
+impl GuideFacts {
+    /// The displayed channel number for `channel` in the current list.
+    pub(crate) fn channel_number(self, channel: usize, catalog: &dyn Schedule) -> u32 {
+        self.list.with(|l| l.number_of(channel, catalog))
+    }
+}
+
+/// Typed focus navigation step applied to [`GuideStore::step_focus`].
+pub(crate) enum FocusStep {
+    Navigate(Move),
+    Ok,
+    Back,
+    OpenRail,
+    TapEntry(usize),
+    PreviewList(usize),
+    TapRail(usize),
+}
+
+/// Typed state transitions for [`GuideStore`].
+pub(crate) enum GuideCommand {
+    Tick {
+        now: i32,
+        view: ListView,
+    },
+    Tap {
+        row: usize,
+        minute: i32,
+        view: ListView,
+    },
+    ShowChannel {
+        row: usize,
+        view: ListView,
+    },
+    SelectGroup(usize),
+    OpenGroups,
+    CloseColumns {
+        clear_hint: bool,
+    },
+    ClearHint,
+    ToggleGroups(ListView),
+    StepTime {
+        minutes: i32,
+        view: ListView,
+    },
+    JumpToNow,
+    PanTo {
+        window: i32,
+        view: ListView,
+    },
+    RestorePlace {
+        channel: usize,
+        cursor: i32,
+        window: i32,
+    },
+    AdoptRows {
+        first: usize,
+        last: usize,
+    },
+    Page {
+        delta: isize,
+    },
+    SetVisibleSpan {
+        span: i32,
+        view: ListView,
+    },
+    RetainRail(Vec<RailItem>),
+    DropPreviewFocus(ListView),
+    #[cfg(feature = "test-support")]
+    FocusGuideTop,
+    ReplaceList {
+        list: Rc<ChannelList>,
+        entry: usize,
+        owed: bool,
+        row: Option<usize>,
+        view: ListView,
+    },
+    RestoreCatalog {
+        list: Rc<ChannelList>,
+        focus: Focus,
+        default_row: bool,
+    },
+    ForgoPreview,
+    ClaimRow,
+    SetVisibleRows(Option<(usize, usize)>),
+    ClampVisibleRows,
+    ResetBrowsePlayback,
+    HoldAutoplay(Option<String>),
+    ClearAutoplayHold,
+    BrowseFocus {
+        target: Option<BrowseTarget>,
+        policy: BrowsePolicy,
+        now_ms: u64,
+        playing_live_key: Option<String>,
+    },
+    BrowseDragged,
+    BrowseActivity(u64),
+    BrowseSelect(u64),
+    BrowsePlaying {
+        key: String,
+        now_ms: u64,
+    },
+    SetBrowsePlayback(BrowsePlayback),
+    SetPanAnchor(Option<PanAnchor>),
+}
+
+/// Per-window guide state.
+#[derive(Clone, Copy)]
+pub(crate) struct GuideStore {
+    focus: Signal<Focus>,
+    browse_playback: Signal<BrowsePlayback>,
+    autoplay_held: Signal<Option<Option<String>>>,
+    pan_anchor: Signal<Option<PanAnchor>>,
+    default_row: Stored<bool>,
+    preview_wait: Stored<u64>,
+    list: Signal<Rc<ChannelList>>,
+    visible_rows: Signal<Option<(usize, usize)>>,
+}
+
+impl GuideStore {
+    pub(crate) fn new(initial_list: Rc<ChannelList>) -> Self {
+        Self {
+            focus: signal(Focus::default()),
+            browse_playback: signal(BrowsePlayback::default()),
+            autoplay_held: signal(None),
+            pan_anchor: signal(None),
+            default_row: stored(false),
+            preview_wait: stored(0),
+            list: signal(initial_list),
+            visible_rows: signal(None),
+        }
+    }
+
+    /// Seeds a secondary player window's guide from the main window's current
+    /// focus (snapped to `now`) and channel list snapshot.
+    pub(crate) fn new_secondary(parent: Self) -> Self {
+        let mut focus = parent.focus.get_untracked();
+        focus.cursor = focus.now;
+        focus.window = home_window(focus.now);
+        let list = parent.list.get_untracked();
+        if focus.pending_preview(list.entry()).is_some() {
+            focus.group = list.entry();
+        }
+        Self {
+            focus: signal(focus),
+            browse_playback: signal(BrowsePlayback::default()),
+            autoplay_held: signal(None),
+            pan_anchor: signal(None),
+            default_row: stored(false),
+            preview_wait: stored(0),
+            list: signal(list),
+            visible_rows: signal(None),
+        }
+    }
+
+    pub(crate) fn facts(&self) -> GuideFacts {
+        GuideFacts { list: self.list }
+    }
+
+    pub(crate) fn focus(&self) -> Focus {
+        self.focus.get()
+    }
+
+    pub(crate) fn focus_untracked(&self) -> Focus {
+        self.focus.get_untracked()
+    }
+
+    pub(crate) fn focus_now(&self) -> i32 {
+        self.focus.with(|f| f.now)
+    }
+
+    pub(crate) fn focus_now_untracked(&self) -> i32 {
+        self.focus.with_untracked(|f| f.now)
+    }
+
+    pub(crate) fn focus_channel(&self) -> usize {
+        self.focus.with(|f| f.channel)
+    }
+
+    pub(crate) fn focus_channel_untracked(&self) -> usize {
+        self.focus.with_untracked(|f| f.channel)
+    }
+
+    pub(crate) fn focus_visible(&self) -> i32 {
+        self.focus.with(|f| f.visible)
+    }
+
+    pub(crate) fn focus_pane(&self) -> Pane {
+        self.focus.with(|f| f.pane)
+    }
+
+    pub(crate) fn list_rc(&self) -> Rc<ChannelList> {
+        self.list.get()
+    }
+
+    pub(crate) fn list_rc_untracked(&self) -> Rc<ChannelList> {
+        self.list.get_untracked()
+    }
+
+    pub(crate) fn list_len(&self) -> usize {
+        self.list.with(|l| l.len())
+    }
+
+    pub(crate) fn list_entry(&self) -> usize {
+        self.list.with(|l| l.entry())
+    }
+
+    pub(crate) fn list_entry_untracked(&self) -> usize {
+        self.list.with_untracked(|l| l.entry())
+    }
+
+    pub(crate) fn list_channel(&self, row: usize) -> Option<usize> {
+        self.list.with(|l| l.channel(row))
+    }
+
+    pub(crate) fn list_channel_untracked(&self, row: usize) -> Option<usize> {
+        self.list.with_untracked(|l| l.channel(row))
+    }
+
+    pub(crate) fn visible_rows(&self) -> Option<(usize, usize)> {
+        self.visible_rows.get()
+    }
+
+    pub(crate) fn visible_rows_untracked(&self) -> Option<(usize, usize)> {
+        self.visible_rows.get_untracked()
+    }
+
+    pub(crate) fn default_row(&self) -> bool {
+        self.default_row.with(|d| *d)
+    }
+
+    pub(crate) fn bump_preview_wait(&self) -> u64 {
+        self.preview_wait.with(|n| {
+            *n = n.wrapping_add(1);
+            *n
+        })
+    }
+
+    pub(crate) fn preview_wait_matches(&self, generation: u64) -> bool {
+        self.preview_wait.try_with(|n| *n == generation) == Some(true)
+    }
+
+    pub(crate) fn browse_playback_untracked(&self) -> BrowsePlayback {
+        self.browse_playback.get_untracked()
+    }
+
+    pub(crate) fn browse_deadline_untracked(&self) -> Option<u64> {
+        self.browse_playback
+            .with_untracked(BrowsePlayback::deadline)
+    }
+
+    pub(crate) fn autoplay_held(&self) -> Option<Option<String>> {
+        self.autoplay_held.get()
+    }
+
+    pub(crate) fn pan_anchor(&self) -> Option<PanAnchor> {
+        self.pan_anchor.get()
+    }
+
+    pub(crate) fn pan_anchor_untracked(&self) -> Option<PanAnchor> {
+        self.pan_anchor.get_untracked()
+    }
+
+    pub(crate) fn browse_tick(&self, now_ms: u64) -> Option<BrowseEffect> {
+        let mut out = None;
+        self.browse_playback.update(|b| out = b.tick(now_ms));
+        out
+    }
+
+    pub(crate) fn step_focus(&self, cols: &Columns, view: &ListView, step: FocusStep) -> Outcome {
+        let mut out = Outcome::None;
+        self.focus.update(|f| {
+            out = match step {
+                FocusStep::Navigate(mv) => f.navigate(mv, cols, view),
+                FocusStep::Ok => f.ok(cols, view),
+                FocusStep::Back => f.back(cols, view),
+                FocusStep::OpenRail => {
+                    f.open_rail(cols);
+                    Outcome::Moved
+                }
+                FocusStep::TapEntry(entry) => f.tap_entry(entry, cols),
+                FocusStep::PreviewList(entry) => {
+                    if f.preview_list(entry, cols) {
+                        Outcome::Preview
+                    } else {
+                        Outcome::None
+                    }
+                }
+                FocusStep::TapRail(index) => f.tap_rail(index, cols, view),
+            };
+        });
+        out
+    }
+
+    pub(crate) fn focus_preview(&self, has_active_playback: bool) -> bool {
+        let mut moved = false;
+        self.focus
+            .update(|f| moved = f.focus_preview(has_active_playback));
+        moved
+    }
+
+    pub(crate) fn command(&self, cmd: GuideCommand) {
+        match cmd {
+            GuideCommand::Tick { now, view } => {
+                self.focus.update(|f| {
+                    f.tick(now, &view);
+                });
+            }
+            GuideCommand::Tap { row, minute, view } => {
+                self.focus.update(|f| f.tap(row, minute, &view));
+            }
+            GuideCommand::ShowChannel { row, view } => {
+                self.focus.update(|f| f.show_channel(row, &view));
+            }
+            GuideCommand::SelectGroup(entry) => {
+                self.focus.update(|f| f.group = entry);
+            }
+            GuideCommand::OpenGroups => {
+                self.focus.update(Focus::open_groups);
+            }
+            GuideCommand::CloseColumns { clear_hint } => {
+                self.focus.update(|f| {
+                    f.close_columns();
+                    if clear_hint {
+                        f.hint = false;
+                    }
+                });
+            }
+            GuideCommand::ClearHint => {
+                self.focus.update(|f| f.hint = false);
+            }
+            GuideCommand::ToggleGroups(view) => {
+                self.focus.update(|f| {
+                    f.toggle_groups(&view);
+                });
+            }
+            GuideCommand::StepTime { minutes, view } => {
+                self.focus.update(|f| f.step_time(minutes, &view));
+            }
+            GuideCommand::JumpToNow => {
+                self.focus.update(Focus::jump_to_now);
+            }
+            GuideCommand::PanTo { window, view } => {
+                // Publish anchor and focus in one batch so browse playback
+                // never sees a mismatched anchor/focus pair.
+                let mut next = self.focus.get_untracked();
+                next.pan_to(window, &view);
+                batch(|| {
+                    if self.pan_anchor.with_untracked(Option::is_some) {
+                        self.pan_anchor
+                            .update(|a| a.iter_mut().for_each(|a| a.panned(&next)));
+                    }
+                    self.focus.update(|f| f.pan_to(window, &view));
+                });
+            }
+            GuideCommand::RestorePlace {
+                channel,
+                cursor,
+                window,
+            } => {
+                self.focus.update(|f| {
+                    f.channel = channel;
+                    f.cursor = cursor;
+                    f.window = window;
+                });
+            }
+            GuideCommand::AdoptRows { first, last } => {
+                self.focus.update(|f| f.adopt_rows(first, last));
+            }
+            GuideCommand::Page { delta } => {
+                let len = self.list.with_untracked(|l| l.len());
+                self.focus.update(|f| {
+                    f.channel = page_row(f.channel, len, delta);
+                });
+            }
+            GuideCommand::SetVisibleSpan { span, view } => {
+                self.focus.update(|f| f.set_visible(span, &view));
+            }
+            GuideCommand::RetainRail(items) => {
+                self.focus.update(|f| f.retain_rail(&items));
+            }
+            GuideCommand::DropPreviewFocus(view) => {
+                self.focus.update(|f| {
+                    f.retain_preview(false);
+                    f.restore(None, &view);
+                });
+            }
+            #[cfg(feature = "test-support")]
+            GuideCommand::FocusGuideTop => {
+                self.focus.update(|f| {
+                    f.pane = Pane::Guide;
+                    f.channel = 0;
+                });
+            }
+            GuideCommand::ReplaceList {
+                list,
+                entry,
+                owed,
+                row,
+                view,
+            } => {
+                self.list.set(list);
+                self.focus.update(|f| {
+                    f.group = entry;
+                    if owed {
+                        f.go_to_top();
+                    }
+                    f.restore(row, &view);
+                });
+            }
+            GuideCommand::RestoreCatalog {
+                list,
+                focus,
+                default_row,
+            } => {
+                // Before the signals: an effect they run may choose a channel.
+                self.default_row.with(|d| *d = default_row);
+                self.list.set(list);
+                self.focus.set(focus);
+            }
+            GuideCommand::ForgoPreview => {
+                let shown = self.list.with_untracked(|l| l.entry());
+                let owed = self
+                    .focus
+                    .with_untracked(|f| f.pending_preview(shown).is_some());
+                if owed {
+                    self.bump_preview_wait();
+                    self.focus.update(|f| f.group = shown);
+                }
+            }
+            GuideCommand::ClaimRow => {
+                self.default_row.with(|d| *d = false);
+            }
+            GuideCommand::SetVisibleRows(rows) => {
+                self.visible_rows.set(rows);
+            }
+            GuideCommand::ClampVisibleRows => {
+                let len = self.list.with_untracked(|l| l.len());
+                let current = self.visible_rows.get_untracked();
+                if let Some((first, last)) = current {
+                    if len == 0 {
+                        self.visible_rows.set(None);
+                    } else if last >= len {
+                        let clamped_last = len - 1;
+                        let clamped_first = first.min(clamped_last);
+                        self.visible_rows.set(Some((clamped_first, clamped_last)));
+                    }
+                }
+            }
+            GuideCommand::ResetBrowsePlayback => {
+                self.browse_playback.set(BrowsePlayback::default());
+            }
+            GuideCommand::HoldAutoplay(focused) => {
+                self.autoplay_held.set(Some(focused));
+                self.browse_playback.set(BrowsePlayback::default());
+            }
+            GuideCommand::ClearAutoplayHold => {
+                self.autoplay_held.set(None);
+            }
+            GuideCommand::BrowseFocus {
+                target,
+                policy,
+                now_ms,
+                playing_live_key,
+            } => {
+                self.browse_playback.update(|b| {
+                    b.focus(target, policy, now_ms);
+                    if let Some(key) = playing_live_key {
+                        b.playing(&key, now_ms);
+                    }
+                });
+            }
+            GuideCommand::BrowseDragged => {
+                self.browse_playback.update(BrowsePlayback::dragged);
+            }
+            GuideCommand::BrowseActivity(now_ms) => {
+                self.browse_playback.update(|b| b.activity(now_ms));
+            }
+            GuideCommand::BrowseSelect(now_ms) => {
+                self.browse_playback.update(|b| b.select(now_ms));
+            }
+            GuideCommand::BrowsePlaying { key, now_ms } => {
+                self.browse_playback.update(|b| b.playing(&key, now_ms));
+            }
+            GuideCommand::SetBrowsePlayback(state) => {
+                self.browse_playback.set(state);
+            }
+            GuideCommand::SetPanAnchor(anchor) => {
+                self.pan_anchor.set(anchor);
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use iptv_core::guide::SyntheticSchedule;
+    use nsh_core::element::create_root;
+
+    fn empty_view() -> ListView {
+        ListView::new(
+            Rc::new(SyntheticSchedule),
+            Rc::new(ChannelList::new(0, Vec::new())),
+        )
+    }
+
+    #[test]
+    fn guide_facts_tracks_channel_numbers() {
+        let rt = nsh_core::element::Runtime::default();
+        let _entered = rt.enter();
+        let (owner, ()) = create_root(|| {
+            let schedule = SyntheticSchedule;
+            let list = Rc::new(ChannelList::build(
+                iptv_presentation::lists::ALL,
+                &schedule,
+                &[],
+                &[],
+            ));
+            let store = GuideStore::new(list);
+            let facts = store.facts();
+            assert_eq!(facts.channel_number(0, &schedule), 1);
+        });
+        owner.dispose();
+    }
+
+    #[test]
+    fn secondary_guide_store_isolates_focus_and_snaps_to_now() {
+        let rt = nsh_core::element::Runtime::default();
+        let _entered = rt.enter();
+        let (owner, ()) = create_root(|| {
+            let main = GuideStore::new(Rc::new(ChannelList::new(0, Vec::new())));
+            main.command(GuideCommand::Tick {
+                now: 120,
+                view: empty_view(),
+            });
+            main.command(GuideCommand::RestorePlace {
+                channel: 0,
+                cursor: 300,
+                window: 300,
+            });
+            let secondary = GuideStore::new_secondary(main);
+            assert_eq!(secondary.focus_now_untracked(), 120);
+            assert_eq!(secondary.focus_untracked().cursor, 120);
+            assert_eq!(secondary.focus_untracked().window, home_window(120));
+
+            let main_group = main.focus_untracked().group;
+            let other_group = main_group + 1;
+            secondary.command(GuideCommand::SelectGroup(other_group));
+            assert_eq!(main.focus_untracked().group, main_group);
+            assert_eq!(secondary.focus_untracked().group, other_group);
+        });
+        owner.dispose();
+    }
+}

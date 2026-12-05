@@ -182,6 +182,7 @@ fn ready_app(input: Stored<Option<input::InputScope>>) -> impl IntoElement {
     let device_bridge = device_wiring::bridge();
     let ui = Ui::new(SharedUi::new());
     let (player_store, main_player) = crate::root::player::build_player_store();
+    let guide_store = crate::root::guide::build_guide_store();
     let rt = runtime();
     let guide_assign = GuideAssignStore::new(
         LiveGuideAssignPort::new(Rc::clone(&rt)),
@@ -550,6 +551,7 @@ fn ready_app(input: Stored<Option<input::InputScope>>) -> impl IntoElement {
         custom_groups: Some(custom_groups),
         epg_sources: Some(epg_sources),
         favorites_editor: Some(favorites_editor),
+        guide: Some(guide_store),
         guide_assign: Some(guide_assign),
         guide_inspect: Some(guide_inspect),
         guide_repair: Some(guide_repair),
@@ -574,7 +576,7 @@ fn ready_app(input: Stored<Option<input::InputScope>>) -> impl IntoElement {
         wizard: Some(wizard),
     }
     .provide();
-    crate::root::menu::bind(ui.owner, ui.app, ui.guide, menu);
+    crate::root::menu::bind(ui.owner, ui.app, menu);
     LiveTuneEpoch::new().provide();
     let touch = TouchHook::new(move || ui.touched());
     settings_wiring::bind(ui);
@@ -735,6 +737,7 @@ fn install_secondary_window_stores(
     let rt = runtime();
     let (local_player, local_native_player) =
         crate::root::player::build_secondary_player_store(parent.owner, surface);
+    let local_guide = crate::root::guide::build_secondary_guide_store(parent.owner);
     let mut local_parental = ParentalStore::new(
         LiveParentalPort::new(Rc::clone(&rt)),
         LiveTaskPort,
@@ -802,6 +805,7 @@ fn install_secondary_window_stores(
         custom_groups: None,
         epg_sources: None,
         favorites_editor: None,
+        guide: Some(local_guide),
         guide_assign: None,
         guide_inspect: None,
         guide_repair: None,
@@ -826,7 +830,7 @@ fn install_secondary_window_stores(
         wizard: None,
     }
     .provide();
-    crate::root::menu::bind(local.owner, local.app, local.guide, local_menu);
+    crate::root::menu::bind(local.owner, local.app, local_menu);
     LiveTuneEpoch::new().provide();
     effect(move || {
         if local.chrome.mode.get() != ViewMode::Fullscreen {
@@ -840,6 +844,7 @@ fn install_secondary_window_stores(
     crate::stores::window::SecondaryStores {
         channels_list: local_channels_list,
         chooser: local_chooser,
+        guide: local_guide,
         media: local_media,
         menu: local_menu,
         organization: local_organization,
@@ -1065,7 +1070,7 @@ fn ui_layers(ui: Ui, stores: MainStores, touch: TouchHook) -> View {
             ui.kit(),
             touch,
             move || Overlay::Organization.accessibility_covered(ui),
-            move || crate::root::organization::inline_layout(ui.guide),
+            move || crate::root::organization::inline_layout(ui.owner),
         ))
         .child(epg_sources_view::layer(
             epg_sources,
@@ -1152,9 +1157,9 @@ pub(crate) fn guide_layer(ui: Ui) -> View {
     let rows = element_ref();
     let groups = element_ref();
     // The focused channel's row and the selected group stay in view.
-    let channel = computed(move || ui.guide.focus.with(|f| f.channel));
-    let group = computed(move || ui.guide.focus.with(|f| f.group));
-    let shown = computed(move || lists::columns_shown(ui.guide));
+    let channel = computed(move || crate::root::guide::focus_channel(ui.owner));
+    let group = computed(move || crate::root::guide::focus(ui.owner).group);
+    let shown = computed(move || lists::columns_shown(ui.owner));
     // Keys scroll only when the focus comes within EDGE rows of the
     // viewport's edge (touch scrolls on its own).
     const EDGE: usize = 2;
@@ -1163,7 +1168,7 @@ pub(crate) fn guide_layer(ui: Ui) -> View {
         if !ui.keys_shown() {
             return;
         }
-        let Some((first, last)) = ui.guide.visible_rows.get_untracked() else {
+        let Some((first, last)) = crate::root::guide::visible_rows_untracked(ui.owner) else {
             return;
         };
         if ch < first + EDGE {
@@ -1174,7 +1179,7 @@ pub(crate) fn guide_layer(ui: Ui) -> View {
                 false,
             );
         } else if ch + EDGE > last {
-            let len = ui.guide.list.with_untracked(|l| l.len());
+            let len = crate::root::guide::list_rc_untracked(ui.owner).len();
             let target = (ch + EDGE).min(len.saturating_sub(1));
             rows.scroll_to_index(target as u32, percentage(1.0), px(0.0), false);
         }
@@ -1216,7 +1221,7 @@ pub(crate) fn guide_layer(ui: Ui) -> View {
                 .child(
                     when(
                         move || crate::root::organization::group_column_order_open(ui.owner),
-                        move || view().w(move || px(panels::groups_width(ui.guide))),
+                        move || view().w(move || px(panels::groups_width(ui.owner))),
                     )
                     .otherwise(move || panels::group_column(ui, groups)),
                 )
