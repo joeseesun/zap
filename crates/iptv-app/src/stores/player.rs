@@ -306,75 +306,54 @@ impl PlayerStore {
 mod tests {
     use super::*;
 
-    fn noop_hooks() -> PlayerHooks {
-        PlayerHooks {
-            surface_rect: Rc::new(|_| (0.0, 0.0, 0.0, 0.0)),
-            source_prop: Rc::new(|_| None),
-            surface_paused: Rc::new(|_| false),
-            surface_seek: Rc::new(|_| None),
-            picture_size: Rc::new(|_| String::new()),
-            video_track: Rc::new(|_| String::new()),
-            audio_track: Rc::new(|_| String::new()),
-            text_track: Rc::new(|_| String::new()),
-            surface_volume: Rc::new(|_| 100),
-            surface_muted: Rc::new(|_| false),
-            surface_audio_delay: Rc::new(|_| 0),
-            surface_pip: Rc::new(|_| None),
-            on_native_event: Rc::new(|_, _| {}),
-        }
-    }
-
     #[test]
     fn secondary_window_aliases_surface_channel_and_isolates_pause_and_seek() {
         let rt = nsh_core::element::Runtime::default();
         let _entered = rt.enter();
         let (owner, ()) = nsh_core::element::create_root(|| {
-            let aux_channel = signal(None);
-            let main = PlayerStore::new(
-                0,
-                signal(None),
-                signal(None),
-                signal(None),
-                signal(None),
-                signal(None),
-                noop_hooks(),
-            );
-            let aux = PlayerStore::new(
-                1,
-                aux_channel,
-                signal(None),
-                signal(None),
-                signal(None),
-                signal(None),
-                noop_hooks(),
-            );
+            let owner = Owner::current();
+            let (main, player) = crate::root::player::build_player_store();
+            let (aux_owner, (aux, _)) = nsh_core::element::create_root(|| {
+                crate::root::player::build_secondary_player_store(owner, 1)
+            });
 
             assert_eq!(main.surface(), 0);
             assert_eq!(aux.surface(), 1);
 
-            aux_channel.set(Some(7));
+            player.stream(1).channel.set(Some(7));
             assert_eq!(aux.playing_untracked(), Some(7));
             assert_eq!(main.playing_untracked(), None);
 
             aux.command(PlayerCommand::SetPaused(true));
+            aux.command(PlayerCommand::SetSeekTarget(Some(12)));
             assert!(aux.paused_untracked());
             assert!(!main.paused_untracked());
+            assert_eq!(aux.seek_target_untracked(), Some(12));
+            assert_eq!(main.seek_target_untracked(), None);
 
-            main.command(PlayerCommand::StartMainAdmitted {
-                channel: 3,
-                playback: Playback::Live,
-            });
-            assert_eq!(main.playing_untracked(), Some(3));
-            assert!(!main.paused_untracked());
-            assert_eq!(aux.playing_untracked(), Some(7));
-            assert!(aux.paused_untracked());
+            main.command(PlayerCommand::SetPlaying(Some(3)));
+            player.main().key.set(Some("ch-3".to_owned()));
+            player.stream(1).key.set(Some("ch-7".to_owned()));
 
             let main_facts = main.facts();
             let aux_facts = aux.facts();
+            assert_eq!(main_facts.playing_channel(), Some(3));
+            assert_eq!(aux_facts.playing_channel(), Some(7));
+            assert!(!main_facts.is_paused());
+            assert!(aux_facts.is_paused());
+            assert_eq!(main_facts.main_stream_key().as_deref(), Some("ch-3"));
+            assert_eq!(
+                main_facts.main_stream_key_untracked().as_deref(),
+                Some("ch-3")
+            );
+            assert_eq!(aux_facts.main_stream_key().as_deref(), Some("ch-7"));
+            assert!(main_facts.has_active_playback());
+            assert!(aux_facts.has_active_playback());
             assert!(main_facts.can_cast_live(|| false, || false));
             assert!(!main_facts.can_cast_live(|| false, || true));
             assert!(!main_facts.can_cast_live(|| true, || false));
             assert!(!aux_facts.can_cast_live(|| false, || false));
+            aux_owner.dispose();
         });
         owner.dispose();
     }
