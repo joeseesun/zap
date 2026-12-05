@@ -132,6 +132,11 @@ pub(crate) fn since_epoch() -> Option<std::time::Duration> {
         .ok()
 }
 
+#[cfg(test)]
+pub(crate) fn manual_test_clock() -> nsh_core::time::Clock {
+    nsh_core::time::Clock::manual(std::time::UNIX_EPOCH)
+}
+
 /// An image's size from its header (NSH's decoders' own probe).
 pub(crate) fn image_extent(bytes: &[u8]) -> super::Extent {
     use nsh_core::image::Natural;
