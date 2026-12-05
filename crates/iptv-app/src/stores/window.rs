@@ -39,7 +39,6 @@ use crate::stores::vod::VodStore;
 use crate::stores::wizard::WizardStore;
 
 /// The main window installs every production store.
-#[derive(Clone, Copy)]
 pub(crate) struct MainStores {
     pub(crate) backup: BackupStore,
     pub(crate) cast: CastStore,
@@ -97,16 +96,16 @@ pub(crate) struct SecondaryStores {
 }
 
 /// The store set provided by a window's root.
-#[derive(Clone, Copy)]
+#[derive(Clone)]
 pub(crate) enum WindowSet {
-    Main(MainStores),
-    Secondary(SecondaryStores),
+    Main(Rc<MainStores>),
+    Secondary(Rc<SecondaryStores>),
 }
 
 #[derive(Clone)]
 enum WindowContext {
     Installing,
-    Ready(Rc<WindowSet>),
+    Ready(WindowSet),
     #[cfg(test)]
     Fixture(FixtureStores),
 }
@@ -119,13 +118,13 @@ impl WindowSet {
 
     /// Installs a complete set on the current window root.
     pub(crate) fn provide(self) {
-        provide_context(WindowContext::Ready(Rc::new(self)));
+        provide_context(WindowContext::Ready(self));
     }
 
     /// Resolves a live, fully constructed window.
     pub(crate) fn of(owner: Owner) -> Option<Self> {
         match owner.run(Self::lookup).0? {
-            WindowContext::Ready(window) => Some(*window),
+            WindowContext::Ready(window) => Some(window),
             _ => None,
         }
     }

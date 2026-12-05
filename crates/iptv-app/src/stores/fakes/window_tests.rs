@@ -110,7 +110,7 @@ fn secondary_stores(
     let (chooser, menu, search) = modal_stores(1, registry, menu_port, search_port);
     let shared = root::shared::build_shared_store();
     let (player, _) = root::player::build_secondary_player_store(parent, 1);
-    WindowSet::Secondary(SecondaryStores {
+    WindowSet::Secondary(Rc::new(SecondaryStores {
         channels_list: root::channels_list::build_channels_list_store(owner),
         chooser,
         chrome: root::chrome::build_chrome_store(owner, shared.settings_facts()),
@@ -138,7 +138,7 @@ fn secondary_stores(
         player_windows: root::player_windows::build_player_windows_store(),
         search,
         shared,
-    })
+    }))
 }
 
 fn playlist(id: i64, name: &str) -> Playlist {

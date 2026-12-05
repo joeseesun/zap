@@ -120,10 +120,10 @@ pub(crate) fn hooks(
             crate::guide::favorites::reorder(ui, id, to);
         }),
         prepare_playlist_reorder: Rc::new(move || {
-            if crate::root::settings_screen::is_open(ui) {
-                if let Some(s) = ui.run(WindowSet::lookup).settings() {
-                    s.close();
-                };
+            if crate::root::settings_screen::is_open(ui)
+                && let Some(s) = ui.run(WindowSet::lookup).settings()
+            {
+                s.close();
             }
             crate::root::channels_list::close(ui);
             crate::root::panels::command(ui, crate::root::panels::PanelCommand::Hide);

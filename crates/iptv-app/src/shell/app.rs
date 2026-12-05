@@ -555,7 +555,7 @@ fn ready_app(input: Stored<Option<input::InputScope>>) -> impl IntoElement {
             }
         });
     });
-    WindowSet::Main(crate::stores::window::MainStores {
+    WindowSet::Main(Rc::new(crate::stores::window::MainStores {
         backup,
         cast,
         channels_list,
@@ -589,7 +589,7 @@ fn ready_app(input: Stored<Option<input::InputScope>>) -> impl IntoElement {
         updates,
         vod,
         wizard,
-    })
+    }))
     .provide();
     crate::root::menu::bind(ui, menu);
     LiveTuneEpoch::new().provide();
@@ -856,7 +856,7 @@ fn install_secondary_window_stores(
         search: local_search,
         shared: local_shared,
     };
-    WindowSet::Secondary(stores).provide();
+    WindowSet::Secondary(Rc::new(stores)).provide();
     crate::root::menu::bind(local, local_menu);
     crate::root::panels::bind_offered(local);
     LiveTuneEpoch::new().provide();

@@ -305,10 +305,9 @@ pub(crate) fn touch_zap_zap(owner: Owner, direction: SwipeDirection) {
         .run(WindowSet::lookup)
         .menu()
         .is_some_and(|s| s.is_description_open_untracked())
+        && let Some(s) = owner.run(WindowSet::lookup).menu()
     {
-        if let Some(s) = owner.run(WindowSet::lookup).menu() {
-            s.close_description();
-        };
+        s.close_description();
     }
     crate::playback::browse_playback::zap_by(owner, to, true);
     if untracked(|| crate::root::play_bar::shows(owner)) {

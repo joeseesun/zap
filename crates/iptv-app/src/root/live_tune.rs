@@ -115,10 +115,10 @@ pub(crate) fn watch_focused(ui: nsh_core::prelude::Owner) {
                 channel,
                 program_start: program.start,
             };
-            if selection == crate::guide::ProgramSelection::Upcoming {
-                if let Some(s) = ui.run(WindowSet::lookup).recordings() {
-                    s.remember(origin);
-                };
+            if selection == crate::guide::ProgramSelection::Upcoming
+                && let Some(s) = ui.run(WindowSet::lookup).recordings()
+            {
+                s.remember(origin);
             }
             if let Some(s) = ui.run(WindowSet::lookup).menu() {
                 s.open_description(origin);
