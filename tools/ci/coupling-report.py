@@ -201,6 +201,18 @@ def architecture_changes(out, head, base):
     heading(out, "Architecture", ("Measure", "Head", "Merge base", "Delta"), rows)
 
 
+def pair_budgets(out, ref):
+    rows = load_rows(ref, "round-two-pair-budgets", 6, key_columns=2)
+    if rows is None:
+        return
+    changes = load_rows(ref, "round-two-pair-changes", 6, required=True, key_columns=5)
+    heading(out, "Gate 0 pair budgets", ("A", "B", "A to B start", "A to B cap", "B to A start", "B to A cap"), [
+        (left, right, forward, cap_forward, reverse, cap_reverse)
+        for left, right, forward, reverse, cap_forward, cap_reverse in rows
+    ])
+    heading(out, "Named budget entries", ("Consumer", "Owner", "Step", "Action", "Operation", "Reason"), changes)
+
+
 def render(ref, label, *, required=False):
     out = [f"## {label}", ""]
     needs = load_rows(ref, "converted-store-needs", 3, required=required, key_columns=2)
@@ -224,7 +236,7 @@ def render(ref, label, *, required=False):
         consumers.update(consumer for consumer, _, _ in inventory)
         owners = Counter(owner for _, owner, _ in inventory)
         pairs = Counter((consumer, owner) for consumer, owner, _ in inventory)
-        out.append("These source counts are provisional until the Gate 0 audit.")
+        out.append("The scanner records source dependencies. Traced dispositions govern budget credit.")
     architecture = [
         ("Converted stores", len(stores)),
         ("Checked-in needs" if inventory is None else "Scanned crossings",
@@ -254,6 +266,7 @@ def render(ref, label, *, required=False):
     ])
     if inventory is not None:
         crossing_tables(out, ref, inventory)
+    pair_budgets(out, ref)
     playback_chooser = playback_chooser_counts(ref)
     if playback_chooser is not None:
         heading(out, "Playback operations on chooser", ("Playback files", "Playback root files", "Sum", "Distinct"), [

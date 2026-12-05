@@ -1,0 +1,11 @@
+playback	close	playback/pip.rs
+playback	close_silent	playback/player_windows.rs
+playback	open	playback/player_keys.rs
+playback-root	close	root/panels.rs
+playback-root	close	root/play_bar.rs
+playback-root	is_any_open	root/play_bar.rs
+playback-root	is_any_open_untracked	root/panels.rs
+playback-root	open	root/play_bar.rs
+playback-root	open_kind	root/play_bar.rs
+playback-root	open_kind_untracked	root/play_bar.rs
+playback-root	open_more	root/play_bar.rs

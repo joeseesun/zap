@@ -1,0 +1,6 @@
+parental PIN recovery	shell/app.rs	with_fallback(main_parental)	A secondary parental store uses the main store for recovery when it exists.
+player stream and playback surfaces	root/player.rs	build_secondary_player_store	Presentation state is local to the window, and the main player supplies that window's stream surface.
+player window registry	shell/app.rs	build_player_windows_store	Secondary composition uses the parent registry and can construct one when the parent has none.
+playlist visibility	shell/ports/menu.rs	update_playlist_enabled	The menu in either window writes playlist policy through the shared runtime.
+search history	shell/app.rs	search_registry	The secondary search store uses the parent store's registry when it exists.
+shared application facts	shell/app.rs	share_from(parent)	Secondary composition reuses the parent's shared application facts.

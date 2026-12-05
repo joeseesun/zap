@@ -411,8 +411,7 @@ impl<'a> Walk<'a> {
             // task, notice and keyboard ports are already counted in M4.
             return None;
         }
-        if matches!(path, [tree, module, function] if tree == "wiring" && module == "runtime_owner" && function == "schedule")
-        {
+        if runtime_schedule_path(path) {
             return Some(Target::Operation(Operation::new("runtime", "schedule")));
         }
         if let Some(key) = self.root_key(path) {
@@ -633,7 +632,16 @@ impl<'a> Walk<'a> {
                 continue;
             };
             let callback = closure(&field.expr);
-            let calls = self.subwalk(|walk| walk.visit_expr(&field.expr)).calls;
+            let mut calls = self.subwalk(|walk| walk.visit_expr(&field.expr)).calls;
+            if let Some(path) = callback_path(&field.expr)
+                && runtime_schedule_path(&self.absolute_path(path))
+            {
+                calls.push(Call {
+                    target: Target::Operation(Operation::new("runtime", "schedule")),
+                    route: Route::Method,
+                    variant: None,
+                });
+            }
             let returns = callback.map_or_else(Vec::new, |callback| {
                 let mut walk = self.nested();
                 walk.scoped(|walk| {
@@ -892,6 +900,7 @@ impl<'ast> Visit<'ast> for Walk<'_> {
     }
 
     fn visit_expr_call(&mut self, call: &'ast ExprCall) {
+        let mut registers_back_callback = false;
         if let Expr::Path(path) = call.func.as_ref() {
             self.observations.calls_parameter |= path
                 .path
@@ -921,6 +930,7 @@ impl<'ast> Visit<'ast> for Walk<'_> {
                     return;
                 } else if registration(name, call.args.iter()) {
                     self.observations.registrations += 1;
+                    registers_back_callback = name == "on_back_press";
                 }
             }
             if let Some(consumer) = self.index.page_functions.get(&path.join("::")) {
@@ -952,7 +962,14 @@ impl<'ast> Visit<'ast> for Walk<'_> {
             self.visit_expr(&call.func);
         }
         for argument in &call.args {
-            self.visit_expr(argument);
+            if registers_back_callback && closure(argument).is_some() {
+                // The platform calls the handler later, outside this effect.
+                let effect = self.effect.take();
+                self.visit_expr(argument);
+                self.effect = effect;
+            } else {
+                self.visit_expr(argument);
+            }
         }
     }
 
@@ -1197,6 +1214,18 @@ fn option_closure(method: &str, index: usize) -> bool {
         "map" | "and_then" | "is_some_and" | "is_none_or" | "filter" => index == 0,
         "map_or" | "map_or_else" => index == 1,
         _ => false,
+    }
+}
+
+fn runtime_schedule_path(path: &[String]) -> bool {
+    matches!(path, [tree, module, function] if tree == "wiring" && module == "runtime_owner" && function == "schedule")
+}
+
+fn callback_path(expr: &Expr) -> Option<&syn::Path> {
+    match last_value(expr) {
+        Expr::Path(value) => Some(&value.path),
+        Expr::Call(wrapper) if wrapper.args.len() == 1 => callback_path(wrapper.args.first()?),
+        _ => None,
     }
 }
 
