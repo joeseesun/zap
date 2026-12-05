@@ -728,35 +728,6 @@ fn ready_app(input: Stored<Option<input::InputScope>>) -> impl IntoElement {
 #[cfg(test)]
 pub(crate) use window_test::{install_main_for_window_test, install_secondary_for_window_test};
 
-#[cfg(test)]
-mod window_test {
-    use super::*;
-
-    #[derive(Clone)]
-    struct SecondaryConstructionProbe(Rc<dyn Fn(Owner)>);
-
-    pub(crate) fn install_main_for_window_test() {
-        let _ = ready_app(stored(None));
-    }
-
-    pub(crate) fn install_secondary_for_window_test(
-        local: Owner,
-        parent: Owner,
-        probe: impl Fn(Owner) + 'static,
-    ) {
-        local.run(|| provide_context(SecondaryConstructionProbe(Rc::new(probe))));
-        install_secondary_window_stores(local, parent, 1);
-    }
-
-    pub(super) fn before_publish(local: Owner) {
-        if let Some(SecondaryConstructionProbe(probe)) =
-            local.run(use_context::<SecondaryConstructionProbe>)
-        {
-            probe(local);
-        }
-    }
-}
-
 fn install_secondary_window_stores(
     local: nsh_core::prelude::Owner,
     parent: nsh_core::prelude::Owner,
@@ -1324,4 +1295,33 @@ pub(crate) fn pointer_moved(ui: nsh_core::prelude::Owner, e: &MouseEvent) {
         crate::root::chrome::touched(ui);
     }
     crate::root::play_bar::pointer_moved(ui);
+}
+
+#[cfg(test)]
+mod window_test {
+    use super::*;
+
+    #[derive(Clone)]
+    struct SecondaryConstructionProbe(Rc<dyn Fn(Owner)>);
+
+    pub(crate) fn install_main_for_window_test() {
+        let _ = ready_app(stored(None));
+    }
+
+    pub(crate) fn install_secondary_for_window_test(
+        local: Owner,
+        parent: Owner,
+        probe: impl Fn(Owner) + 'static,
+    ) {
+        local.run(|| provide_context(SecondaryConstructionProbe(Rc::new(probe))));
+        install_secondary_window_stores(local, parent, 1);
+    }
+
+    pub(super) fn before_publish(local: Owner) {
+        if let Some(SecondaryConstructionProbe(probe)) =
+            local.run(use_context::<SecondaryConstructionProbe>)
+        {
+            probe(local);
+        }
+    }
 }
