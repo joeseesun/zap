@@ -834,6 +834,27 @@ mod tests {
     }
 
     #[test]
+    fn more_channel_rows_use_zap_touch_before_dispatch() {
+        let runtime = Runtime::default();
+        let _entered = runtime.enter();
+        let (owner, ()) = create_root(|| {
+            let events = signal(Vec::new());
+            let mut hooks = fake::hooks();
+            hooks.touch_zap = Rc::new(move || events.update(|xs| xs.push("zap touch")));
+            hooks.play_bar_activate = Rc::new(move |control, _| {
+                assert_eq!(control, Control::NextChannel);
+                events.update(|xs| xs.push("next channel"));
+            });
+            let store = ChooserStore::new(fake::FakeChooserPort::default(), NoTasks, hooks);
+            store.open_more(vec![Control::NextChannel], None);
+            store.press_row(0, move || events.update(|xs| xs.push("ordinary touch")));
+            assert_eq!(events.get_untracked(), ["zap touch", "next channel"]);
+            assert!(!store.is_any_open());
+        });
+        owner.dispose();
+    }
+
+    #[test]
     fn tracks_dispatch_the_presented_token_and_rematch_focus_on_player_update() {
         let runtime = Runtime::default();
         let _entered = runtime.enter();
