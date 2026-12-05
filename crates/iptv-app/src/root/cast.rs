@@ -9,7 +9,7 @@ use nsh_core::prelude::*;
 use crate::stores::cast::{CastChooserAction, CastHooks, CastStore, PairingAction};
 use crate::stores::window::WindowStores;
 use crate::wiring::navigation::ChooserKind;
-use crate::{Playback, PlaybackUi, Ui};
+use crate::{PlaybackUi, Ui};
 
 fn store(owner: Owner) -> Option<CastStore> {
     WindowStores::of(owner).cast
@@ -169,35 +169,25 @@ pub(crate) fn airplay_picker(ui: Ui, touch: crate::kit::facts::TouchHook) -> Vie
 }
 
 pub(crate) fn hooks(ui: Ui) -> CastHooks {
+    let facts = ui.playback.facts();
     CastHooks {
-        can_cast_playback: Rc::new(move || {
-            !crate::playback::multiview::is_open(ui.playback)
-                && !crate::playback::pip::in_window(ui.playback)
-                && ui.playback.playing.get().is_some()
-                && ui.playback.playback.get() == Playback::Live
+        can_cast_playback: Rc::new(move || facts.can_cast_live()),
+        playing_channel: Rc::new(move || facts.playing_channel()),
+        main_channel_key: Rc::new(move || facts.main_stream_key()),
+        is_paused: Rc::new(move || facts.is_paused()),
+        handoff_stop_local: Rc::new(move |target| {
+            crate::root::live_tune::cast_stop_local(ui, target);
         }),
-        playing_channel: Rc::new(move || ui.playback.playing.get()),
-        main_channel_key: Rc::new(move || ui.playback.player.main().key.get()),
-        is_paused: Rc::new(move || ui.playback.paused.get()),
-        set_paused_signal: Rc::new(move |paused| ui.playback.paused.set(paused)),
-        set_playing_channel: Rc::new(move |channel| ui.playback.playing.set(channel)),
-        set_main_key: Rc::new(move |key| ui.playback.player.main().key.set(key)),
-        set_player_paused: Rc::new(move |paused| crate::playback::player::set_paused(ui, paused)),
-        play_live_return: Rc::new(move |channel, restore_paused| {
-            #[cfg(feature = "test-support")]
-            let _prep_hint = iptv_runtime::Runtime::source_preparation_hint(0, "cast_return");
-            ui.play(channel, Playback::Live);
-            if let Some(old_paused) = restore_paused
-                && ui.playback.playing.get_untracked() == Some(channel)
-            {
-                ui.playback.paused.set(old_paused);
-            }
+        handoff_remote_active: Rc::new(move |key, channel, paused| {
+            crate::root::live_tune::cast_remote_active(ui, key, channel, paused);
+        }),
+        handoff_set_paused: Rc::new(move |paused, local_player| {
+            crate::root::live_tune::cast_set_paused(ui, paused, local_player);
+        }),
+        handoff_end: Rc::new(move |return_channel, restore_paused| {
+            crate::root::live_tune::cast_end(ui, return_channel, restore_paused);
         }),
         live_target: Rc::new(move |channel| crate::root::live_tune::live_target(ui.app, channel)),
-        stop_for_handoff: Rc::new(move |target| {
-            crate::playback::multiview::close(ui);
-            crate::playback::player::stop_for_handoff(ui, target);
-        }),
         is_cast_chooser_open: Rc::new(move || {
             crate::root::chooser::open_kind_untracked(ui.owner) == Some(ChooserKind::Cast)
         }),

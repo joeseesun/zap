@@ -162,6 +162,43 @@ pub(crate) fn tune_with_grant(
     ui.start_main_admitted(channel, playback);
 }
 
+/// Closes multiview and stops the local player for cast handoff.
+pub(crate) fn cast_stop_local(ui: Ui, target: &Target) {
+    crate::playback::multiview::close(ui);
+    crate::playback::player::stop_for_handoff(ui, target);
+}
+
+/// Records that remote cast playback is now active on `key` / `channel`.
+pub(crate) fn cast_remote_active(ui: Ui, key: String, channel: Option<usize>, paused: bool) {
+    ui.playback.player.main().key.set(Some(key));
+    ui.playback.playing.set(channel);
+    ui.playback.paused.set(paused);
+}
+
+/// Applies a pause-state change during cast or local playback handoff.
+pub(crate) fn cast_set_paused(ui: Ui, paused: bool, local_player: bool) {
+    if local_player {
+        crate::playback::player::set_paused(ui, paused);
+    } else {
+        ui.playback.paused.set(paused);
+    }
+}
+
+/// Ends remote cast playback on surface 0 and optionally returns to local live playback.
+pub(crate) fn cast_end(ui: Ui, return_channel: Option<usize>, restore_paused: Option<bool>) {
+    ui.playback.playing.set(None);
+    if let Some(channel) = return_channel {
+        #[cfg(feature = "test-support")]
+        let _prep_hint = iptv_runtime::Runtime::source_preparation_hint(0, "cast_return");
+        tune(ui, channel, Playback::Live);
+    }
+    if let Some(old_paused) = restore_paused
+        && return_channel.is_none_or(|ch| ui.playback.playing.get_untracked() == Some(ch))
+    {
+        ui.playback.paused.set(old_paused);
+    }
+}
+
 /// Resolves the parental target for a live channel index in the active guide.
 pub(crate) fn live_target(app: crate::SharedUi, channel: usize) -> Option<Target> {
     let key = crate::wiring::runtime_owner::schedule().channel_key(channel)?;

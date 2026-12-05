@@ -171,13 +171,11 @@ pub(crate) struct CastHooks {
     pub(crate) playing_channel: Rc<dyn Fn() -> Option<usize>>,
     pub(crate) main_channel_key: Rc<dyn Fn() -> Option<String>>,
     pub(crate) is_paused: Rc<dyn Fn() -> bool>,
-    pub(crate) set_paused_signal: Rc<dyn Fn(bool)>,
-    pub(crate) set_playing_channel: Rc<dyn Fn(Option<usize>)>,
-    pub(crate) set_main_key: Rc<dyn Fn(Option<String>)>,
-    pub(crate) set_player_paused: Rc<dyn Fn(bool)>,
-    pub(crate) play_live_return: Rc<dyn Fn(usize, Option<bool>)>,
+    pub(crate) handoff_stop_local: Rc<dyn Fn(&iptv_core::parental::Target)>,
+    pub(crate) handoff_remote_active: Rc<dyn Fn(String, Option<usize>, bool)>,
+    pub(crate) handoff_set_paused: Rc<dyn Fn(bool, bool)>,
+    pub(crate) handoff_end: Rc<dyn Fn(Option<usize>, Option<bool>)>,
     pub(crate) live_target: Rc<dyn Fn(usize) -> Option<iptv_core::parental::Target>>,
-    pub(crate) stop_for_handoff: Rc<dyn Fn(&iptv_core::parental::Target)>,
     pub(crate) is_cast_chooser_open: Rc<dyn Fn() -> bool>,
     pub(crate) chooser: Rc<dyn Fn(CastChooserAction)>,
 }
@@ -992,7 +990,7 @@ impl CastStore {
                             Err(Error::ProviderStopUnconfirmed) => {
                                 if store.owner.is_live() {
                                     store.state.update(|state| state.remote = false);
-                                    (hooks.set_playing_channel)(None);
+                                    (hooks.handoff_end)(None, None);
                                 }
                                 return Err(Error::ProviderStopUnconfirmed);
                             }
@@ -1013,12 +1011,12 @@ impl CastStore {
                     .reserve_cast_viewing(iptv_library::SourceId(plan.authority.source()))
                     .ok_or(Error::Busy)?;
                 if store.owner.is_live() {
-                    (hooks.set_paused_signal)(true);
+                    (hooks.handoff_set_paused)(true, false);
                 }
                 let prepared = port.load_cast(ticket, prepared, grant).await?;
                 check().await?;
                 if store.owner.is_live() {
-                    (hooks.stop_for_handoff)(&target);
+                    (hooks.handoff_stop_local)(&target);
                 }
                 transferred = true;
                 retired = true;
@@ -1048,13 +1046,15 @@ impl CastStore {
                     return Err(Error::Denied);
                 }
                 if store.owner.is_live() {
-                    (hooks.set_main_key)(Some(plan.key.clone()));
-                    (hooks.set_playing_channel)(port.find_channel(&plan.key));
+                    (hooks.handoff_remote_active)(
+                        plan.key.clone(),
+                        port.find_channel(&plan.key),
+                        paused,
+                    );
                     store.state.update(|state| {
                         state.controls = port.cast_controls().unwrap_or(Controls::NONE);
+                        state.remote = true;
                     });
-                    store.state.update(|state| state.remote = true);
-                    (hooks.set_paused_signal)(paused);
                     store.monitor(ticket);
                 }
                 Ok(())
@@ -1114,20 +1114,20 @@ impl CastStore {
 
                 if retired && (store.pending_stop_current() || e == Error::ProviderStopUnconfirmed)
                 {
-                    (hooks.set_playing_channel)(None);
+                    (hooks.handoff_end)(None, None);
                 } else if current() || returning_local {
-                    (hooks.set_paused_signal)(old_paused);
                     if retired
                         && let Some(ch) = previous.as_deref().and_then(|key| port.find_channel(key))
                     {
-                        (hooks.set_playing_channel)(None);
-                        (hooks.play_live_return)(ch, Some(old_paused));
+                        (hooks.handoff_end)(Some(ch), Some(old_paused));
                         if transferred
                             && untracked(|| (hooks.playing_channel)()) == Some(ch)
                             && (hooks.live_target)(ch).as_ref() == Some(&target)
                         {
                             transferred = false;
                         }
+                    } else {
+                        (hooks.handoff_set_paused)(old_paused, false);
                     }
                 }
                 if e == Error::ProviderStopUnconfirmed {
@@ -1167,7 +1167,7 @@ impl CastStore {
                             state.remote = false;
                             state.provider_stop_unconfirmed = unconfirmed;
                         });
-                        (hooks.set_playing_channel)(None);
+                        (hooks.handoff_end)(None, None);
                         if let Err(error) = ended {
                             notices.notify(StoreNotice::CastError(error));
                         }
@@ -1181,7 +1181,7 @@ impl CastStore {
                                 store.state.update(|state| state.controls = controls);
                             }
                             if matches!(state, RemoteState::Playing | RemoteState::Paused) {
-                                (hooks.set_paused_signal)(state == RemoteState::Paused);
+                                (hooks.handoff_set_paused)(state == RemoteState::Paused, false);
                             }
                             store.monitor(ticket);
                         }
@@ -1249,14 +1249,15 @@ impl CastStore {
                         state.provider_stop_unconfirmed |=
                             result == Err(Error::ProviderStopUnconfirmed);
                     });
-                    (hooks.set_playing_channel)(None);
-                    if resume_local
+                    let return_ch = if resume_local
                         && result != Err(Error::ProviderStopUnconfirmed)
                         && !store.pending_stop_current()
-                        && let Some(ch) = port.find_channel(&key)
                     {
-                        (hooks.play_live_return)(ch, None);
-                    }
+                        port.find_channel(&key)
+                    } else {
+                        None
+                    };
+                    (hooks.handoff_end)(return_ch, None);
                 }
                 _ if command != Command::Stop && !store.remote.get_untracked() => {
                     if untracked(|| (hooks.playing_channel)()).is_none()
@@ -1268,7 +1269,7 @@ impl CastStore {
                         (hooks.chooser)(CastChooserAction::OpenCastEnded);
                     }
                 }
-                Ok(()) => (hooks.set_paused_signal)(command == Command::Pause),
+                Ok(()) => (hooks.handoff_set_paused)(command == Command::Pause, false),
                 Err(e) => notices.notify(StoreNotice::CastError(e)),
             }
             store.finish_pending_stop();
@@ -1299,14 +1300,14 @@ impl CastStore {
             && let Some(channel) = port.find_channel(&key)
         {
             (hooks.chooser)(CastChooserAction::CloseIfCastOrEnded);
-            (hooks.play_live_return)(channel, None);
+            (hooks.handoff_end)(Some(channel), None);
         }
         if !self.busy.get_untracked()
             && let Some(paused) = self.state.with_untracked(|state| state.paused_intent)
         {
             self.state.update(|state| state.paused_intent = None);
             if untracked(|| (hooks.playing_channel)()).is_some() {
-                (hooks.set_player_paused)(paused);
+                (hooks.handoff_set_paused)(paused, true);
             }
         }
     }
