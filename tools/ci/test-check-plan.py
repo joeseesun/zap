@@ -51,6 +51,15 @@ class Parts(unittest.TestCase):
                 self.assertTrue(set(checks.APP_STACK_LINTS) <= set(whole))
                 self.assertFalse(set(checks.APP_STACK_LINTS) & set(core))
 
+    def test_core_compiles_app_unit_tests_without_test_support(self):
+        name = "app-lib-without-test-support"
+        command = ["cargo", "test", "--locked", "-p", "iptv-app",
+                   "--lib", "--no-default-features", "--no-run"]
+        for tier in ("pr", "full"):
+            with self.subTest(tier=tier):
+                core = {check["name"]: check["argv"] for check in checks.plan(tier=tier, part="core")}
+                self.assertEqual(core[name], command)
+
     def test_macos_full_parts_partition_its_whole_tier(self):
         # A master candidate runs them on two macOS runners (ci.yml split-macos, #336).
         whole = [check["name"] for check in checks.plan(tier="full", host="macos")]
@@ -275,7 +284,7 @@ class Plan(unittest.TestCase):
             with self.subTest(name=name):
                 self.assertIn("--locked", argv)
                 self.assertNotIn("--quiet", argv)
-                if argv[1] == "test":
+                if argv[1] == "test" and "--no-run" not in argv:
                     self.assertIn("--format=pretty", argv[argv.index("--") + 1:])
         for name in ["workspace-tests", "workspace-doctests", "repair-display-independence",
                      "inspection-display-budget", "busy-guide-navigation", "busy-store-reader"]:

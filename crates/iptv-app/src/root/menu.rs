@@ -342,7 +342,7 @@ pub(crate) fn key_menu(owner: Owner, action: iptv_nav::Action) {
     }
 }
 
-#[cfg(feature = "test-support")]
+#[cfg(any(test, feature = "test-support"))]
 pub(crate) fn perform(owner: Owner, item: iptv_presentation::menu::MenuItem) {
     if let Some(s) = store(owner) {
         s.perform(item);

@@ -207,6 +207,9 @@ def plan(root=ROOT, release=False, tier="full", host="linux", test_threads=None,
                  "--", *workspace_test_options),
         ]
     steps = [
+        # Credential tests use this graph without the workspace's test features.
+        step("app-lib-without-test-support", "cargo", "test", "--locked", "-p", "iptv-app",
+             "--lib", "--no-default-features", "--no-run"),
         workspace_clippy,
         *tests,
         step("repair-display-independence", "cargo", "test", *test_args,
