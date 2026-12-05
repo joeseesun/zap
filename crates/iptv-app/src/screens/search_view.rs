@@ -2,7 +2,7 @@
 //! channel/program result tabs.
 //!
 //! Renders [`SearchStore`] state and dispatches typed [`SearchAction`]s; no
-//! `Ui`, no `WindowStores`, and no direct runtime/settings access.
+//! `Ui`, no `WindowSet`, and no direct runtime/settings access.
 
 use iptv_core::guide::Airing;
 use iptv_presentation::search::{Focus, Phase, ResultId, SearchAction, Tab};

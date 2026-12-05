@@ -689,25 +689,11 @@ fn open(ui: nsh_core::prelude::Owner, item: RailItem) {
     match item {
         RailItem::Search => crate::root::search::open(ui),
         RailItem::Continue => {
-            if let Some(store) = crate::stores::window::WindowStores::of(ui).vod {
-                store.open_shelf(iptv_core::vod::Shelf::ContinueWatching);
-            }
+            crate::root::vod::open_shelf(ui, iptv_core::vod::Shelf::ContinueWatching)
         }
-        RailItem::Recent => {
-            if let Some(store) = crate::stores::window::WindowStores::of(ui).vod {
-                store.open_shelf(iptv_core::vod::Shelf::RecentlyAdded);
-            }
-        }
-        RailItem::Movies => {
-            if let Some(store) = crate::stores::window::WindowStores::of(ui).vod {
-                store.open(iptv_core::vod::Kind::Movie);
-            }
-        }
-        RailItem::Shows => {
-            if let Some(store) = crate::stores::window::WindowStores::of(ui).vod {
-                store.open(iptv_core::vod::Kind::Series);
-            }
-        }
+        RailItem::Recent => crate::root::vod::open_shelf(ui, iptv_core::vod::Shelf::RecentlyAdded),
+        RailItem::Movies => crate::root::vod::open(ui, iptv_core::vod::Kind::Movie),
+        RailItem::Shows => crate::root::vod::open(ui, iptv_core::vod::Kind::Series),
         RailItem::Recordings => crate::root::recordings::open(ui),
         RailItem::Settings => crate::root::settings_screen::open(ui),
         other => log::info!("iptv rail: {other:?} not implemented yet"),

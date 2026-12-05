@@ -1,20 +1,34 @@
 //! Cross-feature VOD coordinator: connects [`VodStore`] with on-demand
 //! playback progress, full-screen return-to-details, and library import state.
 
-use iptv_core::vod::{Key, Kind, Progress};
+use iptv_core::vod::{Key, Kind, Progress, Shelf};
 use iptv_presentation::vod::{ImportProblem, SourceVod};
 use iptv_runtime::model::ImportErrorKind;
 use nsh_core::prelude::Owner;
 
 use crate::kit::overlay::Overlay;
 use crate::stores::vod::Watched;
-use crate::stores::window::WindowStores;
+use crate::stores::window::WindowSet;
 use crate::wiring::data::Activity;
+
+/// Opens the selected on-demand library in the main window.
+pub(crate) fn open(owner: Owner, kind: Kind) {
+    if let Some(vod) = owner.run(WindowSet::lookup).vod() {
+        vod.open(kind);
+    }
+}
+
+/// Opens the selected on-demand shelf in the main window.
+pub(crate) fn open_shelf(owner: Owner, shelf: Shelf) {
+    if let Some(vod) = owner.run(WindowSet::lookup).vod() {
+        vod.open_shelf(shelf);
+    }
+}
 
 /// Back from a movie or episode playing full screen: its details reopen over
 /// the same player, with the played episode chosen.
 pub(crate) fn return_from_player(ui: nsh_core::prelude::Owner) -> bool {
-    let Some(vod) = WindowStores::of(ui).vod else {
+    let Some(vod) = ui.run(WindowSet::lookup).vod() else {
         return false;
     };
     let Some((details, played, saved)) = crate::root::player::player(ui).vod.with_untracked(|p| {
@@ -37,7 +51,7 @@ pub(crate) fn return_from_player(ui: nsh_core::prelude::Owner) -> bool {
 /// Whether Back from the title playing full screen returns to its details, and
 /// to which library (for the visible back button's label).
 pub(crate) fn returns_to(ui: nsh_core::prelude::Owner) -> Option<Kind> {
-    let vod = WindowStores::of(ui).vod?;
+    let vod = ui.run(WindowSet::lookup).vod()?;
     crate::root::player::player(ui).vod.with(|p| {
         p.as_ref().and_then(|(p, _)| {
             let item = &p.details.item.key;
@@ -49,8 +63,9 @@ pub(crate) fn returns_to(ui: nsh_core::prelude::Owner) -> Option<Kind> {
 /// Where the viewer is as a playing episode of `series` ends.
 pub(crate) fn where_watched(ui: nsh_core::prelude::Owner, series: &Key) -> Watched {
     let details = crate::wiring::navigation::top_overlay(ui) == Some(Overlay::Vod)
-        && WindowStores::of(ui)
-            .vod
+        && ui
+            .run(WindowSet::lookup)
+            .vod()
             .is_some_and(|vod| vod.details_item_is(series));
     if details {
         Watched::Details
@@ -140,7 +155,7 @@ pub(crate) fn observe(
             .details
             .next_episode(&p.key)
             .map(|next| (next.key.clone(), next.season))
-        && let Some(vod) = WindowStores::of(owner).vod
+        && let Some(vod) = owner.run(WindowSet::lookup).vod()
     {
         vod.on_episode_ended(p.key, p.details, next_key, next_season);
     }
@@ -166,7 +181,11 @@ pub(crate) fn source_vods(owner: Owner, kind: Kind) -> Vec<SourceVod> {
     let playlists = crate::wiring::runtime_owner::runtime()
         .playlists()
         .unwrap_or_default();
-    let activity = crate::root::shared::library_activity(owner);
+    let activity = owner
+        .run(WindowSet::lookup)
+        .shared()
+        .map(|s| s.library_activity())
+        .unwrap_or_default();
     playlists
         .iter()
         .filter(|p| p.policy.enabled)

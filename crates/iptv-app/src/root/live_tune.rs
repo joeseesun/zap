@@ -14,7 +14,7 @@ use iptv_runtime::parental::{VerifiedGrant, ViewingAdmission};
 use nsh_core::prelude::{Owner, Stored, provide_context, set_interval, stored, use_context};
 
 use crate::Playback;
-use crate::stores::window::WindowStores;
+use crate::stores::window::WindowSet;
 
 /// Per-window generation counter for live-tune requests.
 ///
@@ -116,9 +116,13 @@ pub(crate) fn watch_focused(ui: nsh_core::prelude::Owner) {
                 program_start: program.start,
             };
             if selection == crate::guide::ProgramSelection::Upcoming {
-                crate::root::recordings::remember(ui, origin);
+                if let Some(s) = ui.run(WindowSet::lookup).recordings() {
+                    s.remember(origin);
+                };
             }
-            crate::root::menu::open_description(ui, origin);
+            if let Some(s) = ui.run(WindowSet::lookup).menu() {
+                s.open_description(origin);
+            };
         }
     }
 }
@@ -155,7 +159,13 @@ pub(crate) fn tune_with_grant(
     if !admit_and_reserve_for_play(ui, surface, channel, playback, grant) {
         return;
     }
-    if surface == 0 && playback == Playback::Live && crate::root::cast::change(ui, channel) {
+    if surface == 0
+        && playback == Playback::Live
+        && ui
+            .run(WindowSet::lookup)
+            .cast()
+            .is_some_and(|s| s.change(channel))
+    {
         return;
     }
     if surface != 0 {
@@ -230,7 +240,7 @@ pub(crate) fn live_target(owner: Owner, channel: usize) -> Option<Target> {
 }
 
 /// Resolves the `(SourceId, channel_key)` used for viewing capacity reservation.
-pub(crate) fn reservation_source(channel: usize) -> Option<(SourceId, String)> {
+fn reservation_source(channel: usize) -> Option<(SourceId, String)> {
     crate::wiring::runtime_owner::schedule()
         .channel_key(channel)
         .and_then(|key| {
@@ -246,7 +256,7 @@ pub(crate) fn admitted(
     channel: usize,
     start: impl FnOnce() + 'static,
 ) {
-    let Some(parental) = WindowStores::of(ui).parental else {
+    let Some(parental) = ui.run(WindowSet::lookup).parental() else {
         start();
         return;
     };
@@ -342,7 +352,7 @@ fn prompt_for_tune(
     tune_epoch: Option<LiveTuneEpoch>,
     ticket: u64,
 ) {
-    let Some(parental) = WindowStores::of(ui).parental else {
+    let Some(parental) = ui.run(WindowSet::lookup).parental() else {
         return;
     };
     let still_current = move || tune_epoch.is_none_or(|epoch| epoch.is_current(ticket));
@@ -395,7 +405,7 @@ fn prompt_for_tune(
 pub(crate) fn enforce(ui: nsh_core::prelude::Owner) {
     crate::playback::external_player::enforce(ui);
     let owner = crate::wiring::runtime_owner::runtime();
-    if let Some(vod) = WindowStores::of(ui).vod {
+    if let Some(vod) = ui.run(WindowSet::lookup).vod() {
         vod.enforce_parental(|key| owner.parental_allowed(&Runtime::vod_target(key)));
     }
 

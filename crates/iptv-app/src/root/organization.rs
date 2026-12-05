@@ -3,42 +3,17 @@
 use std::collections::HashMap;
 use std::rc::Rc;
 
-use iptv_core::organization::BlockKind;
 use iptv_library::{OrganizationScope as Kind, SourceId};
 use iptv_presentation::lists::ListId;
-use iptv_presentation::organization::{Mode, Placement, Scope};
+use iptv_presentation::organization::{Placement, Scope};
 use nsh_core::prelude::Owner;
 
 use crate::kit::reorder_drag::DragCallbacks;
 use crate::stores::organization::{OrganizationStore, is_contents_hidden};
-use crate::stores::window::WindowStores;
+use crate::stores::window::WindowSet;
 
 fn store(owner: Owner) -> Option<OrganizationStore> {
-    WindowStores::of(owner).organization
-}
-
-pub(crate) fn open(owner: Owner, source: SourceId, kind: Kind, focus: Option<String>) {
-    if let Some(s) = store(owner) {
-        s.open(source, kind, focus);
-    }
-}
-
-pub(crate) fn open_mode(
-    owner: Owner,
-    source: SourceId,
-    kind: Kind,
-    focus: Option<String>,
-    mode: Mode,
-) {
-    if let Some(s) = store(owner) {
-        s.open_mode(source, kind, focus, mode);
-    }
-}
-
-pub(crate) fn rename_group(owner: Owner, source: SourceId, id: String) {
-    if let Some(s) = store(owner) {
-        s.rename_group(source, id);
-    }
+    owner.run(WindowSet::lookup).organization()
 }
 
 pub(crate) fn open_playlist_reorder(owner: Owner, preferred: Option<SourceId>) {
@@ -47,67 +22,9 @@ pub(crate) fn open_playlist_reorder(owner: Owner, preferred: Option<SourceId>) {
     }
 }
 
-pub(crate) fn open_group_reorder(
-    owner: Owner,
-    source: SourceId,
-    focus: Option<String>,
-    list: ListId,
-) {
-    if let Some(s) = store(owner) {
-        s.open_group_reorder(source, focus, list);
-    }
-}
-
-pub(crate) fn open_context_reorder(
-    owner: Owner,
-    scope: Scope,
-    focus: Option<String>,
-    list: ListId,
-) {
-    if let Some(s) = store(owner) {
-        s.open_context_reorder(scope, focus, list);
-    }
-}
-
-pub(crate) fn open_sort(owner: Owner, source: SourceId, kind: Kind, list: Option<ListId>) {
-    if let Some(s) = store(owner) {
-        s.open_sort(source, kind, list);
-    }
-}
-
-pub(crate) fn set_block(
-    owner: Owner,
-    source: SourceId,
-    kind: BlockKind,
-    id: String,
-    blocked: bool,
-) {
-    if let Some(s) = store(owner) {
-        s.set_block(source, kind, id, blocked);
-    }
-}
-
-pub(crate) fn is_open(owner: Owner) -> bool {
-    store(owner).is_some_and(|s| s.is_open())
-}
-
 pub(crate) fn guide_order_open(owner: Owner) -> bool {
     store(owner)
         .and_then(|s| s.read_screen(|o| matches!(o.placement, Placement::Guide { .. })))
-        .unwrap_or(false)
-}
-
-pub(crate) fn group_column_order_open(owner: Owner) -> bool {
-    store(owner)
-        .and_then(|s| s.read_screen(|o| o.placement == Placement::Groups))
-        .unwrap_or(false)
-}
-
-pub(crate) fn inline_order_open(owner: Owner) -> bool {
-    store(owner)
-        .and_then(|s| {
-            s.read_screen(|o| matches!(o.placement, Placement::Groups | Placement::Guide { .. }))
-        })
         .unwrap_or(false)
 }
 
@@ -124,54 +41,17 @@ pub(crate) fn guide_order_accessible(ui: nsh_core::prelude::Owner) -> bool {
         .unwrap_or(false)
 }
 
-pub(crate) fn guide_order_focus(owner: Owner) -> Option<(usize, bool)> {
-    store(owner)?.read_screen(|s| {
-        if !matches!(s.placement, Placement::Guide { .. }) {
-            return None;
-        }
-        let order = s.editor.reorder.as_ref()?;
-        Some((order.focus_index()?, order.selected().is_some()))
-    })?
-}
-
-pub(crate) fn guide_order_scope(owner: Owner) -> Option<(Scope, ListId)> {
-    store(owner)?.read_screen(|s| {
-        let Placement::Guide { list, .. } = &s.placement else {
-            return None;
-        };
-        Some((s.scope.clone()?, list.clone()))
-    })?
-}
-
-pub(crate) fn guide_order_keys(
-    owner: Owner,
-    scope: &Scope,
-    list: &ListId,
-) -> HashMap<String, usize> {
-    store(owner)
-        .map(|s| s.guide_order_keys(scope, list))
-        .unwrap_or_default()
-}
-
-pub(crate) fn guide_order(owner: Owner, keys: &HashMap<String, usize>) -> Option<Vec<usize>> {
-    store(owner)?.guide_order(keys)
-}
-
-pub(crate) fn invalidate_changed_guide_order(owner: Owner, keys: &HashMap<String, usize>) {
-    if let Some(s) = store(owner) {
-        s.invalidate_changed_guide_order(keys);
-    }
-}
-
-pub(crate) fn draft_playlist(owner: Owner, channel: usize) -> Option<String> {
-    store(owner)?.draft_playlist(channel)
-}
-
 pub(crate) fn inline_layout(owner: Owner) -> (f32, f32, f32) {
     (
-        crate::root::guide::header_now().0,
-        crate::root::guide::rail_width(owner),
-        crate::root::guide::groups_width(owner),
+        crate::root::guide::guide_header_now().height,
+        owner
+            .run(WindowSet::lookup)
+            .guide()
+            .map_or(0.0, crate::guide::rail::width),
+        owner
+            .run(WindowSet::lookup)
+            .guide()
+            .map_or(0.0, crate::guide::panels::groups_width),
     )
 }
 
@@ -241,7 +121,9 @@ pub(crate) fn hooks(
         }),
         prepare_playlist_reorder: Rc::new(move || {
             if crate::root::settings_screen::is_open(ui) {
-                crate::root::settings_screen::close(ui);
+                if let Some(s) = ui.run(WindowSet::lookup).settings() {
+                    s.close();
+                };
             }
             crate::root::channels_list::close(ui);
             crate::root::panels::command(ui, crate::root::panels::PanelCommand::Hide);

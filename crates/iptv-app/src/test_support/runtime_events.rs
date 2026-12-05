@@ -15,7 +15,7 @@ use crate::root::player::PlayerCommand;
 use crate::stores::chrome::ChromeStore;
 use crate::stores::panels::{PanelsPort, PanelsStore, noop_test_hooks};
 use crate::stores::shared::{SharedCommand, SharedStore};
-use crate::stores::window::WindowStores;
+use crate::stores::window::FixtureStores;
 use crate::wiring::runtime_owner::with_runtime;
 
 fn with_runtime_fixture(test: impl FnOnce(Rc<iptv_runtime::Runtime>)) {
@@ -40,12 +40,7 @@ fn favorites_root() -> (Owner, (SharedStore, GuideStore)) {
             Rc::new(ChannelList::new(FAVORITES, vec![])),
             crate::stores::guide::GuideHooks::default(),
         );
-        WindowStores {
-            shared: Some(shared),
-            guide: Some(guide),
-            ..WindowStores::default()
-        }
-        .provide();
+        FixtureStores::default().with(shared).with(guide).provide();
         guide.command(GuideCommand::SelectGroup(FAVORITES));
         (shared, guide)
     })
@@ -143,13 +138,11 @@ fn schedule_changes_publish_restored_focus_and_catalog_tick_in_one_batch() {
                 Rc::new(ChannelList::new(iptv_presentation::lists::ALL, vec![1, 0])),
                 crate::stores::guide::GuideHooks::default(),
             );
-            WindowStores {
-                shared: Some(shared),
-                guide: Some(guide),
-                player: Some(player),
-                ..WindowStores::default()
-            }
-            .provide();
+            FixtureStores::default()
+                .with(shared)
+                .with(guide)
+                .with(player)
+                .provide();
             (shared, guide)
         });
         let trace = Rc::new(RefCell::new(Vec::new()));
@@ -225,13 +218,11 @@ fn fullscreen_resume_enters_fullscreen_before_showing_the_playback_banner() {
                 },
                 noop_test_hooks(),
             );
-            WindowStores {
-                chrome: Some(chrome),
-                player: Some(player),
-                panels: Some(panels),
-                ..WindowStores::default()
-            }
-            .provide();
+            FixtureStores::default()
+                .with(chrome)
+                .with(player)
+                .with(panels)
+                .provide();
 
             let browsing = chrome.mode_untracked();
             apply(owner, RuntimeEvent::ResumeFullscreen);
@@ -262,13 +253,11 @@ fn resume_channel_changes_guide_focus_only_after_playback_starts() {
             let shared = SharedStore::new();
             let guide = crate::root::guide::build_guide_store(Owner::current());
             let (player, _) = crate::root::player::build_player_store();
-            WindowStores {
-                guide: Some(guide),
-                player: Some(player),
-                shared: Some(shared),
-                ..WindowStores::default()
-            }
-            .provide();
+            FixtureStores::default()
+                .with(guide)
+                .with(player)
+                .with(shared)
+                .provide();
             guide
         });
         let focused_playback = Rc::new(RefCell::new(Vec::new()));
@@ -311,11 +300,7 @@ fn account_limit_reaches_runtime_before_the_event_and_then_reaches_shared_facts(
         let (owner, shared) = create_root(|| {
             let shared = SharedStore::new();
             shared.apply(SharedCommand::SetAccountStreams(Some(1)));
-            WindowStores {
-                shared: Some(shared),
-                ..WindowStores::default()
-            }
-            .provide();
+            FixtureStores::default().with(shared).provide();
             shared
         });
         let runtime_in_sink = Rc::downgrade(&runtime);
@@ -380,12 +365,10 @@ fn library_changes_publish_the_tick_before_enforcing_external_player_state() {
                 },
             );
             assert!(activated);
-            WindowStores {
-                external_player: Some(external_player),
-                shared: Some(shared),
-                ..WindowStores::default()
-            }
-            .provide();
+            FixtureStores::default()
+                .with(external_player)
+                .with(shared)
+                .provide();
             (shared, external_player)
         });
         let active_at_library_tick = Rc::new(RefCell::new(Vec::new()));

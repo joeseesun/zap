@@ -246,31 +246,27 @@ mod tests {
 
     use super::*;
     use crate::root::player::{build_player_store, build_secondary_player_store};
-    use crate::stores::{shared::SharedStore, window::WindowStores};
+    use crate::stores::shared::SharedStore;
 
     #[component]
     fn RetiredRecoveryTimers() -> impl IntoElement {
         let main = Owner::current();
         let (main_store, player) = build_player_store();
         let shared = SharedStore::new();
-        WindowStores {
-            player: Some(main_store),
-            shared: Some(shared),
-            ..Default::default()
-        }
-        .provide();
+        crate::stores::window::FixtureStores::default()
+            .with(main_store)
+            .with(shared)
+            .provide();
         let retrying = player.stream(1);
         let stalling = player.stream(2);
         let windows = [1, 2].map(|surface| {
             nsh_core::element::create_root(|| {
                 let window = Owner::current();
                 let (state, _) = build_secondary_player_store(main, surface);
-                WindowStores {
-                    player: Some(state),
-                    shared: Some(shared),
-                    ..Default::default()
-                }
-                .provide();
+                crate::stores::window::FixtureStores::default()
+                    .with(state)
+                    .with(shared)
+                    .provide();
 
                 let now = shared.now_ms();
                 let stream = player.stream(surface);

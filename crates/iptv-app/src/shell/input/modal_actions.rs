@@ -1,4 +1,6 @@
 //! Actions consumed by the visible modal or overlay.
+use crate::stores::window::WindowSet;
+
 use super::Action;
 use crate::shell::overlays::Overlay;
 
@@ -11,63 +13,63 @@ pub(super) fn apply(ui: nsh_core::prelude::Owner, action: Action) -> bool {
         }
         Some(Overlay::KeepPictureMode) => crate::root::rate_match::key(ui, action),
         Some(Overlay::Vod) => {
-            if let Some(store) = crate::stores::window::WindowStores::of(ui).vod {
+            if let Some(store) = ui.run(WindowSet::lookup).vod() {
                 store.key(action);
             }
         }
         Some(Overlay::Parental) => {
-            if let Some(store) = crate::stores::window::WindowStores::of(ui).parental {
+            if let Some(store) = ui.run(WindowSet::lookup).parental() {
                 store.key(action);
             }
         }
         Some(Overlay::CastPairing) => crate::root::cast::pairing_key(ui, action),
         Some(Overlay::RestoreReview) => {
-            if let Some(store) = crate::stores::window::WindowStores::of(ui).backup {
+            if let Some(store) = ui.run(WindowSet::lookup).backup() {
                 store.key(action);
             }
         }
         Some(Overlay::Recordings) => {
-            if let Some(store) = crate::stores::window::WindowStores::of(ui).recordings {
+            if let Some(store) = ui.run(WindowSet::lookup).recordings() {
                 store.key(action);
             }
         }
         Some(Overlay::Wizard) => {
-            if let Some(store) = crate::stores::window::WindowStores::of(ui).wizard {
+            if let Some(store) = ui.run(WindowSet::lookup).wizard() {
                 store.key(action);
             }
         }
         Some(Overlay::GuideRepair) => {
-            if let Some(store) = crate::stores::window::WindowStores::of(ui).guide_repair {
+            if let Some(store) = ui.run(WindowSet::lookup).guide_repair() {
                 store.key(action);
             }
         }
         Some(Overlay::GuideInspection) => {
-            if let Some(store) = crate::stores::window::WindowStores::of(ui).guide_inspect {
+            if let Some(store) = ui.run(WindowSet::lookup).guide_inspect() {
                 store.key(action);
             }
         }
         Some(Overlay::GuideSources) => {
-            if let Some(store) = crate::stores::window::WindowStores::of(ui).epg_sources {
+            if let Some(store) = ui.run(WindowSet::lookup).epg_sources() {
                 store.key(action);
             }
         }
         Some(Overlay::RemoteEditor) => {
-            if let Some(store) = crate::stores::window::WindowStores::of(ui).remote_editor {
+            if let Some(store) = ui.run(WindowSet::lookup).remote_editor() {
                 store.key(action);
             }
         }
         Some(Overlay::Organization) => {
-            if let Some(store) = crate::stores::window::WindowStores::of(ui).organization {
+            if let Some(store) = ui.run(WindowSet::lookup).organization() {
                 store.key(action);
             }
         }
         Some(Overlay::CustomGroups) => {
-            if let Some(store) = crate::stores::window::WindowStores::of(ui).custom_groups {
+            if let Some(store) = ui.run(WindowSet::lookup).custom_groups() {
                 store.key(action);
             }
         }
         Some(Overlay::Playlists) => {
-            if let Some(store) = crate::stores::window::WindowStores::of(ui).playlists {
+            if let Some(store) = ui.run(WindowSet::lookup).playlists() {
                 store.key(action);
             }
         }
@@ -75,12 +77,12 @@ pub(super) fn apply(ui: nsh_core::prelude::Owner, action: Action) -> bool {
         Some(Overlay::AppUpdate) => crate::root::updates::key(ui, action),
         Some(Overlay::Settings) => crate::root::settings_screen::key(ui, action),
         Some(Overlay::GuideAssign) => {
-            if let Some(store) = crate::stores::window::WindowStores::of(ui).guide_assign {
+            if let Some(store) = ui.run(WindowSet::lookup).guide_assign() {
                 store.key(action);
             }
         }
         Some(Overlay::FavoritesEditor) => {
-            if let Some(store) = crate::stores::window::WindowStores::of(ui).favorites_editor {
+            if let Some(store) = ui.run(WindowSet::lookup).favorites_editor() {
                 store.key(action);
             }
         }
@@ -96,7 +98,7 @@ pub(super) fn apply(ui: nsh_core::prelude::Owner, action: Action) -> bool {
 }
 
 fn chooser(ui: nsh_core::prelude::Owner, action: Action, leave: bool) {
-    let Some(store) = crate::stores::window::WindowStores::of(ui).chooser else {
+    let Some(store) = ui.run(WindowSet::lookup).chooser() else {
         return;
     };
     match action {

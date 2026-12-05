@@ -2,15 +2,14 @@
 
 use std::rc::Rc;
 
-use iptv_core::guide::Program;
-use iptv_presentation::menu::{MenuItem, Origin};
+use iptv_presentation::menu::Origin;
 use nsh_core::prelude::*;
 
 use crate::stores::recordings::{RecordingsHooks, RecordingsStore};
-use crate::stores::window::WindowStores;
+use crate::stores::window::WindowSet;
 
 fn store(owner: Owner) -> Option<RecordingsStore> {
-    WindowStores::of(owner).recordings
+    owner.run(WindowSet::lookup).recordings()
 }
 
 pub(crate) fn library_offered(owner: Owner) -> bool {
@@ -35,73 +34,15 @@ pub(crate) fn on_startup_recovered(owner: Owner) {
     }
 }
 
-pub(crate) fn available(owner: Owner, channel: usize) -> bool {
-    store(owner).is_some_and(|s| s.available(channel))
-}
-
-pub(crate) fn badge(owner: Owner, channel: usize, program: Program) -> &'static str {
-    store(owner).map_or("", |s| s.badge(channel, program))
-}
-
 pub(crate) fn current(owner: Owner) {
     if let Some(s) = store(owner) {
         s.current();
     }
 }
 
-pub(crate) fn toggle_current(owner: Owner) {
-    if let Some(s) = store(owner) {
-        s.toggle_current();
-    }
-}
-
-pub(crate) fn recording_active(owner: Owner) -> bool {
-    store(owner).is_some_and(|s| s.recording_active())
-}
-
-pub(crate) fn details_can_record(owner: Owner, origin: Origin, now_minute: i32) -> bool {
-    store(owner).is_some_and(|s| s.details_can_record(origin, now_minute))
-}
-
-pub(crate) fn record_details(owner: Owner, origin: Origin) {
-    if let Some(s) = store(owner) {
-        s.record_details(origin);
-    }
-}
-
-pub(crate) fn record_origin(owner: Owner, origin: Origin) {
-    if let Some(s) = store(owner) {
-        s.record_origin(origin);
-    }
-}
-
-pub(crate) fn remember(owner: Owner, origin: Origin) {
-    if let Some(s) = store(owner) {
-        s.remember(origin);
-    }
-}
-
-pub(crate) fn channel_menu_action(owner: Owner, origin: Origin) -> Option<MenuItem> {
-    store(owner)?.channel_menu_action(origin)
-}
-
-pub(crate) fn perform_channel_action(owner: Owner, origin: Origin, item: MenuItem) -> bool {
-    store(owner).is_some_and(|s| s.perform_channel_action(origin, item))
-}
-
-pub(crate) fn is_busy_or_starting(owner: Owner) -> bool {
-    store(owner).is_some_and(|s| s.read_screen(|r| r.busy || r.starting.is_some()))
-}
-
 pub(crate) fn invalidate_context(owner: Owner, shifted: impl Fn(usize) -> bool) {
     if let Some(s) = store(owner) {
         s.invalidate_context(shifted);
-    }
-}
-
-pub(crate) fn subscribe(owner: Owner) {
-    if let Some(s) = store(owner) {
-        s.read_screen(|_| ());
     }
 }
 
@@ -160,7 +101,9 @@ pub(crate) fn hooks(ui: Owner, player: crate::playback::player::Player) -> Recor
             crate::root::chrome::mode_untracked(ui) == crate::ViewMode::Fullscreen
         }),
         close_description: Rc::new(move || {
-            crate::root::menu::close_description(ui);
+            if let Some(s) = ui.run(WindowSet::lookup).menu() {
+                s.close_description();
+            };
         }),
     }
 }

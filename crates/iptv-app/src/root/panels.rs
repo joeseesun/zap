@@ -17,11 +17,11 @@ use crate::shell::ports::panels::LivePanelsPort;
 pub(crate) use crate::stores::panels::{
     MainHealthFact, PanelCommand, PanelsHooks, PanelsStore, SwipePreview,
 };
-use crate::stores::window::WindowStores;
+use crate::stores::window::WindowSet;
 use crate::{Playback, ViewMode};
 
 fn store(owner: Owner) -> Option<PanelsStore> {
-    WindowStores::of(owner).panels
+    owner.run(WindowSet::lookup).panels()
 }
 
 /// Creates and binds a window's [`PanelsStore`].
@@ -44,7 +44,11 @@ pub(crate) fn build_panels_store(epoch: Instant) -> PanelsStore {
                 crate::playback::multiview::availability(owner).available()
             }),
             pip_disabled_reason: Rc::new(move || {
-                crate::root::pip::disabled_reason(owner, crate::playback::pip::playing(owner))
+                let playing = crate::playback::pip::playing(owner);
+                owner
+                    .run(WindowSet::lookup)
+                    .pip()
+                    .and_then(|s| s.disabled_reason(playing))
             }),
             control_enabled: Rc::new(move |control| enabled(owner, control)),
             press_quick: Rc::new(move |action| {
@@ -60,8 +64,12 @@ pub(crate) fn build_panels_store(epoch: Instant) -> PanelsStore {
             playback_kind: Rc::new(move || crate::root::player::playback(owner)),
             is_paused: Rc::new(move || crate::root::player::paused(owner)),
             is_favorite: Rc::new(move || {
-                crate::root::player::playing(owner)
-                    .is_some_and(|ch| crate::root::shared::favorites_contains(owner, ch))
+                crate::root::player::playing(owner).is_some_and(|ch| {
+                    owner
+                        .run(WindowSet::lookup)
+                        .shared()
+                        .is_some_and(|s| s.favorites_contains(ch))
+                })
             }),
             on_demand_active: Rc::new(move || crate::playback::on_demand::active(owner)),
             on_demand_title: Rc::new(move || crate::playback::on_demand::title(owner)),
@@ -77,7 +85,12 @@ pub(crate) fn build_panels_store(epoch: Instant) -> PanelsStore {
                     })
                 })
             }),
-            recording_active: Rc::new(move || crate::root::recordings::recording_active(owner)),
+            recording_active: Rc::new(move || {
+                owner
+                    .run(WindowSet::lookup)
+                    .recordings()
+                    .is_some_and(|s| s.recording_active())
+            }),
             stream_format: Rc::new(move || {
                 crate::root::player::try_player(owner).map_or_else(StreamFormat::default, |p| {
                     let main = p.main();
@@ -101,7 +114,7 @@ pub(crate) fn build_panels_store(epoch: Instant) -> PanelsStore {
             display_hz: Rc::new(|| crate::wiring::device::display().map(|d| d.active.hz)),
             seek_elapsed: Rc::new(move || crate::playback::seek::elapsed(owner)),
             seek_target_active: Rc::new(move || crate::root::player::seek_target(owner).is_some()),
-            video_rect: Rc::new(move || crate::root::player::rect(owner)),
+            video_rect: Rc::new(move || crate::root::player::layout_rect(owner, 0)),
             play_bar_captures: Rc::new(move || crate::root::play_bar::captures(owner)),
             main_health_status: Rc::new(move || {
                 let catch_up = matches!(
@@ -141,7 +154,7 @@ pub(crate) fn build_panels_store(epoch: Instant) -> PanelsStore {
     store
 }
 
-/// Binds the offered-controls sync effect once [`WindowStores`] is provided.
+/// Binds the offered-controls sync effect once [`WindowSet`] is provided.
 pub(crate) fn bind_offered(owner: Owner) {
     effect(move || {
         let device = crate::wiring::device::current();
@@ -153,7 +166,10 @@ pub(crate) fn bind_offered(owner: Owner) {
             .filter(|&control| match control {
                 Control::Record => {
                     main && (crate::wiring::capabilities::record_now().offered()
-                        || crate::root::recordings::recording_active(owner))
+                        || owner
+                            .run(WindowSet::lookup)
+                            .recordings()
+                            .is_some_and(|s| s.recording_active()))
                 }
                 Control::Recordings => {
                     main && crate::wiring::capabilities::recordings_library(owner)
@@ -185,11 +201,21 @@ pub(crate) fn enabled(owner: Owner, control: Control) -> bool {
         Control::Record => {
             crate::root::player::surface(owner) == Some(0)
                 && crate::root::player::playback(owner) == crate::Playback::Live
-                && !crate::root::recordings::is_busy_or_starting(owner)
-                && (crate::root::recordings::recording_active(owner)
+                && !owner
+                    .run(WindowSet::lookup)
+                    .recordings()
+                    .is_some_and(|s| s.read_screen(|r| r.busy || r.starting.is_some()))
+                && (owner
+                    .run(WindowSet::lookup)
+                    .recordings()
+                    .is_some_and(|s| s.recording_active())
                     || (crate::wiring::capabilities::record_now().offered()
-                        && crate::root::player::playing(owner)
-                            .is_some_and(|ch| crate::root::recordings::available(owner, ch))))
+                        && crate::root::player::playing(owner).is_some_and(|ch| {
+                            owner
+                                .run(WindowSet::lookup)
+                                .recordings()
+                                .is_some_and(|s| s.available(ch))
+                        })))
         }
         Control::Recordings => {
             crate::root::player::surface(owner) == Some(0)
@@ -268,11 +294,21 @@ pub(crate) fn touch_zap_zap(owner: Owner, direction: SwipeDirection) {
         return;
     };
     log::info!("iptv touch zap: {direction:?} to {to}");
-    if crate::root::chooser::is_any_open_untracked(owner) {
+    if owner
+        .run(WindowSet::lookup)
+        .chooser()
+        .is_some_and(|s| s.is_any_open_untracked())
+    {
         crate::wiring::navigation::close_chooser(owner);
     }
-    if crate::root::menu::is_description_open_untracked(owner) {
-        crate::root::menu::close_description(owner);
+    if owner
+        .run(WindowSet::lookup)
+        .menu()
+        .is_some_and(|s| s.is_description_open_untracked())
+    {
+        if let Some(s) = owner.run(WindowSet::lookup).menu() {
+            s.close_description();
+        };
     }
     crate::playback::browse_playback::zap_by(owner, to, true);
     if untracked(|| crate::root::play_bar::shows(owner)) {
@@ -393,36 +429,32 @@ mod tests {
         let runtime = Rc::new(runtime_owner::new_runtime(directory.path().to_owned()));
         runtime_owner::with_runtime(runtime, || {
             let (owner, viewport) = create_root(|| {
-                WindowStores::default().provide();
+                crate::stores::window::FixtureStores::default().provide();
                 let viewport = crate::kit::viewport::provide(Size::new(px(1280.0), px(800.0)));
                 bind_offered(Owner::current());
                 viewport
             });
-            let stores = owner.run(|| {
+            let (panels, player) = owner.run(|| {
                 let (player, _) = crate::root::player::build_player_store();
                 let panels = build_panels_store(Instant::now());
                 panels.offer_controls(&[Control::PictureInPicture]);
-                let stores = WindowStores {
-                    panels: Some(panels),
-                    pip: Some(crate::root::pip::build_pip_store(owner, true)),
-                    player: Some(player),
-                    ..WindowStores::default()
-                };
+                let stores = crate::stores::window::FixtureStores::default()
+                    .with(panels)
+                    .with(crate::root::pip::build_pip_store(owner, true))
+                    .with(player);
                 stores.provide();
-                stores
+                (panels, player)
             });
-            let panels = stores.panels.unwrap();
             viewport.set(Size::new(px(1290.0), px(800.0)));
             let with_pip = panels.panels_snapshot().controls().collect::<Vec<_>>();
             assert!(with_pip.contains(&Control::Search));
             assert!(with_pip.contains(&Control::PictureInPicture));
 
             owner.run(|| {
-                WindowStores {
-                    pip: None,
-                    ..stores
-                }
-                .provide()
+                crate::stores::window::FixtureStores::default()
+                    .with(panels)
+                    .with(player)
+                    .provide()
             });
             viewport.set(Size::new(px(1300.0), px(800.0)));
             let without_pip = panels.panels_snapshot().controls().collect::<Vec<_>>();

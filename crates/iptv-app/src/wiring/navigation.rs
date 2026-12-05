@@ -4,34 +4,16 @@ use iptv_core::parental::Target;
 use iptv_runtime::model::SourceId;
 use nsh_core::prelude::Owner;
 
-use crate::stores::window::WindowStores;
+use crate::root::parental::protected_settings;
+pub(crate) use crate::root::parental::{request, request_if};
 
-/// Always re-resolve durable ancestry before executing a content action.
-pub(crate) fn request(owner: Owner, target: Target, done: impl FnOnce() + 'static) {
-    request_if(owner, target, || true, done);
-}
-
-/// A superseded content choice must not open a late PIN prompt or resume it.
-pub(crate) fn request_if(
-    owner: Owner,
-    target: Target,
-    current: impl Fn() -> bool + 'static,
-    done: impl FnOnce() + 'static,
-) {
-    if let Some(parental) = WindowStores::of(owner).parental {
-        parental.request_if(target, current, done);
-    }
-}
-/// Runs `then` now, or after the PIN while the settings are protected
-/// and locked.
+/// Runs `then` now, or after the PIN while the settings are protected and locked.
 pub(crate) fn settings_guarded(owner: Owner, then: impl FnOnce() + 'static) {
     if crate::wiring::settings::choice(iptv_settings::keys::PARENTAL_REQUIRE_PIN_FOR)
         == "blocked_content_and_settings"
         && !crate::wiring::runtime_owner::runtime().parental_settings_allowed()
     {
-        if let Some(parental) = WindowStores::of(owner).parental {
-            parental.protected_settings(then);
-        }
+        protected_settings(owner, then);
     } else {
         then();
     }
@@ -107,10 +89,8 @@ pub(crate) fn picture_name(owner: Owner) -> &'static str {
 #[cfg(feature = "test-support")]
 pub(crate) use crate::root::menu::perform as perform_menu;
 pub(crate) use crate::root::menu::{
-    close as close_menu, empty_group_settings_available, has_group_options,
-    offer_external_player_reset, open as open_menu, open_at as open_menu_at,
-    open_channel as open_channel_menu, open_empty_group_settings, open_group_options,
-    open_playlist_options, open_playlist_order, open_timeline_context,
+    close as close_menu, offer_external_player_reset, open as open_menu, open_at as open_menu_at,
+    open_empty_group_settings, open_group_options, open_timeline_context,
 };
 pub(crate) use crate::shell::desktop::{
     close_after_shutdown, focus_main, keep_reachable as keep_window_reachable, main_hidden,

@@ -3,7 +3,7 @@
 use nsh_core::prelude::Owner;
 
 use crate::stores::backup::Pickers;
-use crate::stores::window::WindowStores;
+use crate::stores::window::WindowSet;
 
 fn initial_host_pickers() -> Pickers {
     #[cfg(feature = "test-support")]
@@ -14,7 +14,7 @@ fn initial_host_pickers() -> Pickers {
 }
 
 fn current_store() -> Option<crate::stores::backup::BackupStore> {
-    WindowStores::of(Owner::current()).backup
+    Owner::current().run(WindowSet::lookup).backup()
 }
 
 pub(crate) fn pickers() -> Pickers {
@@ -35,22 +35,4 @@ pub(crate) fn offered(key: &str) -> bool {
         },
         |store| store.offered(key),
     )
-}
-
-pub(crate) fn probe_pickers(ui: nsh_core::prelude::Owner) {
-    if let Some(store) = WindowStores::of(ui).backup {
-        store.probe_pickers();
-    }
-}
-
-pub(crate) fn export(ui: nsh_core::prelude::Owner) {
-    if let Some(store) = WindowStores::of(ui).backup {
-        store.export();
-    }
-}
-
-pub(crate) fn request_restore(ui: nsh_core::prelude::Owner) {
-    if let Some(store) = WindowStores::of(ui).backup {
-        store.request_restore();
-    }
 }

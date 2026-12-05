@@ -2,7 +2,6 @@
 
 use std::rc::Rc;
 
-use iptv_core::cast::Receiver;
 use iptv_presentation::chooser::Kind;
 use iptv_runtime::Runtime;
 use iptv_runtime::model::SourceId;
@@ -11,10 +10,10 @@ use nsh_core::prelude::*;
 use crate::shell::ports::LiveTaskPort;
 use crate::shell::ports::chooser::LiveChooserPort;
 use crate::stores::chooser::{CastAction, CastQuery, ChooserHooks, ChooserStore, PresentedHooks};
-use crate::stores::window::WindowStores;
+use crate::stores::window::WindowSet;
 
 fn store(owner: Owner) -> Option<ChooserStore> {
-    WindowStores::of(owner).chooser
+    owner.run(WindowSet::lookup).chooser()
 }
 
 /// Creates a window's [`ChooserStore`] with its live port and hooks.
@@ -35,13 +34,22 @@ pub(crate) fn build_chooser_store(ui: nsh_core::prelude::Owner, rt: Rc<Runtime>)
         }),
         cast_state: Rc::new(move |query| match query {
             CastQuery::IsBusy => crate::root::cast::is_busy(ui),
-            CastQuery::DestinationSelected(value) => {
-                crate::root::cast::destination_selected(ui, &value)
-            }
+            CastQuery::DestinationSelected(value) => ui
+                .run(WindowSet::lookup)
+                .cast()
+                .is_some_and(|s| s.destination_selected(&value)),
         }),
         cast_action: Rc::new(move |action| match action {
-            CastAction::PlayHere => crate::root::cast::play_here(ui),
-            CastAction::Select(receiver) => crate::root::cast::select(ui, receiver),
+            CastAction::PlayHere => {
+                if let Some(s) = ui.run(WindowSet::lookup).cast() {
+                    s.play_here();
+                }
+            }
+            CastAction::Select(receiver) => {
+                if let Some(s) = ui.run(WindowSet::lookup).cast() {
+                    s.select(receiver);
+                }
+            }
         }),
         touch_zap: Rc::new(move || crate::root::panels::touch_zap_touched(ui)),
     };
@@ -54,18 +62,6 @@ pub(crate) fn is_open(owner: Owner, leave: bool) -> bool {
 
 pub(crate) fn is_any_open(owner: Owner) -> bool {
     store(owner).is_some_and(|s| s.is_any_open())
-}
-
-pub(crate) fn is_any_open_untracked(owner: Owner) -> bool {
-    store(owner).is_some_and(|s| s.is_any_open_untracked())
-}
-
-pub(crate) fn open_kind(owner: Owner) -> Option<Kind> {
-    store(owner).and_then(|s| s.open_kind())
-}
-
-pub(crate) fn open_kind_untracked(owner: Owner) -> Option<Kind> {
-    store(owner).and_then(|s| s.open_kind_untracked())
 }
 
 pub(crate) fn open(owner: Owner, kind: Kind) {
@@ -91,12 +87,6 @@ pub(crate) fn open_remove_missing(
     }
 }
 
-pub(crate) fn show_receivers(owner: Owner, receivers: Vec<Receiver>) {
-    if let Some(s) = store(owner) {
-        s.show_receivers(receivers);
-    }
-}
-
 pub(crate) fn close(owner: Owner) {
     if let Some(s) = store(owner) {
         s.close();
@@ -107,21 +97,4 @@ pub(crate) fn close_silent(owner: Owner) {
     if let Some(s) = store(owner) {
         s.close_silent();
     }
-}
-
-pub(crate) fn close_if_cast_or_airplay(owner: Owner) {
-    if let Some(s) = store(owner) {
-        s.close_if_cast_or_airplay();
-    }
-}
-
-pub(crate) fn close_if_cast_or_ended(owner: Owner) {
-    if let Some(s) = store(owner) {
-        s.close_if_cast_or_ended();
-    }
-}
-
-pub(crate) fn ask_to_leave(owner: Owner) -> bool {
-    open(owner, Kind::Leave);
-    true
 }

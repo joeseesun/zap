@@ -7,14 +7,14 @@ use nsh_core::prelude::Owner;
 pub(crate) use crate::stores::external_player::{
     ActiveExternal, ExternalPlayerStore, ExternalTransport,
 };
-use crate::stores::window::WindowStores;
+use crate::stores::window::WindowSet;
 
 pub(crate) fn build_external_player_store() -> ExternalPlayerStore {
     ExternalPlayerStore::new()
 }
 
 fn store(owner: Owner) -> Option<ExternalPlayerStore> {
-    WindowStores::of(owner).external_player
+    owner.run(WindowSet::lookup).external_player()
 }
 
 #[cfg(test)]

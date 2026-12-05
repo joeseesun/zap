@@ -4,19 +4,17 @@ use std::rc::Rc;
 
 use iptv_core::guide::Schedule;
 use iptv_presentation::lists::ListId;
-use iptv_presentation::menu::Origin;
 use iptv_runtime::Runtime;
-use iptv_runtime::model::SourceId;
 use nsh_core::prelude::*;
 
 use crate::ViewMode;
 use crate::shell::ports::menu::LiveMenuPort;
 use crate::shell::ports::{LiveNoticePort, LiveTaskPort};
 use crate::stores::menu::{MenuHooks, MenuOrgAction, MenuRecordingAction, MenuStore};
-use crate::stores::window::WindowStores;
+use crate::stores::window::WindowSet;
 
 fn store(owner: Owner) -> Option<MenuStore> {
-    WindowStores::of(owner).menu
+    owner.run(WindowSet::lookup).menu()
 }
 
 /// Creates a window's [`MenuStore`] with its live port, hooks, and reactive sync effects.
@@ -68,37 +66,52 @@ pub(crate) fn build_menu_store(
         }),
         live_target: Rc::new(move |ch| crate::root::live_tune::live_target(ui, ch)),
         shown_source: Rc::new(move || crate::root::shared::library_shown_untracked(ui)),
-        is_favorite: Rc::new(move |ch| crate::root::shared::favorites_contains(ui, ch)),
+        is_favorite: Rc::new(move |ch| {
+            ui.run(WindowSet::lookup)
+                .shared()
+                .is_some_and(|s| s.favorites_contains(ch))
+        }),
         recording_channel_action: Rc::new(move |origin| {
-            crate::root::recordings::channel_menu_action(ui, origin)
+            ui.run(WindowSet::lookup)
+                .recordings()
+                .and_then(|store| store.channel_menu_action(origin))
         }),
         recording_details_can_record: Rc::new(move |origin, now| {
-            crate::root::recordings::details_can_record(ui, origin, now)
+            ui.run(WindowSet::lookup)
+                .recordings()
+                .is_some_and(|s| s.details_can_record(origin, now))
         }),
         recording_action: Rc::new(move |action| match action {
             MenuRecordingAction::Remember(origin) => {
-                crate::root::recordings::remember(ui, origin);
+                if let Some(s) = ui.run(WindowSet::lookup).recordings() {
+                    s.remember(origin);
+                };
                 true
             }
             MenuRecordingAction::RecordOrigin(origin) => {
-                crate::root::recordings::record_origin(ui, origin);
+                if let Some(s) = ui.run(WindowSet::lookup).recordings() {
+                    s.record_origin(origin);
+                };
                 true
             }
             MenuRecordingAction::RecordDetails(origin) => {
-                crate::root::recordings::record_details(ui, origin);
+                if let Some(s) = ui.run(WindowSet::lookup).recordings() {
+                    s.record_details(origin);
+                };
                 true
             }
-            MenuRecordingAction::PerformChannel(origin, item) => {
-                crate::root::recordings::perform_channel_action(ui, origin, item)
-            }
+            MenuRecordingAction::PerformChannel(origin, item) => ui
+                .run(WindowSet::lookup)
+                .recordings()
+                .is_some_and(|s| s.perform_channel_action(origin, item)),
         }),
         parental_block: Rc::new(move |target| {
-            if let Some(p) = WindowStores::of(ui).parental {
+            if let Some(p) = ui.run(WindowSet::lookup).parental() {
                 p.block(target, true);
             }
         }),
         parental_manage: Rc::new(move || {
-            if let Some(p) = WindowStores::of(ui).parental {
+            if let Some(p) = ui.run(WindowSet::lookup).parental() {
                 p.manage();
             }
         }),
@@ -107,30 +120,31 @@ pub(crate) fn build_menu_store(
         }),
         open_settings: Rc::new(move || crate::root::settings_screen::open(ui)),
         open_playlist_guide_actions: Rc::new(move |id| {
-            crate::root::playlists::open_only(
-                ui,
-                id,
-                iptv_presentation::library::playlists::Only::GuideActions,
-            );
+            {
+                let only = iptv_presentation::library::playlists::Only::GuideActions;
+                if let Some(store) = ui.run(WindowSet::lookup).playlists() {
+                    store.open_only(id, only);
+                }
+            };
         }),
         open_search: Rc::new(move || crate::root::search::open(ui)),
         open_favorites_editor: Rc::new(move |list, ch| {
-            if let Some(fe) = WindowStores::of(ui).favorites_editor {
+            if let Some(fe) = ui.run(WindowSet::lookup).favorites_editor() {
                 fe.open(list, ch);
             }
         }),
         open_guide_assign: Rc::new(move |ch| {
-            if let Some(ga) = WindowStores::of(ui).guide_assign {
+            if let Some(ga) = ui.run(WindowSet::lookup).guide_assign() {
                 ga.open(ch);
             }
         }),
         open_custom_group_create: Rc::new(move |source| {
-            if let Some(cg) = WindowStores::of(ui).custom_groups {
+            if let Some(cg) = ui.run(WindowSet::lookup).custom_groups() {
                 cg.open(source);
             }
         }),
         open_custom_group_copy: Rc::new(move |source, channels| {
-            if let Some(cg) = WindowStores::of(ui).custom_groups {
+            if let Some(cg) = ui.run(WindowSet::lookup).custom_groups() {
                 cg.open_copy(source, channels);
             }
         }),
@@ -140,34 +154,52 @@ pub(crate) fn build_menu_store(
                 kind,
                 id,
                 blocked,
-            } => crate::root::organization::set_block(ui, source, kind, id, blocked),
+            } => {
+                if let Some(s) = ui.run(WindowSet::lookup).organization() {
+                    s.set_block(source, kind, id, blocked);
+                }
+            }
             MenuOrgAction::OpenContextReorder { scope, focus, list } => {
-                crate::root::organization::open_context_reorder(ui, scope, focus, list);
+                if let Some(s) = ui.run(WindowSet::lookup).organization() {
+                    s.open_context_reorder(scope, focus, list);
+                };
             }
             MenuOrgAction::OpenMode {
                 source,
                 kind,
                 focus,
                 mode,
-            } => crate::root::organization::open_mode(ui, source, kind, focus, mode),
+            } => {
+                if let Some(s) = ui.run(WindowSet::lookup).organization() {
+                    s.open_mode(source, kind, focus, mode);
+                }
+            }
             MenuOrgAction::OpenSort { source, kind, list } => {
-                crate::root::organization::open_sort(ui, source, kind, list);
+                if let Some(s) = ui.run(WindowSet::lookup).organization() {
+                    s.open_sort(source, kind, list);
+                };
             }
             MenuOrgAction::OpenGroupReorder {
                 source,
                 focus,
                 list,
-            } => crate::root::organization::open_group_reorder(ui, source, focus, list),
+            } => {
+                if let Some(s) = ui.run(WindowSet::lookup).organization() {
+                    s.open_group_reorder(source, focus, list);
+                }
+            }
             MenuOrgAction::OpenGroups { source, focus } => {
-                crate::root::organization::open(
-                    ui,
-                    source,
-                    iptv_library::OrganizationScope::Groups,
-                    focus,
-                );
+                {
+                    let kind = iptv_library::OrganizationScope::Groups;
+                    if let Some(s) = ui.run(WindowSet::lookup).organization() {
+                        s.open(source, kind, focus);
+                    }
+                };
             }
             MenuOrgAction::RenameGroup { source, id } => {
-                crate::root::organization::rename_group(ui, source, id);
+                if let Some(s) = ui.run(WindowSet::lookup).organization() {
+                    s.rename_group(source, id);
+                };
             }
             MenuOrgAction::OpenPlaylistReorder(preferred) => {
                 crate::root::organization::open_playlist_reorder(ui, preferred);
@@ -183,7 +215,7 @@ pub(crate) fn build_menu_store(
     )
 }
 
-/// Binds reactive external-state sync for `store` (must run after [`WindowStores::provide`]).
+/// Binds reactive external-state sync for `store` (must run after [`WindowSet::provide`]).
 pub(crate) fn bind(owner: Owner, store: MenuStore) {
     effect(move || {
         store.is_menu_open();
@@ -192,9 +224,15 @@ pub(crate) fn bind(owner: Owner, store: MenuStore) {
         crate::root::shared::settings_version(owner);
         crate::root::shared::with_favorites(owner, |_| {});
         crate::root::guide::focus_now(owner);
-        crate::root::player_windows::subscribe(owner);
-        crate::root::multiview::subscribe(owner);
-        crate::root::recordings::subscribe(owner);
+        if let Some(s) = owner.run(WindowSet::lookup).player_windows() {
+            s.subscribe();
+        };
+        if let Some(store) = owner.run(WindowSet::lookup).multiview() {
+            store.subscribe();
+        };
+        if let Some(s) = owner.run(WindowSet::lookup).recordings() {
+            s.read_screen(|_| ());
+        };
         untracked(|| {
             store.on_external_changed();
             store.sync_rows();
@@ -214,39 +252,13 @@ pub(crate) fn is_description_open(owner: Owner) -> bool {
     store(owner).is_some_and(|s| s.is_description_open())
 }
 
-pub(crate) fn is_description_open_untracked(owner: Owner) -> bool {
-    store(owner).is_some_and(|s| s.is_description_open_untracked())
-}
-
 pub(crate) fn has_horizontal_stepper(owner: Owner) -> bool {
     store(owner).is_some_and(|s| s.has_horizontal_stepper())
-}
-
-pub(crate) fn open_description(owner: Owner, origin: Origin) {
-    if let Some(s) = store(owner) {
-        s.open_description(origin);
-    }
-}
-
-pub(crate) fn close_description(owner: Owner) {
-    if let Some(s) = store(owner) {
-        s.close_description();
-    }
-}
-
-pub(crate) fn has_group_options(owner: Owner, entry: usize) -> bool {
-    store(owner).is_some_and(|s| s.has_group_options(entry))
 }
 
 pub(crate) fn open(owner: Owner) {
     if let Some(s) = store(owner) {
         s.open();
-    }
-}
-
-pub(crate) fn open_channel(owner: Owner, channel: usize) {
-    if let Some(s) = store(owner) {
-        s.open_channel(channel);
     }
 }
 
@@ -264,26 +276,6 @@ pub(crate) fn open_timeline_context(owner: Owner) {
 
 pub(crate) fn open_group_options(owner: Owner, entry: usize) -> bool {
     store(owner).is_some_and(|s| s.open_group_options(entry))
-}
-
-pub(crate) fn open_playlist_options(owner: Owner, id: SourceId) {
-    crate::root::playlists::open_only(
-        owner,
-        id,
-        iptv_presentation::library::playlists::Only::Actions {
-            manual_order: crate::wiring::settings::playlists_by_hand(),
-        },
-    );
-}
-
-pub(crate) fn open_playlist_order(owner: Owner, id: SourceId) {
-    if let Some(s) = store(owner) {
-        s.open_playlist_order(id);
-    }
-}
-
-pub(crate) fn empty_group_settings_available(owner: Owner) -> bool {
-    store(owner).is_some_and(|s| s.empty_group_settings_available())
 }
 
 pub(crate) fn open_empty_group_settings(owner: Owner) -> bool {

@@ -1,7 +1,7 @@
 //! Pure view for the app updates panel, launch notice, and installer prompts.
 //!
 //! Renders [`UpdatesStore`] state and dispatches typed actions; no `Ui`, no
-//! `WindowStores`, and no direct runtime/settings access.
+//! `WindowSet`, and no direct runtime/settings access.
 
 use std::cell::Cell;
 use std::rc::Rc;

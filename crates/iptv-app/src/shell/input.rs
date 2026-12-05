@@ -1,6 +1,8 @@
 //! Remote input: NSH keystrokes → `iptv_nav` keys → short/long presses →
 //! context keymap → actions applied to the app state.
 
+use crate::stores::window::WindowSet;
+
 use std::cell::RefCell;
 use std::rc::Rc;
 use std::time::Duration;
@@ -84,13 +86,13 @@ enum Capture {
 
 /// What takes the keys now, if anything (tracked).
 fn capture(ui: nsh_core::prelude::Owner) -> Option<Capture> {
-    crate::stores::window::WindowStores::of(ui)
-        .parental
+    ui.run(WindowSet::lookup)
+        .parental()
         .and_then(|store| store.prompt())
         .map(Capture::Pin)
         .or_else(|| {
-            crate::stores::window::WindowStores::of(ui)
-                .remote_editor
+            ui.run(WindowSet::lookup)
+                .remote_editor()
                 .is_some_and(|store| store.capturing())
                 .then_some(Capture::Editor)
         })
@@ -118,11 +120,17 @@ fn surface(ui: &nsh_core::prelude::Owner) -> Surface {
     let owner = *ui;
     let owner = if let Some(overlay) = crate::wiring::navigation::top_overlay(owner) {
         if overlay == crate::shell::overlays::Overlay::ChannelList {
-            crate::root::channels_list::pane(owner)
+            owner
+                .run(WindowSet::lookup)
+                .channels_list()
+                .and_then(|s| s.state().map(|c| c.pane))
                 .map(InputOwner::ChannelList)
                 .unwrap_or(InputOwner::Overlay(overlay))
         } else if overlay == crate::shell::overlays::Overlay::Settings
-            && let Some(id) = crate::root::settings_screen::focused_playlist(owner)
+            && let Some(id) = owner
+                .run(WindowSet::lookup)
+                .settings()
+                .and_then(|s| s.focused_playlist())
         {
             InputOwner::SettingsPlaylist(id)
         } else {
@@ -618,12 +626,10 @@ fn key_event(
                         ui,
                         crate::root::chrome::ChromeCommand::SetInput(crate::Input::Keys),
                     );
-                    if let Some(store) = crate::stores::window::WindowStores::of(ui).parental {
+                    if let Some(store) = ui.run(WindowSet::lookup).parental() {
                         store.remote(key);
                     }
-                } else if let Some(store) =
-                    crate::stores::window::WindowStores::of(ui).remote_editor
-                {
+                } else if let Some(store) = ui.run(WindowSet::lookup).remote_editor() {
                     store.capture(key);
                 }
             }
@@ -780,7 +786,11 @@ fn key_event(
     log::info!(
         "iptv key={} phase={phase:?} ctx={ctx:?} action={action:?} n={} handler_us={us} mode={:?} panels={:?}",
         key.name(),
-        crate::root::chrome::stats(ui).keys,
+        ui.run(WindowSet::lookup)
+            .chrome()
+            .map(|s| s.stats())
+            .unwrap_or_default()
+            .keys,
         crate::root::chrome::mode(ui),
         crate::root::panels::shown(ui)
     );
@@ -936,7 +946,11 @@ fn apply(ui: nsh_core::prelude::Owner, key: RemoteKey, press: Press, action: Act
     crate::playback::browse_playback::activity(ui);
     // The first key after touch or a pointer starts from a row on screen.
     if crate::root::chrome::input(ui) != Input::Keys {
-        if let Some((first, last)) = crate::root::guide::visible_rows(ui) {
+        if let Some((first, last)) = ui
+            .run(WindowSet::lookup)
+            .guide()
+            .and_then(|s| s.visible_rows())
+        {
             crate::root::guide::command(
                 ui,
                 crate::root::guide::GuideCommand::AdoptRows { first, last },
@@ -999,13 +1013,11 @@ mod tests {
             let shared = crate::root::shared::build_shared_store();
             let ui = nsh_core::prelude::Owner::current();
             let chrome = crate::root::chrome::build_chrome_store(ui, shared.settings_facts());
-            crate::stores::window::WindowStores {
-                chrome: Some(chrome),
-                external_player: Some(crate::root::external_player::build_external_player_store()),
-                shared: Some(shared),
-                ..Default::default()
-            }
-            .provide();
+            crate::stores::window::FixtureStores::default()
+                .with(chrome)
+                .with(crate::root::external_player::build_external_player_store())
+                .with(shared)
+                .provide();
             ui
         });
         crate::playback::external_player::cancel_pending(ui);

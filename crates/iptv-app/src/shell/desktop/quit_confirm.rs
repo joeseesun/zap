@@ -6,6 +6,8 @@
 //! Stop does, keeping what was recorded, then quits; Keep recording leaves
 //! everything as it was.
 
+use crate::stores::window::WindowSet;
+
 use iptv_nav::Action;
 use nsh_core::prelude::*;
 
@@ -26,7 +28,11 @@ pub(crate) fn open(owner: Owner) {
 }
 
 pub(crate) fn is_open(owner: Owner) -> bool {
-    crate::root::chrome::quit_confirm(owner).is_some()
+    owner
+        .run(WindowSet::lookup)
+        .chrome()
+        .and_then(|s| s.quit_confirm())
+        .is_some()
 }
 
 /// Back keeps recording.
@@ -56,7 +62,11 @@ pub(crate) fn key(ui: nsh_core::prelude::Owner, action: Action) {
             crate::root::chrome::ChromeCommand::SetQuitConfirm(Some(Choice::Keep)),
         ),
         Action::Select => {
-            if let Some(choice) = crate::root::chrome::quit_confirm_untracked(ui) {
+            if let Some(choice) = ui
+                .run(WindowSet::lookup)
+                .chrome()
+                .and_then(|s| s.quit_confirm_untracked())
+            {
                 choose(ui, choice);
             }
         }

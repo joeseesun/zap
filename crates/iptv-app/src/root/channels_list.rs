@@ -4,14 +4,14 @@ use std::rc::Rc;
 use std::time::Duration;
 
 use iptv_nav::Action;
-use iptv_presentation::channel_list::{ChannelList, ListMode, ListPane};
+use iptv_presentation::channel_list::{ChannelList, ListMode};
 use iptv_presentation::lists::{ChannelList as Rows, FAVORITES, VisibleEntries};
 use nsh_core::prelude::*;
 
 use crate::stores::channels_list::{
     ChannelRowFact, ChannelsListHooks, ChannelsListPort, ChannelsListStore, PreviewInfoFact,
 };
-use crate::stores::window::WindowStores;
+use crate::stores::window::WindowSet;
 use crate::{ViewMode, clock};
 
 struct LiveChannelsListPort {
@@ -121,7 +121,7 @@ impl ChannelsListPort for LiveChannelsListPort {
 }
 
 fn store(owner: Owner) -> Option<ChannelsListStore> {
-    WindowStores::of(owner).channels_list
+    owner.run(WindowSet::lookup).channels_list()
 }
 
 /// Creates a window's [`ChannelsListStore`] with its live port and hooks.
@@ -151,7 +151,9 @@ pub(crate) fn build_channels_list_store(ui: nsh_core::prelude::Owner) -> Channel
             crate::root::player::command(ui, crate::root::player::PlayerCommand::TogglePaused)
         }),
         has_group_options: Rc::new(move |entry| {
-            crate::wiring::navigation::has_group_options(ui, entry)
+            ui.run(WindowSet::lookup)
+                .menu()
+                .is_some_and(|store| store.has_group_options(entry))
         }),
         open_group_options: Rc::new(move |entry| {
             crate::wiring::navigation::open_group_options(ui, entry);
@@ -159,7 +161,9 @@ pub(crate) fn build_channels_list_store(ui: nsh_core::prelude::Owner) -> Channel
         open_channel_menu: Rc::new(move |channel| {
             crate::root::player::command(ui, crate::root::player::PlayerCommand::CancelPendingZap);
             crate::playback::browse_playback::hold(ui);
-            crate::wiring::navigation::open_channel_menu(ui, channel);
+            if let Some(store) = ui.run(WindowSet::lookup).menu() {
+                store.open_channel(channel);
+            }
         }),
         on_drag: Rc::new(move || crate::playback::browse_playback::dragged(ui)),
     };
@@ -194,14 +198,6 @@ pub(crate) fn set_state(owner: Owner, state: Option<ChannelList>) {
     if let Some(s) = store(owner) {
         s.set_state(state);
     }
-}
-
-pub(crate) fn pane(owner: Owner) -> Option<ListPane> {
-    store(owner).and_then(|s| s.state().map(|c| c.pane))
-}
-
-pub(crate) fn preview_rect(owner: Owner, width: f32, _height: f32) -> Option<(f32, f32, f32, f32)> {
-    store(owner).and_then(|s| s.preview_rect(width, crate::kit::scale::now))
 }
 
 pub(crate) fn open(owner: Owner, mode: ListMode) {

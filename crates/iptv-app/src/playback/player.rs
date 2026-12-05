@@ -1775,19 +1775,15 @@ mod pending_archive_regressions {
         let _entered = rt.enter();
         let (parent, ()) = nsh_core::element::create_root(|| {
             let (main, player) = crate::root::player::build_player_store();
-            crate::stores::window::WindowStores {
-                player: Some(main),
-                ..Default::default()
-            }
-            .provide();
+            crate::stores::window::FixtureStores::default()
+                .with(main)
+                .provide();
             let parent = Owner::current();
             let (window, local) = nsh_core::element::create_root(|| {
                 let (store, local) = crate::root::player::build_secondary_player_store(parent, 1);
-                crate::stores::window::WindowStores {
-                    player: Some(store),
-                    ..Default::default()
-                }
-                .provide();
+                crate::stores::window::FixtureStores::default()
+                    .with(store)
+                    .provide();
                 local
             });
             let stream = player.stream(1);
@@ -1825,7 +1821,6 @@ mod pending_archive_regressions {
         use crate::root::player::{
             PlayerCommand, build_player_store, build_secondary_player_store,
         };
-        use crate::stores::window::WindowStores;
         use crate::wiring::runtime_owner::{new_runtime, with_runtime};
 
         let rt = nsh_core::element::Runtime::default();
@@ -1835,20 +1830,16 @@ mod pending_archive_regressions {
         let (main_owner, ()) = nsh_core::element::create_root(|| {
             let main_owner = Owner::current();
             let (main, player) = build_player_store();
-            WindowStores {
-                player: Some(main),
-                ..Default::default()
-            }
-            .provide();
+            crate::stores::window::FixtureStores::default()
+                .with(main)
+                .provide();
             main.command(PlayerCommand::SetPlaying(Some(3)));
             main.command(PlayerCommand::SetPaused(true));
             let (secondary, ()) = nsh_core::element::create_root(|| {
                 let (secondary_store, _) = build_secondary_player_store(main_owner, 1);
-                WindowStores {
-                    player: Some(secondary_store),
-                    ..Default::default()
-                }
-                .provide();
+                crate::stores::window::FixtureStores::default()
+                    .with(secondary_store)
+                    .provide();
                 player.stream(1).channel.set(Some(7));
                 assert_eq!(secondary_store.playing_untracked(), Some(7));
             });
@@ -1930,7 +1921,6 @@ mod admitted_start_tests {
     use super::*;
     use crate::root::guide::{GuideCommand, GuideHooks, GuideStore};
     use crate::root::player::PlayerCommand;
-    use crate::stores::window::WindowStores;
     use crate::wiring::runtime_owner;
 
     #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -1968,7 +1958,10 @@ mod admitted_start_tests {
     pub(super) fn observe(owner: Owner, phase: StartPhase) {
         if let Some(StartObservations(observations)) = owner.run(use_context) {
             use crate::root::player;
-            let store = WindowStores::of(owner).player.unwrap();
+            let store = owner
+                .run(crate::stores::window::WindowSet::lookup)
+                .player()
+                .unwrap();
             let native_player = player::try_player(owner).unwrap();
             observations.borrow_mut().push(StartState {
                 phase,
@@ -2016,12 +2009,10 @@ mod admitted_start_tests {
                 Rc::new(ChannelList::new(ALL, vec![0, 1])),
                 GuideHooks::default(),
             );
-            WindowStores {
-                guide: Some(guide),
-                player: Some(player),
-                ..WindowStores::default()
-            }
-            .provide();
+            crate::stores::window::FixtureStores::default()
+                .with(guide)
+                .with(player)
+                .provide();
             provide_context(observed.clone());
             player.command(PlayerCommand::SetPlaying(Some(0)));
             player.command(PlayerCommand::SetPaused(true));

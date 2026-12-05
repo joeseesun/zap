@@ -1,4 +1,6 @@
 //! Actions for the guide after playback and overlays have had their turn.
+use crate::stores::window::WindowSet;
+
 use nsh_core::prelude::Owner;
 
 use super::{Action, Move, Pane, RemoteKey, ViewMode};
@@ -15,7 +17,7 @@ pub(super) fn apply(ui: Owner, key: RemoteKey, action: Action) {
                 || (!crate::root::menu::open_group_options(ui, entry)
                     && crate::root::shared::library_shown_untracked(ui).is_none()
                     && !combined))
-                && let Some(store) = crate::stores::window::WindowStores::of(ui).wizard
+                && let Some(store) = ui.run(WindowSet::lookup).wizard()
             {
                 store.open_add();
             }
@@ -54,7 +56,7 @@ pub(super) fn apply(ui: Owner, key: RemoteKey, action: Action) {
         | Action::DayBack
         | Action::DayForward
         | Action::ToggleGroups) => {
-            if let Some(store) = crate::stores::window::WindowStores::of(ui).guide {
+            if let Some(store) = ui.run(WindowSet::lookup).guide() {
                 crate::guide::grid::keys::apply(store, a);
             }
         }
@@ -83,7 +85,11 @@ pub(super) fn apply(ui: Owner, key: RemoteKey, action: Action) {
 
 /// Page up/down: moves the focus by the rows on screen.
 fn page(ui: Owner, dir: isize) {
-    let rows = crate::root::guide::visible_rows(ui).map_or(8, |(a, b)| (b - a).max(1));
+    let rows = ui
+        .run(WindowSet::lookup)
+        .guide()
+        .and_then(|s| s.visible_rows())
+        .map_or(8, |(a, b)| (b - a).max(1));
     crate::root::guide::command(
         ui,
         crate::root::guide::GuideCommand::Page {

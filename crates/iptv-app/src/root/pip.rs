@@ -8,10 +8,10 @@ use iptv_presentation::pip_window::Exit;
 use nsh_core::prelude::*;
 
 use crate::stores::pip::{PipHooks, PipStore};
-use crate::stores::window::WindowStores;
+use crate::stores::window::WindowSet;
 
 fn store(owner: Owner) -> Option<PipStore> {
-    WindowStores::of(owner).pip
+    owner.run(WindowSet::lookup).pip()
 }
 
 /// Creates a window's [`PipStore`].
@@ -77,10 +77,6 @@ pub(crate) fn can_enter(owner: Owner, playing: bool) -> bool {
     store(owner).is_some_and(|s| s.can_enter(playing))
 }
 
-pub(crate) fn disabled_reason(owner: Owner, playing: bool) -> Option<capabilities::Reason> {
-    store(owner).and_then(|s| s.disabled_reason(playing))
-}
-
 pub(crate) fn disabled_reason_untracked(
     owner: Owner,
     playing: bool,
@@ -128,11 +124,9 @@ mod tests {
         let (window, ()) = nsh_core::element::create_root(|| {
             let owner = Owner::current();
             let pip = build_pip_store(owner, true);
-            WindowStores {
-                pip: Some(pip),
-                ..Default::default()
-            }
-            .provide();
+            crate::stores::window::FixtureStores::default()
+                .with(pip)
+                .provide();
             assert_eq!(offered_in_strip(owner), Some(true));
             configure_unsupported(owner);
             assert_eq!(offered_in_strip(owner), Some(false));

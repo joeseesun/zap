@@ -6,10 +6,10 @@ use nsh_core::prelude::*;
 
 use crate::shell::ports::media::LiveMediaPort;
 use crate::stores::media::{MediaHooks, MediaStore};
-use crate::stores::window::WindowStores;
+use crate::stores::window::WindowSet;
 
 fn store(owner: Owner) -> Option<MediaStore> {
-    WindowStores::of(owner).media
+    owner.run(WindowSet::lookup).media()
 }
 
 /// Creates a window's [`MediaStore`] bound to its surface and audio-ownership hooks.
@@ -20,7 +20,11 @@ pub(crate) fn build_media_store(
 ) -> MediaStore {
     let is_main = surface == 0;
     let hooks = MediaHooks {
-        cast_volume: Rc::new(move |cmd| crate::root::cast::volume(ui, cmd)),
+        cast_volume: Rc::new(move |cmd| {
+            ui.run(WindowSet::lookup)
+                .cast()
+                .is_some_and(|s| s.volume(cmd))
+        }),
         other_window_audible: Rc::new(move || {
             is_main && crate::root::player_windows::audible(ui).is_some()
         }),
@@ -67,13 +71,6 @@ pub(crate) fn delay_ms_untracked(owner: Owner) -> i32 {
     store(owner).map_or(0, MediaStore::delay_ms_untracked)
 }
 
-#[cfg(test)]
-pub(crate) fn set_delay_ms(owner: Owner, ms: i32) {
-    if let Some(s) = store(owner) {
-        s.set_delay_ms(ms);
-    }
-}
-
 pub(crate) fn unmute_if_muted(owner: Owner) {
     if let Some(s) = store(owner) {
         s.unmute_if_muted();
@@ -92,19 +89,6 @@ pub(crate) fn toggle_mute(owner: Owner) {
     }
 }
 
-pub(crate) fn set_volume(owner: Owner, level: i32) {
-    if let Some(s) = store(owner) {
-        s.set_volume(level);
-    }
-}
-
 pub(crate) fn sleep_remaining_minutes(owner: Owner) -> Option<u64> {
     store(owner).and_then(MediaStore::sleep_remaining_minutes)
-}
-
-#[cfg(test)]
-pub(crate) fn set_sleep(owner: Owner, minutes: Option<u32>) {
-    if let Some(s) = store(owner) {
-        s.set_sleep(minutes);
-    }
 }

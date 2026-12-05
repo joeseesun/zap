@@ -1,7 +1,7 @@
 //! Pure native-view hosts for Apple's AirPlay button overlay and route picker.
 //!
 //! Renders [`CastStore`] state and dispatches [`AirPlayEvent`]s; no `Ui`, no
-//! `WindowStores`, and no direct runtime/settings access.
+//! `WindowSet`, and no direct runtime/settings access.
 
 use nsh_core::prelude::*;
 use serde_json::json;

@@ -5,21 +5,15 @@ use nsh_core::prelude::*;
 
 use crate::stores::player_windows::PlayerWindowsStore;
 pub(crate) use crate::stores::player_windows::WindowCommand;
-use crate::stores::window::WindowStores;
+use crate::stores::window::WindowSet;
 
 fn store(owner: Owner) -> Option<PlayerWindowsStore> {
-    WindowStores::of(owner).player_windows
+    owner.run(WindowSet::lookup).player_windows()
 }
 
 /// Creates the shared [`PlayerWindowsStore`] for a main window and its secondary windows.
 pub(crate) fn build_player_windows_store() -> PlayerWindowsStore {
     PlayerWindowsStore::new()
-}
-
-pub(crate) fn subscribe(owner: Owner) {
-    if let Some(s) = store(owner) {
-        s.subscribe();
-    }
 }
 
 pub(crate) fn any_open(owner: Owner) -> bool {

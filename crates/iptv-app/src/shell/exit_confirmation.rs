@@ -1,5 +1,7 @@
 //! Optional confirmation for Android TV's Back from the navigation rail.
 
+use crate::stores::window::WindowSet;
+
 use std::time::Duration;
 
 use iptv_core::capabilities::Host;
@@ -27,7 +29,12 @@ pub(crate) fn enabled(owner: Owner) -> bool {
 /// platform handler so Android returns to the launcher normally.
 pub(crate) fn press(ui: nsh_core::prelude::Owner) -> bool {
     let now = crate::root::shared::now_ms(ui);
-    if crate::root::chrome::exit_deadline_untracked(ui).is_some_and(|at| now < at) {
+    if ui
+        .run(WindowSet::lookup)
+        .chrome()
+        .and_then(|s| s.exit_deadline_untracked())
+        .is_some_and(|at| now < at)
+    {
         crate::root::chrome::apply(
             ui,
             crate::root::chrome::ChromeCommand::SetExitDeadline(None),
@@ -47,7 +54,12 @@ pub(crate) fn press(ui: nsh_core::prelude::Owner) -> bool {
     announce_for_accessibility(prompt());
     ui.run(|| {
         let _timer = set_timeout(Duration::from_millis(window), move || {
-            if crate::root::chrome::exit_deadline_untracked(ui) == Some(deadline) {
+            if ui
+                .run(WindowSet::lookup)
+                .chrome()
+                .and_then(|s| s.exit_deadline_untracked())
+                == Some(deadline)
+            {
                 crate::root::chrome::apply(
                     ui,
                     crate::root::chrome::ChromeCommand::SetExitDeadline(None),

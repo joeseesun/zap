@@ -952,11 +952,9 @@ mod tests {
             list.clone(),
             crate::stores::guide::GuideHooks::default(),
         );
-        crate::stores::window::WindowStores {
-            guide: Some(parent_guide),
-            ..crate::stores::window::WindowStores::default()
-        }
-        .provide();
+        crate::stores::window::FixtureStores::default()
+            .with(parent_guide)
+            .provide();
 
         let (local_owner, ()) = nsh_core::element::create_root(|| {
             let local_guide = crate::stores::guide::GuideStore::new_secondary(
@@ -969,11 +967,9 @@ mod tests {
                 cursor: initial_focus.cursor,
                 window: initial_focus.window,
             });
-            crate::stores::window::WindowStores {
-                guide: Some(local_guide),
-                ..crate::stores::window::WindowStores::default()
-            }
-            .provide();
+            crate::stores::window::FixtureStores::default()
+                .with(local_guide)
+                .provide();
             let local = Owner::current();
             let view_catalog = catalog.clone();
             let view_list = list.clone();

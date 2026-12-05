@@ -13,7 +13,9 @@ fn fixture(rows: &[(&str, &str, &str)]) -> Vec<Source> {
         Source::parse(
             "stores/window.rs",
             "window",
-            "struct WindowStores { player: Option<PlayerStore>, guide: Option<GuideStore> }",
+            "struct WindowStores { player: Option<PlayerStore>, guide: Option<GuideStore> }
+             struct MainStores { player: PlayerStore, guide: GuideStore }
+             enum WindowSet { Main(MainStores) }",
         ),
         Source::parse(
             "root/player.rs",
@@ -66,6 +68,19 @@ fn a_forwarder_and_a_direct_call_have_the_same_record() {
         "#,
     )]);
     assert_eq!(direct, routed);
+    let typed = crossings(&[(
+        "screens/pilot.rs",
+        "pilot",
+        r#"
+            use crate::stores::window::WindowSet as Set;
+            fn next(ui: Owner) {
+                if let Some(player) = ui.run(Set::lookup).player() {
+                    player.pause();
+                }
+            }
+        "#,
+    )]);
+    assert_eq!(typed, routed);
 }
 
 #[test]
@@ -538,6 +553,40 @@ fn owned_payloads_through_root_calls_keep_their_producer_and_identity() {
             "pilot\tguide\tset_search\tmethod"
         ]
     );
+}
+
+#[test]
+fn direct_window_methods_keep_the_forwarded_payload_identity() {
+    let routed = crossings(&[
+        (
+            "root/guide.rs",
+            "guide",
+            "pub fn set_search(owner: Owner, rows: Vec<String>) {}",
+        ),
+        (
+            "root/pilot.rs",
+            "pilot",
+            "fn send(owner: Owner, rows: Vec<String>) { crate::root::guide::set_search(owner, rows); }",
+        ),
+    ]);
+    let direct = crossings(&[
+        (
+            "stores/guide/mod.rs",
+            "guide",
+            "impl GuideStore { fn set_search(&self, rows: Vec<String>) {} }",
+        ),
+        (
+            "root/pilot.rs",
+            "pilot",
+            "fn send(owner: Owner, rows: Vec<String>) {
+                if let Some(store) = owner.run(WindowSet::lookup).guide() {
+                    store.set_search(rows);
+                }
+            }",
+        ),
+    ]);
+    assert_eq!(routed, ["guide\tpilot\tset_search::rows\targument"]);
+    assert_eq!(direct, routed);
 }
 
 #[test]

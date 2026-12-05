@@ -7,16 +7,10 @@ use nsh_core::prelude::*;
 
 use crate::kit::overlay::Overlay;
 use crate::stores::updates::{UpdatesHooks, UpdatesStore};
-use crate::stores::window::WindowStores;
+use crate::stores::window::WindowSet;
 
 fn store(owner: Owner) -> Option<UpdatesStore> {
-    WindowStores::of(owner).updates
-}
-
-pub(crate) fn open(owner: Owner) {
-    if let Some(s) = store(owner) {
-        s.open();
-    }
+    owner.run(WindowSet::lookup).updates()
 }
 
 pub(crate) fn overlay_open(owner: Owner) -> bool {
@@ -62,7 +56,11 @@ pub(crate) fn hooks(ui: nsh_core::prelude::Owner) -> UpdatesHooks {
                 .filter(|overlay| *overlay != Overlay::AppUpdateNotice)
                 .all(|overlay| !overlay.is_open(ui))
         }),
-        back_controls: Rc::new(move || crate::root::chrome::back_controls(ui)),
+        back_controls: Rc::new(move || {
+            ui.run(WindowSet::lookup)
+                .chrome()
+                .is_some_and(|s| s.back_controls())
+        }),
         settings_guarded: Rc::new(move |then| {
             crate::wiring::navigation::settings_guarded(ui, then);
         }),

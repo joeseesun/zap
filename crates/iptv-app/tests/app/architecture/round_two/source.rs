@@ -266,6 +266,12 @@ fn pushed_argument(name: &str, ty: &Type) -> bool {
     }
 }
 
+fn pushed_parameter(arg: &FnArg) -> Option<String> {
+    let FnArg::Typed(arg) = arg else { return None };
+    let name = binding(&arg.pat)?;
+    pushed_argument(&name, &arg.ty).then_some(name)
+}
+
 #[derive(Default)]
 pub(super) struct Index {
     pub stores: BTreeMap<String, String>,
@@ -281,6 +287,7 @@ pub(super) struct Index {
     pub feature_functions: BTreeMap<String, String>,
     pub page_functions: BTreeMap<String, String>,
     pub store_returns: BTreeMap<(String, String), Value>,
+    pub store_arguments: BTreeMap<(String, String), Vec<Option<String>>>,
     pub facts_returns: BTreeMap<(String, String), Value>,
 }
 
@@ -330,6 +337,20 @@ impl Index {
                                 continue;
                             }
                             let name = method.sig.ident.to_string();
+                            if !facts {
+                                let data: Vec<_> = method
+                                    .sig
+                                    .inputs
+                                    .iter()
+                                    .filter(|arg| matches!(arg, FnArg::Typed(_)))
+                                    .map(pushed_parameter)
+                                    .collect();
+                                if data.iter().any(Option::is_some) {
+                                    index
+                                        .store_arguments
+                                        .insert((owner.clone(), name.clone()), data);
+                                }
+                            }
                             if let Some(value) = return_type(&method.sig.output).and_then(|ty| {
                                 index
                                     .value(ty, &imports, &module)
@@ -457,16 +478,7 @@ impl Index {
                 let key = format!("{}::{}", source.module(), function.sig.ident);
                 self.root_functions.insert(key.clone());
                 if source.file.starts_with("root/") {
-                    let data = function
-                        .sig
-                        .inputs
-                        .iter()
-                        .map(|arg| {
-                            let FnArg::Typed(arg) = arg else { return None };
-                            let name = binding(&arg.pat)?;
-                            pushed_argument(&name, &arg.ty).then_some(name)
-                        })
-                        .collect();
+                    let data = function.sig.inputs.iter().map(pushed_parameter).collect();
                     self.root_arguments.insert(
                         key,
                         RootArguments {

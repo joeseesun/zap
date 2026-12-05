@@ -1,7 +1,7 @@
 //! Setup confirmation page before the runtime stages a chosen backup.
 //!
 //! Pure view over [`BackupStore`] — holds no `Ui`, no runtime/settings
-//! references, no `WindowStores`, and no sibling feature imports.
+//! references, no `WindowSet`, and no sibling feature imports.
 
 use std::cell::Cell;
 

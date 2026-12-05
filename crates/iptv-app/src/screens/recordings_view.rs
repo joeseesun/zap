@@ -1,7 +1,7 @@
 //! Pure view for the recordings library screen.
 //!
 //! Renders [`RecordingsStore`] state and dispatches typed store commands; no
-//! `Ui`, no `WindowStores`, and no direct runtime/settings access.
+//! `Ui`, no `WindowSet`, and no direct runtime/settings access.
 
 use iptv_core::recording::{Job, Status};
 use iptv_presentation::recording::status_label;

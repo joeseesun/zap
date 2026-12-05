@@ -14,7 +14,7 @@ pub(crate) use crate::stores::multiview::{
     MultiviewCommand, MultiviewHooks, MultiviewStep, MultiviewStore, PickerCommand, RetainResult,
     State, StepResult, SurfaceStatusFact,
 };
-use crate::stores::window::WindowStores;
+use crate::stores::window::WindowSet;
 
 pub(crate) fn build_multiview_store(owner: Owner) -> MultiviewStore {
     MultiviewStore::new(MultiviewHooks {
@@ -71,13 +71,7 @@ pub(crate) fn build_multiview_store(owner: Owner) -> MultiviewStore {
 }
 
 fn store(owner: Owner) -> Option<MultiviewStore> {
-    WindowStores::of(owner).multiview
-}
-
-pub(crate) fn subscribe(owner: Owner) {
-    if let Some(store) = store(owner) {
-        store.subscribe();
-    }
+    owner.run(WindowSet::lookup).multiview()
 }
 
 pub(crate) fn session(owner: Owner) -> bool {

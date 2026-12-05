@@ -358,8 +358,16 @@ impl<'a> Walk<'a> {
                 self.index.root_returns.get(&self.root_key(&path)?).cloned()
             }
             Expr::MethodCall(call) => {
-                let receiver = self.infer(&call.receiver)?;
                 let method = call.method.to_string();
+                if method == "run"
+                    && let Some(Expr::Path(lookup)) = call.args.first()
+                    && let [.., ty, member] = self.absolute_path(&lookup.path).as_slice()
+                    && ty == "WindowSet"
+                    && member == "lookup"
+                {
+                    return Some(Value::Window);
+                }
+                let receiver = self.infer(&call.receiver)?;
                 if matches!(
                     method.as_str(),
                     "unwrap" | "expect" | "unwrap_or_default" | "as_ref" | "clone" | "copied"
@@ -367,6 +375,7 @@ impl<'a> Walk<'a> {
                     return Some(receiver);
                 }
                 match receiver {
+                    Value::Window => self.index.named_value(self.index.window.get(&method)?),
                     Value::Store(owner) => self.index.store_returns.get(&(owner, method)).cloned(),
                     Value::Facts(ty) => self.index.facts_returns.get(&(ty, method)).cloned(),
                     _ => None,
@@ -585,12 +594,27 @@ impl<'a> Walk<'a> {
         let Some((_, function)) = root.rsplit_once("::") else {
             return;
         };
+        self.transfer_pushed_data(
+            &parameters.owner,
+            function,
+            &parameters.data,
+            call.args.iter(),
+        );
+    }
+
+    fn transfer_pushed_data<'b>(
+        &mut self,
+        consumer: &str,
+        function: &str,
+        parameters: &[Option<String>],
+        arguments: impl Iterator<Item = &'b Expr>,
+    ) {
         let producer = if self.source.file == "wiring/runtime_events.rs" {
             "runtime"
         } else {
             &self.source.owner
         };
-        for (argument, name) in call.args.iter().zip(&parameters.data) {
+        for (argument, name) in arguments.zip(parameters) {
             let Some(name) = name else { continue };
             // Constants and absent optional values do not supply owned data.
             if matches!(argument, Expr::Lit(_))
@@ -601,13 +625,13 @@ impl<'a> Walk<'a> {
             // Both layouts supply the same More controls as the overflow
             // callback. Use the producer's operation before or after its
             // move into the play-bar coordinator.
-            let symbol = match (producer, root, name.as_str()) {
-                ("playback", "root::chooser::open_more", "controls") => "play_bar::overflow".into(),
-                ("play_bar", "root::chooser::open_more", "controls") => "overflow".into(),
+            let symbol = match (producer, consumer, function, name.as_str()) {
+                ("playback", "chooser", "open_more", "controls") => "play_bar::overflow".into(),
+                ("play_bar", "chooser", "open_more", "controls") => "overflow".into(),
                 _ => format!("{function}::{name}"),
             };
             self.observations.transfers.push(Transfer {
-                consumer: parameters.owner.clone(),
+                consumer: consumer.to_owned(),
                 calls: vec![Call {
                     target: Target::Operation(Operation::new(producer, symbol)),
                     route: Route::Argument,
@@ -1009,6 +1033,16 @@ impl<'ast> Visit<'ast> for Walk<'_> {
         if let Some(operation) = self.method_target(call) {
             if matches!(receiver, Some(Value::Store(_))) {
                 self.transfer_arguments(&operation.owner, call.args.iter());
+                if self.full
+                    && self.source.file.starts_with("root/")
+                    && operation.owner != self.source.owner
+                    && let Some(data) = self
+                        .index
+                        .store_arguments
+                        .get(&(operation.owner.clone(), name.clone()))
+                {
+                    self.transfer_pushed_data(&operation.owner, &name, data, call.args.iter());
+                }
             }
             self.note_call(Call {
                 target: Target::Operation(operation),
