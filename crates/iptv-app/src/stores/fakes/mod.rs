@@ -18,15 +18,21 @@ pub(crate) mod guide_inspect;
 #[cfg(test)]
 pub(crate) mod guide_repair;
 #[cfg(test)]
+pub(crate) mod media;
+#[cfg(test)]
 pub(crate) mod menu;
 #[cfg(test)]
 mod menu_rows_tests;
 #[cfg(test)]
 pub(crate) mod organization;
 #[cfg(test)]
+pub(crate) mod panels;
+#[cfg(test)]
 pub(crate) mod parental;
 #[cfg(test)]
 pub(crate) mod picker;
+#[cfg(test)]
+pub(crate) mod play_bar;
 #[cfg(test)]
 mod playback_controllers_tests;
 #[cfg(test)]
