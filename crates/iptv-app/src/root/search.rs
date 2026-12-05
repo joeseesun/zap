@@ -8,10 +8,10 @@ use nsh_core::prelude::*;
 
 use crate::stores::ports::BoxFuture;
 use crate::stores::search::{SearchHooks, SearchStore};
-use crate::stores::window::WindowStores;
+use crate::stores::window::WindowSet;
 
 fn store(owner: Owner) -> Option<SearchStore> {
-    WindowStores::of(owner).search
+    owner.run(WindowSet::lookup).search()
 }
 
 pub(crate) fn open(owner: Owner) {

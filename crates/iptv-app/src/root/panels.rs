@@ -17,11 +17,11 @@ use crate::shell::ports::panels::LivePanelsPort;
 pub(crate) use crate::stores::panels::{
     MainHealthFact, PanelCommand, PanelsHooks, PanelsStore, SwipePreview,
 };
-use crate::stores::window::WindowStores;
+use crate::stores::window::WindowSet;
 use crate::{Playback, ViewMode};
 
 fn store(owner: Owner) -> Option<PanelsStore> {
-    WindowStores::of(owner).panels
+    owner.run(WindowSet::lookup).panels()
 }
 
 /// Creates and binds a window's [`PanelsStore`].
@@ -101,7 +101,7 @@ pub(crate) fn build_panels_store(epoch: Instant) -> PanelsStore {
             display_hz: Rc::new(|| crate::wiring::device::display().map(|d| d.active.hz)),
             seek_elapsed: Rc::new(move || crate::playback::seek::elapsed(owner)),
             seek_target_active: Rc::new(move || crate::root::player::seek_target(owner).is_some()),
-            video_rect: Rc::new(move || crate::root::player::rect(owner)),
+            video_rect: Rc::new(move || crate::root::player::layout_rect(owner, 0)),
             play_bar_captures: Rc::new(move || crate::root::play_bar::captures(owner)),
             main_health_status: Rc::new(move || {
                 let catch_up = matches!(
@@ -141,7 +141,7 @@ pub(crate) fn build_panels_store(epoch: Instant) -> PanelsStore {
     store
 }
 
-/// Binds the offered-controls sync effect once [`WindowStores`] is provided.
+/// Binds the offered-controls sync effect once [`WindowSet`] is provided.
 pub(crate) fn bind_offered(owner: Owner) {
     effect(move || {
         let device = crate::wiring::device::current();
@@ -393,36 +393,32 @@ mod tests {
         let runtime = Rc::new(runtime_owner::new_runtime(directory.path().to_owned()));
         runtime_owner::with_runtime(runtime, || {
             let (owner, viewport) = create_root(|| {
-                WindowStores::default().provide();
+                crate::stores::window::FixtureStores::default().provide();
                 let viewport = crate::kit::viewport::provide(Size::new(px(1280.0), px(800.0)));
                 bind_offered(Owner::current());
                 viewport
             });
-            let stores = owner.run(|| {
+            let (panels, player) = owner.run(|| {
                 let (player, _) = crate::root::player::build_player_store();
                 let panels = build_panels_store(Instant::now());
                 panels.offer_controls(&[Control::PictureInPicture]);
-                let stores = WindowStores {
-                    panels: Some(panels),
-                    pip: Some(crate::root::pip::build_pip_store(owner, true)),
-                    player: Some(player),
-                    ..WindowStores::default()
-                };
+                let stores = crate::stores::window::FixtureStores::default()
+                    .with(panels)
+                    .with(crate::root::pip::build_pip_store(owner, true))
+                    .with(player);
                 stores.provide();
-                stores
+                (panels, player)
             });
-            let panels = stores.panels.unwrap();
             viewport.set(Size::new(px(1290.0), px(800.0)));
             let with_pip = panels.panels_snapshot().controls().collect::<Vec<_>>();
             assert!(with_pip.contains(&Control::Search));
             assert!(with_pip.contains(&Control::PictureInPicture));
 
             owner.run(|| {
-                WindowStores {
-                    pip: None,
-                    ..stores
-                }
-                .provide()
+                crate::stores::window::FixtureStores::default()
+                    .with(panels)
+                    .with(player)
+                    .provide()
             });
             viewport.set(Size::new(px(1300.0), px(800.0)));
             let without_pip = panels.panels_snapshot().controls().collect::<Vec<_>>();

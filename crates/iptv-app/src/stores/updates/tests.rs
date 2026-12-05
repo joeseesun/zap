@@ -260,10 +260,7 @@ host::native_update_tests! {
                 crate::kit::facts::SettingsFacts::new(signal(0)),
                 crate::stores::chrome::ChromeHooks::default(),
             );
-            crate::stores::window::WindowStores::provide(crate::stores::window::WindowStores {
-                chrome: Some(chrome),
-                ..Default::default()
-            });
+            crate::stores::window::FixtureStores::default().with(chrome).provide();
             let store = UpdatesStore::new(
                 crate::shell::ports::updates::LiveUpdatesPort::new(Rc::clone(&application)),
                 crate::shell::ports::LiveTaskPort,
@@ -380,10 +377,7 @@ host::native_update_tests! {
                 crate::kit::facts::SettingsFacts::new(signal(0)),
                 crate::stores::chrome::ChromeHooks::default(),
             );
-            crate::stores::window::WindowStores::provide(crate::stores::window::WindowStores {
-                chrome: Some(chrome),
-                ..Default::default()
-            });
+            crate::stores::window::FixtureStores::default().with(chrome).provide();
             let store = UpdatesStore::new(
                 crate::shell::ports::updates::LiveUpdatesPort::new(Rc::clone(&application)),
                 crate::shell::ports::LiveTaskPort,

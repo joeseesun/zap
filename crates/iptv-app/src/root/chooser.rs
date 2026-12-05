@@ -8,13 +8,26 @@ use iptv_runtime::Runtime;
 use iptv_runtime::model::SourceId;
 use nsh_core::prelude::*;
 
+use crate::playback::picker::Picker;
 use crate::shell::ports::LiveTaskPort;
 use crate::shell::ports::chooser::LiveChooserPort;
 use crate::stores::chooser::{CastAction, CastQuery, ChooserHooks, ChooserStore, PresentedHooks};
-use crate::stores::window::WindowStores;
+use crate::stores::window::WindowSet;
 
 fn store(owner: Owner) -> Option<ChooserStore> {
-    WindowStores::of(owner).chooser
+    owner.run(WindowSet::lookup).chooser()
+}
+
+impl Picker {
+    pub(crate) fn of(owner: Owner) -> Option<Self> {
+        if !owner.is_live() {
+            return None;
+        }
+        owner
+            .run(WindowSet::lookup)
+            .picker()
+            .filter(|picker| picker.window_owner() == owner)
+    }
 }
 
 /// Creates a window's [`ChooserStore`] with its live port and hooks.
@@ -119,9 +132,4 @@ pub(crate) fn close_if_cast_or_ended(owner: Owner) {
     if let Some(s) = store(owner) {
         s.close_if_cast_or_ended();
     }
-}
-
-pub(crate) fn ask_to_leave(owner: Owner) -> bool {
-    open(owner, Kind::Leave);
-    true
 }

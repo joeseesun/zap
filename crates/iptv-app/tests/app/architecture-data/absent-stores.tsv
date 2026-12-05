@@ -64,7 +64,6 @@ chrome	root/chrome.rs	keys_shown#1	false
 chrome	root/chrome.rs	mode#1	ViewMode::Guide
 chrome	root/chrome.rs	mode_untracked#1	ViewMode::Guide
 chrome	root/chrome.rs	take_back_guard#1	false
-chrome	shell/app.rs	guide_layer#3	panic
 custom_groups	root/menu.rs	build_menu_store#5	skip-branch
 custom_groups	root/menu.rs	build_menu_store#6	skip-branch
 custom_groups	shell/back.rs	go_back#12	false
@@ -104,7 +103,6 @@ guide	root/guide.rs	list_len#1	0
 guide	root/guide.rs	preview_wait_matches#1	false
 guide	root/guide.rs	rail_width#1	literal
 guide	root/guide.rs	step_focus#1	Outcome::None
-guide	shell/app.rs	guide_layer#1	panic
 guide	shell/input/guide_actions.rs	apply#2	skip-branch
 guide_assign	root/menu.rs	build_menu_store#4	skip-branch
 guide_assign	shell/back.rs	go_back#14	false
@@ -199,16 +197,15 @@ parental	root/live_tune.rs	admitted#1	call start, return
 parental	root/live_tune.rs	prompt_for_tune#1	return
 parental	root/menu.rs	build_menu_store#1	skip-branch
 parental	root/menu.rs	build_menu_store#2	skip-branch
+parental	root/parental.rs	protected_settings#1	skip-branch
+parental	root/parental.rs	request_if#1	skip-branch
 parental	root/settings_screen.rs	build_settings_store#1	skip-branch
-parental	root/settings_screen.rs	build_settings_store#2	skip-branch
 parental	shell/app.rs	install_secondary_window_stores#1	skip-branch
 parental	shell/back.rs	go_back#2	skip-branch
 parental	shell/desktop.rs	bind#1	skip-branch
 parental	shell/input.rs	key_event#1	skip-branch
 parental	shell/input/modal_actions.rs	apply#2	skip-branch
 parental	shell/overlays.rs	Overlay::is_open#1	false
-parental	wiring/navigation.rs	request_if#1	skip-branch
-parental	wiring/navigation.rs	settings_guarded#1	skip-branch
 pip	root/pip.rs	active#1	false
 pip	root/pip.rs	beside_app#1	false
 pip	root/pip.rs	can_enter#1	false
@@ -250,7 +247,6 @@ playlists	root/playlists.rs	open#1	skip-branch
 playlists	root/playlists.rs	open_only#1	skip-branch
 playlists	root/playlists.rs	summary#1	crate::time::wall_unix
 playlists	root/playlists.rs	summary#2	call crate::host::offset_minutes
-playlists	root/playlists.rs	task_open#1	false
 playlists	shell/app.rs	ready_app#1	skip-branch
 playlists	shell/app.rs	ready_app#5	skip-branch
 playlists	shell/app.rs	ready_app#7	skip-branch
@@ -319,7 +315,6 @@ shared	root/shared.rs	list_version#1	0
 shared	root/shared.rs	now_ms#1	0
 shared	root/shared.rs	settings_version#1	0
 shared	root/shared.rs	share_from#1	SharedStore::new
-shared	shell/app.rs	guide_layer#2	panic
 updates	root/updates.rs	back#1	skip-branch
 updates	root/updates.rs	dismiss_notice#1	skip-branch
 updates	root/updates.rs	key#1	skip-branch
@@ -327,18 +322,17 @@ updates	root/updates.rs	notice_key#1	skip-branch
 updates	root/updates.rs	notice_open#1	false
 updates	root/updates.rs	open#1	skip-branch
 updates	root/updates.rs	overlay_open#1	false
-vod	guide/lists.rs	open#1	skip-branch
-vod	guide/lists.rs	open#2	skip-branch
-vod	guide/lists.rs	open#3	skip-branch
-vod	guide/lists.rs	open#4	skip-branch
 vod	root/live_tune.rs	enforce#1	skip-branch
 vod	root/vod.rs	observe#1	skip-branch
+vod	root/vod.rs	open#1	skip-branch
+vod	root/vod.rs	open_shelf#1	skip-branch
 vod	root/vod.rs	return_from_player#1	false
 vod	root/vod.rs	returns_to#1	propagate-absence
 vod	root/vod.rs	where_watched#1	false
 vod	shell/back.rs	go_back#5	false
 vod	shell/input/modal_actions.rs	apply#1	skip-branch
 vod	shell/overlays.rs	Overlay::is_open#4	false
+window-set	shell/app.rs	guide_layer#1	panic
 wizard	root/wizard.rs	is_open_untracked#1	false
 wizard	root/wizard.rs	open_add#1	skip-branch
 wizard	root/wizard.rs	open_first_run#1	skip-branch

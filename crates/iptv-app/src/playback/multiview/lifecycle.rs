@@ -182,7 +182,6 @@ mod tests {
     use super::*;
     use crate::root::chrome::ChromeCommand;
     use crate::root::multiview::MultiviewStep;
-    use crate::stores::window::WindowStores;
     use crate::wiring::runtime_owner;
 
     #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -220,14 +219,12 @@ mod tests {
             let chrome = crate::root::chrome::build_chrome_store(owner, shared.settings_facts());
             let (player_store, player) = crate::root::player::build_player_store();
             let multiview = crate::root::multiview::build_multiview_store(owner);
-            WindowStores {
-                chrome: Some(chrome),
-                multiview: Some(multiview),
-                player: Some(player_store),
-                shared: Some(shared),
-                ..WindowStores::default()
-            }
-            .provide();
+            crate::stores::window::FixtureStores::default()
+                .with(chrome)
+                .with(multiview)
+                .with(player_store)
+                .with(shared)
+                .provide();
             provide_context(observed.clone());
             chrome.apply(ChromeCommand::ApplyMode(
                 crate::kit::mode::Action::EnterFullscreen,

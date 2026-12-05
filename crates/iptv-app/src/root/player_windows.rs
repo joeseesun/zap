@@ -5,10 +5,10 @@ use nsh_core::prelude::*;
 
 use crate::stores::player_windows::PlayerWindowsStore;
 pub(crate) use crate::stores::player_windows::WindowCommand;
-use crate::stores::window::WindowStores;
+use crate::stores::window::WindowSet;
 
 fn store(owner: Owner) -> Option<PlayerWindowsStore> {
-    WindowStores::of(owner).player_windows
+    owner.run(WindowSet::lookup).player_windows()
 }
 
 /// Creates the shared [`PlayerWindowsStore`] for a main window and its secondary windows.

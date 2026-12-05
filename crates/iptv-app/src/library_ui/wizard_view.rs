@@ -1,7 +1,7 @@
 //! The first-run / add-playlist wizard screen.
 //!
 //! Pure view over [`WizardStore`] — holds no `Ui`, no runtime/settings
-//! references, no `WindowStores`, and no sibling feature imports.
+//! references, no `WindowSet`, and no sibling feature imports.
 
 mod entry;
 

@@ -15,7 +15,9 @@ pub(super) fn apply(ui: Owner, key: RemoteKey, action: Action) {
                 || (!crate::root::menu::open_group_options(ui, entry)
                     && crate::root::shared::library_shown_untracked(ui).is_none()
                     && !combined))
-                && let Some(store) = crate::stores::window::WindowStores::of(ui).wizard
+                && let Some(store) = ui
+                    .run(crate::stores::window::WindowSet::lookup)
+                    .main(|main| main.wizard)
             {
                 store.open_add();
             }
@@ -54,7 +56,7 @@ pub(super) fn apply(ui: Owner, key: RemoteKey, action: Action) {
         | Action::DayBack
         | Action::DayForward
         | Action::ToggleGroups) => {
-            if let Some(store) = crate::stores::window::WindowStores::of(ui).guide {
+            if let Some(store) = ui.run(crate::stores::window::WindowSet::lookup).guide() {
                 crate::guide::grid::keys::apply(store, a);
             }
         }

@@ -2,8 +2,8 @@
 
 use nsh_core::prelude::Owner;
 
-use crate::stores::backup::Pickers;
-use crate::stores::window::WindowStores;
+use crate::stores::backup::{BackupStore, Pickers};
+use crate::stores::window::{WindowLookup, WindowSet};
 
 fn initial_host_pickers() -> Pickers {
     #[cfg(feature = "test-support")]
@@ -13,8 +13,12 @@ fn initial_host_pickers() -> Pickers {
     Pickers::of(crate::host::PLATFORM)
 }
 
-fn current_store() -> Option<crate::stores::backup::BackupStore> {
-    WindowStores::of(Owner::current()).backup
+fn store(window: WindowLookup) -> Option<BackupStore> {
+    window.main(|main| main.backup)
+}
+
+fn current_store() -> Option<BackupStore> {
+    store(Owner::current().run(WindowSet::lookup))
 }
 
 pub(crate) fn pickers() -> Pickers {
@@ -38,19 +42,19 @@ pub(crate) fn offered(key: &str) -> bool {
 }
 
 pub(crate) fn probe_pickers(ui: nsh_core::prelude::Owner) {
-    if let Some(store) = WindowStores::of(ui).backup {
+    if let Some(store) = store(ui.run(WindowSet::lookup)) {
         store.probe_pickers();
     }
 }
 
 pub(crate) fn export(ui: nsh_core::prelude::Owner) {
-    if let Some(store) = WindowStores::of(ui).backup {
+    if let Some(store) = store(ui.run(WindowSet::lookup)) {
         store.export();
     }
 }
 
 pub(crate) fn request_restore(ui: nsh_core::prelude::Owner) {
-    if let Some(store) = WindowStores::of(ui).backup {
+    if let Some(store) = store(ui.run(WindowSet::lookup)) {
         store.request_restore();
     }
 }

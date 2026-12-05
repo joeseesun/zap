@@ -11,7 +11,7 @@ use nsh_core::prelude::*;
 pub(crate) use crate::stores::guide::{
     FocusStep, GuideCommand, GuideFacts, GuideHooks, GuideStore,
 };
-use crate::stores::window::WindowStores;
+use crate::stores::window::WindowSet;
 
 fn hooks(owner: Owner) -> GuideHooks {
     GuideHooks {
@@ -33,7 +33,7 @@ fn hooks(owner: Owner) -> GuideHooks {
             crate::wiring::navigation::open_group_options(owner, entry);
         }),
         backdrop_clear: Rc::new(move || crate::root::player::backdrop_clear(owner)),
-        player_rect: Rc::new(move || crate::root::player::rect(owner)),
+        player_rect: Rc::new(move || crate::root::player::layout_rect(owner, 0)),
         video_under_page: crate::host::video_under_page(),
         has_active_playback: Rc::new(move || {
             crate::root::player::facts(owner).is_some_and(|f| f.has_active_playback())
@@ -104,7 +104,9 @@ fn hooks(owner: Owner) -> GuideHooks {
             crate::wiring::data::pages::want(&*catalog, minute);
         }),
         list_name: Rc::new(move || crate::guide::lists::list_name(owner)),
-        pointer_input: Rc::new(move || crate::root::chrome::pointer_input(owner)),
+        pointer_input: Rc::new(move || {
+            crate::root::chrome::apply(owner, crate::root::chrome::ChromeCommand::PointerInput)
+        }),
         focused_channel_untracked: Rc::new(move || {
             untracked(|| crate::guide::lists::focused_channel(owner))
         }),
@@ -199,7 +201,7 @@ pub(crate) fn rail_width(owner: Owner) -> f32 {
 }
 
 fn store(owner: Owner) -> Option<GuideStore> {
-    WindowStores::of(owner).guide
+    owner.run(WindowSet::lookup).guide()
 }
 
 pub(crate) fn facts(owner: Owner) -> Option<GuideFacts> {

@@ -11,7 +11,7 @@ use nsh_core::prelude::*;
 use crate::stores::channels_list::{
     ChannelRowFact, ChannelsListHooks, ChannelsListPort, ChannelsListStore, PreviewInfoFact,
 };
-use crate::stores::window::WindowStores;
+use crate::stores::window::WindowSet;
 use crate::{ViewMode, clock};
 
 struct LiveChannelsListPort {
@@ -121,11 +121,14 @@ impl ChannelsListPort for LiveChannelsListPort {
 }
 
 fn store(owner: Owner) -> Option<ChannelsListStore> {
-    WindowStores::of(owner).channels_list
+    owner.run(WindowSet::lookup).channels_list()
 }
 
 /// Creates a window's [`ChannelsListStore`] with its live port and hooks.
-pub(crate) fn build_channels_list_store(ui: nsh_core::prelude::Owner) -> ChannelsListStore {
+pub(crate) fn build_channels_list_store(
+    ui: nsh_core::prelude::Owner,
+    chrome: crate::stores::chrome::ChromeStore,
+) -> ChannelsListStore {
     let hooks = ChannelsListHooks {
         is_fullscreen: Rc::new(move || crate::root::chrome::mode(ui) == ViewMode::Fullscreen),
         is_accessibility_hidden: Rc::new(move || {
@@ -165,7 +168,7 @@ pub(crate) fn build_channels_list_store(ui: nsh_core::prelude::Owner) -> Channel
     };
     let store = ChannelsListStore::new(LiveChannelsListPort { ui }, hooks);
     effect(move || {
-        let fullscreen = crate::root::chrome::mode(ui) == ViewMode::Fullscreen;
+        let fullscreen = chrome.mode() == ViewMode::Fullscreen;
         untracked(|| store.on_fullscreen_changed(fullscreen));
     });
     effect(move || {

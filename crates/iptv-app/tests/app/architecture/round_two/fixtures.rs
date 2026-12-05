@@ -13,7 +13,9 @@ fn fixture(rows: &[(&str, &str, &str)]) -> Vec<Source> {
         Source::parse(
             "stores/window.rs",
             "window",
-            "struct WindowStores { player: Option<PlayerStore>, guide: Option<GuideStore> }",
+            "struct WindowStores { player: Option<PlayerStore>, guide: Option<GuideStore> }
+             struct MainStores { player: PlayerStore, guide: GuideStore }
+             enum WindowSet { Main(MainStores) }",
         ),
         Source::parse(
             "root/player.rs",
@@ -66,6 +68,19 @@ fn a_forwarder_and_a_direct_call_have_the_same_record() {
         "#,
     )]);
     assert_eq!(direct, routed);
+    let typed = crossings(&[(
+        "screens/pilot.rs",
+        "pilot",
+        r#"
+            use crate::stores::window::WindowSet as Set;
+            fn next(ui: Owner) {
+                if let Some(player) = ui.run(Set::lookup).player() {
+                    player.pause();
+                }
+            }
+        "#,
+    )]);
+    assert_eq!(typed, routed);
 }
 
 #[test]
@@ -541,6 +556,40 @@ fn owned_payloads_through_root_calls_keep_their_producer_and_identity() {
 }
 
 #[test]
+fn direct_window_methods_keep_the_forwarded_payload_identity() {
+    let routed = crossings(&[
+        (
+            "root/guide.rs",
+            "guide",
+            "pub fn set_search(owner: Owner, rows: Vec<String>) {}",
+        ),
+        (
+            "root/pilot.rs",
+            "pilot",
+            "fn send(owner: Owner, rows: Vec<String>) { crate::root::guide::set_search(owner, rows); }",
+        ),
+    ]);
+    let direct = crossings(&[
+        (
+            "stores/guide/mod.rs",
+            "guide",
+            "impl GuideStore { fn set_search(&self, rows: Vec<String>) {} }",
+        ),
+        (
+            "root/pilot.rs",
+            "pilot",
+            "fn send(owner: Owner, rows: Vec<String>) {
+                if let Some(store) = owner.run(WindowSet::lookup).guide() {
+                    store.set_search(rows);
+                }
+            }",
+        ),
+    ]);
+    assert_eq!(routed, ["guide\tpilot\tset_search::rows\targument"]);
+    assert_eq!(direct, routed);
+}
+
+#[test]
 fn page_closures_count_touch_and_predicates_without_counting_the_kit() {
     let result = crossings(&[
         (
@@ -561,6 +610,31 @@ fn page_closures_count_touch_and_predicates_without_counting_the_kit() {
             "pilot\tshell\tOverlay::Pilot.accessibility_hidden\targument"
         ]
     );
+}
+
+#[test]
+fn absence_reports_a_whole_window_invariant() {
+    let sources = fixture(&[(
+        "shell/app.rs",
+        "shell",
+        r#"
+            fn guide_layer(ui: Owner) {
+                let _ = WindowSet::of(ui).expect("window stores provided before guide_layer");
+            }
+            fn deferred_layer(ui: Owner) {
+                let Some(set) = WindowSet::of(ui) else { return };
+            }
+            fn unrelated() {
+                let _ = sample().expect("unrelated precondition");
+            }
+        "#,
+    )]);
+    let scan = Scan::new(&sources);
+    let app_rows = measure::absent_rows(&scan)
+        .into_iter()
+        .filter(|row| row.contains("\tshell/app.rs\t"))
+        .collect::<Vec<_>>();
+    assert_eq!(app_rows, ["window-set\tshell/app.rs\tguide_layer#1\tpanic"]);
 }
 
 #[test]
@@ -621,20 +695,27 @@ fn root_classification_covers_builders_entries_features_and_forwarders() {
         ),
     ]);
     let scan = Scan::new(&sources);
-    let rows: Vec<_> = scan
-        .root_rows()
-        .into_iter()
-        .filter(|row| row.starts_with("root/pilot.rs"))
-        .collect();
+    let mut expected = [
+        "root/pilot.rs\tbuild_pilot\tbuilder-or-workflow\t-",
+        "root/pilot.rs\tconditional\tentry-point\t-",
+        "root/pilot.rs\tdefault\tforwarder\t-",
+        "root/pilot.rs\ttitle\tfeature-operation\t-",
+        "root/player.rs\tpause\tforwarder\t-",
+        "root/player.rs\tplaying\tforwarder\t-",
+    ];
     assert_eq!(
-        rows,
-        [
-            "root/pilot.rs\tbuild_pilot\tbuilder-or-workflow",
-            "root/pilot.rs\tconditional\tentry-point",
-            "root/pilot.rs\tdefault\tforwarder",
-            "root/pilot.rs\ttitle\tfeature-operation",
-        ]
+        scan.root_rows(&super::report::root_entry_evidence("")),
+        expected
     );
+    let reviewed = super::report::root_entry_evidence(concat!(
+        "file\toperation\twindow regime\taction\tproduction callers at revision\treason\n",
+        "root/other.rs\ttitle\tboth or lifecycle\trestore one production entry\tcallers\tother window\n",
+        "root/pilot.rs\tconditional\tboth or lifecycle\tkeep existing central entry or private helper\tcallers\tcentral route\n",
+        "root/pilot.rs\tdefault\tboth or lifecycle\trestore one production entry\tcallers\tlate callback\n",
+        "root/pilot.rs\ttitle\tmain\thold the prepared main handles\tcallers\tmain setup\n",
+    ));
+    expected[2] = "root/pilot.rs\tdefault\tentry-point\tlate callback";
+    assert_eq!(scan.root_rows(&reviewed), expected);
     assert!(
         measure::absent_rows(&scan).contains(&"guide\troot/pilot.rs\tconditional#1\t0".to_owned())
     );

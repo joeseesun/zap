@@ -20,6 +20,7 @@ pub(crate) mod menu;
 pub(crate) mod multiview;
 pub(crate) mod organization;
 pub(crate) mod panels;
+pub(crate) mod parental;
 pub(crate) mod pip;
 pub(crate) mod play_bar;
 pub(crate) mod player;

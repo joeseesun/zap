@@ -53,7 +53,7 @@ use crate::stores::organization::OrganizationStore;
 use crate::stores::parental::{ParentalHooks, ParentalStore};
 use crate::stores::playlists::{LibrarySync, PlaylistsHooks, PlaylistsOrgRequest, PlaylistsStore};
 use crate::stores::vod::{VodHooks, VodStore};
-use crate::stores::window::WindowStores;
+use crate::stores::window::WindowSet;
 use crate::stores::wizard::{WizardHooks, WizardStore};
 use crate::wiring::runtime_owner::{self, runtime};
 use crate::wiring::{data, device_wiring, runtime_wiring, settings, settings_wiring};
@@ -261,11 +261,13 @@ fn ready_app(input: Stored<Option<input::InputScope>>) -> impl IntoElement {
                 crate::root::wizard::open_add(ui);
             }),
             open_playlist_on_demand: std::rc::Rc::new(move |source| {
-                if let Some(store) = WindowStores::of(ui).playlists {
+                if let Some(store) = ui.run(WindowSet::lookup).main(|main| main.playlists) {
                     store.open_on_demand(source);
                 }
             }),
-            source_vods: std::rc::Rc::new(move |kind| crate::root::vod::source_vods(ui, kind)),
+            source_vods: std::rc::Rc::new(move |kind| {
+                crate::root::vod::source_vods(ui, shared, kind)
+            }),
             navigation_offered: std::rc::Rc::new(move || {
                 crate::root::shared::library_version(ui);
                 (
@@ -353,17 +355,17 @@ fn ready_app(input: Stored<Option<input::InputScope>>) -> impl IntoElement {
         LiveKeyboardPort,
         GuideInspectHooks {
             add_repair: std::rc::Rc::new(move |channel, target, window| {
-                if let Some(repair) = WindowStores::of(ui).guide_repair {
+                if let Some(repair) = ui.run(WindowSet::lookup).main(|main| main.guide_repair) {
                     repair.add(channel, target, window);
                 }
             }),
             reopen_repair: std::rc::Rc::new(move || {
-                if let Some(repair) = WindowStores::of(ui).guide_repair {
+                if let Some(repair) = ui.run(WindowSet::lookup).main(|main| main.guide_repair) {
                     repair.reopen();
                 }
             }),
             open_repair_history: std::rc::Rc::new(move |source, window| {
-                if let Some(repair) = WindowStores::of(ui).guide_repair {
+                if let Some(repair) = ui.run(WindowSet::lookup).main(|main| main.guide_repair) {
                     repair.history(source, window);
                 }
             }),
@@ -420,7 +422,7 @@ fn ready_app(input: Stored<Option<input::InputScope>>) -> impl IntoElement {
                 backup.request_restore();
             }),
             on_playlist_added: std::rc::Rc::new(move || {
-                if let Some(playlists) = WindowStores::of(ui).playlists {
+                if let Some(playlists) = ui.run(WindowSet::lookup).main(|main| main.playlists) {
                     playlists.close();
                 }
                 crate::root::settings_screen::close(ui);
@@ -527,16 +529,17 @@ fn ready_app(input: Stored<Option<input::InputScope>>) -> impl IntoElement {
     let play_bar = crate::root::play_bar::build_play_bar_store(ui, shared.epoch());
     let player_windows = crate::root::player_windows::build_player_windows_store();
     let rate_match = crate::root::rate_match::build_rate_match_store(ui, shared.epoch());
-    let channels_list = crate::root::channels_list::build_channels_list_store(ui);
+    let channels_list = crate::root::channels_list::build_channels_list_store(ui, chrome);
     let chooser = crate::root::chooser::build_chooser_store(ui, Rc::clone(&rt));
-    provide_context(crate::playback::picker::Picker::new(
+    let picker = crate::playback::picker::Picker::new(
         main_player.main(),
         player_store.facts(),
         media,
         Rc::new(crate::shell::ports::picker::LivePickerPort(Rc::clone(&rt))),
-    ));
+    );
     let remote_editor = crate::root::remote_editor::build_remote_editor_store(Rc::clone(&rt));
-    let settings_store = crate::root::settings_screen::build_settings_store(ui, Rc::clone(&rt));
+    let settings_store =
+        crate::root::settings_screen::build_settings_store(ui, Rc::clone(&rt), playlists);
     let menu = crate::root::menu::build_menu_store(ui, Rc::clone(&rt), player_store.surface());
     effect(move || {
         shared.settings_version();
@@ -551,42 +554,43 @@ fn ready_app(input: Stored<Option<input::InputScope>>) -> impl IntoElement {
             }
         });
     });
-    WindowStores {
-        backup: Some(backup),
-        cast: Some(cast),
-        channels_list: Some(channels_list),
-        chooser: Some(chooser),
-        chrome: Some(chrome),
-        custom_groups: Some(custom_groups),
-        epg_sources: Some(epg_sources),
-        external_player: Some(external_player_store),
-        favorites_editor: Some(favorites_editor),
-        guide: Some(guide_store),
-        guide_assign: Some(guide_assign),
-        guide_inspect: Some(guide_inspect),
-        guide_repair: Some(guide_repair),
-        media: Some(media),
-        menu: Some(menu),
-        multiview: Some(multiview),
-        organization: Some(organization),
-        panels: Some(panels),
-        parental: Some(parental),
-        pip: Some(pip),
-        play_bar: Some(play_bar),
-        player: Some(player_store),
-        player_windows: Some(player_windows),
-        playlists: Some(playlists),
-        rate_match: Some(rate_match),
-        recordings: Some(recordings),
-        remote_editor: Some(remote_editor),
-        search: Some(search),
-        settings: Some(settings_store),
-        shared: Some(shared),
-        updates: Some(updates),
-        vod: Some(vod),
-        wizard: Some(wizard),
-    }
-    .provide();
+    let stores = Rc::new(crate::stores::window::MainStores {
+        backup,
+        cast,
+        channels_list,
+        chooser,
+        chrome,
+        custom_groups,
+        epg_sources,
+        external_player: external_player_store,
+        favorites_editor,
+        guide: guide_store,
+        guide_assign,
+        guide_inspect,
+        guide_repair,
+        media,
+        menu,
+        multiview,
+        organization,
+        panels,
+        parental,
+        picker,
+        pip,
+        play_bar,
+        player: player_store,
+        player_windows,
+        playlists,
+        rate_match,
+        recordings,
+        remote_editor,
+        search,
+        settings: settings_store,
+        shared,
+        updates,
+        vod,
+        wizard,
+    });
+    WindowSet::Main(Rc::clone(&stores)).provide(ui);
     crate::root::menu::bind(ui, menu);
     LiveTuneEpoch::new().provide();
     let touch = TouchHook::new(move || crate::root::chrome::touched(ui));
@@ -642,7 +646,7 @@ fn ready_app(input: Stored<Option<input::InputScope>>) -> impl IntoElement {
             if crate::root::player::backdrop_clear(ui) {
                 rgba(0)
             } else {
-                rgb(crate::root::shared::theme(ui).background.window)
+                rgb(shared.theme().background.window)
             }
         })
         // A moving mouse over full-screen video shows the player panels.
@@ -665,10 +669,10 @@ fn ready_app(input: Stored<Option<input::InputScope>>) -> impl IntoElement {
         // The picture-in-picture window shows only the video (`pip.rs`).
         .child(host::backup_documents::layer(move |create, open| {
             if let Some((found, restore)) = backup.report_pickers(create, open) {
-                if let Some(wizard) = WindowStores::of(ui).wizard {
+                if let Some(wizard) = ui.run(WindowSet::lookup).main(|main| main.wizard) {
                     wizard.set_pickers(found.open, restore);
                 }
-                if let Some(playlists) = WindowStores::of(ui).playlists {
+                if let Some(playlists) = ui.run(WindowSet::lookup).main(|main| main.playlists) {
                     playlists.set_files(found.open);
                 }
                 crate::wiring::navigation::set_restore_available(
@@ -690,38 +694,7 @@ fn ready_app(input: Stored<Option<input::InputScope>>) -> impl IntoElement {
                 move || video::layer(player_store, s),
             )
         }))
-        .child(ui_layers(
-            ui,
-            MainStores {
-                backup,
-                cast,
-                channels_list,
-                chooser,
-                chrome,
-                custom_groups,
-                epg_sources,
-                favorites_editor,
-                guide_assign,
-                guide_inspect,
-                guide_repair,
-                menu,
-                multiview,
-                organization,
-                panels,
-                parental,
-                play_bar,
-                playlists,
-                rate_match,
-                recordings,
-                remote_editor,
-                search,
-                settings: settings_store,
-                updates,
-                vod,
-                wizard,
-            },
-            touch,
-        ))
+        .child(ui_layers(ui, stores, touch))
         // The iPad's picture in picture: the video plays in the system's
         // window only; the app shows where it went.
         .child(when(
@@ -752,11 +725,15 @@ fn ready_app(input: Stored<Option<input::InputScope>>) -> impl IntoElement {
         ))
 }
 
+#[cfg(test)]
+pub(crate) use window_test::{install_main_for_window_test, install_secondary_for_window_test};
+
 fn install_secondary_window_stores(
     local: nsh_core::prelude::Owner,
     parent: nsh_core::prelude::Owner,
     surface: usize,
-) -> crate::stores::window::SecondaryStores {
+) -> Rc<crate::stores::window::SecondaryStores> {
+    WindowSet::begin_secondary(local);
     let rt = runtime();
     let local_shared = crate::root::shared::share_from(parent);
     let local_chrome =
@@ -781,7 +758,7 @@ fn install_secondary_window_stores(
             })),
         },
     );
-    if let Some(main_parental) = WindowStores::of(parent).parental {
+    if let Some(main_parental) = parent.run(WindowSet::lookup).parental() {
         local_parental = local_parental.with_fallback(main_parental);
     }
     let local_organization = OrganizationStore::new(
@@ -796,8 +773,9 @@ fn install_secondary_window_stores(
         local_shared.settings_version();
         untracked(|| local_organization.reload());
     });
-    let search_registry = WindowStores::of(parent)
-        .search
+    let search_registry = parent
+        .run(WindowSet::lookup)
+        .search()
         .map(|s| s.registry())
         .unwrap_or_default();
     let local_search = crate::stores::search::SearchStore::new(
@@ -814,54 +792,41 @@ fn install_secondary_window_stores(
     let local_panels = crate::root::panels::build_panels_store(local_shared.epoch());
     let local_pip = crate::root::pip::build_pip_store(local, false);
     let local_play_bar = crate::root::play_bar::build_play_bar_store(local, local_shared.epoch());
-    let local_player_windows = WindowStores::of(parent)
-        .player_windows
+    let local_player_windows = parent
+        .run(WindowSet::lookup)
+        .player_windows()
         .unwrap_or_else(crate::root::player_windows::build_player_windows_store);
-    let local_channels_list = crate::root::channels_list::build_channels_list_store(local);
+    let local_channels_list =
+        crate::root::channels_list::build_channels_list_store(local, local_chrome);
     let local_chooser = crate::root::chooser::build_chooser_store(local, Rc::clone(&rt));
-    provide_context(crate::playback::picker::Picker::new(
+    let picker = crate::playback::picker::Picker::new(
         local_native_player.main(),
         local_player.facts(),
         local_media,
         Rc::new(crate::shell::ports::picker::LivePickerPort(Rc::clone(&rt))),
-    ));
+    );
     let local_menu = crate::root::menu::build_menu_store(local, rt, local_player.surface());
-    WindowStores {
-        backup: None,
-        cast: None,
-        channels_list: Some(local_channels_list),
-        chooser: Some(local_chooser),
-        chrome: Some(local_chrome),
-        custom_groups: None,
-        epg_sources: None,
-        external_player: None,
-        favorites_editor: None,
-        guide: Some(local_guide),
-        guide_assign: None,
-        guide_inspect: None,
-        guide_repair: None,
-        media: Some(local_media),
-        menu: Some(local_menu),
-        multiview: None,
-        organization: Some(local_organization),
-        panels: Some(local_panels),
-        parental: Some(local_parental),
-        pip: Some(local_pip),
-        play_bar: Some(local_play_bar),
-        player: Some(local_player),
-        player_windows: Some(local_player_windows),
-        playlists: None,
-        rate_match: None,
-        recordings: None,
-        remote_editor: None,
-        search: Some(local_search),
-        settings: None,
-        shared: Some(local_shared),
-        updates: None,
-        vod: None,
-        wizard: None,
-    }
-    .provide();
+    let stores = Rc::new(crate::stores::window::SecondaryStores {
+        channels_list: local_channels_list,
+        chooser: local_chooser,
+        chrome: local_chrome,
+        guide: local_guide,
+        media: local_media,
+        menu: local_menu,
+        organization: local_organization,
+        panels: local_panels,
+        parental: local_parental,
+        picker,
+        pip: local_pip,
+        play_bar: local_play_bar,
+        player: local_player,
+        player_windows: local_player_windows,
+        search: local_search,
+        shared: local_shared,
+    });
+    #[cfg(test)]
+    window_test::before_publish(local);
+    WindowSet::Secondary(Rc::clone(&stores)).provide(local);
     crate::root::menu::bind(local, local_menu);
     crate::root::panels::bind_offered(local);
     LiveTuneEpoch::new().provide();
@@ -874,23 +839,7 @@ fn install_secondary_window_stores(
         let _ = crate::root::shared::data_version(local);
         local_search.on_data_changed();
     });
-    crate::stores::window::SecondaryStores {
-        channels_list: local_channels_list,
-        chooser: local_chooser,
-        chrome: local_chrome,
-        guide: local_guide,
-        media: local_media,
-        menu: local_menu,
-        organization: local_organization,
-        panels: local_panels,
-        parental: local_parental,
-        pip: local_pip,
-        play_bar: local_play_bar,
-        player: local_player,
-        player_windows: local_player_windows,
-        search: local_search,
-        shared: local_shared,
-    }
+    stores
 }
 
 /// What covers the video while the iPad's picture-in-picture window plays
@@ -922,38 +871,12 @@ pub(crate) fn guide_chrome_pointer_events() -> PointerEvents {
     }
 }
 
-#[derive(Clone, Copy)]
-struct MainStores {
-    backup: BackupStore,
-    cast: crate::stores::cast::CastStore,
-    channels_list: crate::stores::channels_list::ChannelsListStore,
-    chooser: crate::stores::chooser::ChooserStore,
-    chrome: crate::stores::chrome::ChromeStore,
-    custom_groups: CustomGroupsStore,
-    epg_sources: EpgSourcesStore,
-    favorites_editor: crate::stores::favorites_editor::FavoritesEditorStore,
-    guide_assign: GuideAssignStore,
-    guide_inspect: GuideInspectStore,
-    guide_repair: GuideRepairStore,
-    menu: crate::stores::menu::MenuStore,
-    multiview: crate::stores::multiview::MultiviewStore,
-    organization: OrganizationStore,
-    panels: crate::stores::panels::PanelsStore,
-    parental: ParentalStore,
-    play_bar: crate::stores::play_bar::PlayBarStore,
-    playlists: PlaylistsStore,
-    rate_match: crate::stores::rate_match::RateMatchStore,
-    recordings: crate::stores::recordings::RecordingsStore,
-    remote_editor: crate::stores::remote_editor::RemoteEditorStore,
-    search: crate::stores::search::SearchStore,
-    settings: crate::stores::settings_screen::SettingsStore,
-    updates: crate::stores::updates::UpdatesStore,
-    vod: VodStore,
-    wizard: WizardStore,
-}
-
-fn ui_layers(ui: nsh_core::prelude::Owner, stores: MainStores, touch: TouchHook) -> View {
-    let MainStores {
+fn ui_layers(
+    ui: nsh_core::prelude::Owner,
+    stores: Rc<crate::stores::window::MainStores>,
+    touch: TouchHook,
+) -> View {
+    let crate::stores::window::MainStores {
         backup,
         cast,
         channels_list,
@@ -980,7 +903,8 @@ fn ui_layers(ui: nsh_core::prelude::Owner, stores: MainStores, touch: TouchHook)
         updates,
         vod,
         wizard,
-    } = stores;
+        ..
+    } = *stores;
     let kit = crate::root::chrome::kit(ui);
     let bar_bottom = move |pad: f32| {
         if crate::root::play_bar::shows(ui) {
@@ -1051,7 +975,7 @@ fn ui_layers(ui: nsh_core::prelude::Owner, stores: MainStores, touch: TouchHook)
             Overlay::FavoritesEditor.accessibility_hidden(ui)
         }))
         .child(settings_view::layer(settings, kit, touch, move || {
-            crate::root::settings_screen::accessibility_covered(ui)
+            crate::kit::overlay::Overlay::Settings.accessibility_covered(ui)
         }))
         .child(menu_view::playlist_layer(
             menu,
@@ -1166,16 +1090,11 @@ fn ui_layers(ui: nsh_core::prelude::Owner, stores: MainStores, touch: TouchHook)
 /// is clear where the video shows through (the preview) and hidden in full
 /// screen. Every window's guide is this, over its own player.
 pub(crate) fn guide_layer(ui: nsh_core::prelude::Owner) -> View {
-    let stores = WindowStores::of(ui);
-    let guide_store = stores
-        .guide
-        .expect("guide store provided before guide_layer");
-    let shared = stores
-        .shared
-        .expect("shared store provided before guide_layer");
-    let chrome = stores
-        .chrome
-        .expect("chrome store provided before guide_layer");
+    let stores = WindowSet::of(ui).expect("window stores provided before guide_layer");
+    let (guide_store, shared, chrome) = match stores {
+        WindowSet::Main(stores) => (stores.guide, stores.shared, stores.chrome),
+        WindowSet::Secondary(stores) => (stores.guide, stores.shared, stores.chrome),
+    };
     let kit = crate::kit::facts::Kit::new(shared.theme_facts(), chrome.input_facts());
     let touch = TouchHook::new(move || crate::root::chrome::touched(ui));
     let rows = element_ref();
@@ -1357,7 +1276,7 @@ pub(crate) fn pointer_moved(ui: nsh_core::prelude::Owner, e: &MouseEvent) {
     // moved after keys switches to Pointer, so the ⋯ controls show: no
     // focus moves and no playback is scheduled or canceled.
     if desktop::pointer_traveled(surface, x, y) {
-        crate::root::chrome::pointer_input(ui);
+        crate::root::chrome::apply(ui, crate::root::chrome::ChromeCommand::PointerInput);
     }
     // The compact window's own controls follow the pointer there
     // (`pip_window.rs`); the play bar stays as it was under them.
@@ -1376,4 +1295,33 @@ pub(crate) fn pointer_moved(ui: nsh_core::prelude::Owner, e: &MouseEvent) {
         crate::root::chrome::touched(ui);
     }
     crate::root::play_bar::pointer_moved(ui);
+}
+
+#[cfg(test)]
+mod window_test {
+    use super::*;
+
+    #[derive(Clone)]
+    struct SecondaryConstructionProbe(Rc<dyn Fn(Owner)>);
+
+    pub(crate) fn install_main_for_window_test() {
+        let _ = ready_app(stored(None));
+    }
+
+    pub(crate) fn install_secondary_for_window_test(
+        local: Owner,
+        parent: Owner,
+        probe: impl Fn(Owner) + 'static,
+    ) {
+        local.run(|| provide_context(SecondaryConstructionProbe(Rc::new(probe))));
+        install_secondary_window_stores(local, parent, 1);
+    }
+
+    pub(super) fn before_publish(local: Owner) {
+        if let Some(SecondaryConstructionProbe(probe)) =
+            local.run(use_context::<SecondaryConstructionProbe>)
+        {
+            probe(local);
+        }
+    }
 }

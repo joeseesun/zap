@@ -6,7 +6,7 @@ use iptv_runtime::Runtime;
 
 use crate::shell::ports::favorites_editor::LiveFavoritesEditorPort;
 use crate::stores::favorites_editor::{FavoritesEditorHooks, FavoritesEditorStore};
-use crate::stores::window::WindowStores;
+use crate::stores::window::WindowSet;
 
 /// Creates the main-window [`FavoritesEditorStore`] with its live port and hooks.
 pub(crate) fn build_favorites_editor_store(
@@ -22,7 +22,7 @@ pub(crate) fn build_favorites_editor_store(
 
 /// Closes the favorites editor when the underlying catalog changes.
 pub(crate) fn close(ui: nsh_core::prelude::Owner) {
-    if let Some(store) = WindowStores::of(ui).favorites_editor {
+    if let Some(store) = ui.run(WindowSet::lookup).main(|main| main.favorites_editor) {
         store.close();
     }
 }

@@ -1,5 +1,6 @@
 //! Window entry points against live, absent, and disposed store owners.
 
+use std::cell::Cell;
 use std::rc::Rc;
 use std::task::{Context, Waker};
 
@@ -26,7 +27,7 @@ use crate::{
         menu::{MenuPort, MenuStore},
         ports::{BoxFuture, KeyboardPort, NoticePort, StoreNotice, TaskPort},
         search::{SearchRegistry, SearchStore},
-        window::WindowStores,
+        window::{FixtureStores, SecondaryStores, WindowSet},
     },
 };
 
@@ -55,12 +56,12 @@ impl KeyboardPort for NoUi {
     fn dismiss_keyboard(&self) {}
 }
 
-fn window_stores(
+fn modal_stores(
     surface: usize,
     registry: SearchRegistry,
     menu_port: menu::FakeMenuPort,
     search_port: search::FakeSearchPort,
-) -> WindowStores {
+) -> (ChooserStore, MenuStore, SearchStore) {
     let chooser = ChooserStore::new(
         chooser::FakeChooserPort::default(),
         NoTasks,
@@ -76,12 +77,84 @@ fn window_stores(
         NoUi,
         search::hooks(),
     );
-    WindowStores {
-        chooser: Some(chooser),
-        menu: Some(menu),
-        search: Some(search),
-        ..WindowStores::default()
-    }
+    (chooser, menu, search)
+}
+
+fn main_fixture(
+    registry: SearchRegistry,
+    menu_port: menu::FakeMenuPort,
+    search_port: search::FakeSearchPort,
+) -> (ChooserStore, crate::stores::media::MediaStore) {
+    let (chooser, menu, search) = modal_stores(0, registry, menu_port, search_port);
+    let (player, _) = root::player::build_player_store();
+    let (picker, media, _) = picker::fixture(None);
+    FixtureStores::default()
+        .with(chooser)
+        .with(menu)
+        .with(search)
+        .with(player)
+        .with(picker)
+        .with(media)
+        .provide();
+    (chooser, media)
+}
+
+fn secondary_fixture(
+    parent: Owner,
+    registry: SearchRegistry,
+    menu_port: menu::FakeMenuPort,
+    search_port: search::FakeSearchPort,
+) -> (ChooserStore, crate::stores::media::MediaStore) {
+    let owner = Owner::current();
+    WindowSet::begin_secondary(owner);
+    assert!(WindowSet::of(owner).is_none());
+    assert!(owner.run(WindowSet::lookup).chooser().is_none());
+    assert!(owner.run(WindowSet::lookup).picker().is_none());
+    assert!(Picker::of(owner).is_none());
+
+    let directory = tempfile::tempdir().unwrap();
+    let runtime = Rc::new(crate::wiring::runtime_owner::new_runtime(
+        directory.path().to_owned(),
+    ));
+    cleanup(move || drop(directory));
+    let (chooser, menu, search) = modal_stores(1, registry, menu_port, search_port);
+    let shared = root::shared::build_shared_store();
+    let chrome = root::chrome::build_chrome_store(owner, shared.settings_facts());
+    let (player, _) = root::player::build_secondary_player_store(parent, 1);
+    let (picker, media, _) = picker::fixture(Some((parent, 1)));
+    assert!(Picker::of(owner).is_none());
+    WindowSet::Secondary(Rc::new(SecondaryStores {
+        channels_list: root::channels_list::build_channels_list_store(owner, chrome),
+        chooser,
+        chrome,
+        guide: root::guide::build_secondary_guide_store(parent, owner),
+        media,
+        menu,
+        organization: crate::stores::organization::OrganizationStore::new(
+            crate::shell::ports::organization::LiveOrganizationPort::new(runtime.clone()),
+            NoTasks,
+            NoUi,
+            NoUi,
+            root::organization::hooks(owner),
+        ),
+        panels: root::panels::build_panels_store(shared.epoch()),
+        parental: crate::stores::parental::ParentalStore::new(
+            crate::shell::ports::parental::LiveParentalPort::new(runtime),
+            NoTasks,
+            NoUi,
+            NoUi,
+            crate::stores::parental::ParentalHooks::default(),
+        ),
+        picker,
+        pip: root::pip::build_pip_store(owner, false),
+        play_bar: root::play_bar::build_play_bar_store(owner, shared.epoch()),
+        player,
+        player_windows: root::player_windows::build_player_windows_store(),
+        search,
+        shared,
+    }))
+    .provide(owner);
+    (chooser, media)
 }
 
 fn playlist(id: i64, name: &str) -> Playlist {
@@ -116,9 +189,79 @@ fn WindowStoreFixture(props: WindowStoreFixtureProps) -> impl IntoElement {
         "menu" => secondary_menu_shares_playlist_visibility_without_sharing_its_overlay(),
         "search" => search_history_is_shared_but_open_screens_are_window_local(),
         "disposed" => window_entry_points_discard_calls_after_the_owner_is_disposed(),
+        "construction" => a_secondary_cannot_resolve_the_main_store_set(),
         other => panic!("unknown window store test case {other}"),
     }
     view().child(text("Window store checks finished"))
+}
+
+#[test]
+fn w_typed_main_stores_are_hidden_during_secondary_construction() {
+    run_window_store_fixture("construction");
+}
+
+fn a_secondary_cannot_resolve_the_main_store_set() {
+    let directory = tempfile::tempdir().unwrap();
+    let runtime = Rc::new(iptv_runtime::Runtime::new(iptv_runtime::Ports::new(
+        directory.path().to_owned(),
+        |_| Ok(iptv_runtime::model::DatabaseKey::from_bytes([0x44; 32])),
+    )));
+    crate::wiring::runtime_owner::with_runtime(runtime, || {
+        let (main, ()) = create_root(|| {
+            let main = Owner::current();
+            crate::shell::app::install_main_for_window_test();
+            assert!(matches!(WindowSet::of(main), Some(WindowSet::Main(_))));
+            assert!(
+                main.run(WindowSet::lookup)
+                    .main(|main| main.backup)
+                    .is_some()
+            );
+            assert!(Picker::of(main).is_some());
+            let (secondary, ()) = create_root(|| {
+                let secondary = Owner::current();
+                assert!(matches!(WindowSet::of(secondary), Some(WindowSet::Main(_))));
+                let observed = Rc::new(Cell::new(false));
+                let during_construction = Rc::clone(&observed);
+                crate::shell::app::install_secondary_for_window_test(
+                    secondary,
+                    main,
+                    move |owner| {
+                        assert_eq!(owner, secondary);
+                        assert!(WindowSet::of(owner).is_none());
+                        assert!(owner.run(WindowSet::lookup).chooser().is_none());
+                        assert!(owner.run(WindowSet::lookup).picker().is_none());
+                        assert!(Picker::of(owner).is_none());
+                        assert_missing_main_only_features(owner);
+                        during_construction.set(true);
+                    },
+                );
+                assert!(observed.get(), "the production installer ran the probe");
+                assert!(matches!(
+                    WindowSet::of(secondary),
+                    Some(WindowSet::Secondary(_))
+                ));
+                assert!(
+                    secondary
+                        .run(WindowSet::lookup)
+                        .main(|main| main.backup)
+                        .is_none()
+                );
+                assert!(
+                    secondary
+                        .run(WindowSet::lookup)
+                        .main(|main| main.settings)
+                        .is_none()
+                );
+                assert!(Picker::of(secondary).is_some());
+                assert_missing_main_only_features(secondary);
+            });
+            secondary.dispose();
+            assert!(WindowSet::of(secondary).is_none());
+            assert!(Picker::of(secondary).is_none());
+            assert!(matches!(WindowSet::of(main), Some(WindowSet::Main(_))));
+        });
+        main.dispose();
+    });
 }
 
 fn run_window_store_fixture(case: &'static str) {
@@ -141,11 +284,8 @@ fn secondary_menu_shares_playlist_visibility_without_sharing_its_overlay() {
     let registry = SearchRegistry::new();
     let (main, ()) = create_root(|| {
         let main = Owner::current();
-        let stores = window_stores(0, registry.clone(), menus.clone(), searches.clone());
-        let main_chooser = stores.chooser.unwrap();
-        stores.provide();
-        let (main_picker, main_media, _) = picker::fixture(None);
-        provide_context(main_picker);
+        let (main_chooser, main_media) =
+            main_fixture(registry.clone(), menus.clone(), searches.clone());
         main_media.set_volume(50);
         Picker::of(main).unwrap().open(BarControl::Volume);
         assert_eq!(
@@ -155,20 +295,10 @@ fn secondary_menu_shares_playlist_visibility_without_sharing_its_overlay() {
 
         let (secondary, ()) = create_root(|| {
             let secondary = Owner::current();
-            assert!(
-                use_context::<Picker>().is_some(),
-                "the parent picker is in the owner chain"
-            );
+            assert!(Picker::of(main).is_some());
             assert!(Picker::of(secondary).is_none());
-            let stores = window_stores(1, registry, menus, searches);
-            let secondary_chooser = stores.chooser.unwrap();
-            stores.provide();
-            let (secondary_picker, secondary_media, _) = picker::fixture(Some((main, 1)));
-            assert!(
-                Picker::of(secondary).is_none(),
-                "construction cannot resolve the main picker"
-            );
-            provide_context(secondary_picker);
+            let (secondary_chooser, secondary_media) =
+                secondary_fixture(main, registry, menus, searches);
             assert_eq!(root::chooser::open_kind(secondary), None);
             Picker::of(secondary)
                 .unwrap()
@@ -192,9 +322,10 @@ fn secondary_menu_shares_playlist_visibility_without_sharing_its_overlay() {
             assert_eq!(secondary_media.volume_level(), secondary_volume);
 
             let item = MenuItem::TogglePlaylist(SourceId(1));
-            let check = |owner| {
-                WindowStores::of(owner)
-                    .menu
+            let check = |owner: Owner| {
+                owner
+                    .run(WindowSet::lookup)
+                    .menu()
                     .expect("the fixtures both offer a menu")
                     .panel_view()
                     .rows
@@ -227,19 +358,20 @@ fn search_history_is_shared_but_open_screens_are_window_local() {
     let menus = menu::FakeMenuPort::default();
     let searches = search::FakeSearchPort::new(vec!["synthetic query".into()]);
     let registry = SearchRegistry::new();
-    let history = |owner| {
-        WindowStores::of(owner)
-            .search
+    let history = |owner: Owner| {
+        owner
+            .run(WindowSet::lookup)
+            .search()
             .expect("the fixtures both offer search")
             .read_screen(|screen| screen.state.history().to_list())
     };
     let (main, ()) = create_root(|| {
         let main = Owner::current();
-        window_stores(0, registry.clone(), menus.clone(), searches.clone()).provide();
+        main_fixture(registry.clone(), menus.clone(), searches.clone());
         root::search::open(main);
         let (secondary, ()) = create_root(|| {
             let secondary = Owner::current();
-            window_stores(1, registry.clone(), menus.clone(), searches.clone()).provide();
+            secondary_fixture(main, registry.clone(), menus.clone(), searches.clone());
             assert_eq!(history(secondary), None);
             root::search::open(secondary);
             assert_eq!(history(secondary), Some(vec!["synthetic query".into()]));
@@ -254,7 +386,7 @@ fn search_history_is_shared_but_open_screens_are_window_local() {
         root::search::load_saved_history(main);
         let (reopened, ()) = create_root(|| {
             let reopened = Owner::current();
-            window_stores(1, registry, menus, searches).provide();
+            secondary_fixture(main, registry, menus, searches);
             root::search::open(reopened);
             assert_eq!(history(reopened), Some(Vec::new()));
             assert_eq!(history(main), Some(vec!["synthetic query".into()]));
@@ -336,9 +468,7 @@ fn window_entry_points_discard_calls_after_the_owner_is_disposed() {
         let menus = menu::FakeMenuPort::new(vec![playlist(1, "First"), playlist(2, "Second")]);
         let searches = search::FakeSearchPort::default();
         let registry = SearchRegistry::new();
-        window_stores(0, registry.clone(), menus.clone(), searches.clone()).provide();
-        let (main_picker, main_media, _) = picker::fixture(None);
-        provide_context(main_picker);
+        let (_, main_media) = main_fixture(registry.clone(), menus.clone(), searches.clone());
         main_media.set_volume(50);
         Picker::of(main).unwrap().open(BarControl::Volume);
         assert!(root::menu::open_group_options(main, ALL));
@@ -346,10 +476,8 @@ fn window_entry_points_discard_calls_after_the_owner_is_disposed() {
 
         let (secondary, ()) = create_root(|| {
             let secondary = Owner::current();
-            window_stores(1, registry, menus, searches).provide();
             assert!(Picker::of(secondary).is_none());
-            let (secondary_picker, _, _) = picker::fixture(Some((main, 1)));
-            provide_context(secondary_picker);
+            secondary_fixture(main, registry, menus, searches);
             Picker::of(secondary)
                 .unwrap()
                 .open_panel(PanelControl::SleepTimer);
@@ -363,6 +491,7 @@ fn window_entry_points_discard_calls_after_the_owner_is_disposed() {
         secondary.dispose();
         assert_missing_window_entry_points(secondary);
         assert_missing_main_only_features(secondary);
+        assert_missing_organization_and_parental_stores(secondary);
         assert_missing_playback_facts(secondary);
         assert_eq!(
             root::chooser::open_kind(main),
@@ -384,10 +513,11 @@ fn w_absent_window_stores_keep_entry_point_fallbacks() {
     let _entered = rt.enter();
     let (window, ()) = create_root(|| {
         let window = Owner::current();
-        WindowStores::default().provide();
+        FixtureStores::default().provide();
         assert_missing_window_entry_points(window);
 
         assert_missing_main_only_features(window);
+        assert_missing_organization_and_parental_stores(window);
         assert_missing_playback_facts(window);
         for overlay in crate::shell::overlays::Overlay::ALL {
             assert!(!overlay.is_open(window), "{overlay:?} requires its store");
@@ -408,7 +538,7 @@ fn w_moved_playback_bindings_handle_absent_stores() {
     crate::wiring::runtime_owner::with_runtime(app, || {
         let (window, ()) = create_root(|| {
             let window = Owner::current();
-            WindowStores::default().provide();
+            FixtureStores::default().provide();
             crate::kit::viewport::provide(Size::new(px(1280.0), px(800.0)));
 
             root::panels::bind_offered(window);
@@ -502,14 +632,9 @@ fn assert_missing_main_only_features(window: Owner) {
     root::playlists::open(window);
     root::playlists::choose_for_management(window);
     root::playlists::close(window);
-    assert!(!root::playlists::task_open(window));
+    root::vod::open(window, iptv_core::vod::Kind::Movie);
+    root::vod::open_shelf(window, iptv_core::vod::Shelf::ContinueWatching);
 
-    crate::wiring::navigation::request_if(
-        window,
-        iptv_core::parental::Target::settings(),
-        || panic!("an absent parental store cannot check the request"),
-        || panic!("an absent parental store cannot grant the request"),
-    );
     root::remote_editor::open(window);
     root::epg_sources::open(window, SourceId(1));
     root::wizard::open_add(window);
@@ -524,6 +649,25 @@ fn assert_missing_main_only_features(window: Owner) {
     assert!(!root::updates::overlay_open(window));
     assert!(!root::updates::notice_open(window));
 
+    root::rate_match::back_from_prompt(window);
+    assert!(!root::rate_match::prompt_open(window));
+    assert!(!root::rate_match::back(window));
+}
+
+fn assert_missing_organization_and_parental_stores(window: Owner) {
+    root::parental::protected_settings(
+        window,
+        Box::new(|| {
+            panic!("an absent parental store cannot grant the settings request");
+        }),
+    );
+    crate::wiring::navigation::request_if(
+        window,
+        iptv_core::parental::Target::settings(),
+        || panic!("an absent parental store cannot check the request"),
+        || panic!("an absent parental store cannot grant the request"),
+    );
+
     root::organization::open(
         window,
         SourceId(1),
@@ -533,10 +677,6 @@ fn assert_missing_main_only_features(window: Owner) {
     root::organization::open_playlist_reorder(window, Some(SourceId(1)));
     assert!(!root::organization::is_open(window));
     assert!(!root::organization::guide_order_open(window));
-
-    root::rate_match::back_from_prompt(window);
-    assert!(!root::rate_match::prompt_open(window));
-    assert!(!root::rate_match::back(window));
 }
 
 fn assert_missing_playback_facts(window: Owner) {

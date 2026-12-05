@@ -11,28 +11,30 @@ use crate::shell::ports::{LiveKeyboardPort, LiveNoticePort, LiveTaskPort};
 use crate::stores::settings_screen::{
     BackupCommand, SettingsHooks, SettingsPlaylistAction, SettingsStore,
 };
-use crate::stores::window::WindowStores;
+use crate::stores::window::WindowSet;
 
 fn store(owner: Owner) -> Option<SettingsStore> {
-    WindowStores::of(owner).settings
+    owner.run(WindowSet::lookup).main(|main| main.settings)
 }
 
 /// Creates the main-window [`SettingsStore`] with its live port and hooks.
-pub(crate) fn build_settings_store(ui: nsh_core::prelude::Owner, rt: Rc<Runtime>) -> SettingsStore {
+pub(crate) fn build_settings_store(
+    ui: nsh_core::prelude::Owner,
+    rt: Rc<Runtime>,
+    playlists: crate::stores::playlists::PlaylistsStore,
+) -> SettingsStore {
     let hooks = SettingsHooks {
         request_parental_settings: Rc::new(move |done| {
             crate::wiring::navigation::request(ui, iptv_core::parental::Target::settings(), done);
         }),
         protected_settings: Rc::new(move |done| {
-            if let Some(parental) = WindowStores::of(ui).parental {
-                parental.protected_settings(done);
-            }
+            crate::root::parental::protected_settings(ui, done);
         }),
         settings_guarded: Rc::new(move |done| {
             crate::wiring::navigation::settings_guarded(ui, done);
         }),
         change_pin: Rc::new(move |still_open| {
-            if let Some(parental) = WindowStores::of(ui).parental {
+            if let Some(parental) = ui.run(WindowSet::lookup).parental() {
                 parental.change_pin(
                     still_open,
                     Box::new(move || crate::wiring::settings_wiring::refresh(ui)),
@@ -72,7 +74,9 @@ pub(crate) fn build_settings_store(ui: nsh_core::prelude::Owner, rt: Rc<Runtime>
         }),
         playlist_summary: Rc::new(move |p| crate::root::playlists::summary(ui, p).0),
         playlists_task_hint: Rc::new(move || {
-            crate::root::playlists::task_open(ui).then(|| crate::root::playlists::hint(ui))
+            playlists
+                .task_open()
+                .then(|| crate::root::playlists::hint(ui))
         }),
         reset_watch_history: Rc::new(move || {
             crate::playback::player::watch_time::reset(ui);
@@ -140,8 +144,4 @@ pub(crate) fn focused_playlist(owner: Owner) -> Option<i64> {
 /// Reports a settings save failure from runtime events.
 pub(crate) fn save_failed(failure: SaveFailure) {
     crate::kit::toast::notify(crate::kit::settings_words::save_failure(failure));
-}
-
-pub(crate) fn accessibility_covered(ui: nsh_core::prelude::Owner) -> bool {
-    crate::kit::overlay::Overlay::Settings.accessibility_covered(ui)
 }

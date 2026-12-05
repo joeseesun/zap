@@ -13,10 +13,10 @@ use crate::ViewMode;
 use crate::shell::ports::menu::LiveMenuPort;
 use crate::shell::ports::{LiveNoticePort, LiveTaskPort};
 use crate::stores::menu::{MenuHooks, MenuOrgAction, MenuRecordingAction, MenuStore};
-use crate::stores::window::WindowStores;
+use crate::stores::window::WindowSet;
 
 fn store(owner: Owner) -> Option<MenuStore> {
-    WindowStores::of(owner).menu
+    owner.run(WindowSet::lookup).menu()
 }
 
 /// Creates a window's [`MenuStore`] with its live port, hooks, and reactive sync effects.
@@ -93,12 +93,12 @@ pub(crate) fn build_menu_store(
             }
         }),
         parental_block: Rc::new(move |target| {
-            if let Some(p) = WindowStores::of(ui).parental {
+            if let Some(p) = ui.run(WindowSet::lookup).parental() {
                 p.block(target, true);
             }
         }),
         parental_manage: Rc::new(move || {
-            if let Some(p) = WindowStores::of(ui).parental {
+            if let Some(p) = ui.run(WindowSet::lookup).parental() {
                 p.manage();
             }
         }),
@@ -115,22 +115,22 @@ pub(crate) fn build_menu_store(
         }),
         open_search: Rc::new(move || crate::root::search::open(ui)),
         open_favorites_editor: Rc::new(move |list, ch| {
-            if let Some(fe) = WindowStores::of(ui).favorites_editor {
+            if let Some(fe) = ui.run(WindowSet::lookup).main(|main| main.favorites_editor) {
                 fe.open(list, ch);
             }
         }),
         open_guide_assign: Rc::new(move |ch| {
-            if let Some(ga) = WindowStores::of(ui).guide_assign {
+            if let Some(ga) = ui.run(WindowSet::lookup).main(|main| main.guide_assign) {
                 ga.open(ch);
             }
         }),
         open_custom_group_create: Rc::new(move |source| {
-            if let Some(cg) = WindowStores::of(ui).custom_groups {
+            if let Some(cg) = ui.run(WindowSet::lookup).main(|main| main.custom_groups) {
                 cg.open(source);
             }
         }),
         open_custom_group_copy: Rc::new(move |source, channels| {
-            if let Some(cg) = WindowStores::of(ui).custom_groups {
+            if let Some(cg) = ui.run(WindowSet::lookup).main(|main| main.custom_groups) {
                 cg.open_copy(source, channels);
             }
         }),
@@ -183,7 +183,7 @@ pub(crate) fn build_menu_store(
     )
 }
 
-/// Binds reactive external-state sync for `store` (must run after [`WindowStores::provide`]).
+/// Binds reactive external-state sync for `store` after [`WindowSet::provide`].
 pub(crate) fn bind(owner: Owner, store: MenuStore) {
     effect(move || {
         store.is_menu_open();

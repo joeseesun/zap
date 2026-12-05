@@ -6,10 +6,10 @@ use nsh_core::prelude::*;
 
 use crate::shell::ports::media::LiveMediaPort;
 use crate::stores::media::{MediaHooks, MediaStore};
-use crate::stores::window::WindowStores;
+use crate::stores::window::WindowSet;
 
 fn store(owner: Owner) -> Option<MediaStore> {
-    WindowStores::of(owner).media
+    owner.run(WindowSet::lookup).media()
 }
 
 /// Creates a window's [`MediaStore`] bound to its surface and audio-ownership hooks.

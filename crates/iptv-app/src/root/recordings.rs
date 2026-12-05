@@ -7,10 +7,10 @@ use iptv_presentation::menu::{MenuItem, Origin};
 use nsh_core::prelude::*;
 
 use crate::stores::recordings::{RecordingsHooks, RecordingsStore};
-use crate::stores::window::WindowStores;
+use crate::stores::window::WindowSet;
 
 fn store(owner: Owner) -> Option<RecordingsStore> {
-    WindowStores::of(owner).recordings
+    owner.run(WindowSet::lookup).main(|main| main.recordings)
 }
 
 pub(crate) fn library_offered(owner: Owner) -> bool {

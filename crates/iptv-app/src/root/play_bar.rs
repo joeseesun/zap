@@ -23,13 +23,13 @@ use crate::shell::ports::play_bar::LivePlayBarPort;
 pub(crate) use crate::stores::play_bar::{
     BackDestination, PlayBarCommand, PlayBarHooks, PlayBarStore,
 };
-use crate::stores::window::WindowStores;
+use crate::stores::window::WindowSet;
 use crate::{Playback, ViewMode};
 
 const DESKTOP: bool = crate::host::DESKTOP;
 
 fn store(owner: Owner) -> Option<PlayBarStore> {
-    WindowStores::of(owner).play_bar
+    owner.run(WindowSet::lookup).play_bar()
 }
 
 /// Creates a window's [`PlayBarStore`].

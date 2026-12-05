@@ -1,7 +1,7 @@
 //! One playlist’s Guide data page.
 //!
 //! Pure view over [`EpgSourcesStore`] — holds no `Ui`, no runtime/settings
-//! references, no `WindowStores`, and no sibling feature imports.
+//! references, no `WindowSet`, and no sibling feature imports.
 
 use iptv_epg::FeedId;
 use iptv_presentation::library::epg_sources as state;

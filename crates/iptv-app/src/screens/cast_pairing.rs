@@ -1,7 +1,7 @@
 //! Pure view for receiver pairing, forget-pairing, and Linux firewall prompts.
 //!
 //! Renders [`CastStore`] state and dispatches [`PairingAction`]s; no `Ui`, no
-//! `WindowStores`, and no direct runtime/settings access.
+//! `WindowSet`, and no direct runtime/settings access.
 
 use iptv_core::cast::Error;
 use iptv_presentation::cast::{FirewallHelp, Prompt};

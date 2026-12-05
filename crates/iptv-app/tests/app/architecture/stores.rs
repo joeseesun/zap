@@ -639,8 +639,13 @@ fn store_needs(source: &str, raw_source: &str, file: &str) -> BTreeSet<String> {
     needs
 }
 
-fn names_window_stores(source: &str) -> bool {
-    rust_tokens(source).contains(&"WindowStores")
+fn names_window_set(source: &str) -> bool {
+    rust_tokens(source).iter().any(|token| {
+        matches!(
+            *token,
+            "WindowSet" | "WindowLookup" | "MainStores" | "SecondaryStores"
+        )
+    })
 }
 
 fn local_enum_variants<'a>(tokens: &[&'a str]) -> BTreeMap<&'a str, Vec<&'a str>> {
@@ -818,39 +823,44 @@ fn store_and_root_edges(source: &str, raw_source: &str, file: &str) -> BTreeSet<
         );
         edges.insert((file.to_owned(), format!("{area}::{module}::{op}")));
     }
-    // Also record which specific store fields a caller reaches through
-    // `WindowStores::of(...).<store>` so `WindowStores` never hides per-store coupling.
+    // Keep per-store edges when a caller uses a typed window projection.
     let tokens = rust_tokens(raw_source);
-    let mut i = 0usize;
-    while i + 3 < tokens.len() {
-        if tokens[i] == "WindowStores"
-            && tokens[i + 1] == "::"
-            && tokens[i + 2] == "of"
-            && tokens[i + 3] == "("
+    for call in tokens.windows(7) {
+        if let ["WindowSet", "::", "lookup", ")", ".", field, "("] = call
+            && *field != "main"
         {
-            let mut j = i + 4;
-            let mut depth = 1usize;
-            while j < tokens.len() && depth > 0 {
-                match tokens[j] {
-                    "(" => depth += 1,
-                    ")" => depth -= 1,
-                    _ => {}
-                }
-                j += 1;
-            }
-            if tokens.get(j) == Some(&".")
-                && let Some(&field) = tokens.get(j + 1)
-                && field.chars().next().is_some_and(is_word)
-            {
-                edges.insert((
-                    file.to_owned(),
-                    format!("stores::window::WindowStores.{field}"),
-                ));
-            }
-            i = j;
+            edges.insert((
+                file.to_owned(),
+                format!("stores::window::WindowSet.{field}"),
+            ));
+        }
+    }
+    for call in tokens.windows(13) {
+        let [
+            "WindowSet",
+            "::",
+            "lookup",
+            ")",
+            ".",
+            "main" | "both",
+            "(",
+            "|",
+            binding,
+            "|",
+            value,
+            ".",
+            field,
+        ] = call
+        else {
+            continue;
+        };
+        if binding != value {
             continue;
         }
-        i += 1;
+        edges.insert((
+            file.to_owned(),
+            format!("stores::window::WindowSet.{field}"),
+        ));
     }
     edges
 }
@@ -926,8 +936,8 @@ fn converted_stores_stay_at_zero() {
             let raw = shipped(&std::fs::read_to_string(root.join(file)).unwrap());
             let source = shipped(&code(&root.join(file)));
             assert!(
-                !names_window_stores(&raw),
-                "converted store `{}` ({file}) names `WindowStores`",
+                !names_window_set(&raw),
+                "converted store `{}` ({file}) names `WindowSet`",
                 store.name
             );
             public_fns += store_public_functions(&raw);
@@ -997,8 +1007,8 @@ fn converted_stores_stay_at_zero() {
             let raw = shipped(&std::fs::read_to_string(root.join(file)).unwrap());
             let source = shipped(&code(&root.join(file)));
             assert!(
-                !names_window_stores(&raw),
-                "converted store `{}` page ({file}) names `WindowStores`",
+                !names_window_set(&raw),
+                "converted store `{}` page ({file}) names `WindowSet`",
                 store.name
             );
             assert_eq!(
@@ -1194,7 +1204,7 @@ fn root_forwarder_functions(raw_source: &str) -> usize {
                     let end = skip_balanced(&tokens, j, "{", "}");
                     let body = &tokens[j + 1..end.saturating_sub(1)];
                     let looks_up_store = body.windows(2).any(|w| {
-                        (w[0] == "store" && w[1] == "(") || (w[0] == "WindowStores" && w[1] == "::")
+                        (w[0] == "store" && w[1] == "(") || (w[0] == "WindowSet" && w[1] == "::")
                     });
                     let has_coordination = body.iter().any(|&t| {
                         matches!(t, "crate" | "effect" | "match" | "for" | "while" | "loop")
@@ -1286,7 +1296,7 @@ fn root_file_budgets_match_checked_in_list() {
 }
 
 #[test]
-fn window_stores_stays_in_shell_and_root() {
+fn window_set_stays_in_shell_and_root() {
     let (root, files) = app_sources();
     let mut found = BTreeSet::new();
     for file in files {
@@ -1296,13 +1306,13 @@ fn window_stores_stays_in_shell_and_root() {
             || name.starts_with("shell/")
             || name == "root.rs"
             || name.starts_with("root/")
-            || name == "stores.rs"
-            || name.starts_with("stores/")
+            || name == "stores/window.rs"
+            || name == "playback/player_windows.rs"
         {
             continue;
         }
         let raw = shipped(&std::fs::read_to_string(&file).unwrap());
-        if names_window_stores(&raw) {
+        if names_window_set(&raw) {
             found.insert(name);
         }
     }
@@ -1320,7 +1330,7 @@ fn window_stores_stays_in_shell_and_root() {
     }
     assert_eq!(
         found, expected,
-        "files outside shell/, root/, and stores/ naming WindowStores changed; route cross-feature calls through root::* and shrink WINDOW_STORES_OUTSIDE_SHELL_AND_ROOT"
+        "files outside the window wiring naming WindowSet changed; route cross-feature calls through root::*"
     );
 }
 
@@ -1552,12 +1562,12 @@ fn converted_store_detectors_catch_each_escape_hatch() {
         .is_empty()
     );
     // store_and_root_edges tracks operations through turbofish, records
-    // `WindowStores::of(...).<field>` even after URL string literals, and excludes self-edges.
+    // Typed window projections are counted after a URL string literal, and self-edges are excluded.
     assert_eq!(
         store_and_root_edges(
             "use crate::root::playback::tune; crate::stores::vod::load::<u32>();",
             "const URL: &str = \"https://example.test/\"; \
-             let _ = crate::stores::window::WindowStores::of(owner).parental;",
+             let _ = owner.run(crate::stores::window::WindowSet::lookup).parental();",
             "screens/vod_view.rs"
         ),
         BTreeSet::from([
@@ -1571,7 +1581,7 @@ fn converted_store_detectors_catch_each_escape_hatch() {
             ),
             (
                 "screens/vod_view.rs".to_owned(),
-                "stores::window::WindowStores.parental".to_owned()
+                "stores::window::WindowSet.parental".to_owned()
             ),
         ])
     );
@@ -1583,17 +1593,15 @@ fn converted_store_detectors_catch_each_escape_hatch() {
         )
         .is_empty()
     );
-    // Check (7): names_window_stores catches WindowStores references and ignores comments/strings.
-    assert!(!names_window_stores(
-        "// WindowStores::of(owner)\nlet label = \"WindowStores\";"
+    // Check (7): names_window_set catches WindowSet references and ignores comments/strings.
+    assert!(!names_window_set(
+        "// WindowSet::of(owner)\nlet label = \"WindowSet\";"
     ));
-    assert!(names_window_stores(
-        "use crate::stores::window::WindowStores;"
+    assert!(names_window_set("use crate::stores::window::WindowSet;"));
+    assert!(names_window_set(
+        "let s = owner.run(WindowSet::lookup).parental();"
     ));
-    assert!(names_window_stores(
-        "let s = WindowStores::of(owner).parental;"
-    ));
-    assert!(names_window_stores("fn take(s: WindowStores) {}"));
+    assert!(names_window_set("fn take(s: WindowSet) {}"));
     // Check (8): store_public_functions counts pub / pub(...) functions with qualifiers
     // and ignores private functions, fn-pointer fields, comments, and strings.
     assert_eq!(

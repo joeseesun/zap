@@ -1,7 +1,7 @@
 //! Batch guide repair inside the existing guide inspection workflow.
 //!
 //! Pure view over [`GuideRepairStore`] — holds no `Ui`, no runtime/settings
-//! references, no `WindowStores`, and no sibling feature imports.
+//! references, no `WindowSet`, and no sibling feature imports.
 
 use iptv_library::{Choice, guide_repair as model};
 use iptv_presentation::library::guide_repair_screen::Row;

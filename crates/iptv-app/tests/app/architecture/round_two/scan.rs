@@ -7,6 +7,7 @@ use super::source::{Index, Source, is_coordinator};
 use super::walk::{Call, Function, Hook, Target, functions};
 
 type OwnerLabels = BTreeMap<(String, String), String>;
+pub(super) type RootEntryEvidence<'a> = BTreeMap<(&'a str, &'a str), &'a str>;
 
 pub(super) struct Scan<'a> {
     pub sources: &'a [Source],
@@ -369,7 +370,7 @@ impl<'a> Scan<'a> {
         rows.into_iter().collect()
     }
 
-    pub fn root_rows(&self) -> Vec<String> {
+    pub fn root_rows(&self, entries: &RootEntryEvidence<'_>) -> Vec<String> {
         let mut callers = BTreeMap::<&str, BTreeSet<&str>>::new();
         for (source, functions) in self.sources.iter().zip(&self.functions) {
             for function in functions {
@@ -400,7 +401,10 @@ impl<'a> Scan<'a> {
                     "shell/back.rs" | "shell/input.rs" | "shell/overlays.rs"
                 ) || file.starts_with("shell/input/")
             });
-            let kind = if function.observations.builds_store
+            let evidence = entries.get(&(source.file.as_str(), function.name.as_str()));
+            let kind = if evidence.is_some() {
+                "entry-point"
+            } else if function.observations.builds_store
                 || function.name.starts_with("build_")
                 || calls.len() > 1
                 || function.observations.calls_parameter
@@ -419,7 +423,12 @@ impl<'a> Scan<'a> {
             } else {
                 "builder-or-workflow"
             };
-            result.push(format!("{}\t{}\t{kind}", source.file, function.name));
+            result.push(format!(
+                "{}\t{}\t{kind}\t{}",
+                source.file,
+                function.name,
+                evidence.copied().unwrap_or("-")
+            ));
         }
         result.sort_unstable();
         result

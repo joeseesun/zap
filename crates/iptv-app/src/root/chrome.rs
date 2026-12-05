@@ -9,7 +9,7 @@ use crate::kit::overlay::Overlay;
 use crate::kit::ui_kit;
 use crate::shell::{desktop, startup_view};
 pub(crate) use crate::stores::chrome::{ChromeCommand, ChromeHooks, ChromeStore};
-use crate::stores::window::WindowStores;
+use crate::stores::window::WindowSet;
 use crate::theme::Theme;
 #[cfg(feature = "test-support")]
 use crate::wiring::performance_probe;
@@ -29,7 +29,7 @@ pub(crate) fn build_chrome_store(owner: Owner, settings: SettingsFacts) -> Chrom
 }
 
 fn store(owner: Owner) -> Option<ChromeStore> {
-    WindowStores::of(owner).chrome
+    owner.run(WindowSet::lookup).chrome()
 }
 
 pub(crate) fn kit(owner: Owner) -> Kit {
@@ -152,11 +152,6 @@ pub(crate) fn pointer_down(owner: Owner, e: &nsh_core::TouchEvent) {
             },
         );
     }
-}
-
-/// Switches to Pointer mode without the side effects of a press.
-pub(crate) fn pointer_input(owner: Owner) {
-    apply(owner, ChromeCommand::PointerInput);
 }
 
 /// A foreground UI surface color: clear in guide/full-screen modes, tinted

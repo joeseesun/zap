@@ -13,11 +13,11 @@ use nsh_core::time::Instant;
 use crate::kit::overlay::Overlay;
 use crate::shell::ports::rate_match::LiveRateMatchPort;
 use crate::stores::rate_match::RateMatchStore;
-use crate::stores::window::WindowStores;
+use crate::stores::window::WindowSet;
 use crate::{Playback, ViewMode};
 
 fn store(owner: Owner) -> Option<RateMatchStore> {
-    WindowStores::of(owner).rate_match
+    owner.run(WindowSet::lookup).main(|main| main.rate_match)
 }
 
 fn enabled(owner: Owner) -> bool {

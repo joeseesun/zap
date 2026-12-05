@@ -1,17 +1,15 @@
 //! Root coordinator for [`SharedStore`].
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeSet;
 
 use iptv_library::SourceId;
 use iptv_presentation::player_options::PictureSize;
-use iptv_runtime::model::Activity;
 use nsh_core::prelude::Owner;
 
 use crate::kit::facts::{SettingsFacts, ThemeFacts};
 
 pub(crate) use crate::stores::shared::{SharedCommand, SharedStore};
-use crate::stores::window::WindowStores;
-use crate::theme::Theme;
+use crate::stores::window::WindowSet;
 
 pub(crate) fn build_shared_store() -> SharedStore {
     SharedStore::new()
@@ -22,11 +20,7 @@ pub(crate) fn share_from(parent: Owner) -> SharedStore {
 }
 
 fn store(owner: Owner) -> Option<SharedStore> {
-    WindowStores::of(owner).shared
-}
-
-pub(crate) fn theme(owner: Owner) -> Theme {
-    store(owner).map(|s| s.theme()).unwrap_or_default()
+    owner.run(WindowSet::lookup).shared()
 }
 
 pub(crate) fn theme_facts(owner: Owner) -> Option<ThemeFacts> {
@@ -122,12 +116,6 @@ pub(crate) fn library_catalog_shown(owner: Owner) -> bool {
 
 pub(crate) fn library_catalog_shown_untracked(owner: Owner) -> bool {
     store(owner).is_some_and(|s| s.library_catalog_shown_untracked())
-}
-
-pub(crate) fn library_activity(owner: Owner) -> BTreeMap<SourceId, Activity> {
-    store(owner)
-        .map(|s| s.library_activity())
-        .unwrap_or_default()
 }
 
 pub(crate) fn library_version(owner: Owner) -> u64 {

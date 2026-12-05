@@ -62,7 +62,7 @@ pub fn bind(ui: nsh_core::prelude::Owner) {
     // choosing the same channel after it shows again plays it. Player
     // windows are left as they are.
     let hide_main = move |window: &WindowRef| {
-        if let Some(store) = crate::stores::window::WindowStores::of(ui).parental {
+        if let Some(store) = ui.run(crate::stores::window::WindowSet::lookup).parental() {
             store.hidden();
         }
         crate::playback::pip::exit(ui, iptv_presentation::pip_window::Exit::Close);

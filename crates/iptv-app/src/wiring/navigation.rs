@@ -4,34 +4,16 @@ use iptv_core::parental::Target;
 use iptv_runtime::model::SourceId;
 use nsh_core::prelude::Owner;
 
-use crate::stores::window::WindowStores;
+use crate::root::parental::protected_settings;
+pub(crate) use crate::root::parental::{request, request_if};
 
-/// Always re-resolve durable ancestry before executing a content action.
-pub(crate) fn request(owner: Owner, target: Target, done: impl FnOnce() + 'static) {
-    request_if(owner, target, || true, done);
-}
-
-/// A superseded content choice must not open a late PIN prompt or resume it.
-pub(crate) fn request_if(
-    owner: Owner,
-    target: Target,
-    current: impl Fn() -> bool + 'static,
-    done: impl FnOnce() + 'static,
-) {
-    if let Some(parental) = WindowStores::of(owner).parental {
-        parental.request_if(target, current, done);
-    }
-}
-/// Runs `then` now, or after the PIN while the settings are protected
-/// and locked.
+/// Runs `then` now, or after the PIN while the settings are protected and locked.
 pub(crate) fn settings_guarded(owner: Owner, then: impl FnOnce() + 'static) {
     if crate::wiring::settings::choice(iptv_settings::keys::PARENTAL_REQUIRE_PIN_FOR)
         == "blocked_content_and_settings"
         && !crate::wiring::runtime_owner::runtime().parental_settings_allowed()
     {
-        if let Some(parental) = WindowStores::of(owner).parental {
-            parental.protected_settings(then);
-        }
+        protected_settings(owner, then);
     } else {
         then();
     }

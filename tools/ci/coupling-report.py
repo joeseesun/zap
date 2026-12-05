@@ -76,8 +76,10 @@ def load_rows(ref, name, columns, *, required=False, key_columns=None):
     if lines != sorted(set(lines)):
         raise ValueError(f"{name}.tsv must have strictly sorted rows")
     rows = [tuple(line.split("\t")) for line in lines]
-    if any(len(row) != columns for row in rows):
-        raise ValueError(f"{name}.tsv must have {columns} columns")
+    widths = (columns,) if isinstance(columns, int) else columns
+    if any(len(row) not in widths for row in rows):
+        expected = " or ".join(map(str, widths))
+        raise ValueError(f"{name}.tsv must have {expected} columns")
     if key_columns is not None and len({row[:key_columns] for row in rows}) != len(rows):
         raise ValueError(f"{name}.tsv must have unique keys")
     return rows
@@ -159,8 +161,11 @@ def crossing_tables(out, ref, inventory):
     for kind, _, _, count in load_rows(ref, "wiring", 4, required=True):
         wiring[kind] += int(count)
     heading(out, "M5 wiring", ("Kind", "Count"), sorted(wiring.items()))
-    roots = load_rows(ref, "root-functions", 3, required=True)
-    heading(out, "M5 root functions", ("Kind", "Count"), sorted(Counter(kind for _, _, kind in roots).items()))
+    roots = load_rows(ref, "root-functions", (3, 4), required=True, key_columns=2)
+    heading(out, "M5 root functions", ("Kind", "Count"), sorted(Counter(row[2] for row in roots).items()))
+    entry_evidence = [row for row in roots if len(row) == 4 and row[3] != "-"]
+    if entry_evidence:
+        heading(out, "M5 root caller evidence", ("File", "Function", "Kind", "Reason"), entry_evidence)
 
     tests = load_rows(ref, "test-tiers", 3, required=True)
     heading(out, "M6 test tiers", ("Tier", "Tests"), sorted(Counter(tier for tier, _, _ in tests).items()))

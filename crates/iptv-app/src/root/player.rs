@@ -10,13 +10,13 @@ use nsh_core::prelude::*;
 
 use crate::playback::player::Player;
 pub(crate) use crate::stores::player::{PlaybackFacts, PlayerCommand, PlayerHooks, PlayerStore};
-use crate::stores::window::WindowStores;
+use crate::stores::window::WindowSet;
 use crate::{Playback, ViewMode};
 
 fn build_hooks(owner: Owner) -> PlayerHooks {
     let coord = VideoCoord(owner);
     PlayerHooks {
-        surface_rect: Rc::new(move |surface| surface_rect(owner, surface)),
+        surface_rect: Rc::new(move |surface| layout_rect(owner, surface)),
         source_prop: Rc::new(move |surface| coord.source_prop(surface)),
         surface_paused: Rc::new(move |surface| {
             (surface == 0 && paused(owner)) || crate::playback::multiview::paused(owner, surface)
@@ -100,7 +100,7 @@ pub(crate) fn build_secondary_player_store(parent: Owner, surface: usize) -> (Pl
 }
 
 fn store(owner: Owner) -> Option<PlayerStore> {
-    WindowStores::of(owner).player
+    owner.run(WindowSet::lookup).player()
 }
 
 pub(crate) fn surface(owner: Owner) -> Option<usize> {
@@ -207,14 +207,6 @@ pub(crate) fn synthetic_url(channel: usize, playback: Playback) -> Option<String
 #[cfg(not(debug_assertions))]
 pub(crate) fn synthetic_url(_channel: usize, _playback: Playback) -> Option<String> {
     None
-}
-
-pub(crate) fn rect(owner: Owner) -> (f32, f32, f32, f32) {
-    surface_rect(owner, 0)
-}
-
-pub(crate) fn surface_rect(owner: Owner, surface: usize) -> (f32, f32, f32, f32) {
-    layout_rect(owner, surface)
 }
 
 pub(crate) fn layout_rect(owner: Owner, surface: usize) -> (f32, f32, f32, f32) {

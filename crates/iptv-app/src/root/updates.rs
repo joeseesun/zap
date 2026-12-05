@@ -7,10 +7,10 @@ use nsh_core::prelude::*;
 
 use crate::kit::overlay::Overlay;
 use crate::stores::updates::{UpdatesHooks, UpdatesStore};
-use crate::stores::window::WindowStores;
+use crate::stores::window::WindowSet;
 
 fn store(owner: Owner) -> Option<UpdatesStore> {
-    WindowStores::of(owner).updates
+    owner.run(WindowSet::lookup).main(|main| main.updates)
 }
 
 pub(crate) fn open(owner: Owner) {

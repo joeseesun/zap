@@ -1,7 +1,7 @@
 //! Existing guide-source workflow's read-only coverage/candidate inspection.
 //!
 //! Pure view over [`GuideInspectStore`] — holds no `Ui`, no runtime/settings
-//! references, no `WindowStores`, and no sibling feature imports.
+//! references, no `WindowSet`, and no sibling feature imports.
 
 use iptv_library::inspection::{Diagnosis, Evidence};
 use iptv_presentation::library::guide_inspect::{Mode, Row};

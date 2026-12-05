@@ -495,12 +495,12 @@ send actions.
    and `Keymap::resolve` maps it to an `Action` for the current `Context`
    (guide, full screen, a menu, an editor).
 2. **State.** `input::apply` applies the action to the window's feature stores.
-   Each window installs a `WindowStores` container (`iptv-app/src/stores/window.rs`)
-   on its NSH `Owner`—all 33 feature stores (`stores/*.rs`) on the main window,
-   and a window-local subset sharing the parent's `SharedStore` on secondary
-   player windows. Each store owns its private reactive signals and
-   `iptv-presentation` state holders (`Focus`, `ChannelList`, `Panels`, `Menu`,
-   and so on). Cross-feature coordination flows through `iptv-app/src/root/`,
+   Each window installs a typed `WindowSet` (`iptv-app/src/stores/window.rs`)
+   on its NSH `Owner`. The main window installs `MainStores`. A secondary
+   player window installs `SecondaryStores` with its own presentation state
+   and shares the parent's `SharedStore`. Each store owns its private reactive
+   signals and `iptv-presentation` state holders (`Focus`, `ChannelList`,
+   `Panels`, `Menu`, and so on). Cross-feature coordination flows through `iptv-app/src/root/`,
    and the state transitions themselves are methods of the holders or stores, so
    they are tested without a full UI.
 3. **Effects.** A holder answers with an outcome or an effect as a value
@@ -562,10 +562,10 @@ handles removed (`UI_PARAMETER_LIMITS = 0`, `EXTERNAL_SIGNAL_WRITE_LIMITS = 0`):
   remaining sites are ratcheted per tree by `OWNER_PARAMETER_LIMITS`,
   `ROOT_CALL_SITE_LIMITS`, `VIEW_RUNTIME_SETTINGS_REF_LIMITS`, and
   `CROSS_SCREEN_IMPORTS`.
-- **Per-window container (`stores/window.rs`, `WindowStores`)**: installed once
-  per window root (`shell/app.rs` for the main window; secondary player windows
-  install their own `WindowStores` sharing the parent's `SharedStore` while
-  shadowing main-window modals).
+- **Per-window container (`stores/window.rs`, `WindowSet`)** holds the
+  window's required stores and playback picker. A secondary installs a
+  shadow on its owner before construction begins, then publishes its own
+  store set on that same owner. Explicit sharing uses the parent's owner.
 - **Root coordinators (`root/*.rs`)**: coordinate operations that span multiple
   stores and runtime boundaries without coupling stores to one another (plus
   shrink-only single-store forwarders for unconverted pages, tracked in

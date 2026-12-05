@@ -3,7 +3,7 @@
 //! Owns the private `Signal<Option<Open>>` and request epochs for custom groups,
 //! talks to the runtime through [`CustomGroupsPort`], and exposes typed fact
 //! projections and named commands (no localized prose, no `Ui`, no
-//! `WindowStores`).
+//! `WindowSet`).
 
 use std::rc::Rc;
 

@@ -11,10 +11,10 @@ use nsh_core::prelude::Owner;
 
 use crate::kit::reorder_drag::DragCallbacks;
 use crate::stores::organization::{OrganizationStore, is_contents_hidden};
-use crate::stores::window::WindowStores;
+use crate::stores::window::WindowSet;
 
 fn store(owner: Owner) -> Option<OrganizationStore> {
-    WindowStores::of(owner).organization
+    owner.run(WindowSet::lookup).organization()
 }
 
 pub(crate) fn open(owner: Owner, source: SourceId, kind: Kind, focus: Option<String>) {

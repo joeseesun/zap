@@ -84,13 +84,13 @@ enum Capture {
 
 /// What takes the keys now, if anything (tracked).
 fn capture(ui: nsh_core::prelude::Owner) -> Option<Capture> {
-    crate::stores::window::WindowStores::of(ui)
-        .parental
+    ui.run(crate::stores::window::WindowSet::lookup)
+        .parental()
         .and_then(|store| store.prompt())
         .map(Capture::Pin)
         .or_else(|| {
-            crate::stores::window::WindowStores::of(ui)
-                .remote_editor
+            ui.run(crate::stores::window::WindowSet::lookup)
+                .main(|main| main.remote_editor)
                 .is_some_and(|store| store.capturing())
                 .then_some(Capture::Editor)
         })
@@ -618,11 +618,13 @@ fn key_event(
                         ui,
                         crate::root::chrome::ChromeCommand::SetInput(crate::Input::Keys),
                     );
-                    if let Some(store) = crate::stores::window::WindowStores::of(ui).parental {
+                    if let Some(store) = ui.run(crate::stores::window::WindowSet::lookup).parental()
+                    {
                         store.remote(key);
                     }
-                } else if let Some(store) =
-                    crate::stores::window::WindowStores::of(ui).remote_editor
+                } else if let Some(store) = ui
+                    .run(crate::stores::window::WindowSet::lookup)
+                    .main(|main| main.remote_editor)
                 {
                     store.capture(key);
                 }
@@ -999,13 +1001,11 @@ mod tests {
             let shared = crate::root::shared::build_shared_store();
             let ui = nsh_core::prelude::Owner::current();
             let chrome = crate::root::chrome::build_chrome_store(ui, shared.settings_facts());
-            crate::stores::window::WindowStores {
-                chrome: Some(chrome),
-                external_player: Some(crate::root::external_player::build_external_player_store()),
-                shared: Some(shared),
-                ..Default::default()
-            }
-            .provide();
+            crate::stores::window::FixtureStores::default()
+                .with(chrome)
+                .with(crate::root::external_player::build_external_player_store())
+                .with(shared)
+                .provide();
             ui
         });
         crate::playback::external_player::cancel_pending(ui);

@@ -15,6 +15,7 @@ use std::time::Duration;
 
 use iptv_core::guide::{GroupName, Schedule};
 use iptv_core::lists::group_of;
+use iptv_core::vod::{Kind as VodKind, Shelf};
 use iptv_presentation::browse::{Columns, Outcome, RailItem, VodAvailability, rail_items};
 use iptv_presentation::channel_list::ChannelList as PlayerList;
 use iptv_presentation::guide::{Focus, Move, Pane};
@@ -688,26 +689,22 @@ fn follow(ui: nsh_core::prelude::Owner, outcome: Outcome) {
 fn open(ui: nsh_core::prelude::Owner, item: RailItem) {
     match item {
         RailItem::Search => crate::root::search::open(ui),
-        RailItem::Continue => {
-            if let Some(store) = crate::stores::window::WindowStores::of(ui).vod {
-                store.open_shelf(iptv_core::vod::Shelf::ContinueWatching);
-            }
-        }
-        RailItem::Recent => {
-            if let Some(store) = crate::stores::window::WindowStores::of(ui).vod {
-                store.open_shelf(iptv_core::vod::Shelf::RecentlyAdded);
-            }
-        }
-        RailItem::Movies => {
-            if let Some(store) = crate::stores::window::WindowStores::of(ui).vod {
-                store.open(iptv_core::vod::Kind::Movie);
-            }
-        }
-        RailItem::Shows => {
-            if let Some(store) = crate::stores::window::WindowStores::of(ui).vod {
-                store.open(iptv_core::vod::Kind::Series);
-            }
-        }
+        RailItem::Continue | RailItem::Recent => crate::root::vod::open_shelf(
+            ui,
+            if item == RailItem::Continue {
+                Shelf::ContinueWatching
+            } else {
+                Shelf::RecentlyAdded
+            },
+        ),
+        RailItem::Movies | RailItem::Shows => crate::root::vod::open(
+            ui,
+            if item == RailItem::Movies {
+                VodKind::Movie
+            } else {
+                VodKind::Series
+            },
+        ),
         RailItem::Recordings => crate::root::recordings::open(ui),
         RailItem::Settings => crate::root::settings_screen::open(ui),
         other => log::info!("iptv rail: {other:?} not implemented yet"),

@@ -7,11 +7,11 @@ use iptv_nav::Action;
 use nsh_core::prelude::*;
 
 use crate::stores::cast::{CastChooserAction, CastHooks, CastStore, PairingAction};
-use crate::stores::window::WindowStores;
+use crate::stores::window::WindowSet;
 use crate::wiring::navigation::ChooserKind;
 
 fn store(owner: Owner) -> Option<CastStore> {
-    WindowStores::of(owner).cast
+    owner.run(WindowSet::lookup).main(|main| main.cast)
 }
 
 pub(crate) fn airplay_ports() -> (u16, u16) {
@@ -267,13 +267,11 @@ mod tests {
             });
             let pip = crate::root::pip::build_pip_store(ui, true);
             pip.configure_desktop();
-            WindowStores {
-                player: Some(player),
-                multiview: Some(multiview),
-                pip: Some(pip),
-                ..WindowStores::default()
-            }
-            .provide();
+            crate::stores::window::FixtureStores::default()
+                .with(player)
+                .with(multiview)
+                .with(pip)
+                .provide();
 
             let checks = Rc::new(Cell::new(0));
             let observed_checks = Rc::clone(&checks);
