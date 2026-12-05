@@ -66,7 +66,7 @@ pub(crate) fn number(guide: crate::GuideUi, channel: usize) -> u32 {
 /// Catalogs stay visible unless every enabled playlist is M3U; discovery
 /// shelves follow enabled playlists with imported movies or shows.
 pub fn rail(ui: Ui) -> Vec<RailItem> {
-    if ui.playback.player_surface != 0 {
+    if ui.playback.facts().is_secondary_window() {
         return PLAYER_WINDOW_RAIL.to_vec();
     }
     ui.app.library.version.get();
@@ -528,8 +528,7 @@ pub(crate) fn bind_categories(ui: Ui) {
 pub fn bind(ui: Ui) {
     bind_categories(ui);
     effect(move || {
-        let available = (ui.playback.playing.get().is_some()
-            || crate::playback::on_demand::active(ui.playback))
+        let available = ui.playback.facts().has_active_playback()
             && matches!(
                 ui.chrome.mode.get(),
                 crate::ViewMode::Guide | crate::ViewMode::Fullscreen
@@ -555,10 +554,7 @@ pub fn navigate(ui: Ui, m: Move) {
     {
         let mut moved = false;
         ui.guide.focus.update(|f| {
-            moved = f.focus_preview(
-                ui.playback.playing.get_untracked().is_some()
-                    || crate::playback::on_demand::active(ui.playback),
-            );
+            moved = f.focus_preview(ui.playback.facts().has_active_playback_untracked());
         });
         if moved {
             return;
@@ -710,11 +706,8 @@ fn follow(ui: Ui, outcome: Outcome) {
     match outcome {
         Outcome::Preview => rebuild(ui, false),
         Outcome::Committed if ui.guide.focus.with_untracked(|f| f.hint) => arm_hint(ui),
-        Outcome::Watch => ui.watch(),
-        Outcome::ReturnToPlayer
-            if ui.playback.playing.get_untracked().is_some()
-                || crate::playback::on_demand::active(ui.playback) =>
-        {
+        Outcome::Watch => crate::root::live_tune::watch_focused(ui),
+        Outcome::ReturnToPlayer if ui.playback.facts().has_active_playback_untracked() => {
             ui.chrome
                 .mode
                 .apply(crate::kit::mode::Action::EnterFullscreen);

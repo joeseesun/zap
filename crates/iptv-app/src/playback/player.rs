@@ -29,7 +29,6 @@ use iptv_core::playback::{ErrorKind, PlaySource};
 use iptv_core::tracks::Tracks;
 use iptv_guide::EpgSchedule;
 use iptv_guide::playback::{Clock, Resolution, Unavailable};
-use iptv_presentation::menu::Origin;
 use iptv_presentation::playback::ChannelHistory;
 use iptv_presentation::playback_health::Health;
 use iptv_presentation::playback_health::Retry;
@@ -38,13 +37,11 @@ use iptv_presentation::tracks::Choice;
 use nsh_core::platform::Lifecycle;
 use nsh_core::prelude::*;
 
-use crate::guide::{ProgramSelection, Schedule};
+use crate::guide::Schedule;
 use crate::playback::seek;
 use crate::root::live_tune::{admit_and_reserve_for_play, admitted as live_admitted, live_target};
 use crate::wiring::runtime_owner::runtime;
-use crate::{
-    Playback, Ui, ViewMode, guide::lists, playback::browse_playback, playback::external_player,
-};
+use crate::{Playback, Ui, ViewMode};
 use iptv_runtime::Runtime;
 use iptv_runtime::model::{ImportErrorKind, ResolveFailure, StreamPurpose};
 
@@ -56,107 +53,24 @@ use recover::{fail, watch_stall};
 pub use recover::{failed, on_error, on_state, retry, retry_surface, surface_failed};
 
 impl Ui {
-    /// OK or a tap on the focused program: a live one plays (OK on the
-    /// channel already playing goes full screen). An available replay plays
-    /// from the archive. Other listings open their details.
-    pub fn watch(&self) {
-        let view = lists::view(self.guide);
-        let (row, program, now) = self
-            .guide
-            .focus
-            .with(|f| (f.channel, f.program(&view), f.now));
-        let Some(channel) = view.channel(row) else {
-            return;
-        };
-        let live = (self.playback.playback.get() == Playback::Live)
-            .then(|| self.playback.playing.get())
-            .flatten();
-        let mut selection =
-            ProgramSelection::for_program(&program, now, view.catchup_days(row), channel, live);
-        // A player window plays live only: a past program shows its details.
-        if self.playback.player_surface != 0 && selection == ProgramSelection::Replay {
-            selection = ProgramSelection::Unavailable;
-        }
-        match selection {
-            ProgramSelection::AlreadyLive if external_player::maybe_open(*self, channel, None) => {}
-            ProgramSelection::AlreadyLive => {
-                self.chrome
-                    .mode
-                    .apply(crate::kit::mode::Action::EnterFullscreen);
-                self.show_playing();
-            }
-            ProgramSelection::Live => browse_playback::select(*self),
-            ProgramSelection::Replay => {
-                let list = self.guide.list.with_untracked(|list| {
-                    iptv_presentation::lists::ListId::of(
-                        list.entry(),
-                        &*crate::wiring::runtime_owner::schedule(),
-                    )
-                });
-                crate::playback::archive_playback::select(*self, list, channel, program, false);
-            }
-            ProgramSelection::Upcoming | ProgramSelection::Unavailable => {
-                let origin = Origin {
-                    channel,
-                    program_start: program.start,
-                };
-                if selection == ProgramSelection::Upcoming {
-                    crate::root::recordings::remember(self.owner, origin);
-                }
-                crate::root::menu::open_description(self.owner, origin);
-            }
-        }
-    }
-
     /// Starts `channel` live or from the archive.
     pub fn play(&self, channel: usize, playback: Playback) {
-        self.play_with_grant(channel, playback, None);
+        crate::root::live_tune::tune(*self, channel, playback);
     }
 
-    pub(crate) fn play_with_grant(
-        &self,
-        channel: usize,
-        playback: Playback,
-        grant: Option<iptv_runtime::parental::VerifiedGrant>,
-    ) {
-        if untracked(|| crate::root::cast::is_busy(self.owner)) {
-            crate::kit::toast::notify(crate::kit::i18n::tr(
-                "Wait for the current cast request to finish.",
-            ));
-            return;
+    /// Starts an already-admitted channel on a secondary player window's surface.
+    pub(crate) fn start_secondary_admitted(&self, channel: usize) {
+        self.playback.pending_zap.set(None);
+        if start_surface_admitted(*self, self.playback.player_surface, channel) {
+            // Accepted: the viewer's playback now (`interruption.rs`).
+            crate::playback::interruption::viewer_acted(self.playback);
+            self.playback.playback.set(Playback::Live);
+            self.playback.paused.set(false);
         }
-        if playback != Playback::Live && crate::root::cast::local_blocked(self.owner) {
-            return;
-        }
-        external_player::cancel_pending(self.cast);
-        if !allow_guide_channel(channel) {
-            return;
-        }
-        if !admit_and_reserve_for_play(
-            *self,
-            self.playback.player_surface,
-            channel,
-            playback,
-            grant,
-        ) {
-            return;
-        }
-        if self.playback.player_surface == 0
-            && playback == Playback::Live
-            && crate::root::cast::change(self.owner, channel)
-        {
-            return;
-        }
-        if self.playback.player_surface != 0 {
-            self.playback.pending_zap.set(None);
-            if start_surface_admitted(*self, self.playback.player_surface, channel) {
-                // Accepted: the viewer's playback now (`interruption.rs`).
-                crate::playback::interruption::viewer_acted(self.playback);
-                self.playback.playback.set(Playback::Live);
-                self.playback.paused.set(false);
-            }
-            return;
-        }
+    }
+
+    /// Starts an already-admitted channel on the main player surface.
+    pub(crate) fn start_main_admitted(&self, channel: usize, playback: Playback) {
         // Accepted: the viewer's playback now (`interruption.rs`).
         crate::playback::interruption::viewer_acted(self.playback);
         seek::cancel(self.playback);
@@ -165,7 +79,6 @@ impl Ui {
         self.playback.player.recorded.set(None);
         runtime().close_recording_playback();
         self.playback.pending_zap.set(None);
-        self.guide.browse_playback.set(Default::default());
         self.playback.playback.set(playback);
         self.playback.playing.set(Some(channel));
         self.playback.paused.set(false);
@@ -589,7 +502,7 @@ pub(crate) fn start_surface_with_grant(
     grant: Option<iptv_runtime::parental::VerifiedGrant>,
 ) -> bool {
     if surface == 0 {
-        ui.play_with_grant(channel, Playback::Live, grant);
+        crate::root::live_tune::tune_with_grant(ui, channel, Playback::Live, grant);
         return ui.playback.playing.get_untracked() == Some(channel);
     }
     if !allow_guide_channel(channel)
@@ -637,6 +550,22 @@ pub fn stop(ui: Ui) {
 
 pub(crate) fn stop_for_handoff(ui: Ui, target: &iptv_core::parental::Target) {
     stop_current(ui, Some(target));
+}
+
+impl crate::PlaybackUi {
+    pub(crate) fn set_cast_remote_active(self, key: String, channel: Option<usize>, paused: bool) {
+        self.player.main().key.set(Some(key));
+        self.playing.set(channel);
+        self.paused.set(paused);
+    }
+
+    pub(crate) fn set_paused_signal(self, paused: bool) {
+        self.paused.set(paused);
+    }
+
+    pub(crate) fn clear_playing(self) {
+        self.playing.set(None);
+    }
 }
 
 fn stop_current(ui: Ui, handoff: Option<&iptv_core::parental::Target>) {

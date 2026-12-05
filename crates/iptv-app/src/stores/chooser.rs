@@ -99,7 +99,7 @@ pub(crate) struct ChooserHooks {
     pub(crate) audible_volume: Rc<dyn Fn() -> u8>,
     pub(crate) set_volume: Rc<dyn Fn(i32)>,
     pub(crate) playing_channel: Rc<dyn Fn() -> Option<usize>>,
-    pub(crate) play_live: Rc<dyn Fn(usize, bool)>,
+    pub(crate) resume_after_cast: Rc<dyn Fn(usize)>,
     pub(crate) play_recent: Rc<dyn Fn(usize)>,
     pub(crate) guide_now: Rc<dyn Fn() -> i32>,
     pub(crate) channel_number: Rc<dyn Fn(usize) -> u32>,
@@ -653,7 +653,7 @@ impl ChooserStore {
                     && (hooks.playing_channel)().is_none()
                     && let Some(channel) = port.find_channel(&value)
                 {
-                    (hooks.play_live)(channel, true);
+                    (hooks.resume_after_cast)(channel);
                 }
             }
             Kind::History => {

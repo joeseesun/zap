@@ -217,7 +217,19 @@ pub(crate) struct PlaybackUi {
     pub(crate) rate_match: crate::playback::rate_match::RateMatch,
 }
 
+impl GuideUi {
+    /// Read-only per-window guide facts for other features.
+    pub(crate) fn facts(self) -> crate::guide::facts::GuideFacts {
+        crate::guide::facts::GuideFacts::of(self)
+    }
+}
+
 impl PlaybackUi {
+    /// Read-only per-window playback facts for other features.
+    pub(crate) fn facts(self) -> crate::playback::facts::PlaybackFacts {
+        crate::playback::facts::PlaybackFacts::of(self)
+    }
+
     /// Bind a fresh window to an already-mounted auxiliary player surface.
     pub(crate) fn for_secondary_window(self, parent: Self, surface: usize) -> Self {
         Self {

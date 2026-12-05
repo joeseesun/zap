@@ -6,6 +6,7 @@
 //! the previous channel's parental unlock or starts playback on another
 //! surface.
 
+use iptv_core::guide::Schedule;
 use iptv_core::parental::Target;
 use iptv_runtime::Runtime;
 use iptv_runtime::model::SourceId;
@@ -57,6 +58,161 @@ impl LiveTuneEpoch {
     pub(crate) fn is_current(self, ticket: u64) -> bool {
         ticket != 0 && self.owner.is_live() && self.epoch.try_with(|epoch| *epoch) == Some(ticket)
     }
+}
+
+/// OK or a tap on the focused program: a live one plays (OK on the
+/// channel already playing goes full screen). An available replay plays
+/// from the archive. Other listings open their details.
+pub(crate) fn watch_focused(ui: Ui) {
+    let view = crate::guide::lists::view(ui.guide);
+    let (row, program, now) = ui
+        .guide
+        .focus
+        .with(|f| (f.channel, f.program(&view), f.now));
+    let Some(channel) = view.channel(row) else {
+        return;
+    };
+    let facts = ui.playback.facts();
+    let live = (ui.playback.playback.get() == Playback::Live)
+        .then(|| facts.playing_channel())
+        .flatten();
+    let mut selection = crate::guide::ProgramSelection::for_program(
+        &program,
+        now,
+        view.catchup_days(row),
+        channel,
+        live,
+    );
+    // A player window plays live only: a past program shows its details.
+    if facts.is_secondary_window() && selection == crate::guide::ProgramSelection::Replay {
+        selection = crate::guide::ProgramSelection::Unavailable;
+    }
+    match selection {
+        crate::guide::ProgramSelection::AlreadyLive
+            if crate::playback::external_player::maybe_open(ui, channel, None) => {}
+        crate::guide::ProgramSelection::AlreadyLive => {
+            ui.chrome
+                .mode
+                .apply(crate::kit::mode::Action::EnterFullscreen);
+            ui.show_playing();
+        }
+        crate::guide::ProgramSelection::Live => crate::playback::browse_playback::select(ui),
+        crate::guide::ProgramSelection::Replay => {
+            let list = ui.guide.list.with_untracked(|list| {
+                iptv_presentation::lists::ListId::of(
+                    list.entry(),
+                    &*crate::wiring::runtime_owner::schedule(),
+                )
+            });
+            crate::playback::archive_playback::select(ui, list, channel, program, false);
+        }
+        crate::guide::ProgramSelection::Upcoming | crate::guide::ProgramSelection::Unavailable => {
+            let origin = iptv_presentation::menu::Origin {
+                channel,
+                program_start: program.start,
+            };
+            if selection == crate::guide::ProgramSelection::Upcoming {
+                crate::root::recordings::remember(ui.owner, origin);
+            }
+            crate::root::menu::open_description(ui.owner, origin);
+        }
+    }
+}
+
+/// Starts `channel` live or from the archive, coordinating cast guards,
+/// external-player cancellation, parental + capacity admission, and handover.
+pub(crate) fn tune(ui: Ui, channel: usize, playback: Playback) {
+    tune_with_grant(ui, channel, playback, None);
+}
+
+/// Starts `channel` with an optional pre-verified parental grant.
+pub(crate) fn tune_with_grant(
+    ui: Ui,
+    channel: usize,
+    playback: Playback,
+    grant: Option<VerifiedGrant>,
+) {
+    if nsh_core::prelude::untracked(|| crate::root::cast::is_busy(ui.owner)) {
+        crate::kit::toast::notify(crate::kit::i18n::tr(
+            "Wait for the current cast request to finish.",
+        ));
+        return;
+    }
+    if playback != Playback::Live && crate::root::cast::local_blocked(ui.owner) {
+        return;
+    }
+    crate::playback::external_player::cancel_pending(ui.cast);
+    if !crate::playback::player::allow_guide_channel(channel) {
+        return;
+    }
+    if !admit_and_reserve_for_play(ui, ui.playback.player_surface, channel, playback, grant) {
+        return;
+    }
+    if ui.playback.player_surface == 0
+        && playback == Playback::Live
+        && crate::root::cast::change(ui.owner, channel)
+    {
+        return;
+    }
+    if ui.playback.player_surface != 0 {
+        ui.start_secondary_admitted(channel);
+        return;
+    }
+    ui.guide.browse_playback.set(Default::default());
+    ui.start_main_admitted(channel, playback);
+}
+
+/// Closes multiview and stops the local player for cast handoff.
+pub(crate) fn cast_stop_local(ui: Ui, target: &Target) {
+    crate::playback::multiview::close(ui);
+    crate::playback::player::stop_for_handoff(ui, target);
+}
+
+/// Records that remote cast playback is now active on `key` / `channel`.
+pub(crate) fn cast_remote_active(ui: Ui, key: String, channel: Option<usize>, paused: bool) {
+    ui.playback.set_cast_remote_active(key, channel, paused);
+}
+
+/// Applies a pause-state change during cast or local playback handoff.
+pub(crate) fn cast_set_paused(ui: Ui, paused: bool, local_player: bool) {
+    if local_player {
+        crate::playback::player::set_paused(ui, paused);
+    } else {
+        ui.playback.set_paused_signal(paused);
+    }
+}
+
+/// Ends remote cast playback on surface 0 and optionally returns to local live playback.
+pub(crate) fn cast_end(ui: Ui, return_channel: Option<usize>, restore_paused: Option<bool>) {
+    if let Some(old_paused) = restore_paused {
+        ui.playback.set_paused_signal(old_paused);
+    }
+    ui.playback.clear_playing();
+    if let Some(channel) = return_channel {
+        #[cfg(feature = "test-support")]
+        let _prep_hint = iptv_runtime::Runtime::source_preparation_hint(0, "cast_return");
+        tune(ui, channel, Playback::Live);
+        if let Some(old_paused) = restore_paused
+            && ui.playback.facts().playing_channel_untracked() == Some(channel)
+        {
+            ui.playback.set_paused_signal(old_paused);
+        }
+    }
+}
+
+/// Plays a recent channel live, full screen, focusing it in the guide and showing its banner.
+pub(crate) fn play_recent(ui: Ui, channel: usize) {
+    crate::guide::lists::show_channel(ui, channel);
+    if !ui.playback.facts().is_playing_live_untracked(channel) {
+        tune(ui, channel, Playback::Live);
+    }
+    ui.chrome
+        .mode
+        .apply(crate::kit::mode::Action::EnterFullscreen);
+    ui.update_panels(|p, now| {
+        p.hide();
+        p.show_banner(now);
+    });
 }
 
 /// Resolves the parental target for a live channel index in the active guide.
@@ -196,7 +352,7 @@ fn prompt_for_tune(
                     if let Some((channel, playback)) =
                         pending.remap(&*crate::wiring::runtime_owner::schedule())
                     {
-                        ui.play_with_grant(channel, playback, grant);
+                        tune_with_grant(ui, channel, playback, grant);
                     } else {
                         crate::kit::toast::notify(crate::kit::i18n::tr(
                             "Guide time changed. Choose the program again.",
@@ -218,7 +374,7 @@ fn prompt_for_tune(
                     return;
                 };
                 if surface == ui.playback.player_surface {
-                    ui.play_with_grant(channel, playback, grant);
+                    tune_with_grant(ui, channel, playback, grant);
                 } else {
                     crate::playback::player::start_surface_with_grant(ui, surface, channel, grant);
                 }
