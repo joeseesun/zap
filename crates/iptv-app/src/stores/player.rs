@@ -283,10 +283,6 @@ impl PlayerStore {
                 self.interruptions.update(|p| p.observed(paused, stream_id));
             }
             PlayerCommand::StartMainAdmitted { channel, playback } => {
-                self.interruptions.update(Interruptions::viewer_acted);
-                self.seek_target.set(None);
-                self.vod.set(None);
-                self.recorded.set(None);
                 self.pending_zap.set(None);
                 self.playback.set(playback);
                 self.playing.set(Some(channel));

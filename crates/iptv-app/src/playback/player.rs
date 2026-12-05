@@ -71,15 +71,34 @@ pub(crate) fn start_secondary_admitted(owner: Owner, channel: usize) {
 
 /// Starts an already-admitted channel on the main player surface.
 pub(crate) fn start_main_admitted(owner: Owner, channel: usize, playback: Playback) {
-    // Accepted: the viewer's playback now (`interruption.rs`).
+    use crate::root::player::{PlayerCommand, command, player};
+    #[cfg(test)]
+    use admitted_start_tests::{StartPhase, observe};
+
+    crate::playback::interruption::viewer_acted(owner);
+    #[cfg(test)]
+    observe(owner, StartPhase::ViewerActed);
     seek::cancel(owner);
+    #[cfg(test)]
+    observe(owner, StartPhase::SeekCancelled);
     crate::playback::on_demand::flush(owner, false);
-    crate::root::player::command(
-        owner,
-        crate::root::player::PlayerCommand::StartMainAdmitted { channel, playback },
-    );
+    #[cfg(test)]
+    observe(owner, StartPhase::OnDemandFlushed);
+    player(owner).clear_on_demand();
+    #[cfg(test)]
+    observe(owner, StartPhase::OnDemandCleared);
     runtime().close_recording_playback();
+    #[cfg(test)]
+    observe(owner, StartPhase::RecordingClosed);
+    command(
+        owner,
+        PlayerCommand::StartMainAdmitted { channel, playback },
+    );
+    #[cfg(test)]
+    observe(owner, StartPhase::ChannelPublished);
     start(&owner, channel);
+    #[cfg(test)]
+    observe(owner, StartPhase::PlayerStarted);
 }
 
 /// Player surfaces: the full-screen one and multiview's others.
@@ -229,6 +248,11 @@ impl Player {
             early: signal(None),
             owner: self.owner,
         }
+    }
+
+    fn clear_on_demand(&self) {
+        self.vod.set(None);
+        self.recorded.set(None);
     }
 
     /// The full-screen player's (surface 0).
@@ -1775,5 +1799,105 @@ mod pending_archive_regressions {
         });
         assert_eq!(guide_offset(&schedule, 0), 30);
         assert!(pending.remap(&schedule).is_none());
+    }
+}
+
+#[cfg(test)]
+mod admitted_start_tests {
+    use std::{cell::RefCell, rc::Rc};
+
+    use nsh_core::element::{Runtime, create_root};
+
+    use super::*;
+    use crate::root::player::PlayerCommand;
+    use crate::stores::window::WindowStores;
+    use crate::wiring::runtime_owner;
+
+    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+    pub(super) enum StartPhase {
+        ViewerActed,
+        SeekCancelled,
+        OnDemandFlushed,
+        OnDemandCleared,
+        RecordingClosed,
+        ChannelPublished,
+        PlayerStarted,
+    }
+
+    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+    struct StartState {
+        phase: StartPhase,
+        seek: Option<i32>,
+        playing: Option<usize>,
+        paused: bool,
+    }
+
+    #[derive(Clone, Default)]
+    struct StartObservations(Rc<RefCell<Vec<StartState>>>);
+
+    pub(super) fn observe(owner: Owner, phase: StartPhase) {
+        if let Some(StartObservations(observations)) = owner.run(use_context) {
+            use crate::root::player;
+            observations.borrow_mut().push(StartState {
+                phase,
+                seek: player::seek_target_untracked(owner),
+                playing: player::playing_untracked(owner),
+                paused: player::paused_untracked(owner),
+            });
+        }
+    }
+
+    #[test]
+    fn admitted_playback_retires_the_old_session_before_publishing_the_channel() {
+        let ns = Runtime::default();
+        let _entered = ns.enter();
+        let directory = tempfile::tempdir().unwrap();
+        let runtime = Rc::new(runtime_owner::new_runtime(directory.path().to_owned()));
+        let observed = StartObservations::default();
+        let (ui, ()) = create_root(|| {
+            let (player, _) = crate::root::player::build_player_store();
+            WindowStores {
+                player: Some(player),
+                ..WindowStores::default()
+            }
+            .provide();
+            provide_context(observed.clone());
+            player.command(PlayerCommand::SetPlaying(Some(0)));
+            player.command(PlayerCommand::SetPaused(true));
+            player.command(PlayerCommand::SetSeekTarget(Some(5)));
+        });
+
+        runtime_owner::with_runtime(runtime, || {
+            ui.run(|| start_main_admitted(ui, 1, Playback::Live));
+        });
+        use StartPhase::*;
+        let old_playback = |phase| StartState {
+            phase,
+            seek: None,
+            playing: Some(0),
+            paused: true,
+        };
+        let new_playback = |phase| StartState {
+            phase,
+            seek: None,
+            playing: Some(1),
+            paused: false,
+        };
+        assert_eq!(
+            &*observed.0.borrow(),
+            &[
+                StartState {
+                    seek: Some(5),
+                    ..old_playback(ViewerActed)
+                },
+                old_playback(SeekCancelled),
+                old_playback(OnDemandFlushed),
+                old_playback(OnDemandCleared),
+                old_playback(RecordingClosed),
+                new_playback(ChannelPublished),
+                new_playback(PlayerStarted),
+            ],
+        );
+        ui.dispose();
     }
 }
