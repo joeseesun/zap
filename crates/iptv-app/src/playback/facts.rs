@@ -22,7 +22,6 @@ pub(crate) struct PlaybackFacts {
     vod: Signal<Option<(iptv_core::vod::Playing, PlaySource)>>,
     recorded: Signal<Option<(iptv_core::recording::Job, PlaySource)>>,
     multiview_open: Signal<Option<crate::playback::multiview::State>>,
-    pip: Signal<iptv_presentation::pip::Pip>,
 }
 
 impl PlaybackFacts {
@@ -38,7 +37,6 @@ impl PlaybackFacts {
             vod: playback.player.vod,
             recorded: playback.player.recorded,
             multiview_open: playback.multiview,
-            pip: playback.pip,
         }
     }
 
@@ -78,12 +76,12 @@ impl PlaybackFacts {
         self.main_key.get_untracked()
     }
 
-    pub(crate) fn can_cast_live(self) -> bool {
+    pub(crate) fn can_cast_live(self, pip_in_window: bool) -> bool {
         self.surface == 0
             && self
                 .multiview_open
                 .with(|m| !m.as_ref().is_some_and(|m| m.detour().is_none()))
-            && self.pip.with(|p| !p.in_window())
+            && !pip_in_window
             && self.playing.get().is_some()
             && self.playback.get() == Playback::Live
     }
@@ -126,7 +124,6 @@ mod tests {
                 vod: signal(None),
                 recorded: signal(None),
                 multiview_open: signal(None),
-                pip: signal(Default::default()),
             };
             let aux = PlaybackFacts {
                 surface: 1,
@@ -138,14 +135,13 @@ mod tests {
                 vod: signal(None),
                 recorded: signal(None),
                 multiview_open: signal(None),
-                pip: signal(Default::default()),
             };
             assert!(!main.is_secondary_window());
             assert!(aux.is_secondary_window());
             assert_eq!(main.playing_channel(), Some(3));
             assert_eq!(aux.playing_channel(), Some(9));
-            assert!(main.can_cast_live());
-            assert!(!aux.can_cast_live());
+            assert!(main.can_cast_live(false));
+            assert!(!aux.can_cast_live(false));
             assert!(!main.is_paused());
             assert!(aux.is_paused());
             assert_eq!(main.main_stream_key().as_deref(), Some("ch-3"));
@@ -162,7 +158,6 @@ mod tests {
         let _entered = rt.enter();
         let (owner, ()) = create_root(|| {
             let multiview_open = signal(None);
-            let pip = signal(iptv_presentation::pip::Pip::default());
             let facts = PlaybackFacts {
                 surface: 0,
                 playing: signal(Some(1)),
@@ -173,27 +168,10 @@ mod tests {
                 vod: signal(None),
                 recorded: signal(None),
                 multiview_open,
-                pip,
             };
-            assert!(facts.can_cast_live());
-
-            // Android / in-activity PiP (active, not separate window) still allows casting.
-            pip.set(iptv_presentation::pip::Pip {
-                active: true,
-                separate: false,
-                ..Default::default()
-            });
-            assert!(facts.can_cast_live());
-
+            assert!(facts.can_cast_live(false));
             // Desktop separate PiP window blocks casting.
-            pip.set(iptv_presentation::pip::Pip {
-                active: true,
-                separate: true,
-                ..Default::default()
-            });
-            assert!(!facts.can_cast_live());
-            pip.set(iptv_presentation::pip::Pip::default());
-            assert!(facts.can_cast_live());
+            assert!(!facts.can_cast_live(true));
 
             // Open multiview grid blocks casting, while a full-screen detour tile allows it.
             let mut mv = crate::playback::multiview::State::open(
@@ -204,7 +182,7 @@ mod tests {
                 },
             );
             multiview_open.set(Some(mv.clone()));
-            assert!(!facts.can_cast_live());
+            assert!(!facts.can_cast_live(false));
 
             mv.tap(0, |_| false);
             let full = match mv.dialog() {
@@ -220,7 +198,7 @@ mod tests {
             );
             assert!(mv.detour().is_some());
             multiview_open.set(Some(mv));
-            assert!(facts.can_cast_live());
+            assert!(facts.can_cast_live(false));
         });
         owner.dispose();
     }

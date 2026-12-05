@@ -109,7 +109,7 @@ pub fn surface_rect(ui: Ui, surface: usize) -> (f32, f32, f32, f32) {
 pub fn layout_rect(ui: Ui, surface: usize) -> (f32, f32, f32, f32) {
     // Picture in picture (Android's window, a desktop's compact one):
     // surface 0 fills the window (`pip.rs`).
-    if crate::playback::pip::fills_app(ui.playback) {
+    if crate::playback::pip::fills_app(ui.owner) {
         let w = crate::kit::viewport::size();
         return match surface {
             0 => (0.0, 0.0, w.width.0, w.height.0),

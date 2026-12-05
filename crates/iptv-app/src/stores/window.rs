@@ -22,6 +22,7 @@ use crate::stores::menu::MenuStore;
 use crate::stores::organization::OrganizationStore;
 use crate::stores::panels::PanelsStore;
 use crate::stores::parental::ParentalStore;
+use crate::stores::pip::PipStore;
 use crate::stores::play_bar::PlayBarStore;
 use crate::stores::playlists::PlaylistsStore;
 use crate::stores::recordings::RecordingsStore;
@@ -50,6 +51,7 @@ pub(crate) struct WindowStores {
     pub(crate) organization: Option<OrganizationStore>,
     pub(crate) panels: Option<PanelsStore>,
     pub(crate) parental: Option<ParentalStore>,
+    pub(crate) pip: Option<PipStore>,
     pub(crate) play_bar: Option<PlayBarStore>,
     pub(crate) playlists: Option<PlaylistsStore>,
     pub(crate) recordings: Option<RecordingsStore>,
@@ -71,6 +73,7 @@ pub(crate) struct SecondaryStores {
     pub(crate) organization: OrganizationStore,
     pub(crate) panels: PanelsStore,
     pub(crate) parental: ParentalStore,
+    pub(crate) pip: PipStore,
     pub(crate) play_bar: PlayBarStore,
     pub(crate) search: SearchStore,
 }

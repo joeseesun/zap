@@ -10,7 +10,7 @@ const UI_TOP_LEVEL_FIELDS: usize = 7;
 /// in `ui.rs`. New features belong in their own store rather than growing these
 /// handles; listing `ScreensUi` fields lets parallel lanes delete different lines.
 const SCREENS_UI_FIELDS: &[&str] = &[];
-const PLAYBACK_UI_FIELDS: usize = 15;
+const PLAYBACK_UI_FIELDS: usize = 14;
 
 const ALL_TREES: &[&str] = &[
     "crate",
@@ -2833,6 +2833,7 @@ const ROOT_FILE_LIMITS: &[(&str, usize, usize, usize)] = &[
     ("root/menu.rs", 28, 1, 25),
     ("root/organization.rs", 22, 3, 19),
     ("root/panels.rs", 18, 0, 17),
+    ("root/pip.rs", 16, 0, 15),
     ("root/play_bar.rs", 11, 0, 10),
     ("root/playlists.rs", 7, 3, 6),
     ("root/recordings.rs", 19, 1, 18),
@@ -2938,6 +2939,12 @@ const CONVERTED_STORES: &[ConvertedStore] = &[
         store_files: &["stores/parental.rs"],
         page_files: &["screens/parental_view.rs"],
         port_files: &["shell/ports/parental.rs"],
+    },
+    ConvertedStore {
+        name: "pip",
+        store_files: &["stores/pip.rs"],
+        page_files: &[],
+        port_files: &[],
     },
     ConvertedStore {
         name: "play_bar",
@@ -4324,6 +4331,28 @@ const STORE_ROOT_OPERATION_EDGES: &[(&str, &str)] = &[
     ("shell/back.rs", "root::play_bar::hide"),
     ("shell/input.rs", "root::play_bar::holding_untracked"),
     ("stores/window.rs", "stores::play_bar::PlayBarStore"),
+    ("playback/pip.rs", "root::pip::active"),
+    ("playback/pip.rs", "root::pip::apply_report"),
+    ("playback/pip.rs", "root::pip::beside_app"),
+    ("playback/pip.rs", "root::pip::can_enter"),
+    ("playback/pip.rs", "root::pip::configure_desktop"),
+    ("playback/pip.rs", "root::pip::configure_unsupported"),
+    ("playback/pip.rs", "root::pip::disabled_reason_untracked"),
+    ("playback/pip.rs", "root::pip::in_window"),
+    ("playback/pip.rs", "root::pip::in_window_untracked"),
+    ("playback/pip.rs", "root::pip::prop"),
+    ("playback/pip.rs", "root::pip::request"),
+    ("playback/pip.rs", "root::pip::supported"),
+    ("playback/pip.rs", "root::pip::ui_shown"),
+    ("playback/player_panels.rs", "root::pip::disabled_reason"),
+    ("playback/player_panels.rs", "root::pip::offered_in_strip"),
+    ("root/cast.rs", "root::pip::in_window"),
+    ("root/pip.rs", "stores::pip::PipStore"),
+    ("root/pip.rs", "stores::window::WindowStores"),
+    ("root/pip.rs", "stores::window::WindowStores.pip"),
+    ("root/settings_screen.rs", "root::pip::supported"),
+    ("shell/app.rs", "root::pip::build_pip_store"),
+    ("stores/window.rs", "stores::pip::PipStore"),
 ];
 
 /// Trend-only shrink-only per-tree counts: shipped `.set(` / `.update(` /
@@ -4335,7 +4364,7 @@ const EXTERNAL_SIGNAL_WRITE_LIMITS: &[(&str, usize)] = &[
     ("host", 0),
     ("kit", 0),
     ("library_ui", 0),
-    ("playback", 120),
+    ("playback", 116),
     ("root", 9),
     ("screens", 0),
     ("shell", 30),

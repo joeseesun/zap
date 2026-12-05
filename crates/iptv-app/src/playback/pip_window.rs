@@ -184,7 +184,7 @@ pub fn bind_main(ui: Ui) {
     let compacting = Compacting::default();
     crate::wiring::navigation::with_window(|window| compacting.watch(window));
     effect(move || {
-        let compact = crate::playback::pip::in_window(ui.playback);
+        let compact = crate::playback::pip::in_window(ui.owner);
         if was.replace(compact) == compact {
             return;
         }

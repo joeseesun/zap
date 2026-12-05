@@ -116,7 +116,7 @@ pub(crate) fn changes_channel(ui: crate::PlaybackUi) -> bool {
 fn takes_swipes(ui: Ui) -> bool {
     live(ui)
         && !ui.any_overlay_open()
-        && crate::playback::pip::ui_shown(ui.playback)
+        && crate::playback::pip::ui_shown(ui.owner)
         && crate::wiring::settings::flag(keys::SWIPE_TO_ZAP)
 }
 

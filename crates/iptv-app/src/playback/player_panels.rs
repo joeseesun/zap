@@ -92,12 +92,7 @@ fn label(ui: Ui, control: Control) -> String {
         ),
         PictureInPicture => with(
             tr("Picture in picture"),
-            ui.playback
-                .pip
-                .with(|pip| {
-                    iptv_presentation::capabilities::pip(pip, crate::playback::pip::playing(ui))
-                        .reason()
-                })
+            crate::root::pip::disabled_reason(ui.owner, crate::playback::pip::playing(ui))
                 .map(|reason| crate::wiring::capabilities::reason(reason).to_owned()),
         ),
         VideoTracks => {
@@ -181,7 +176,7 @@ pub(crate) fn offered(ui: Ui, device: Device, control: Control) -> bool {
         Control::Multiview => main && crate::playback::multiview::offer_on(ui, device).shown(),
         // Shown until the host reports, then only where it can: never a TV
         // (`Pip::report`), the iPad or a browser TV (`pip::bind`).
-        Control::PictureInPicture => ui.playback.pip.with(|p| !p.reported || p.supported),
+        Control::PictureInPicture => crate::root::pip::offered_in_strip(ui.owner),
         _ => true,
     }
 }

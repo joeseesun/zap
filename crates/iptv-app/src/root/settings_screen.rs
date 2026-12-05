@@ -101,7 +101,7 @@ pub(crate) fn build_settings_store(ui: Ui, rt: Rc<Runtime>) -> SettingsStore {
     nsh_core::prelude::effect(move || {
         ui.app.settings.get();
         ui.app.data_version.get();
-        ui.playback.pip.with(|p| p.supported);
+        crate::root::pip::supported(ui.owner);
         nsh_core::prelude::untracked(|| store.on_external_changed());
     });
     nsh_core::prelude::effect(move || {

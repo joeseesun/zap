@@ -332,7 +332,7 @@ pub(crate) fn bind(ui: Ui) {
         let scene = Scene {
             // The guide's preview is no full screen; the translucent guide
             // over full-screen video is, with the guide in focus.
-            full_screen: mode != ViewMode::Guide && !crate::playback::pip::fills_app(playback),
+            full_screen: mode != ViewMode::Guide && !crate::playback::pip::fills_app(ui.owner),
             // A tile watched full screen is still multiview.
             multiview: crate::playback::multiview::session(playback),
             // The guide, a screen or popup, the play bar or the player's

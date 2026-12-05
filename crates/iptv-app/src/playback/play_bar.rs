@@ -373,7 +373,7 @@ fn layout_for_width(ui: Ui, width: f32) -> Layout {
         .iter()
         .flat_map(|group| group.iter().copied())
         .filter(|c| match c {
-            Pip => crate::playback::pip::supported(ui.playback) && enabled(ui, Pip),
+            Pip => crate::playback::pip::supported(ui.owner) && enabled(ui, Pip),
             Record => enabled(ui, Record),
             More => false,
             _ => shown(ui, *c),
@@ -877,7 +877,9 @@ pub(crate) fn activate(
             crate::root::play_bar::hide(ui.owner);
             crate::playback::pip::enter(ui);
         }
-        Control::NewWindow => crate::playback::player_windows::open_window(ui.playback, ui.guide),
+        Control::NewWindow => {
+            crate::playback::player_windows::open_window(ui.owner, ui.playback, ui.guide)
+        }
         Control::Guide => crate::playback::player_keys::press_quick(ui, QuickAction::Guide),
         Control::Search => crate::root::search::open(ui.owner),
         Control::Fullscreen => {

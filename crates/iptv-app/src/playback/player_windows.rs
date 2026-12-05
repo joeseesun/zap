@@ -78,7 +78,7 @@ thread_local! {
     /// The player window the viewer is in (its surface and presentation),
     /// while one has the focus: what the macOS File menu's New window,
     /// one menu for the whole app, opens from.
-    static FOCUSED: std::cell::Cell<Option<(usize, crate::PlaybackUi, crate::GuideUi)>> =
+    static FOCUSED: std::cell::Cell<Option<(usize, Owner, crate::PlaybackUi, crate::GuideUi)>> =
         const { std::cell::Cell::new(None) };
     /// The open player windows, and the window the next one opens from.
     static WINDOWS: std::cell::RefCell<Windows> = Default::default();
@@ -107,20 +107,22 @@ fn opening_from(surface: usize) {
 
 /// New window from the window the viewer is in: the focused player
 /// window, else the main window (`playback` and `guide`).
-pub fn open_window_from_focused(playback: crate::PlaybackUi, guide: crate::GuideUi) {
-    let (playback, guide) = FOCUSED
+pub fn open_window_from_focused(owner: Owner, playback: crate::PlaybackUi, guide: crate::GuideUi) {
+    let (owner, playback, guide) = FOCUSED
         .get()
-        .map_or((playback, guide), |(_, playback, guide)| (playback, guide));
-    open_window(playback, guide);
+        .map_or((owner, playback, guide), |(_, owner, playback, guide)| {
+            (owner, playback, guide)
+        });
+    open_window(owner, playback, guide);
 }
 
 /// New window (the play bar's, Ctrl+N or the macOS File menu's): another
 /// window on its own guide, focused on the channel this window plays (else
 /// the one its guide focuses), playing nothing until the viewer picks one.
-pub fn open_window(playback: crate::PlaybackUi, guide: crate::GuideUi) {
+pub fn open_window(owner: Owner, playback: crate::PlaybackUi, guide: crate::GuideUi) {
     // A compact window takes only the transport keys and Back: its shortcut
     // and the macOS menu open nothing from it.
-    if untracked(|| crate::playback::pip::in_window(playback)) {
+    if untracked(|| crate::playback::pip::in_window(owner)) {
         return;
     }
     // The main window hidden by closing it (#475): New window brings it
@@ -476,7 +478,7 @@ fn bind_pip(
         back_action(local);
     });
     effect(move || {
-        let compact = crate::playback::pip::in_window(local.playback);
+        let compact = crate::playback::pip::in_window(local.owner);
         if was_compact.replace(compact) == compact {
             return;
         }
@@ -563,6 +565,7 @@ fn player_content(
         organization: local_organization,
         panels: _local_panels,
         parental: local_parental,
+        pip: _local_pip,
         play_bar: _local_play_bar,
         search: local_search,
     } = install_stores(local, parent);
@@ -694,7 +697,7 @@ fn player_content(
         }
         FOCUSED.with(|f| {
             if focused {
-                f.set(Some((surface, local.playback, local.guide)));
+                f.set(Some((surface, local.owner, local.playback, local.guide)));
             } else if f.get().is_some_and(|(s, ..)| s == surface) {
                 f.set(None);
             }
@@ -747,7 +750,7 @@ fn player_content(
     // its view mode puts its player (the guide's preview, full screen,
     // beside the channel list), as in the main window.
     let video_rect = move || {
-        if crate::playback::pip::in_window(local.playback) {
+        if crate::playback::pip::in_window(local.owner) {
             let w = crate::kit::viewport::size();
             return (0.0, 0.0, w.width.0, w.height.0);
         }
@@ -772,7 +775,7 @@ fn player_content(
         .on_mouse_enter(move |e: &MouseEvent| {
             let at = e.page_position;
             crate::wiring::navigation::pointer_entered(surface, at.x.0, at.y.0);
-            if !crate::playback::pip::in_window(local.playback)
+            if !crate::playback::pip::in_window(local.owner)
                 && !untracked(|| {
                     local.overlay_open(crate::kit::overlay::Overlay::keeps_pointer_from_play_bar)
                 })
@@ -782,14 +785,14 @@ fn player_content(
             }
         })
         .on_mouse_move(move |event: &MouseEvent| {
-            if !crate::playback::pip::in_window(local.playback) {
+            if !crate::playback::pip::in_window(local.owner) {
                 crate::wiring::navigation::pointer_moved(local, event);
             }
         })
         // Under the video, the guide's region colors (as in the main
         // window); none in the compact presentation, all video.
         .child(when(
-            move || !crate::playback::pip::in_window(local.playback),
+            move || !crate::playback::pip::in_window(local.owner),
             move || crate::playback::panels::backdrop(local),
         ))
         // One video view for the window's life: the view mode moves it
@@ -799,7 +802,7 @@ fn player_content(
                 .test_id(&format!("auxiliary-video-{}", id.0))
                 .prop("surface", move || serde_json::json!(surface))
                 .prop("compact", move || {
-                    serde_json::json!(crate::playback::pip::in_window(local.playback))
+                    serde_json::json!(crate::playback::pip::in_window(local.owner))
                 })
                 .absolute()
                 .left(move || px(video_rect().0))
@@ -808,11 +811,11 @@ fn player_content(
                 .h(move || px(video_rect().3)),
         )
         .child(when(
-            move || crate::playback::pip::in_window(local.playback),
+            move || crate::playback::pip::in_window(local.owner),
             move || crate::playback::pip_window::chrome(local),
         ))
         .child(when(
-            move || !crate::playback::pip::in_window(local.playback),
+            move || !crate::playback::pip::in_window(local.owner),
             move || {
                 let window = window.clone();
                 let fullscreen = move || local.chrome.mode.get() == crate::ViewMode::Fullscreen;
@@ -918,7 +921,7 @@ fn player_content(
         ))
         // Its own notice line, over everything else (also while compact).
         .child(crate::kit::toast::window_layer(surface, move || {
-            if !crate::playback::pip::in_window(local.playback)
+            if !crate::playback::pip::in_window(local.owner)
                 && crate::playback::play_bar::shows(local)
             {
                 crate::kit::toast::Placement::BottomAbove(crate::playback::play_bar::height(

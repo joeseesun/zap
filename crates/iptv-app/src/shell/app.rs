@@ -516,6 +516,7 @@ fn ready_app(input: Stored<Option<input::InputScope>>) -> impl IntoElement {
         crate::root::favorites_editor::build_favorites_editor_store(ui, Rc::clone(&rt));
     let media = crate::root::media::build_media_store(ui);
     let panels = crate::root::panels::build_panels_store(ui.app.epoch);
+    let pip = crate::root::pip::build_pip_store();
     let play_bar = crate::root::play_bar::build_play_bar_store(ui.owner, ui.app.epoch);
     let channels_list = crate::root::channels_list::build_channels_list_store(ui);
     let chooser = crate::root::chooser::build_chooser_store(ui, Rc::clone(&rt));
@@ -555,6 +556,7 @@ fn ready_app(input: Stored<Option<input::InputScope>>) -> impl IntoElement {
         organization: Some(organization),
         panels: Some(panels),
         parental: Some(parental),
+        pip: Some(pip),
         play_bar: Some(play_bar),
         playlists: Some(playlists),
         recordings: Some(recordings),
@@ -698,13 +700,13 @@ fn ready_app(input: Stored<Option<input::InputScope>>) -> impl IntoElement {
         // The iPad's picture in picture: the video plays in the system's
         // window only; the app shows where it went.
         .child(when(
-            move || pip::beside_app(ui.playback),
+            move || pip::beside_app(ui.owner),
             move || pip_placeholder(ui.app),
         ))
         // A desktop's picture in picture: this window made compact, its
         // controls over the video (the UI above is hidden meanwhile).
         .child(when(
-            move || pip::in_window(ui.playback),
+            move || pip::in_window(ui.owner),
             move || {
                 view()
                     .test_id("main-pip")
@@ -772,6 +774,7 @@ fn install_secondary_window_stores(
     );
     let local_media = crate::root::media::build_media_store(local);
     let local_panels = crate::root::panels::build_panels_store(local.app.epoch);
+    let local_pip = crate::root::pip::build_pip_store();
     let local_play_bar = crate::root::play_bar::build_play_bar_store(local.owner, local.app.epoch);
     let local_channels_list = crate::root::channels_list::build_channels_list_store(local);
     let local_chooser = crate::root::chooser::build_chooser_store(local, Rc::clone(&rt));
@@ -796,6 +799,7 @@ fn install_secondary_window_stores(
         organization: Some(local_organization),
         panels: Some(local_panels),
         parental: Some(local_parental),
+        pip: Some(local_pip),
         play_bar: Some(local_play_bar),
         playlists: None,
         recordings: None,
@@ -832,6 +836,7 @@ fn install_secondary_window_stores(
         organization: local_organization,
         panels: local_panels,
         parental: local_parental,
+        pip: local_pip,
         play_bar: local_play_bar,
         search: local_search,
     }
@@ -915,7 +920,7 @@ fn ui_layers(ui: Ui, stores: MainStores, touch: TouchHook) -> View {
         vod,
         wizard,
     } = stores;
-    let shown = move || pip::ui_shown(ui.playback);
+    let shown = move || pip::ui_shown(ui.owner);
     let gesture = touch_zap::Gesture::new();
     view()
         .test_id("app-ui")
@@ -1299,7 +1304,7 @@ pub(crate) fn pointer_moved(ui: Ui, e: &MouseEvent) {
     // (`pip_window.rs`); the play bar stays as it was under them.
     if ui.chrome.mode.get_untracked() != ViewMode::Fullscreen
         || open
-        || untracked(|| pip::in_window(ui.playback))
+        || untracked(|| pip::in_window(ui.owner))
         || !desktop::pointer_moved(x, y, ui.now_ms())
     {
         return;

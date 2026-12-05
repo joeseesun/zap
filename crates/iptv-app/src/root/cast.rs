@@ -158,8 +158,7 @@ pub(crate) fn airplay_picker(ui: Ui, touch: crate::kit::facts::TouchHook) -> Vie
     let Some(s) = store(ui.owner) else {
         return view();
     };
-    let is_main_non_pip =
-        ui.playback.player_surface == 0 && !crate::playback::pip::in_window(ui.playback);
+    let is_main_non_pip = ui.playback.player_surface == 0 && !crate::root::pip::in_window(ui.owner);
     crate::screens::airplay::picker(
         s,
         is_main_non_pip,
@@ -171,7 +170,9 @@ pub(crate) fn airplay_picker(ui: Ui, touch: crate::kit::facts::TouchHook) -> Vie
 pub(crate) fn hooks(ui: Ui) -> CastHooks {
     let facts = ui.playback.facts();
     CastHooks {
-        can_cast_playback: Rc::new(move || facts.can_cast_live()),
+        can_cast_playback: Rc::new(move || {
+            facts.can_cast_live(crate::root::pip::in_window(ui.owner))
+        }),
         playing_channel: Rc::new(move || facts.playing_channel()),
         main_channel_key: Rc::new(move || facts.main_stream_key()),
         is_paused: Rc::new(move || facts.is_paused()),

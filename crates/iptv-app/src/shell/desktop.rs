@@ -337,6 +337,7 @@ pub fn menus(ui: Ui) {
                     .disabled(!new_window.get())
                     .on_select(move || {
                         crate::playback::player_windows::open_window_from_focused(
+                            ui.owner,
                             ui.playback,
                             ui.guide,
                         )

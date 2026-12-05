@@ -429,7 +429,7 @@ pub(crate) fn bind(ui: Ui) -> InputScope {
     if crate::shell::desktop::DESKTOP {
         on_key("shift+f10", move |_| {
             // A compact window has no menus to show.
-            if crate::playback::pip::in_window(ui.playback) {
+            if crate::playback::pip::in_window(ui.owner) {
                 return;
             }
             if context(&ui) == Context::Groups && ui.guide.focus.with(|f| f.pane == Pane::Groups) {
@@ -472,12 +472,12 @@ pub(crate) fn bind(ui: Ui) -> InputScope {
     if crate::host::PLAYER_POPUPS && !crate::host::MACOS {
         on_key("ctrl+n", move |_| {
             crate::guide::lists::settle(ui);
-            crate::playback::player_windows::open_window(ui.playback, ui.guide)
+            crate::playback::player_windows::open_window(ui.owner, ui.playback, ui.guide)
         });
     }
     // Spike shortcuts for the view modes, in every window (each has its
     // guide). A compact window, the main one too, has no guide to show.
-    let view_keys = move || !crate::playback::pip::in_window(ui.playback);
+    let view_keys = move || !crate::playback::pip::in_window(ui.owner);
     on_key("o", move |_| {
         if untracked(view_keys) {
             crate::guide::lists::settle(ui);
@@ -509,7 +509,7 @@ fn key_event(
     // A compact window (any window's picture in picture) takes only the
     // transport keys, and Back (Escape on a keyboard), which brings it back
     // as it was.
-    if crate::playback::pip::in_window(ui.playback) {
+    if crate::playback::pip::in_window(ui.owner) {
         if key == RemoteKey::Back {
             // On release, so that no Back reaches the window it restores.
             if phase == Phase::Up {

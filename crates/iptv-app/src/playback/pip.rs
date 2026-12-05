@@ -65,35 +65,35 @@ pub(crate) fn playing(ui: Ui) -> bool {
 
 /// Whether the player shows in the desktops' window of its own now
 /// (reading subscribes).
-pub fn in_window(playback: crate::PlaybackUi) -> bool {
-    playback.pip.with(|p| p.in_window())
+pub fn in_window(owner: Owner) -> bool {
+    crate::root::pip::in_window(owner)
 }
 
 /// Whether the window is the picture-in-picture window now (Android's,
 /// or a desktop's compact one): it then shows only the video, filling it.
-pub fn fills_app(playback: crate::PlaybackUi) -> bool {
-    playback.pip.with(|p| p.active)
+pub fn fills_app(owner: Owner) -> bool {
+    crate::root::pip::active(owner)
 }
 
 /// Whether the iPad's window is open beside the app (reading subscribes):
 /// the app stays on screen, so it covers its own video with a note that
 /// the window plays it, as Apple's apps do, until the window closes or its
 /// button brings the video back here.
-pub fn beside_app(playback: crate::PlaybackUi) -> bool {
-    crate::host::IPAD && playback.pip.with(|p| p.active && !p.separate)
+pub fn beside_app(owner: Owner) -> bool {
+    crate::root::pip::beside_app(owner, crate::host::IPAD)
 }
 
 /// Whether the app's layers over the video show: not in Android's window,
 /// nor in a desktop's compact one.
-pub fn ui_shown(playback: crate::PlaybackUi) -> bool {
-    playback.pip.with(|p| p.ui_shown())
+pub fn ui_shown(owner: Owner) -> bool {
+    crate::root::pip::ui_shown(owner)
 }
 
 /// Whether this device has the window at all (reading subscribes): the
 /// play bar shows its button only then, and the control strip once the
 /// host reported (`player_panels::offered`).
-pub fn supported(playback: crate::PlaybackUi) -> bool {
-    playback.pip.with(|p| p.supported)
+pub fn supported(owner: Owner) -> bool {
+    crate::root::pip::supported(owner)
 }
 
 /// Whether the control strip's button can open the window now.
@@ -102,7 +102,7 @@ pub fn can_enter(ui: Ui) -> bool {
         return false;
     }
     let playing = playing(ui);
-    ui.playback.pip.with(|p| p.can_enter(playing))
+    crate::root::pip::can_enter(ui.owner, playing)
 }
 
 /// The desktops: their window can (Android's host reports its own), and
@@ -113,16 +113,11 @@ pub fn bind(ui: Ui) {
         // hosts have no native PiP implementation to acknowledge
         // availability later.
         if !crate::host::ANDROID && !crate::host::IPAD {
-            ui.playback.pip.update(|p| {
-                p.report(false, false, false);
-            });
+            crate::root::pip::configure_unsupported(ui.owner);
         }
         return;
     }
-    ui.playback.pip.update(|p| {
-        p.separate = true;
-        p.report(true, false, false);
-    });
+    crate::root::pip::configure_desktop(ui.owner);
     // On the change only: the window may open from multiview, which then
     // leaves to its tile.
     let was = std::cell::Cell::new(false);
@@ -130,7 +125,7 @@ pub fn bind(ui: Ui) {
         let gone =
             ui.playback.playing.get().is_none() || crate::playback::multiview::is_open(ui.playback);
         let became = !was.replace(gone) && gone;
-        if became && ui.playback.pip.with_untracked(|p| p.in_window()) {
+        if became && crate::root::pip::in_window_untracked(ui.owner) {
             log::info!("iptv pip: nothing for the window to show");
             untracked(|| report(ui, false));
         }
@@ -147,18 +142,13 @@ pub fn enter(ui: Ui) {
         return;
     }
     let playing = untracked(|| playing(ui));
-    let mut asked = false;
-    ui.playback.pip.update(|p| asked = p.request(playing));
+    let asked = crate::root::pip::request(ui.owner, playing);
     if crate::host::IPAD {
         // The device console shows standard output, not the log.
         println!("iptv pip: the button asked for the window (accepted {asked})");
     }
     if !asked {
-        if let Some(reason) = ui
-            .playback
-            .pip
-            .with_untracked(|p| iptv_presentation::capabilities::pip(p, playing).reason())
-        {
+        if let Some(reason) = crate::root::pip::disabled_reason_untracked(ui.owner, playing) {
             crate::kit::toast::notify(crate::wiring::capabilities::reason(reason));
         }
         return;
@@ -173,7 +163,7 @@ pub fn enter(ui: Ui) {
 /// or closed (its playback stops; the main window comes back on its
 /// guide). False when the window is not compact.
 pub fn exit(ui: Ui, how: Exit) -> bool {
-    if !ui.playback.pip.with_untracked(|p| p.in_window()) {
+    if !crate::root::pip::in_window_untracked(ui.owner) {
         return false;
     }
     log::info!("iptv pip: {how:?}");
@@ -218,10 +208,7 @@ pub fn prop(ui: Ui, surface: usize) -> Option<iptv_player_mpv::PipProps> {
     ui.app.settings.get();
     let on_leave = OnLeave::from_key(crate::wiring::settings::choice(PIP_ON_LEAVE));
     let playing = playing(ui);
-    let (auto, enter) = ui
-        .playback
-        .pip
-        .with(|p| (p.auto_enter(on_leave, playing), p.requests));
+    let (auto, enter) = crate::root::pip::prop(ui.owner, on_leave, playing);
     Some(iptv_player_mpv::PipProps {
         auto,
         enter,
@@ -246,15 +233,14 @@ pub(crate) fn offers_on_leave(host: iptv_core::capabilities::Host) -> bool {
 
 /// The host's `pip` event.
 pub fn on_state(ui: Ui, supported: bool, tv: bool, active: bool) {
-    let mut next = ui.playback.pip.get_untracked();
-    let change = next.report(supported, tv, active);
-    if next == ui.playback.pip.get_untracked() {
+    let Some(change) = batch(|| {
+        let (change, next_supported) =
+            crate::root::pip::apply_report(ui.owner, supported, tv, active)?;
+        set_supported(next_supported);
+        Some(change)
+    }) else {
         return;
-    }
-    // Before the signal changes: settings rows that read it then see the
-    // setting `player.pip_on_leave` come or go with the window.
-    set_supported(next.supported);
-    ui.playback.pip.set(next);
+    };
     match change {
         Change::Entered => entered(ui),
         Change::Left => log::info!("iptv pip: left"),
