@@ -47,7 +47,7 @@ chooser	root/chooser.rs	is_any_open#1	false
 chooser	root/chooser.rs	is_any_open_untracked#1	false
 chooser	root/chooser.rs	is_open#1	false
 chooser	root/chooser.rs	open#1	skip-branch
-chooser	root/chooser.rs	open_more#1	skip-branch
+chooser	root/chooser.rs	open_presented#1	skip-branch
 chooser	root/chooser.rs	open_remove_missing#1	skip-branch
 chooser	root/chooser.rs	show_receivers#1	skip-branch
 chooser	shell/input/modal_actions.rs	chooser#1	return
@@ -121,11 +121,8 @@ guide_repair	shell/input/modal_actions.rs	apply#6	skip-branch
 guide_repair	shell/overlays.rs	Overlay::is_open#6	false
 media	root/media.rs	audible_volume#1	0
 media	root/media.rs	delay_ms#1	0
-media	root/media.rs	delay_ms_untracked#1	0
 media	root/media.rs	is_local_muted#1	false
 media	root/media.rs	is_muted#1	false
-media	root/media.rs	set_delay_ms#1	skip-branch
-media	root/media.rs	set_sleep#1	skip-branch
 media	root/media.rs	set_volume#1	skip-branch
 media	root/media.rs	step_volume#1	skip-branch
 media	root/media.rs	toggle_mute#1	skip-branch

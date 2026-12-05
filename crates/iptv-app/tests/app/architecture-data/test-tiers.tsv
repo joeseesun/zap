@@ -1,8 +1,5 @@
 fake-store	stores/backup.rs	tests::export_and_restore_review_flow_updates_state_and_emits_notices
 fake-store	stores/channels_list.rs	tests::open_select_plays_and_close_notifies_multiview
-fake-store	stores/chooser.rs	tests::more_tracks_its_label_and_keeps_the_focused_control_when_rows_move
-fake-store	stores/chooser.rs	tests::picture_sleep_delay_and_volume_pass_the_chosen_value
-fake-store	stores/chooser.rs	tests::tracks_dispatch_the_presented_token_and_rematch_focus_on_player_update
 fake-store	stores/custom_groups.rs	tests::open_save_and_reorder_emit_typed_facts_and_notify_organization
 fake-store	stores/epg_sources.rs	tests::open_refreshes_status_and_close_retires_gate_and_closes_parental
 fake-store	stores/epg_sources.rs	tests::the_log_never_names_sources_or_links

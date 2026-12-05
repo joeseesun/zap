@@ -69,7 +69,6 @@ channels_list	show_channel_logos
 channels_list	visible_entries
 channels_list	window_is_compact
 chooser	active_cast_receiver
-chooser	channel_identity_json
 chooser	favorite_channel_of
 chooser	find_channel
 chooser	history_entries
@@ -191,6 +190,7 @@ parental	target_name
 parental	verify_pin
 play_bar	now_ms
 play_bar	schedule_timeout
+player	channel_identity_json
 playlists	choose_file
 playlists	delete
 playlists	group_order_label
