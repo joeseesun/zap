@@ -9,6 +9,7 @@ use iptv_presentation::playback_picker::{TrackRow, track_labels, track_rows};
 use iptv_presentation::player_options::{PictureSize, SLEEP_MINUTES};
 use iptv_presentation::sound::{audio_delays, delay_label};
 use nsh_core::element::desktop::WindowRef;
+use nsh_core::prelude::Owner;
 
 use crate::kit::i18n::{language, picture_label, tr, trf};
 use crate::stores::chooser::{
@@ -75,6 +76,8 @@ pub(crate) fn is_for(control: Control, shown: Option<ChooserKind>) -> bool {
 /// Handles from this window's playback and the shared picture preferences.
 #[derive(Clone)]
 pub(crate) struct Picker {
+    // The shared picture preferences can outlive this window's picker.
+    owner: Owner,
     stream: Stream,
     facts: PlaybackFacts,
     media: MediaStore,
@@ -93,6 +96,7 @@ impl Picker {
         port: Rc<dyn PicturePickerPort>,
     ) -> Self {
         Self {
+            owner: Owner::current(),
             stream,
             facts,
             media,
@@ -143,6 +147,9 @@ impl Picker {
                 let size = shared.picture_for_channel_untracked(channel.as_deref());
                 let picker = self.clone();
                 picture_entries(size, move |size| {
+                    if !picker.owner.is_live() {
+                        return;
+                    }
                     let channel = picker.picture_identity();
                     match size {
                         Some(size) => {
@@ -502,6 +509,57 @@ mod tests {
         owner.dispose();
 
         picker.open(Control::Tracks);
+    }
+
+    #[test]
+    fn retired_secondary_picture_tokens_leave_the_main_preferences_untouched() {
+        let runtime = Runtime::default();
+        let _entered = runtime.enter();
+        let (main, ()) = create_root(|| {
+            let main = Owner::current();
+            crate::root::player::build_player_store();
+            let shared = SharedStore::new();
+            let channel = Some("picture:retired-channel");
+            let other = Some("picture:another-channel");
+            shared.apply(SharedCommand::SetChannelPicture {
+                channel: other.map(str::to_owned),
+                size: PictureSize::Reduced,
+            });
+            let (secondary, (zoom, apply_to_all)) = create_root(|| {
+                let (picker, _, stream) = fixture(Some((main, 1)), store(), shared);
+                stream.key.set(Some("retired-channel".into()));
+                let PresentedFeed::Rows(entries) =
+                    picker.entries(Kind::Picture, PresentedInput::Open, &RefCell::new(None))
+                else {
+                    panic!("the live secondary picker must present picture choices");
+                };
+                let token = |key: &str| {
+                    let row = entries.rows.iter().find(|row| row.key == key).unwrap();
+                    Rc::clone(&row.token)
+                };
+                (token("zoom"), token("all"))
+            });
+            secondary.dispose();
+            assert!(main.is_live());
+
+            // Exercise the retained tokens directly, beyond the chooser's guard.
+            zoom();
+            assert_eq!(
+                shared.picture_for_channel_untracked(channel),
+                PictureSize::Normal,
+                "retained picture token must not change the channel size"
+            );
+            apply_to_all();
+            assert_eq!(
+                shared.picture_for_channel_untracked(None),
+                PictureSize::Normal
+            );
+            assert_eq!(
+                shared.picture_for_channel_untracked(other),
+                PictureSize::Reduced
+            );
+        });
+        main.dispose();
     }
 
     #[test]
