@@ -294,7 +294,7 @@ fn ready_app(input: Stored<Option<input::InputScope>>) -> impl IntoElement {
         LiveTaskPort,
         LiveNoticePort,
         LiveKeyboardPort,
-        crate::root::cast::hooks(ui),
+        crate::root::cast::hooks(ui, player_store.facts()),
     );
     let updates = crate::stores::updates::UpdatesStore::new(
         crate::shell::ports::updates::LiveUpdatesPort::new(Rc::clone(&rt)),

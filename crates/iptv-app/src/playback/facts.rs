@@ -40,12 +40,15 @@ mod tests {
                 },
             );
             let facts = store.facts();
-            assert!(facts.can_cast_live(false, false));
+            assert!(facts.can_cast_live(|| false, || false));
             // Desktop separate PiP window blocks casting.
-            assert!(!facts.can_cast_live(true, false));
+            assert!(!facts.can_cast_live(|| false, || true));
 
             // Open multiview grid blocks casting, while a full-screen detour tile allows it.
-            assert!(!facts.can_cast_live(false, true));
+            assert!(!facts.can_cast_live(
+                || true,
+                || panic!("an open multiview grid suppresses the PiP read"),
+            ));
             let mut mv = crate::stores::multiview::State::open(
                 1,
                 iptv_presentation::multiview::Limits {
@@ -67,7 +70,7 @@ mod tests {
                 iptv_presentation::multiview::Outcome::FullScreen
             );
             assert!(mv.detour().is_some());
-            assert!(facts.can_cast_live(false, mv.detour().is_none()));
+            assert!(facts.can_cast_live(|| mv.detour().is_none(), || false));
             assert_eq!(store.playback_untracked(), Playback::Live);
         });
         owner.dispose();

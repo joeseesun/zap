@@ -60,10 +60,14 @@ impl PlaybackFacts {
         self.main_key.get_untracked()
     }
 
-    pub(crate) fn can_cast_live(self, pip_in_window: bool, multiview_open: bool) -> bool {
+    pub(crate) fn can_cast_live(
+        self,
+        multiview_open: impl FnOnce() -> bool,
+        pip_in_window: impl FnOnce() -> bool,
+    ) -> bool {
         self.surface == 0
-            && !multiview_open
-            && !pip_in_window
+            && !multiview_open()
+            && !pip_in_window()
             && self.playing.get().is_some()
             && self.playback.get() == Playback::Live
     }
@@ -371,10 +375,10 @@ mod tests {
 
             let main_facts = main.facts();
             let aux_facts = aux.facts();
-            assert!(main_facts.can_cast_live(false, false));
-            assert!(!main_facts.can_cast_live(true, false));
-            assert!(!main_facts.can_cast_live(false, true));
-            assert!(!aux_facts.can_cast_live(false, false));
+            assert!(main_facts.can_cast_live(|| false, || false));
+            assert!(!main_facts.can_cast_live(|| false, || true));
+            assert!(!main_facts.can_cast_live(|| true, || false));
+            assert!(!aux_facts.can_cast_live(|| false, || false));
         });
         owner.dispose();
     }

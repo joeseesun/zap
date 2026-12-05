@@ -450,6 +450,7 @@ root/cast.rs	root::live_tune::live_target
 root/cast.rs	root::multiview::is_open
 root/cast.rs	root::pip::in_window
 root/cast.rs	root::play_bar::shows
+root/cast.rs	root::player::PlaybackFacts
 root/cast.rs	root::player::PlayerCommand
 root/cast.rs	root::player::command
 root/cast.rs	root::player::facts

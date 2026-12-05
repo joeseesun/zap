@@ -170,15 +170,16 @@ pub(crate) fn airplay_picker(
     )
 }
 
-pub(crate) fn hooks(ui: nsh_core::prelude::Owner) -> CastHooks {
+pub(crate) fn hooks(
+    ui: nsh_core::prelude::Owner,
+    playback: crate::root::player::PlaybackFacts,
+) -> CastHooks {
     CastHooks {
         can_cast_playback: Rc::new(move || {
-            crate::root::player::facts(ui).is_some_and(|facts| {
-                facts.can_cast_live(
-                    crate::root::pip::in_window(ui),
-                    crate::root::multiview::is_open(ui),
-                )
-            })
+            playback.can_cast_live(
+                || crate::root::multiview::is_open(ui),
+                || crate::root::pip::in_window(ui),
+            )
         }),
         playing_channel: Rc::new(move || {
             crate::root::player::facts(ui).and_then(|f| f.playing_channel())
@@ -233,5 +234,73 @@ pub(crate) fn hooks(ui: nsh_core::prelude::Owner) -> CastHooks {
             }
             CastChooserAction::Close => crate::root::chooser::close(ui),
         }),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::cell::Cell;
+
+    use iptv_presentation::multiview::Limits;
+    use nsh_core::element::{Runtime, create_root};
+
+    use super::*;
+    use crate::stores::multiview::MultiviewCommand;
+
+    #[test]
+    fn cast_eligibility_tracks_pip_only_when_multiview_is_closed() {
+        let runtime = Runtime::default();
+        let _entered = runtime.enter();
+        let (owner, ()) = create_root(|| {
+            let ui = Owner::current();
+            let (player, _) = crate::root::player::build_player_store();
+            player.command(crate::root::player::PlayerCommand::SetPlaying(Some(0)));
+            let multiview = crate::root::multiview::build_multiview_store(ui);
+            multiview.command(MultiviewCommand::Open {
+                channel: 0,
+                limits: Limits {
+                    decoders: 4,
+                    connections: None,
+                },
+                windows: Vec::new(),
+            });
+            let pip = crate::root::pip::build_pip_store(ui, true);
+            pip.configure_desktop();
+            WindowStores {
+                player: Some(player),
+                multiview: Some(multiview),
+                pip: Some(pip),
+                ..WindowStores::default()
+            }
+            .provide();
+
+            let checks = Rc::new(Cell::new(0));
+            let observed_checks = Rc::clone(&checks);
+            let can_cast = hooks(ui, player.facts()).can_cast_playback;
+            let eligible = computed(move || {
+                observed_checks.set(observed_checks.get() + 1);
+                can_cast()
+            });
+
+            assert!(!eligible.get(), "the open grid blocks casting");
+            let blocked_checks = checks.get();
+            assert!(pip.apply_report(true, false, true).is_some());
+            assert!(!eligible.get());
+            assert_eq!(
+                checks.get(),
+                blocked_checks,
+                "PiP changes must not invalidate eligibility while the grid is open"
+            );
+
+            multiview.command(MultiviewCommand::Clear);
+            assert!(!eligible.get(), "the PiP window now blocks casting");
+            assert!(
+                checks.get() > blocked_checks,
+                "closing the grid invalidates eligibility"
+            );
+            assert!(pip.apply_report(true, false, false).is_some());
+            assert!(eligible.get(), "leaving PiP restores cast eligibility");
+        });
+        owner.dispose();
     }
 }
