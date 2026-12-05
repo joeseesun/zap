@@ -6,13 +6,14 @@ use nsh_core::prelude::*;
 
 use crate::kit::facts::{InputFacts, Kit, SettingsFacts, ThemeFacts};
 use crate::kit::overlay::Overlay;
+use crate::kit::ui_kit;
 use crate::shell::{desktop, startup_view};
 pub(crate) use crate::stores::chrome::{ChromeCommand, ChromeHooks, ChromeStore};
 use crate::stores::window::WindowSet;
 use crate::theme::Theme;
 #[cfg(feature = "test-support")]
 use crate::wiring::performance_probe;
-use crate::{Input, ViewMode};
+use crate::{Input, Stats, ViewMode};
 
 pub(crate) fn build_chrome_store(owner: Owner, settings: SettingsFacts) -> ChromeStore {
     let hooks = ChromeHooks {
@@ -44,8 +45,16 @@ pub(crate) fn input(owner: Owner) -> Input {
     store(owner).map_or(Input::Keys, |s| s.input())
 }
 
+pub(crate) fn input_untracked(owner: Owner) -> Input {
+    store(owner).map_or(Input::Keys, |s| s.input_untracked())
+}
+
 pub(crate) fn keys_shown(owner: Owner) -> bool {
     store(owner).is_some_and(|s| s.keys_shown())
+}
+
+pub(crate) fn back_controls(owner: Owner) -> bool {
+    store(owner).is_some_and(|s| s.back_controls())
 }
 
 pub(crate) fn mode(owner: Owner) -> ViewMode {
@@ -54,6 +63,10 @@ pub(crate) fn mode(owner: Owner) -> ViewMode {
 
 pub(crate) fn mode_untracked(owner: Owner) -> ViewMode {
     store(owner).map_or(ViewMode::Guide, |s| s.mode_untracked())
+}
+
+pub(crate) fn stats(owner: Owner) -> Stats {
+    store(owner).map(|s| s.stats()).unwrap_or_default()
 }
 
 pub(crate) fn is_alive(owner: Owner) -> bool {
@@ -70,8 +83,30 @@ pub(crate) fn record_performance_render(owner: Owner, token: u64) -> bool {
     store(owner).is_some_and(|s| s.record_performance_render(token))
 }
 
+pub(crate) fn quit_confirm(owner: Owner) -> Option<desktop::quit_confirm::Choice> {
+    store(owner).and_then(|s| s.quit_confirm())
+}
+
+pub(crate) fn quit_confirm_untracked(owner: Owner) -> Option<desktop::quit_confirm::Choice> {
+    store(owner).and_then(|s| s.quit_confirm_untracked())
+}
+
+pub(crate) fn store_startup_failure(owner: Owner) -> Option<startup_view::StoreFailure> {
+    store(owner).and_then(|s| s.store_startup_failure())
+}
+
+pub(crate) fn store_startup_failure_untracked(owner: Owner) -> Option<startup_view::StoreFailure> {
+    store(owner).and_then(|s| s.store_startup_failure_untracked())
+}
+
 pub(crate) fn has_store_startup_failure(owner: Owner) -> bool {
     store(owner).is_some_and(|s| s.has_store_startup_failure())
+}
+
+pub(crate) fn store_failure_scroll(owner: Owner) -> ui_kit::FocusScroll {
+    store(owner)
+        .map(|s| s.store_failure_scroll())
+        .unwrap_or_else(ui_kit::FocusScroll::new)
 }
 
 pub(crate) fn back_guard_armed(owner: Owner) -> bool {
@@ -88,6 +123,14 @@ pub(crate) fn expire_back_guard(owner: Owner, now_ms: u64) -> bool {
 
 pub(crate) fn take_back_guard(owner: Owner, now_ms: u64) -> bool {
     store(owner).is_some_and(|s| s.take_back_guard(now_ms))
+}
+
+pub(crate) fn exit_deadline(owner: Owner) -> Option<u64> {
+    store(owner).and_then(|s| s.exit_deadline())
+}
+
+pub(crate) fn exit_deadline_untracked(owner: Owner) -> Option<u64> {
+    store(owner).and_then(|s| s.exit_deadline_untracked())
 }
 
 pub(crate) fn apply(owner: Owner, cmd: ChromeCommand) {
@@ -111,6 +154,7 @@ pub(crate) fn pointer_down(owner: Owner, e: &nsh_core::TouchEvent) {
     }
 }
 
+/// Switches to Pointer mode without the side effects of a press.
 /// A foreground UI surface color: clear in guide/full-screen modes, tinted
 /// in overlay mode according to `appearance.ui_transparency`.
 pub(crate) fn surface(owner: Owner, rgb_hex: u32) -> Rgba {

@@ -3,7 +3,14 @@
 use iptv_core::parental::Target;
 use nsh_core::prelude::Owner;
 
-use crate::stores::window::WindowSet;
+use crate::stores::{
+    parental::ParentalStore,
+    window::{WindowLookup, WindowSet},
+};
+
+fn store(window: WindowLookup) -> Option<ParentalStore> {
+    window.parental()
+}
 
 /// Always re-resolve durable ancestry before executing a content action.
 pub(crate) fn request(owner: Owner, target: Target, done: impl FnOnce() + 'static) {
@@ -17,14 +24,14 @@ pub(crate) fn request_if(
     current: impl Fn() -> bool + 'static,
     done: impl FnOnce() + 'static,
 ) {
-    if let Some(parental) = owner.run(WindowSet::lookup).parental() {
+    if let Some(parental) = store(owner.run(WindowSet::lookup)) {
         parental.request_if(target, current, done);
     }
 }
 
 /// Presents the settings PIN in the requesting window.
 pub(crate) fn protected_settings(owner: Owner, then: impl FnOnce() + 'static) {
-    if let Some(parental) = owner.run(WindowSet::lookup).parental() {
+    if let Some(parental) = store(owner.run(WindowSet::lookup)) {
         parental.protected_settings(then);
     }
 }

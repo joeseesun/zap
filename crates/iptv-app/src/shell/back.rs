@@ -1,7 +1,5 @@
 //! Platform Back handler, top-level exit confirmation, and step-back routing.
 
-use crate::stores::window::WindowSet;
-
 use nsh_core::prelude::*;
 
 use crate::ViewMode;
@@ -58,8 +56,8 @@ pub(crate) fn bind_back(ui: nsh_core::prelude::Owner) {
             || crate::root::menu::is_description_open(ui)
             || crate::root::chooser::is_any_open(ui)
             || ui
-                .run(WindowSet::lookup)
-                .favorites_editor()
+                .run(crate::stores::window::WindowSet::lookup)
+                .main(|main| main.favorites_editor)
                 .is_some_and(|store| store.is_open())
             || crate::root::guide::focus(ui).hint
             || crate::root::channels_list::is_open(ui)
@@ -93,8 +91,8 @@ pub(crate) fn bind_back(ui: nsh_core::prelude::Owner) {
         }
         let leaves = match top {
             Some(Overlay::Wizard) => ui
-                .run(WindowSet::lookup)
-                .wizard()
+                .run(crate::stores::window::WindowSet::lookup)
+                .main(|main| main.wizard)
                 .is_some_and(|store| store.back_leaves()),
             Some(Overlay::StoreStartupFailure) => startup_view::store_failure_back_leaves(ui),
             _ => rail_root,
@@ -140,8 +138,8 @@ pub(crate) fn go_back(ui: nsh_core::prelude::Owner) -> bool {
             || crate::root::menu::is_description_open(ui)
             || crate::root::chooser::is_any_open(ui)
             || ui
-                .run(WindowSet::lookup)
-                .favorites_editor()
+                .run(crate::stores::window::WindowSet::lookup)
+                .main(|main| main.favorites_editor)
                 .is_some_and(|store| store.is_open());
         match (
             crate::root::chrome::mode(ui),
@@ -159,7 +157,7 @@ pub(crate) fn go_back(ui: nsh_core::prelude::Owner) -> bool {
             }
             _ if top == Some(Overlay::StoreStartupFailure) => startup_view::store_failure_back(ui),
             _ if top == Some(Overlay::Parental) => {
-                if let Some(store) = ui.run(WindowSet::lookup).parental() {
+                if let Some(store) = ui.run(crate::stores::window::WindowSet::lookup).parental() {
                     store.close();
                 }
                 true
@@ -169,8 +167,8 @@ pub(crate) fn go_back(ui: nsh_core::prelude::Owner) -> bool {
                 true
             }
             _ if top == Some(Overlay::RestoreReview) => ui
-                .run(WindowSet::lookup)
-                .backup()
+                .run(crate::stores::window::WindowSet::lookup)
+                .main(|main| main.backup)
                 .is_some_and(|store| store.back()),
             _ if top == Some(Overlay::AppUpdateNotice) => {
                 crate::root::updates::dismiss_notice(ui);
@@ -181,52 +179,55 @@ pub(crate) fn go_back(ui: nsh_core::prelude::Owner) -> bool {
                 true
             }
             _ if top == Some(Overlay::Wizard) => ui
-                .run(WindowSet::lookup)
-                .wizard()
+                .run(crate::stores::window::WindowSet::lookup)
+                .main(|main| main.wizard)
                 .is_some_and(|store| store.back()),
             _ if top == Some(Overlay::Vod) => ui
-                .run(WindowSet::lookup)
-                .vod()
+                .run(crate::stores::window::WindowSet::lookup)
+                .main(|main| main.vod)
                 .is_some_and(|store| store.back()),
             _ if top == Some(Overlay::Recordings) => ui
-                .run(WindowSet::lookup)
-                .recordings()
+                .run(crate::stores::window::WindowSet::lookup)
+                .main(|main| main.recordings)
                 .is_some_and(|store| store.back()),
             _ if top == Some(Overlay::GuideSources) => ui
-                .run(WindowSet::lookup)
-                .epg_sources()
+                .run(crate::stores::window::WindowSet::lookup)
+                .main(|main| main.epg_sources)
                 .is_some_and(|store| store.back()),
             _ if top == Some(Overlay::GuideRepair) => ui
-                .run(WindowSet::lookup)
-                .guide_repair()
+                .run(crate::stores::window::WindowSet::lookup)
+                .main(|main| main.guide_repair)
                 .is_some_and(|store| store.back()),
             _ if top == Some(Overlay::GuideInspection) => ui
-                .run(WindowSet::lookup)
-                .guide_inspect()
+                .run(crate::stores::window::WindowSet::lookup)
+                .main(|main| main.guide_inspect)
                 .is_some_and(|store| store.back()),
             _ if top == Some(Overlay::RemoteEditor) => ui
-                .run(WindowSet::lookup)
-                .remote_editor()
+                .run(crate::stores::window::WindowSet::lookup)
+                .main(|main| main.remote_editor)
                 .is_some_and(|store| store.back()),
             _ if top == Some(Overlay::Organization) => ui
-                .run(WindowSet::lookup)
+                .run(crate::stores::window::WindowSet::lookup)
                 .organization()
                 .is_some_and(|store| store.back()),
             _ if top == Some(Overlay::CustomGroups) => ui
-                .run(WindowSet::lookup)
-                .custom_groups()
+                .run(crate::stores::window::WindowSet::lookup)
+                .main(|main| main.custom_groups)
                 .is_some_and(|store| store.back()),
             _ if top == Some(Overlay::Playlists) => ui
-                .run(WindowSet::lookup)
-                .playlists()
+                .run(crate::stores::window::WindowSet::lookup)
+                .main(|main| main.playlists)
                 .is_some_and(|store| store.back()),
             _ if top == Some(Overlay::Settings) => crate::root::settings_screen::back(ui),
             _ if top == Some(Overlay::GuideAssign) => ui
-                .run(WindowSet::lookup)
-                .guide_assign()
+                .run(crate::stores::window::WindowSet::lookup)
+                .main(|main| main.guide_assign)
                 .is_some_and(|store| store.back()),
             _ if top == Some(Overlay::FavoritesEditor) => {
-                if let Some(store) = ui.run(WindowSet::lookup).favorites_editor() {
+                if let Some(store) = ui
+                    .run(crate::stores::window::WindowSet::lookup)
+                    .main(|main| main.favorites_editor)
+                {
                     store.key(iptv_nav::Action::Back);
                 }
                 true

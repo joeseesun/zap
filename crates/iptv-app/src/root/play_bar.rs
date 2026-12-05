@@ -40,12 +40,7 @@ pub(crate) fn build_play_bar_store(owner: Owner, epoch: Instant) -> PlayBarStore
             LivePlayBarPort::new(epoch),
             PlayBarHooks {
                 shows: Rc::new(move || shows(owner)),
-                back_controls: Rc::new(move || {
-                    owner
-                        .run(WindowSet::lookup)
-                        .chrome()
-                        .is_some_and(|s| s.back_controls())
-                }),
+                back_controls: Rc::new(move || crate::root::chrome::back_controls(owner)),
                 keys_shown: Rc::new(move || crate::root::chrome::keys_shown(owner)),
                 layer_accessibility_hidden: Rc::new(move || {
                     crate::wiring::navigation::overlay_open(owner, |overlay| {
@@ -93,54 +88,26 @@ pub(crate) fn build_play_bar_store(owner: Owner, epoch: Instant) -> PlayBarStore
                 }),
                 cast_is_busy: Rc::new(move || crate::root::cast::is_busy(owner)),
                 cast_paused_intent: Rc::new(move || {
-                    owner
-                        .run(WindowSet::lookup)
-                        .cast()
-                        .and_then(|s| s.paused_intent())
-                        .is_some()
+                    crate::root::cast::paused_intent(owner).is_some()
                 }),
                 cast_paused: Rc::new(move || crate::root::cast::paused(owner)),
-                cast_picker_open: Rc::new(move || {
-                    owner
-                        .run(WindowSet::lookup)
-                        .cast()
-                        .is_some_and(|s| s.picker_open())
-                }),
+                cast_picker_open: Rc::new(move || crate::root::cast::picker_open(owner)),
                 cast_airplay_beside_cast: Rc::new(move || {
-                    owner
-                        .run(WindowSet::lookup)
-                        .cast()
-                        .is_some_and(|s| s.airplay_beside_cast())
+                    crate::root::cast::airplay_beside_cast(owner)
                 }),
-                cast_airplay_in_use: Rc::new(move || {
-                    owner
-                        .run(WindowSet::lookup)
-                        .cast()
-                        .is_some_and(|s| s.airplay_in_use())
-                }),
+                cast_airplay_in_use: Rc::new(move || crate::root::cast::airplay_in_use(owner)),
                 cast_is_remote: Rc::new(move || crate::root::cast::is_remote(owner)),
                 chooser_is_more: Rc::new(move || {
                     crate::playback::picker::is_for(
                         Control::More,
-                        owner
-                            .run(WindowSet::lookup)
-                            .chooser()
-                            .and_then(|store| store.open_kind()),
+                        crate::root::chooser::open_kind(owner),
                     )
                 }),
                 chooser_is_cast: Rc::new(move || {
-                    owner
-                        .run(WindowSet::lookup)
-                        .chooser()
-                        .and_then(|s| s.open_kind())
+                    crate::root::chooser::open_kind(owner)
                         == Some(crate::wiring::navigation::ChooserKind::Cast)
                 }),
-                recording_active: Rc::new(move || {
-                    owner
-                        .run(WindowSet::lookup)
-                        .recordings()
-                        .is_some_and(|s| s.recording_active())
-                }),
+                recording_active: Rc::new(move || crate::root::recordings::recording_active(owner)),
                 multiview_disabled_reason: Rc::new(
                     move || match crate::playback::multiview::offer(owner) {
                         MultiviewOffer::Disabled(why) => Some(why),
@@ -150,18 +117,10 @@ pub(crate) fn build_play_bar_store(owner: Owner, epoch: Instant) -> PlayBarStore
                 is_muted: Rc::new(move || crate::root::media::is_muted(owner)),
                 volume_level: Rc::new(move || crate::root::media::volume_level(owner)),
                 audible_volume: Rc::new(move || crate::root::media::audible_volume(owner)),
-                set_volume: Rc::new(move |at| {
-                    if let Some(s) = owner.run(WindowSet::lookup).media() {
-                        s.set_volume(at);
-                    }
-                }),
+                set_volume: Rc::new(move |at| crate::root::media::set_volume(owner, at)),
                 is_favorite: Rc::new(move || {
-                    crate::root::player::playing(owner).is_some_and(|ch| {
-                        owner
-                            .run(WindowSet::lookup)
-                            .shared()
-                            .is_some_and(|s| s.favorites_contains(ch))
-                    })
+                    crate::root::player::playing(owner)
+                        .is_some_and(|ch| crate::root::shared::favorites_contains(owner, ch))
                 }),
                 play_again: Rc::new(move || coord.play_again()),
                 on_demand_active: Rc::new(move || crate::playback::on_demand::active(owner)),
@@ -288,15 +247,10 @@ impl PlayBarCoord {
                     && crate::playback::multiview::availability(ui).available()
             }
             Control::Cast => {
-                ui.run(WindowSet::lookup)
-                    .cast()
-                    .is_some_and(|s| s.available())
+                crate::root::cast::available(ui)
                     && crate::wiring::runtime_owner::runtime().network_cast_available()
             }
-            Control::AirPlay => ui
-                .run(WindowSet::lookup)
-                .cast()
-                .is_some_and(|s| s.airplay_offered()),
+            Control::AirPlay => crate::root::cast::airplay_offered(ui),
             Control::Pip => {
                 !crate::root::cast::is_remote(ui) && crate::playback::pip::can_enter(ui)
             }
@@ -305,29 +259,17 @@ impl PlayBarCoord {
                     && idiom() == Idiom::Desktop
                     && crate::playback::player_windows::can_open_window(ui)
             }
-            Control::PlayPause => {
-                let command = if crate::root::cast::paused(ui) {
+            Control::PlayPause => crate::root::cast::supports(
+                ui,
+                if crate::root::cast::paused(ui) {
                     Command::Play
                 } else {
                     Command::Pause
-                };
-                ui.run(WindowSet::lookup)
-                    .cast()
-                    .is_none_or(|s| s.supports(command))
-            }
-            Control::Mute => {
-                let command = Command::ToggleMute;
-                ui.run(WindowSet::lookup)
-                    .cast()
-                    .is_none_or(|s| s.supports(command))
-            }
+                },
+            ),
+            Control::Mute => crate::root::cast::supports(ui, Command::ToggleMute),
             Control::Volume => {
-                desktop_controls() && {
-                    let command = Command::Volume(0);
-                    ui.run(WindowSet::lookup)
-                        .cast()
-                        .is_none_or(|s| s.supports(command))
-                }
+                desktop_controls() && crate::root::cast::supports(ui, Command::Volume(0))
             }
             Control::Fullscreen => desktop_controls(),
             Control::Listen => {
@@ -399,24 +341,20 @@ impl PlayBarCoord {
 
     fn details(self) {
         let (channel, p) = untracked(|| self.program());
-        {
-            let origin = Origin {
+        crate::root::recordings::remember(
+            self.0,
+            Origin {
                 channel,
                 program_start: p.start,
-            };
-            if let Some(s) = self.0.run(WindowSet::lookup).recordings() {
-                s.remember(origin);
-            }
-        };
-        {
-            let origin = Origin {
+            },
+        );
+        crate::root::menu::open_description(
+            self.0,
+            Origin {
                 channel,
                 program_start: p.start,
-            };
-            if let Some(s) = self.0.run(WindowSet::lookup).menu() {
-                s.open_description(origin);
-            }
-        };
+            },
+        );
     }
 }
 
@@ -453,10 +391,7 @@ pub(crate) fn bind(owner: Owner) {
     let popup = computed(move || {
         crate::root::chooser::is_any_open(owner)
             || crate::root::menu::is_description_open(owner)
-            || owner
-                .run(WindowSet::lookup)
-                .cast()
-                .is_some_and(|s| s.picker_open())
+            || crate::root::cast::picker_open(owner)
     });
     effect(move || {
         let open = popup.get();
@@ -512,14 +447,7 @@ pub(crate) fn overflow(owner: Owner, width: f32) -> Vec<Control> {
 
 pub(crate) fn label(owner: Owner, c: Control) -> &'static str {
     match c {
-        Control::Record
-            if owner
-                .run(WindowSet::lookup)
-                .recordings()
-                .is_some_and(|s| s.recording_active()) =>
-        {
-            tr("Stop recording")
-        }
+        Control::Record if crate::root::recordings::recording_active(owner) => tr("Stop recording"),
         Control::Multiview if crate::playback::multiview::detour(owner) => tr("Back to multiview"),
         Control::PlayPause if PlayBarCoord(owner).play_again() => tr("Play again"),
         _ => control_label_tr(c),
@@ -553,21 +481,13 @@ pub(crate) fn activate(owner: Owner, control: Control, target_window: Option<Win
             | Control::Search
             | Control::Volume
     ) {
-        if owner
-            .run(WindowSet::lookup)
-            .menu()
-            .is_some_and(|s| s.is_description_open_untracked())
-        {
+        if crate::root::menu::is_description_open_untracked(owner) {
             crate::wiring::navigation::close_menu(owner);
             if control == Control::Details {
                 return;
             }
         }
-        if let Some(kind) = owner
-            .run(WindowSet::lookup)
-            .chooser()
-            .and_then(|s| s.open_kind_untracked())
-        {
+        if let Some(kind) = crate::root::chooser::open_kind_untracked(owner) {
             close_chooser(owner);
             if matches!(control, Control::More | Control::Picture | Control::Tracks)
                 && crate::playback::picker::is_for(control, Some(kind))
@@ -608,11 +528,7 @@ pub(crate) fn activate(owner: Owner, control: Control, target_window: Option<Win
             );
         }
         Control::PlayPause => crate::playback::player::toggle_pause(owner),
-        Control::Record => {
-            if let Some(s) = owner.run(WindowSet::lookup).recordings() {
-                s.toggle_current();
-            }
-        }
+        Control::Record => crate::root::recordings::toggle_current(owner),
         Control::Favorite => {
             if let Some(ch) = crate::root::player::playing_untracked(owner) {
                 crate::guide::favorites::toggle(owner, ch);
@@ -632,23 +548,15 @@ pub(crate) fn activate(owner: Owner, control: Control, target_window: Option<Win
             hide(owner);
             crate::playback::multiview::open(owner);
         }
-        Control::Cast => {
-            if let Some(s) = owner.run(WindowSet::lookup).cast() {
-                s.open();
-            }
-        }
+        Control::Cast => crate::root::cast::open(owner),
         Control::AirPlay => {
             if crate::wiring::runtime_owner::runtime()
                 .native_cast_view()
                 .is_none()
             {
-                if let Some(s) = owner.run(WindowSet::lookup).cast() {
-                    s.select_airplay();
-                };
+                crate::root::cast::select_airplay(owner);
             } else {
-                if let Some(s) = owner.run(WindowSet::lookup).cast() {
-                    s.bump_airplay_menu();
-                };
+                crate::root::cast::bump_airplay_menu(owner);
             }
         }
         Control::Pip => {

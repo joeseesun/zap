@@ -44,11 +44,7 @@ pub(crate) fn build_panels_store(epoch: Instant) -> PanelsStore {
                 crate::playback::multiview::availability(owner).available()
             }),
             pip_disabled_reason: Rc::new(move || {
-                let playing = crate::playback::pip::playing(owner);
-                owner
-                    .run(WindowSet::lookup)
-                    .pip()
-                    .and_then(|s| s.disabled_reason(playing))
+                crate::root::pip::disabled_reason(owner, crate::playback::pip::playing(owner))
             }),
             control_enabled: Rc::new(move |control| enabled(owner, control)),
             press_quick: Rc::new(move |action| {
@@ -64,12 +60,8 @@ pub(crate) fn build_panels_store(epoch: Instant) -> PanelsStore {
             playback_kind: Rc::new(move || crate::root::player::playback(owner)),
             is_paused: Rc::new(move || crate::root::player::paused(owner)),
             is_favorite: Rc::new(move || {
-                crate::root::player::playing(owner).is_some_and(|ch| {
-                    owner
-                        .run(WindowSet::lookup)
-                        .shared()
-                        .is_some_and(|s| s.favorites_contains(ch))
-                })
+                crate::root::player::playing(owner)
+                    .is_some_and(|ch| crate::root::shared::favorites_contains(owner, ch))
             }),
             on_demand_active: Rc::new(move || crate::playback::on_demand::active(owner)),
             on_demand_title: Rc::new(move || crate::playback::on_demand::title(owner)),
@@ -85,12 +77,7 @@ pub(crate) fn build_panels_store(epoch: Instant) -> PanelsStore {
                     })
                 })
             }),
-            recording_active: Rc::new(move || {
-                owner
-                    .run(WindowSet::lookup)
-                    .recordings()
-                    .is_some_and(|s| s.recording_active())
-            }),
+            recording_active: Rc::new(move || crate::root::recordings::recording_active(owner)),
             stream_format: Rc::new(move || {
                 crate::root::player::try_player(owner).map_or_else(StreamFormat::default, |p| {
                     let main = p.main();
@@ -166,10 +153,7 @@ pub(crate) fn bind_offered(owner: Owner) {
             .filter(|&control| match control {
                 Control::Record => {
                     main && (crate::wiring::capabilities::record_now().offered()
-                        || owner
-                            .run(WindowSet::lookup)
-                            .recordings()
-                            .is_some_and(|s| s.recording_active()))
+                        || crate::root::recordings::recording_active(owner))
                 }
                 Control::Recordings => {
                     main && crate::wiring::capabilities::recordings_library(owner)
@@ -201,21 +185,11 @@ pub(crate) fn enabled(owner: Owner, control: Control) -> bool {
         Control::Record => {
             crate::root::player::surface(owner) == Some(0)
                 && crate::root::player::playback(owner) == crate::Playback::Live
-                && !owner
-                    .run(WindowSet::lookup)
-                    .recordings()
-                    .is_some_and(|s| s.read_screen(|r| r.busy || r.starting.is_some()))
-                && (owner
-                    .run(WindowSet::lookup)
-                    .recordings()
-                    .is_some_and(|s| s.recording_active())
+                && !crate::root::recordings::is_busy_or_starting(owner)
+                && (crate::root::recordings::recording_active(owner)
                     || (crate::wiring::capabilities::record_now().offered()
-                        && crate::root::player::playing(owner).is_some_and(|ch| {
-                            owner
-                                .run(WindowSet::lookup)
-                                .recordings()
-                                .is_some_and(|s| s.available(ch))
-                        })))
+                        && crate::root::player::playing(owner)
+                            .is_some_and(|ch| crate::root::recordings::available(owner, ch))))
         }
         Control::Recordings => {
             crate::root::player::surface(owner) == Some(0)
@@ -294,20 +268,11 @@ pub(crate) fn touch_zap_zap(owner: Owner, direction: SwipeDirection) {
         return;
     };
     log::info!("iptv touch zap: {direction:?} to {to}");
-    if owner
-        .run(WindowSet::lookup)
-        .chooser()
-        .is_some_and(|s| s.is_any_open_untracked())
-    {
+    if crate::root::chooser::is_any_open_untracked(owner) {
         crate::wiring::navigation::close_chooser(owner);
     }
-    if owner
-        .run(WindowSet::lookup)
-        .menu()
-        .is_some_and(|s| s.is_description_open_untracked())
-        && let Some(s) = owner.run(WindowSet::lookup).menu()
-    {
-        s.close_description();
+    if crate::root::menu::is_description_open_untracked(owner) {
+        crate::root::menu::close_description(owner);
     }
     crate::playback::browse_playback::zap_by(owner, to, true);
     if untracked(|| crate::root::play_bar::shows(owner)) {

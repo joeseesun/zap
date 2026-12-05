@@ -23,64 +23,64 @@ impl Overlay {
             Overlay::KeepPictureMode => crate::root::rate_match::prompt_open(owner),
             Overlay::StoreStartupFailure => crate::root::chrome::has_store_startup_failure(owner),
             Overlay::Parental => owner
-                .run(WindowSet::lookup)
+                .run(crate::stores::window::WindowSet::lookup)
                 .parental()
                 .is_some_and(|store| store.is_open()),
             Overlay::CastPairing => crate::root::cast::pairing_open(owner),
             Overlay::RestoreReview => owner
-                .run(WindowSet::lookup)
-                .backup()
+                .run(crate::stores::window::WindowSet::lookup)
+                .main(|main| main.backup)
                 .is_some_and(|store| store.is_open()),
             Overlay::Wizard => owner
                 .run(WindowSet::lookup)
-                .wizard()
+                .main(|main| main.wizard)
                 .is_some_and(|store| store.is_open()),
             Overlay::Vod => owner
-                .run(WindowSet::lookup)
-                .vod()
+                .run(crate::stores::window::WindowSet::lookup)
+                .main(|main| main.vod)
                 .is_some_and(|store| store.is_open()),
             Overlay::Recordings => owner
                 .run(WindowSet::lookup)
-                .recordings()
+                .main(|main| main.recordings)
                 .is_some_and(|store| store.is_open()),
             Overlay::GuideRepair => owner
                 .run(WindowSet::lookup)
-                .guide_repair()
+                .main(|main| main.guide_repair)
                 .is_some_and(|store| store.is_open()),
             Overlay::GuideInspection => owner
                 .run(WindowSet::lookup)
-                .guide_inspect()
+                .main(|main| main.guide_inspect)
                 .is_some_and(|store| store.is_open()),
             Overlay::GuideSources => owner
-                .run(WindowSet::lookup)
-                .epg_sources()
+                .run(crate::stores::window::WindowSet::lookup)
+                .main(|main| main.epg_sources)
                 .is_some_and(|store| store.is_open()),
             Overlay::Organization => owner
                 .run(WindowSet::lookup)
                 .organization()
                 .is_some_and(|store| store.is_open()),
             Overlay::CustomGroups => owner
-                .run(WindowSet::lookup)
-                .custom_groups()
+                .run(crate::stores::window::WindowSet::lookup)
+                .main(|main| main.custom_groups)
                 .is_some_and(|store| store.is_open()),
             Overlay::RemoteEditor => owner
                 .run(WindowSet::lookup)
-                .remote_editor()
+                .main(|main| main.remote_editor)
                 .is_some_and(|store| store.is_open()),
             Overlay::Playlists => owner
                 .run(WindowSet::lookup)
-                .playlists()
+                .main(|main| main.playlists)
                 .is_some_and(|store| store.is_open()),
             Overlay::GuideAssign => owner
                 .run(WindowSet::lookup)
-                .guide_assign()
+                .main(|main| main.guide_assign)
                 .is_some_and(|store| store.is_open()),
             Overlay::AppUpdateNotice => crate::root::updates::notice_open(owner),
             Overlay::AppUpdate => crate::root::updates::overlay_open(owner),
             Overlay::Settings => crate::root::settings_screen::is_open(owner),
             Overlay::FavoritesEditor => owner
                 .run(WindowSet::lookup)
-                .favorites_editor()
+                .main(|main| main.favorites_editor)
                 .is_some_and(|store| store.is_open()),
             Overlay::Chooser => crate::root::chooser::is_open(owner, false),
             Overlay::Description => crate::root::menu::is_description_open(owner),

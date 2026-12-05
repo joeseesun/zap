@@ -36,6 +36,12 @@ pub(crate) fn close(owner: Owner) {
     }
 }
 
+pub(crate) fn clear_history(owner: Owner) {
+    if let Some(s) = store(owner) {
+        s.clear_history();
+    }
+}
+
 pub(crate) fn load_saved_history(owner: Owner) {
     if let Some(s) = store(owner) {
         s.load_saved_history();
@@ -71,12 +77,7 @@ pub(crate) fn hooks(ui: nsh_core::prelude::Owner) -> SearchHooks {
         show_history: Rc::new(move || {
             crate::wiring::settings::flag(iptv_settings::keys::SEARCH_SHOW_HISTORY)
         }),
-        favorites: Rc::new(move || {
-            ui.run(WindowSet::lookup)
-                .shared()
-                .map(|s| s.favorites())
-                .unwrap_or_default()
-        }),
+        favorites: Rc::new(move || crate::root::shared::favorites(ui)),
         playing_channel: Rc::new(move || crate::root::player::playing(ui)),
         now_minute: Rc::new(crate::guide::clock::now_minute),
         return_to_browse: Rc::new(move || {
@@ -106,9 +107,7 @@ pub(crate) fn hooks(ui: nsh_core::prelude::Owner) -> SearchHooks {
             crate::root::panels::show_playing(ui);
         }),
         open_description: Rc::new(move |origin| {
-            if let Some(s) = ui.run(WindowSet::lookup).menu() {
-                s.open_description(origin);
-            };
+            crate::root::menu::open_description(ui, origin);
         }),
     }
 }

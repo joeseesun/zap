@@ -1,42 +1,51 @@
 //! Cross-feature root operations for the playlists screen.
 
-use iptv_library::Playlist;
+use iptv_library::{Playlist, SourceId};
+use iptv_presentation::library::playlists::Only;
 use nsh_core::prelude::Owner;
 
 use crate::kit::i18n::tr;
 use crate::kit::playlists_words as words;
+use crate::stores::playlists::PlaylistsStore;
 use crate::stores::window::WindowSet;
 
+fn store(owner: Owner) -> Option<PlaylistsStore> {
+    owner.run(WindowSet::lookup).main(|main| main.playlists)
+}
+
 pub(crate) fn open(ui: nsh_core::prelude::Owner) {
-    if let Some(store) = ui.run(WindowSet::lookup).playlists() {
+    if let Some(store) = store(ui) {
         store.open();
     }
 }
 
 pub(crate) fn close(owner: Owner) {
-    if let Some(store) = owner.run(WindowSet::lookup).playlists() {
+    if let Some(store) = store(owner) {
         store.close();
     }
 }
 
 pub(crate) fn choose_for_management(owner: Owner) {
-    if let Some(store) = owner.run(WindowSet::lookup).playlists() {
+    if let Some(store) = store(owner) {
         store.choose_for_management();
     }
 }
 
+pub(crate) fn open_only(owner: Owner, id: SourceId, only: Only) {
+    if let Some(store) = store(owner) {
+        store.open_only(id, only);
+    }
+}
+
 pub(crate) fn hint(ui: nsh_core::prelude::Owner) -> &'static str {
-    let layer = ui
-        .run(WindowSet::lookup)
-        .playlists()
-        .map_or(iptv_presentation::library::playlists::Layer::List, |s| {
-            s.layer()
-        });
+    let layer = store(ui).map_or(iptv_presentation::library::playlists::Layer::List, |s| {
+        s.layer()
+    });
     words::hint(crate::root::chrome::keys_shown(ui), layer)
 }
 
 pub(crate) fn summary(ui: nsh_core::prelude::Owner, playlist: &Playlist) -> (String, bool) {
-    let store = ui.run(WindowSet::lookup).playlists();
+    let store = store(ui);
     let (activity, shown) = store
         .map(|s| {
             s.read_library(|lib| {

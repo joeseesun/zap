@@ -8,19 +8,23 @@ use nsh_core::prelude::Owner;
 
 use crate::kit::overlay::Overlay;
 use crate::stores::vod::Watched;
-use crate::stores::window::WindowSet;
+use crate::stores::window::{WindowLookup, WindowSet};
 use crate::wiring::data::Activity;
+
+fn store(window: WindowLookup) -> Option<crate::stores::vod::VodStore> {
+    window.main(|main| main.vod)
+}
 
 /// Opens the selected on-demand library in the main window.
 pub(crate) fn open(owner: Owner, kind: Kind) {
-    if let Some(vod) = owner.run(WindowSet::lookup).vod() {
+    if let Some(vod) = store(owner.run(WindowSet::lookup)) {
         vod.open(kind);
     }
 }
 
 /// Opens the selected on-demand shelf in the main window.
 pub(crate) fn open_shelf(owner: Owner, shelf: Shelf) {
-    if let Some(vod) = owner.run(WindowSet::lookup).vod() {
+    if let Some(vod) = store(owner.run(WindowSet::lookup)) {
         vod.open_shelf(shelf);
     }
 }
@@ -28,7 +32,7 @@ pub(crate) fn open_shelf(owner: Owner, shelf: Shelf) {
 /// Back from a movie or episode playing full screen: its details reopen over
 /// the same player, with the played episode chosen.
 pub(crate) fn return_from_player(ui: nsh_core::prelude::Owner) -> bool {
-    let Some(vod) = ui.run(WindowSet::lookup).vod() else {
+    let Some(vod) = store(ui.run(WindowSet::lookup)) else {
         return false;
     };
     let Some((details, played, saved)) = crate::root::player::player(ui).vod.with_untracked(|p| {
@@ -51,7 +55,7 @@ pub(crate) fn return_from_player(ui: nsh_core::prelude::Owner) -> bool {
 /// Whether Back from the title playing full screen returns to its details, and
 /// to which library (for the visible back button's label).
 pub(crate) fn returns_to(ui: nsh_core::prelude::Owner) -> Option<Kind> {
-    let vod = ui.run(WindowSet::lookup).vod()?;
+    let vod = store(ui.run(WindowSet::lookup))?;
     crate::root::player::player(ui).vod.with(|p| {
         p.as_ref().and_then(|(p, _)| {
             let item = &p.details.item.key;
@@ -63,10 +67,7 @@ pub(crate) fn returns_to(ui: nsh_core::prelude::Owner) -> Option<Kind> {
 /// Where the viewer is as a playing episode of `series` ends.
 pub(crate) fn where_watched(ui: nsh_core::prelude::Owner, series: &Key) -> Watched {
     let details = crate::wiring::navigation::top_overlay(ui) == Some(Overlay::Vod)
-        && ui
-            .run(WindowSet::lookup)
-            .vod()
-            .is_some_and(|vod| vod.details_item_is(series));
+        && store(ui.run(WindowSet::lookup)).is_some_and(|vod| vod.details_item_is(series));
     if details {
         Watched::Details
     } else if crate::root::chrome::mode_untracked(ui) == crate::ViewMode::Fullscreen
@@ -155,7 +156,7 @@ pub(crate) fn observe(
             .details
             .next_episode(&p.key)
             .map(|next| (next.key.clone(), next.season))
-        && let Some(vod) = owner.run(WindowSet::lookup).vod()
+        && let Some(vod) = store(owner.run(WindowSet::lookup))
     {
         vod.on_episode_ended(p.key, p.details, next_key, next_season);
     }
@@ -175,17 +176,17 @@ fn problem(kind: ImportErrorKind) -> ImportProblem {
 }
 
 /// Every enabled playlist as the VOD empty-state model reads them for `kind`.
-pub(crate) fn source_vods(owner: Owner, kind: Kind) -> Vec<SourceVod> {
-    crate::root::shared::library_version(owner);
+pub(crate) fn source_vods(
+    owner: Owner,
+    shared: crate::stores::shared::SharedStore,
+    kind: Kind,
+) -> Vec<SourceVod> {
+    shared.library_version();
     let settings = crate::wiring::settings_wiring::read(owner);
     let playlists = crate::wiring::runtime_owner::runtime()
         .playlists()
         .unwrap_or_default();
-    let activity = owner
-        .run(WindowSet::lookup)
-        .shared()
-        .map(|s| s.library_activity())
-        .unwrap_or_default();
+    let activity = shared.library_activity();
     playlists
         .iter()
         .filter(|p| p.policy.enabled)

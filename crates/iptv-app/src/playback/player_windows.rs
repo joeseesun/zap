@@ -3,6 +3,8 @@
 //! the main window's navigation and the multiview layout. Its guide is live TV
 //! only; Stop leaves it open on its guide, and only closing it (its ✕, or its
 //! compact presentation's ✕) ends its session.
+use std::rc::Rc;
+
 use crate::kit::i18n::tr;
 use iptv_presentation::playback_windows::SessionId;
 use nsh_core::desktop::{WindowMode, WindowState};
@@ -296,7 +298,7 @@ pub fn windows(
         nsh_core::prelude::Owner,
         nsh_core::prelude::Owner,
         usize,
-    ) -> crate::stores::window::SecondaryStores,
+    ) -> Rc<crate::stores::window::SecondaryStores>,
 ) -> impl IntoElement {
     view().children((1..crate::playback::player::SURFACES).map(move |surface| {
         when(
@@ -314,7 +316,7 @@ fn player_window(
         nsh_core::prelude::Owner,
         nsh_core::prelude::Owner,
         usize,
-    ) -> crate::stores::window::SecondaryStores,
+    ) -> Rc<crate::stores::window::SecondaryStores>,
 ) -> impl IntoElement {
     let session = crate::root::player_windows::on_surface_untracked(ui, surface).unwrap();
     let id = session.id;
@@ -507,7 +509,7 @@ fn player_content(
         nsh_core::prelude::Owner,
         nsh_core::prelude::Owner,
         usize,
-    ) -> crate::stores::window::SecondaryStores,
+    ) -> Rc<crate::stores::window::SecondaryStores>,
 ) -> impl IntoElement {
     let initial = crate::root::player_windows::on_surface_untracked(parent, surface).unwrap();
     // Before anything reads a size: this window's guide, controls and video
@@ -528,13 +530,14 @@ fn player_content(
         organization: local_organization,
         panels: local_panels,
         parental: local_parental,
+        picker: _,
         pip: local_pip,
         play_bar: local_play_bar,
         player: _local_player,
         player_windows: _local_player_windows,
         search: local_search,
         shared: local_shared,
-    } = install_stores(local, parent, surface);
+    } = *install_stores(local, parent, surface);
     let local_kit =
         crate::kit::facts::Kit::new(local_shared.theme_facts(), local_chrome.input_facts());
     // A window opened on a channel plays it full screen; New window's opens

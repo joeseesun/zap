@@ -226,10 +226,7 @@ pub(crate) fn layout_rect(owner: Owner, surface: usize) -> (f32, f32, f32, f32) 
     }
     let w = crate::kit::viewport::size();
     if crate::root::chrome::mode(owner) != ViewMode::Guide {
-        owner
-            .run(WindowSet::lookup)
-            .channels_list()
-            .and_then(|s| s.preview_rect(w.width.0, crate::kit::scale::now))
+        crate::root::channels_list::preview_rect(owner, w.width.0, w.height.0)
             .unwrap_or((0.0, 0.0, w.width.0, w.height.0))
     } else {
         crate::root::guide::preview_rect()

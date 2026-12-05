@@ -22,7 +22,7 @@ pub(crate) fn build_favorites_editor_store(
 
 /// Closes the favorites editor when the underlying catalog changes.
 pub(crate) fn close(ui: nsh_core::prelude::Owner) {
-    if let Some(store) = ui.run(WindowSet::lookup).favorites_editor() {
+    if let Some(store) = ui.run(WindowSet::lookup).main(|main| main.favorites_editor) {
         store.close();
     }
 }

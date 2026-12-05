@@ -115,14 +115,10 @@ pub(crate) fn watch_focused(ui: nsh_core::prelude::Owner) {
                 channel,
                 program_start: program.start,
             };
-            if selection == crate::guide::ProgramSelection::Upcoming
-                && let Some(s) = ui.run(WindowSet::lookup).recordings()
-            {
-                s.remember(origin);
+            if selection == crate::guide::ProgramSelection::Upcoming {
+                crate::root::recordings::remember(ui, origin);
             }
-            if let Some(s) = ui.run(WindowSet::lookup).menu() {
-                s.open_description(origin);
-            };
+            crate::root::menu::open_description(ui, origin);
         }
     }
 }
@@ -159,13 +155,7 @@ pub(crate) fn tune_with_grant(
     if !admit_and_reserve_for_play(ui, surface, channel, playback, grant) {
         return;
     }
-    if surface == 0
-        && playback == Playback::Live
-        && ui
-            .run(WindowSet::lookup)
-            .cast()
-            .is_some_and(|s| s.change(channel))
-    {
+    if surface == 0 && playback == Playback::Live && crate::root::cast::change(ui, channel) {
         return;
     }
     if surface != 0 {
@@ -405,7 +395,7 @@ fn prompt_for_tune(
 pub(crate) fn enforce(ui: nsh_core::prelude::Owner) {
     crate::playback::external_player::enforce(ui);
     let owner = crate::wiring::runtime_owner::runtime();
-    if let Some(vod) = ui.run(WindowSet::lookup).vod() {
+    if let Some(vod) = ui.run(WindowSet::lookup).main(|main| main.vod) {
         vod.enforce_parental(|key| owner.parental_allowed(&Runtime::vod_target(key)));
     }
 

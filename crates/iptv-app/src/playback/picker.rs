@@ -179,14 +179,8 @@ impl Picker {
         );
     }
 
-    pub(crate) fn of(owner: Owner) -> Option<Self> {
-        if !owner.is_live() {
-            return None;
-        }
-        // An unfinished secondary window can still see the parent context.
-        owner
-            .run(use_context::<Self>)
-            .filter(|picker| picker.owner == owner)
+    pub(crate) fn window_owner(&self) -> Owner {
+        self.owner
     }
 
     pub(crate) fn open(&self, control: Control) {
@@ -469,7 +463,6 @@ mod tests {
         chooser::{ChooserStore, RowKey},
         fakes::{NoTasks, chooser as fake, picker::fixture},
         shared::SharedStore,
-        window::WindowStores,
     };
 
     use super::*;
@@ -481,12 +474,10 @@ mod tests {
     fn provide_chooser() -> (ChooserStore, SharedStore) {
         let chooser = store();
         let shared = SharedStore::new();
-        WindowStores {
-            chooser: Some(chooser),
-            shared: Some(shared),
-            ..WindowStores::default()
-        }
-        .provide();
+        crate::stores::window::FixtureStores::default()
+            .with(chooser)
+            .with(shared)
+            .provide();
         (chooser, shared)
     }
 
@@ -580,13 +571,11 @@ mod tests {
         cleanup(move || drop(directory));
         let store = store();
         let (player, _) = crate::root::player::build_player_store();
-        WindowStores {
-            chooser: Some(store),
-            player: Some(player),
-            shared: Some(SharedStore::new()),
-            ..WindowStores::default()
-        }
-        .provide();
+        crate::stores::window::FixtureStores::default()
+            .with(store)
+            .with(player)
+            .with(SharedStore::new())
+            .provide();
         crate::kit::viewport::provide(Size::new(px(1200.), px(800.)));
         let width = signal(None);
         store.bind_presented(width);

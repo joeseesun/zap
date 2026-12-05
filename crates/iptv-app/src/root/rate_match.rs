@@ -17,7 +17,7 @@ use crate::stores::window::WindowSet;
 use crate::{Playback, ViewMode};
 
 fn store(owner: Owner) -> Option<RateMatchStore> {
-    owner.run(WindowSet::lookup).rate_match()
+    owner.run(WindowSet::lookup).main(|main| main.rate_match)
 }
 
 fn enabled(owner: Owner) -> bool {
@@ -129,11 +129,7 @@ pub(crate) fn bind(ui: nsh_core::prelude::Owner, store: RateMatchStore) {
                 || top.is_some_and(|o| o != Overlay::KeepPictureMode)
                 || panels
                 || crate::root::play_bar::shows(ui)
-                || ui
-                    .run(WindowSet::lookup)
-                    .chrome()
-                    .and_then(|s| s.exit_deadline())
-                    .is_some(),
+                || crate::root::chrome::exit_deadline(ui).is_some(),
             foreground: lifecycle() != Lifecycle::Background,
         };
         untracked(|| store.set_scene(scene));

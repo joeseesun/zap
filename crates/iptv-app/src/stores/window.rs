@@ -4,6 +4,7 @@ use std::rc::Rc;
 
 use nsh_core::prelude::{Owner, provide_context, use_context};
 
+use crate::playback::picker::Picker;
 use crate::stores::backup::BackupStore;
 use crate::stores::cast::CastStore;
 use crate::stores::channels_list::ChannelsListStore;
@@ -59,6 +60,7 @@ pub(crate) struct MainStores {
     pub(crate) organization: OrganizationStore,
     pub(crate) panels: PanelsStore,
     pub(crate) parental: ParentalStore,
+    pub(crate) picker: Picker,
     pub(crate) pip: PipStore,
     pub(crate) play_bar: PlayBarStore,
     pub(crate) player: PlayerStore,
@@ -75,26 +77,6 @@ pub(crate) struct MainStores {
     pub(crate) wizard: WizardStore,
 }
 
-/// Feature stores installed for each secondary player window.
-#[derive(Clone, Copy)]
-pub(crate) struct SecondaryStores {
-    pub(crate) channels_list: ChannelsListStore,
-    pub(crate) chooser: ChooserStore,
-    pub(crate) chrome: ChromeStore,
-    pub(crate) guide: GuideStore,
-    pub(crate) media: MediaStore,
-    pub(crate) menu: MenuStore,
-    pub(crate) organization: OrganizationStore,
-    pub(crate) panels: PanelsStore,
-    pub(crate) parental: ParentalStore,
-    pub(crate) pip: PipStore,
-    pub(crate) play_bar: PlayBarStore,
-    pub(crate) player: PlayerStore,
-    pub(crate) player_windows: PlayerWindowsStore,
-    pub(crate) search: SearchStore,
-    pub(crate) shared: SharedStore,
-}
-
 /// The store set provided by a window's root.
 #[derive(Clone)]
 pub(crate) enum WindowSet {
@@ -103,7 +85,7 @@ pub(crate) enum WindowSet {
 }
 
 #[derive(Clone)]
-enum WindowContext {
+pub(crate) enum WindowLookup {
     Installing,
     Ready(WindowSet),
     #[cfg(test)]
@@ -112,273 +94,100 @@ enum WindowContext {
 
 impl WindowSet {
     /// Shadows the parent while the secondary root constructs its stores.
-    pub(crate) fn begin_secondary() {
-        provide_context(WindowContext::Installing);
+    pub(crate) fn begin_secondary(owner: Owner) {
+        owner.run(|| provide_context(WindowLookup::Installing));
     }
 
     /// Installs a complete set on the current window root.
     pub(crate) fn provide(self) {
-        provide_context(WindowContext::Ready(self));
+        provide_context(WindowLookup::Ready(self));
     }
 
     /// Resolves a live, fully constructed window.
     pub(crate) fn of(owner: Owner) -> Option<Self> {
-        match owner.run(Self::lookup).0? {
-            WindowContext::Ready(window) => Some(window),
+        match owner.run(Self::lookup) {
+            WindowLookup::Ready(window) => Some(window),
             _ => None,
         }
     }
 
     /// Resolves the current window while running under its owner.
     pub(crate) fn lookup() -> WindowLookup {
-        WindowLookup(use_context::<WindowContext>())
+        use_context().unwrap_or(WindowLookup::Installing)
     }
 }
 
-/// A per-call lookup, with an empty result for an absent or retired window.
-pub(crate) struct WindowLookup(Option<WindowContext>);
+// The secondary layout and the projections share the same field list.
+macro_rules! shared_stores {
+    ($($field:ident: $ty:ty),+ $(,)?) => {
+        pub(crate) struct SecondaryStores {
+            $(pub(crate) $field: $ty,)+
+            pub(crate) picker: Picker,
+        }
+        impl WindowLookup {
+            $(pub(crate) fn $field(self) -> Option<$ty> {
+                self.both(|main| main.$field, |secondary| secondary.$field)
+            })+
+        }
+    };
+}
 
 impl WindowLookup {
-    fn project<T: Copy + 'static>(self, select: impl FnOnce(&WindowSet) -> Option<T>) -> Option<T> {
-        match self.0? {
-            WindowContext::Installing => None,
-            WindowContext::Ready(window) => select(&window),
+    fn project<T: Clone + 'static>(
+        self,
+        select: impl FnOnce(&WindowSet) -> Option<T>,
+    ) -> Option<T> {
+        match self {
+            WindowLookup::Installing => None,
+            WindowLookup::Ready(window) => select(&window),
             #[cfg(test)]
-            WindowContext::Fixture(stores) => stores.get(),
+            WindowLookup::Fixture(stores) => stores.get(),
         }
     }
 
-    pub(crate) fn backup(self) -> Option<BackupStore> {
+    /// Select a handle available only in the main window.
+    pub(crate) fn main<T: Clone + 'static>(
+        self,
+        select: impl FnOnce(&MainStores) -> T,
+    ) -> Option<T> {
         self.project(|window| match window {
-            WindowSet::Main(stores) => Some(stores.backup),
+            WindowSet::Main(stores) => Some(select(stores)),
             WindowSet::Secondary(_) => None,
         })
     }
 
-    pub(crate) fn cast(self) -> Option<CastStore> {
-        self.project(|window| match window {
-            WindowSet::Main(stores) => Some(stores.cast),
-            WindowSet::Secondary(_) => None,
-        })
-    }
-
-    pub(crate) fn channels_list(self) -> Option<ChannelsListStore> {
-        self.project(|window| match window {
-            WindowSet::Main(stores) => Some(stores.channels_list),
-            WindowSet::Secondary(stores) => Some(stores.channels_list),
-        })
-    }
-
-    pub(crate) fn chooser(self) -> Option<ChooserStore> {
-        self.project(|window| match window {
-            WindowSet::Main(stores) => Some(stores.chooser),
-            WindowSet::Secondary(stores) => Some(stores.chooser),
-        })
-    }
-
-    pub(crate) fn chrome(self) -> Option<ChromeStore> {
-        self.project(|window| match window {
-            WindowSet::Main(stores) => Some(stores.chrome),
-            WindowSet::Secondary(stores) => Some(stores.chrome),
-        })
-    }
-
-    pub(crate) fn custom_groups(self) -> Option<CustomGroupsStore> {
-        self.project(|window| match window {
-            WindowSet::Main(stores) => Some(stores.custom_groups),
-            WindowSet::Secondary(_) => None,
-        })
-    }
-
-    pub(crate) fn epg_sources(self) -> Option<EpgSourcesStore> {
-        self.project(|window| match window {
-            WindowSet::Main(stores) => Some(stores.epg_sources),
-            WindowSet::Secondary(_) => None,
-        })
-    }
-
-    pub(crate) fn external_player(self) -> Option<ExternalPlayerStore> {
-        self.project(|window| match window {
-            WindowSet::Main(stores) => Some(stores.external_player),
-            WindowSet::Secondary(_) => None,
-        })
-    }
-
-    pub(crate) fn favorites_editor(self) -> Option<FavoritesEditorStore> {
-        self.project(|window| match window {
-            WindowSet::Main(stores) => Some(stores.favorites_editor),
-            WindowSet::Secondary(_) => None,
-        })
-    }
-
-    pub(crate) fn guide(self) -> Option<GuideStore> {
-        self.project(|window| match window {
-            WindowSet::Main(stores) => Some(stores.guide),
-            WindowSet::Secondary(stores) => Some(stores.guide),
-        })
-    }
-
-    pub(crate) fn guide_assign(self) -> Option<GuideAssignStore> {
-        self.project(|window| match window {
-            WindowSet::Main(stores) => Some(stores.guide_assign),
-            WindowSet::Secondary(_) => None,
-        })
-    }
-
-    pub(crate) fn guide_inspect(self) -> Option<GuideInspectStore> {
-        self.project(|window| match window {
-            WindowSet::Main(stores) => Some(stores.guide_inspect),
-            WindowSet::Secondary(_) => None,
-        })
-    }
-
-    pub(crate) fn guide_repair(self) -> Option<GuideRepairStore> {
-        self.project(|window| match window {
-            WindowSet::Main(stores) => Some(stores.guide_repair),
-            WindowSet::Secondary(_) => None,
-        })
-    }
-
-    pub(crate) fn media(self) -> Option<MediaStore> {
-        self.project(|window| match window {
-            WindowSet::Main(stores) => Some(stores.media),
-            WindowSet::Secondary(stores) => Some(stores.media),
-        })
-    }
-
-    pub(crate) fn menu(self) -> Option<MenuStore> {
-        self.project(|window| match window {
-            WindowSet::Main(stores) => Some(stores.menu),
-            WindowSet::Secondary(stores) => Some(stores.menu),
-        })
-    }
-
-    pub(crate) fn multiview(self) -> Option<MultiviewStore> {
-        self.project(|window| match window {
-            WindowSet::Main(stores) => Some(stores.multiview),
-            WindowSet::Secondary(_) => None,
-        })
-    }
-
-    pub(crate) fn organization(self) -> Option<OrganizationStore> {
-        self.project(|window| match window {
-            WindowSet::Main(stores) => Some(stores.organization),
-            WindowSet::Secondary(stores) => Some(stores.organization),
-        })
-    }
-
-    pub(crate) fn panels(self) -> Option<PanelsStore> {
-        self.project(|window| match window {
-            WindowSet::Main(stores) => Some(stores.panels),
-            WindowSet::Secondary(stores) => Some(stores.panels),
-        })
-    }
-
-    pub(crate) fn parental(self) -> Option<ParentalStore> {
-        self.project(|window| match window {
-            WindowSet::Main(stores) => Some(stores.parental),
-            WindowSet::Secondary(stores) => Some(stores.parental),
-        })
-    }
-
-    pub(crate) fn pip(self) -> Option<PipStore> {
-        self.project(|window| match window {
-            WindowSet::Main(stores) => Some(stores.pip),
-            WindowSet::Secondary(stores) => Some(stores.pip),
-        })
-    }
-
-    pub(crate) fn play_bar(self) -> Option<PlayBarStore> {
-        self.project(|window| match window {
-            WindowSet::Main(stores) => Some(stores.play_bar),
-            WindowSet::Secondary(stores) => Some(stores.play_bar),
-        })
-    }
-
-    pub(crate) fn player(self) -> Option<PlayerStore> {
-        self.project(|window| match window {
-            WindowSet::Main(stores) => Some(stores.player),
-            WindowSet::Secondary(stores) => Some(stores.player),
-        })
-    }
-
-    pub(crate) fn player_windows(self) -> Option<PlayerWindowsStore> {
-        self.project(|window| match window {
-            WindowSet::Main(stores) => Some(stores.player_windows),
-            WindowSet::Secondary(stores) => Some(stores.player_windows),
-        })
-    }
-
-    pub(crate) fn playlists(self) -> Option<PlaylistsStore> {
-        self.project(|window| match window {
-            WindowSet::Main(stores) => Some(stores.playlists),
-            WindowSet::Secondary(_) => None,
-        })
-    }
-
-    pub(crate) fn rate_match(self) -> Option<RateMatchStore> {
-        self.project(|window| match window {
-            WindowSet::Main(stores) => Some(stores.rate_match),
-            WindowSet::Secondary(_) => None,
-        })
-    }
-
-    pub(crate) fn recordings(self) -> Option<RecordingsStore> {
-        self.project(|window| match window {
-            WindowSet::Main(stores) => Some(stores.recordings),
-            WindowSet::Secondary(_) => None,
-        })
-    }
-
-    pub(crate) fn remote_editor(self) -> Option<RemoteEditorStore> {
-        self.project(|window| match window {
-            WindowSet::Main(stores) => Some(stores.remote_editor),
-            WindowSet::Secondary(_) => None,
-        })
-    }
-
-    pub(crate) fn search(self) -> Option<SearchStore> {
-        self.project(|window| match window {
-            WindowSet::Main(stores) => Some(stores.search),
-            WindowSet::Secondary(stores) => Some(stores.search),
-        })
-    }
-
-    pub(crate) fn settings(self) -> Option<SettingsStore> {
-        self.project(|window| match window {
-            WindowSet::Main(stores) => Some(stores.settings),
-            WindowSet::Secondary(_) => None,
-        })
-    }
-
-    pub(crate) fn shared(self) -> Option<SharedStore> {
-        self.project(|window| match window {
-            WindowSet::Main(stores) => Some(stores.shared),
-            WindowSet::Secondary(stores) => Some(stores.shared),
-        })
-    }
-
-    pub(crate) fn updates(self) -> Option<UpdatesStore> {
-        self.project(|window| match window {
-            WindowSet::Main(stores) => Some(stores.updates),
-            WindowSet::Secondary(_) => None,
-        })
-    }
-
-    pub(crate) fn vod(self) -> Option<VodStore> {
-        self.project(|window| match window {
-            WindowSet::Main(stores) => Some(stores.vod),
-            WindowSet::Secondary(_) => None,
-        })
-    }
-
-    pub(crate) fn wizard(self) -> Option<WizardStore> {
-        self.project(|window| match window {
-            WindowSet::Main(stores) => Some(stores.wizard),
-            WindowSet::Secondary(_) => None,
+    /// Select a handle both kinds of window provide.
+    pub(crate) fn both<T: Clone + 'static>(
+        self,
+        main: impl FnOnce(&MainStores) -> T,
+        secondary: impl FnOnce(&SecondaryStores) -> T,
+    ) -> Option<T> {
+        self.project(|window| {
+            Some(match window {
+                WindowSet::Main(stores) => main(stores),
+                WindowSet::Secondary(stores) => secondary(stores),
+            })
         })
     }
 }
+
+shared_stores!(
+    channels_list: ChannelsListStore,
+    chooser: ChooserStore,
+    chrome: ChromeStore,
+    guide: GuideStore,
+    media: MediaStore,
+    menu: MenuStore,
+    organization: OrganizationStore,
+    panels: PanelsStore,
+    parental: ParentalStore,
+    pip: PipStore,
+    play_bar: PlayBarStore,
+    player: PlayerStore,
+    player_windows: PlayerWindowsStore,
+    search: SearchStore,
+    shared: SharedStore,
+);
 
 /// The stores a focused test explicitly provides. Its context shadows every
 /// ancestor as a unit, including when the fixture contains no stores.
@@ -388,18 +197,18 @@ pub(crate) struct FixtureStores(Vec<Rc<dyn std::any::Any>>);
 
 #[cfg(test)]
 impl FixtureStores {
-    pub(crate) fn with<T: Copy + 'static>(mut self, store: T) -> Self {
+    pub(crate) fn with<T: Clone + 'static>(mut self, store: T) -> Self {
         self.0.push(Rc::new(store));
         self
     }
 
     pub(crate) fn provide(self) {
-        provide_context(WindowContext::Fixture(self));
+        provide_context(WindowLookup::Fixture(self));
     }
 
-    fn get<T: Copy + 'static>(&self) -> Option<T> {
+    fn get<T: Clone + 'static>(&self) -> Option<T> {
         self.0
             .iter()
-            .find_map(|store| store.downcast_ref::<T>().copied())
+            .find_map(|store| store.downcast_ref::<T>().cloned())
     }
 }

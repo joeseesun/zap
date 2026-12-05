@@ -14,19 +14,21 @@ use crate::stores::settings_screen::{
 use crate::stores::window::WindowSet;
 
 fn store(owner: Owner) -> Option<SettingsStore> {
-    owner.run(WindowSet::lookup).settings()
+    owner.run(WindowSet::lookup).main(|main| main.settings)
 }
 
 /// Creates the main-window [`SettingsStore`] with its live port and hooks.
-pub(crate) fn build_settings_store(ui: nsh_core::prelude::Owner, rt: Rc<Runtime>) -> SettingsStore {
+pub(crate) fn build_settings_store(
+    ui: nsh_core::prelude::Owner,
+    rt: Rc<Runtime>,
+    playlists: crate::stores::playlists::PlaylistsStore,
+) -> SettingsStore {
     let hooks = SettingsHooks {
         request_parental_settings: Rc::new(move |done| {
             crate::wiring::navigation::request(ui, iptv_core::parental::Target::settings(), done);
         }),
         protected_settings: Rc::new(move |done| {
-            if let Some(parental) = ui.run(WindowSet::lookup).parental() {
-                parental.protected_settings(done);
-            }
+            crate::root::parental::protected_settings(ui, done);
         }),
         settings_guarded: Rc::new(move |done| {
             crate::wiring::navigation::settings_guarded(ui, done);
@@ -40,43 +42,15 @@ pub(crate) fn build_settings_store(ui: nsh_core::prelude::Owner, rt: Rc<Runtime>
             }
         }),
         backup_command: Rc::new(move |cmd| match cmd {
-            BackupCommand::ProbePickers => {
-                if let Some(store) = ui.run(WindowSet::lookup).backup() {
-                    store.probe_pickers();
-                }
-            }
-            BackupCommand::Export => {
-                if let Some(store) = ui.run(WindowSet::lookup).backup() {
-                    store.export();
-                }
-            }
-            BackupCommand::RequestRestore => {
-                if let Some(store) = ui.run(WindowSet::lookup).backup() {
-                    store.request_restore();
-                }
-            }
+            BackupCommand::ProbePickers => crate::root::backup::probe_pickers(ui),
+            BackupCommand::Export => crate::root::backup::export(ui),
+            BackupCommand::RequestRestore => crate::root::backup::request_restore(ui),
         }),
         backup_create_picker: Rc::new(move || crate::root::backup::pickers().create),
-        open_updates: Rc::new(move || {
-            if let Some(s) = ui.run(WindowSet::lookup).updates() {
-                s.open();
-            }
-        }),
-        open_remote_editor: Rc::new(move || {
-            if let Some(store) = ui.run(WindowSet::lookup).remote_editor() {
-                store.open();
-            }
-        }),
-        clear_search_history: Rc::new(move || {
-            if let Some(s) = ui.run(WindowSet::lookup).search() {
-                s.clear_history();
-            }
-        }),
-        show_airplay_setup: Rc::new(move || {
-            if let Some(s) = ui.run(WindowSet::lookup).cast() {
-                s.pairing_action(crate::stores::cast::PairingAction::ShowAirPlaySetup);
-            }
-        }),
+        open_updates: Rc::new(move || crate::root::updates::open(ui)),
+        open_remote_editor: Rc::new(move || crate::root::remote_editor::open(ui)),
+        clear_search_history: Rc::new(move || crate::root::search::clear_history(ui)),
+        show_airplay_setup: Rc::new(move || crate::root::cast::show_airplay_setup(ui)),
         airplay_ports: Rc::new(crate::root::cast::airplay_ports),
         playlist_action: Rc::new(move |action| match action {
             SettingsPlaylistAction::Manage => {
@@ -85,20 +59,14 @@ pub(crate) fn build_settings_store(ui: nsh_core::prelude::Owner, rt: Rc<Runtime>
             SettingsPlaylistAction::Add => crate::wiring::navigation::add_playlist(ui),
             SettingsPlaylistAction::Reorder => crate::wiring::navigation::reorder_playlists(ui),
             SettingsPlaylistAction::Options(id) => {
-                let only = iptv_presentation::library::playlists::Only::Actions {
-                    manual_order: crate::wiring::settings::playlists_by_hand(),
-                };
-                if let Some(store) = ui.run(WindowSet::lookup).playlists() {
-                    store.open_only(id, only);
-                }
+                crate::wiring::navigation::open_playlist_options(ui, id);
             }
             SettingsPlaylistAction::Delete(id) => {
-                {
-                    let only = iptv_presentation::library::playlists::Only::Delete;
-                    if let Some(store) = ui.run(WindowSet::lookup).playlists() {
-                        store.open_only(id, only);
-                    }
-                };
+                crate::root::playlists::open_only(
+                    ui,
+                    id,
+                    iptv_presentation::library::playlists::Only::Delete,
+                );
             }
             SettingsPlaylistAction::GuideSources(source) => {
                 crate::wiring::navigation::guide_sources(ui, source);
@@ -106,9 +74,8 @@ pub(crate) fn build_settings_store(ui: nsh_core::prelude::Owner, rt: Rc<Runtime>
         }),
         playlist_summary: Rc::new(move |p| crate::root::playlists::summary(ui, p).0),
         playlists_task_hint: Rc::new(move || {
-            ui.run(WindowSet::lookup)
-                .playlists()
-                .is_some_and(|store| store.task_open())
+            playlists
+                .task_open()
                 .then(|| crate::root::playlists::hint(ui))
         }),
         reset_watch_history: Rc::new(move || {
@@ -154,6 +121,12 @@ pub(crate) fn open(owner: Owner) {
     }
 }
 
+pub(crate) fn close(owner: Owner) {
+    if let Some(s) = store(owner) {
+        s.close();
+    }
+}
+
 pub(crate) fn back(owner: Owner) -> bool {
     store(owner).is_some_and(|s| s.back())
 }
@@ -162,6 +135,10 @@ pub(crate) fn key(owner: Owner, action: iptv_nav::Action) {
     if let Some(s) = store(owner) {
         s.key(action);
     }
+}
+
+pub(crate) fn focused_playlist(owner: Owner) -> Option<i64> {
+    store(owner).and_then(|s| s.focused_playlist())
 }
 
 /// Reports a settings save failure from runtime events.

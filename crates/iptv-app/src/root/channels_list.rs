@@ -4,7 +4,7 @@ use std::rc::Rc;
 use std::time::Duration;
 
 use iptv_nav::Action;
-use iptv_presentation::channel_list::{ChannelList, ListMode};
+use iptv_presentation::channel_list::{ChannelList, ListMode, ListPane};
 use iptv_presentation::lists::{ChannelList as Rows, FAVORITES, VisibleEntries};
 use nsh_core::prelude::*;
 
@@ -125,7 +125,10 @@ fn store(owner: Owner) -> Option<ChannelsListStore> {
 }
 
 /// Creates a window's [`ChannelsListStore`] with its live port and hooks.
-pub(crate) fn build_channels_list_store(ui: nsh_core::prelude::Owner) -> ChannelsListStore {
+pub(crate) fn build_channels_list_store(
+    ui: nsh_core::prelude::Owner,
+    chrome: crate::stores::chrome::ChromeStore,
+) -> ChannelsListStore {
     let hooks = ChannelsListHooks {
         is_fullscreen: Rc::new(move || crate::root::chrome::mode(ui) == ViewMode::Fullscreen),
         is_accessibility_hidden: Rc::new(move || {
@@ -151,9 +154,7 @@ pub(crate) fn build_channels_list_store(ui: nsh_core::prelude::Owner) -> Channel
             crate::root::player::command(ui, crate::root::player::PlayerCommand::TogglePaused)
         }),
         has_group_options: Rc::new(move |entry| {
-            ui.run(WindowSet::lookup)
-                .menu()
-                .is_some_and(|store| store.has_group_options(entry))
+            crate::wiring::navigation::has_group_options(ui, entry)
         }),
         open_group_options: Rc::new(move |entry| {
             crate::wiring::navigation::open_group_options(ui, entry);
@@ -161,15 +162,13 @@ pub(crate) fn build_channels_list_store(ui: nsh_core::prelude::Owner) -> Channel
         open_channel_menu: Rc::new(move |channel| {
             crate::root::player::command(ui, crate::root::player::PlayerCommand::CancelPendingZap);
             crate::playback::browse_playback::hold(ui);
-            if let Some(store) = ui.run(WindowSet::lookup).menu() {
-                store.open_channel(channel);
-            }
+            crate::wiring::navigation::open_channel_menu(ui, channel);
         }),
         on_drag: Rc::new(move || crate::playback::browse_playback::dragged(ui)),
     };
     let store = ChannelsListStore::new(LiveChannelsListPort { ui }, hooks);
     effect(move || {
-        let fullscreen = crate::root::chrome::mode(ui) == ViewMode::Fullscreen;
+        let fullscreen = chrome.mode() == ViewMode::Fullscreen;
         untracked(|| store.on_fullscreen_changed(fullscreen));
     });
     effect(move || {
@@ -198,6 +197,14 @@ pub(crate) fn set_state(owner: Owner, state: Option<ChannelList>) {
     if let Some(s) = store(owner) {
         s.set_state(state);
     }
+}
+
+pub(crate) fn pane(owner: Owner) -> Option<ListPane> {
+    store(owner).and_then(|s| s.state().map(|c| c.pane))
+}
+
+pub(crate) fn preview_rect(owner: Owner, width: f32, _height: f32) -> Option<(f32, f32, f32, f32)> {
+    store(owner).and_then(|s| s.preview_rect(width, crate::kit::scale::now))
 }
 
 pub(crate) fn open(owner: Owner, mode: ListMode) {

@@ -14,7 +14,9 @@ pub(crate) fn build_external_player_store() -> ExternalPlayerStore {
 }
 
 fn store(owner: Owner) -> Option<ExternalPlayerStore> {
-    owner.run(WindowSet::lookup).external_player()
+    owner
+        .run(WindowSet::lookup)
+        .main(|main| main.external_player)
 }
 
 #[cfg(test)]

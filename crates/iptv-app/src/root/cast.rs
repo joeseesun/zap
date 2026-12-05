@@ -2,6 +2,7 @@
 
 use std::rc::Rc;
 
+use iptv_core::cast::{Command, Receiver};
 use iptv_nav::Action;
 use nsh_core::prelude::*;
 
@@ -10,7 +11,7 @@ use crate::stores::window::WindowSet;
 use crate::wiring::navigation::ChooserKind;
 
 fn store(owner: Owner) -> Option<CastStore> {
-    owner.run(WindowSet::lookup).cast()
+    owner.run(WindowSet::lookup).main(|main| main.cast)
 }
 
 pub(crate) fn airplay_ports() -> (u16, u16) {
@@ -25,8 +26,40 @@ pub(crate) fn is_busy(owner: Owner) -> bool {
     store(owner).is_some_and(|s| s.is_busy())
 }
 
+pub(crate) fn paused_intent(owner: Owner) -> Option<bool> {
+    store(owner).and_then(|s| s.paused_intent())
+}
+
+pub(crate) fn picker_open(owner: Owner) -> bool {
+    store(owner).is_some_and(|s| s.picker_open())
+}
+
 pub(crate) fn pairing_open(owner: Owner) -> bool {
     store(owner).is_some_and(|s| s.pairing_open())
+}
+
+pub(crate) fn available(owner: Owner) -> bool {
+    store(owner).is_some_and(|s| s.available())
+}
+
+pub(crate) fn airplay_beside_cast(owner: Owner) -> bool {
+    store(owner).is_some_and(|s| s.airplay_beside_cast())
+}
+
+pub(crate) fn airplay_in_use(owner: Owner) -> bool {
+    store(owner).is_some_and(|s| s.airplay_in_use())
+}
+
+pub(crate) fn airplay_offered(owner: Owner) -> bool {
+    store(owner).is_some_and(|s| s.airplay_offered())
+}
+
+pub(crate) fn supports(owner: Owner, command: Command) -> bool {
+    store(owner).is_none_or(|s| s.supports(command))
+}
+
+pub(crate) fn destination_selected(owner: Owner, value: &str) -> bool {
+    store(owner).is_some_and(|s| s.destination_selected(value))
 }
 
 pub(crate) fn local_blocked(owner: Owner) -> bool {
@@ -34,25 +67,50 @@ pub(crate) fn local_blocked(owner: Owner) -> bool {
 }
 
 pub(crate) fn paused(owner: Owner) -> bool {
-    owner
-        .run(WindowSet::lookup)
-        .cast()
-        .and_then(|s| s.paused_intent())
-        .unwrap_or_else(|| crate::root::player::paused(owner))
+    paused_intent(owner).unwrap_or_else(|| crate::root::player::paused(owner))
 }
 
 pub(crate) fn paused_now(owner: Owner) -> bool {
-    untracked(|| {
-        owner
-            .run(WindowSet::lookup)
-            .cast()
-            .and_then(|s| s.paused_intent())
-    })
-    .unwrap_or_else(|| crate::root::player::paused_untracked(owner))
+    untracked(|| paused_intent(owner))
+        .unwrap_or_else(|| crate::root::player::paused_untracked(owner))
 }
 
 pub(crate) fn hold_paused(owner: Owner, paused: bool) -> bool {
     store(owner).is_some_and(|s| s.hold_paused(paused))
+}
+
+pub(crate) fn open(owner: Owner) {
+    if let Some(s) = store(owner) {
+        s.open();
+    }
+}
+
+pub(crate) fn play_here(owner: Owner) {
+    if let Some(s) = store(owner) {
+        s.play_here();
+    }
+}
+
+pub(crate) fn select(owner: Owner, receiver: Receiver) {
+    if let Some(s) = store(owner) {
+        s.select(receiver);
+    }
+}
+
+pub(crate) fn select_airplay(owner: Owner) {
+    if let Some(s) = store(owner) {
+        s.select_airplay();
+    }
+}
+
+pub(crate) fn bump_airplay_menu(owner: Owner) {
+    if let Some(s) = store(owner) {
+        s.bump_airplay_menu();
+    }
+}
+
+pub(crate) fn change(owner: Owner, channel: usize) -> bool {
+    store(owner).is_some_and(|s| s.change(channel))
 }
 
 pub(crate) fn set_paused(owner: Owner, paused: bool) {
@@ -67,6 +125,10 @@ pub(crate) fn stop(owner: Owner) {
     }
 }
 
+pub(crate) fn volume(owner: Owner, command: Command) -> bool {
+    store(owner).is_some_and(|s| s.volume(command))
+}
+
 pub(crate) fn pairing_key(owner: Owner, action: Action) {
     if let Some(s) = store(owner) {
         s.pairing_action(PairingAction::Key(action));
@@ -76,6 +138,12 @@ pub(crate) fn pairing_key(owner: Owner, action: Action) {
 pub(crate) fn close_pairing(owner: Owner) {
     if let Some(s) = store(owner) {
         s.pairing_action(PairingAction::Close);
+    }
+}
+
+pub(crate) fn show_airplay_setup(owner: Owner) {
+    if let Some(s) = store(owner) {
+        s.pairing_action(PairingAction::ShowAirPlaySetup);
     }
 }
 
@@ -147,16 +215,11 @@ pub(crate) fn hooks(
         }),
         live_target: Rc::new(move |channel| crate::root::live_tune::live_target(ui, channel)),
         is_cast_chooser_open: Rc::new(move || {
-            ui.run(WindowSet::lookup)
-                .chooser()
-                .and_then(|s| s.open_kind_untracked())
-                == Some(ChooserKind::Cast)
+            crate::root::chooser::open_kind_untracked(ui) == Some(ChooserKind::Cast)
         }),
         chooser: Rc::new(move |action| match action {
             CastChooserAction::ShowReceivers(receivers) => {
-                if let Some(s) = ui.run(WindowSet::lookup).chooser() {
-                    s.show_receivers(receivers);
-                };
+                crate::root::chooser::show_receivers(ui, receivers);
             }
             CastChooserAction::OpenAirPlay => {
                 crate::root::chooser::open(ui, ChooserKind::AirPlay);
@@ -165,14 +228,10 @@ pub(crate) fn hooks(
                 crate::root::chooser::open(ui, ChooserKind::CastEnded);
             }
             CastChooserAction::CloseIfCastOrAirPlay => {
-                if let Some(s) = ui.run(WindowSet::lookup).chooser() {
-                    s.close_if_cast_or_airplay();
-                };
+                crate::root::chooser::close_if_cast_or_airplay(ui);
             }
             CastChooserAction::CloseIfCastOrEnded => {
-                if let Some(s) = ui.run(WindowSet::lookup).chooser() {
-                    s.close_if_cast_or_ended();
-                };
+                crate::root::chooser::close_if_cast_or_ended(ui);
             }
             CastChooserAction::Close => crate::root::chooser::close(ui),
         }),

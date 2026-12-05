@@ -50,12 +50,7 @@ fn hooks(owner: Owner) -> GuideHooks {
         show_playing_panel: Rc::new(move || crate::root::panels::show_playing(owner)),
         now_ms: Rc::new(move || crate::root::shared::now_ms(owner)),
         guide_data: Rc::new(move || crate::root::shared::guide_data(owner)),
-        guide_pages: Rc::new(move || {
-            owner
-                .run(WindowSet::lookup)
-                .shared()
-                .map_or(0, |s| s.guide_pages())
-        }),
+        guide_pages: Rc::new(move || crate::root::shared::guide_pages(owner)),
         data_version: Rc::new(move || crate::root::shared::data_version(owner)),
         library_version: Rc::new(move || crate::root::shared::library_version(owner)),
         single_playlist_name: Rc::new(move || {
@@ -68,36 +63,11 @@ fn hooks(owner: Owner) -> GuideHooks {
         }),
         catalog: Rc::new(crate::wiring::runtime_owner::schedule),
         list_view: Rc::new(move || crate::guide::lists::view(owner)),
-        favorites_contains: Rc::new(move |ch| {
-            owner
-                .run(WindowSet::lookup)
-                .shared()
-                .is_some_and(|s| s.favorites_contains(ch))
-        }),
-        inline_order_open: Rc::new(move || {
-            owner
-                .run(WindowSet::lookup)
-                .organization()
-                .and_then(|s| {
-                    s.read_screen(|o| {
-                        matches!(
-                            o.placement,
-                            iptv_presentation::organization::Placement::Groups
-                                | iptv_presentation::organization::Placement::Guide { .. }
-                        )
-                    })
-                })
-                .unwrap_or(false)
-        }),
+        favorites_contains: Rc::new(move |ch| crate::root::shared::favorites_contains(owner, ch)),
+        inline_order_open: Rc::new(move || crate::root::organization::inline_order_open(owner)),
         guide_order_open: Rc::new(move || crate::root::organization::guide_order_open(owner)),
         open_menu: Rc::new(move || crate::wiring::navigation::open_menu(owner)),
-        key_stats: Rc::new(move || {
-            owner
-                .run(WindowSet::lookup)
-                .chrome()
-                .map(|s| s.stats())
-                .unwrap_or_default()
-        }),
+        key_stats: Rc::new(move || crate::root::chrome::stats(owner)),
         open_groups: Rc::new(move || crate::guide::lists::open_groups(owner)),
         open_rail: Rc::new(move || crate::guide::lists::open_rail(owner)),
         show_channel_logos: Rc::new(move || show_channel_logos(owner)),
@@ -107,12 +77,7 @@ fn hooks(owner: Owner) -> GuideHooks {
         }),
         font_factor: Rc::new(crate::wiring::settings::font_factor),
         playing_channel: Rc::new(move || crate::root::player::playing(owner)),
-        recording_badge: Rc::new(move |ch, p| {
-            owner
-                .run(WindowSet::lookup)
-                .recordings()
-                .map_or("", |s| s.badge(ch, p))
-        }),
+        recording_badge: Rc::new(move |ch, p| crate::root::recordings::badge(owner, ch, p)),
         in_archive: Rc::new(crate::in_archive),
         forgo_preview: Rc::new(move || crate::guide::lists::forgo_preview(owner)),
         settle_list: Rc::new(move || crate::guide::lists::settle(owner)),
@@ -121,59 +86,17 @@ fn hooks(owner: Owner) -> GuideHooks {
             crate::wiring::navigation::open_timeline_context(owner)
         }),
         open_menu_at: Rc::new(move |ch| crate::wiring::navigation::open_menu_at(owner, ch)),
-        draft_playlist: Rc::new(move |ch| {
-            owner
-                .run(WindowSet::lookup)
-                .organization()
-                .and_then(|store| store.draft_playlist(ch))
-        }),
+        draft_playlist: Rc::new(move |ch| crate::root::organization::draft_playlist(owner, ch)),
         drag_callbacks: Rc::new(move || crate::root::organization::drag_callbacks(owner, true)),
-        guide_order_scope: Rc::new(move || {
-            owner
-                .run(WindowSet::lookup)
-                .organization()?
-                .read_screen(|s| {
-                    let iptv_presentation::organization::Placement::Guide { list, .. } =
-                        &s.placement
-                    else {
-                        return None;
-                    };
-                    Some((s.scope.clone()?, list.clone()))
-                })?
-        }),
+        guide_order_scope: Rc::new(move || crate::root::organization::guide_order_scope(owner)),
         guide_order_keys: Rc::new(move |scope, list| {
-            owner
-                .run(WindowSet::lookup)
-                .organization()
-                .map(|s| s.guide_order_keys(scope, list))
-                .unwrap_or_default()
+            crate::root::organization::guide_order_keys(owner, scope, list)
         }),
         invalidate_changed_guide_order: Rc::new(move |keys| {
-            if let Some(s) = owner.run(WindowSet::lookup).organization() {
-                s.invalidate_changed_guide_order(keys);
-            };
+            crate::root::organization::invalidate_changed_guide_order(owner, keys);
         }),
-        guide_order: Rc::new(move |keys| {
-            owner
-                .run(WindowSet::lookup)
-                .organization()
-                .and_then(|store| store.guide_order(keys))
-        }),
-        guide_order_focus: Rc::new(move || {
-            owner
-                .run(WindowSet::lookup)
-                .organization()?
-                .read_screen(|s| {
-                    if !matches!(
-                        s.placement,
-                        iptv_presentation::organization::Placement::Guide { .. }
-                    ) {
-                        return None;
-                    }
-                    let order = s.editor.reorder.as_ref()?;
-                    Some((order.focus_index()?, order.selected().is_some()))
-                })?
-        }),
+        guide_order: Rc::new(move |keys| crate::root::organization::guide_order(owner, keys)),
+        guide_order_focus: Rc::new(move || crate::root::organization::guide_order_focus(owner)),
         browse_dragged: Rc::new(move || crate::playback::browse_playback::dragged(owner)),
         browse_activity: Rc::new(move || crate::playback::browse_playback::activity(owner)),
         want_page: Rc::new(|minute| {
@@ -204,10 +127,7 @@ fn hooks(owner: Owner) -> GuideHooks {
             crate::guide::missing_favorites::dismiss(owner);
         }),
         empty_group_settings_available: Rc::new(move || {
-            owner
-                .run(WindowSet::lookup)
-                .menu()
-                .is_some_and(|store| store.empty_group_settings_available())
+            crate::wiring::navigation::empty_group_settings_available(owner)
         }),
         open_empty_group_settings: Rc::new(move || {
             crate::wiring::navigation::open_empty_group_settings(owner);
@@ -232,21 +152,31 @@ pub(crate) fn channel_logo(owner: Owner, channel: Option<usize>) -> String {
 
 /// The header in the window now (reactive): the guide's scale and the
 /// viewer's text size decide the layout and how tall the header is.
-pub(crate) fn guide_header_now() -> crate::kit::layout::GuideHeader {
+fn guide_header_now() -> crate::kit::layout::GuideHeader {
     crate::guide::panels::guide_header_for(crate::wiring::settings::text_factor())
+}
+
+/// The header's height and the preview's width and height now (reactive).
+pub(crate) fn header_now() -> (f32, f32, f32) {
+    let g = guide_header_now();
+    (g.height, g.preview.0, g.preview.1)
 }
 
 /// The rectangle the video layer occupies in guide mode (x, y, width,
 /// height): the preview, below the status bar.
 pub(crate) fn preview_rect() -> (f32, f32, f32, f32) {
     let top = safe_area().top.0;
-    let (w, h) = guide_header_now().preview;
+    let (_, w, h) = header_now();
     (
         crate::kit::layout::PREVIEW_MARGIN,
         top + crate::kit::layout::PREVIEW_MARGIN,
         w,
         h,
     )
+}
+
+pub(crate) fn groups_width(owner: Owner) -> f32 {
+    store(owner).map_or(0.0, crate::guide::panels::groups_width)
 }
 
 pub(crate) fn build_guide_store(owner: Owner) -> GuideStore {
@@ -264,6 +194,10 @@ pub(crate) fn build_secondary_guide_store(parent: Owner, local: Owner) -> GuideS
     store(parent)
         .map(|s| GuideStore::new_secondary(s, local_hooks.clone()))
         .unwrap_or_else(|| GuideStore::new(Rc::new(ChannelList::new(0, Vec::new())), local_hooks))
+}
+
+pub(crate) fn rail_width(owner: Owner) -> f32 {
+    store(owner).map_or(0.0, crate::guide::rail::width)
 }
 
 fn store(owner: Owner) -> Option<GuideStore> {
@@ -334,6 +268,10 @@ pub(crate) fn list_channel(owner: Owner, row: usize) -> Option<usize> {
 
 pub(crate) fn list_channel_untracked(owner: Owner, row: usize) -> Option<usize> {
     store(owner).and_then(|s| s.list_channel_untracked(row))
+}
+
+pub(crate) fn visible_rows(owner: Owner) -> Option<(usize, usize)> {
+    store(owner).and_then(|s| s.visible_rows())
 }
 
 pub(crate) fn visible_rows_untracked(owner: Owner) -> Option<(usize, usize)> {

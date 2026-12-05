@@ -16,6 +16,12 @@ pub(crate) fn build_player_windows_store() -> PlayerWindowsStore {
     PlayerWindowsStore::new()
 }
 
+pub(crate) fn subscribe(owner: Owner) {
+    if let Some(s) = store(owner) {
+        s.subscribe();
+    }
+}
+
 pub(crate) fn any_open(owner: Owner) -> bool {
     store(owner).is_some_and(PlayerWindowsStore::any_open)
 }

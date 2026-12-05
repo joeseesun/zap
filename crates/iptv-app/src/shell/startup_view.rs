@@ -1,7 +1,5 @@
 //! Startup splash and the recovery screen for a store that failed to open.
 
-use crate::stores::window::WindowSet;
-
 use iptv_presentation::library_recovery::{
     Action as RecoveryAction, Cause as RecoveryCause, Effect, Recovery, Retry,
 };
@@ -112,11 +110,7 @@ fn can_restore_backup() -> bool {
 }
 
 pub(crate) fn set_restore_available(owner: Owner, available: bool) {
-    if let Some(mut failure) = owner
-        .run(WindowSet::lookup)
-        .chrome()
-        .and_then(|s| s.store_startup_failure_untracked())
-    {
+    if let Some(mut failure) = crate::root::chrome::store_startup_failure_untracked(owner) {
         failure.controls.set_restore_available(available);
         crate::root::chrome::apply(
             owner,
@@ -173,10 +167,7 @@ fn store_failed_in(
     };
     let recovery_cause = cause.recovery_cause();
     let restore_available = can_restore_backup();
-    let previous = owner
-        .run(WindowSet::lookup)
-        .chrome()
-        .and_then(|s| s.store_startup_failure_untracked());
+    let previous = crate::root::chrome::store_startup_failure_untracked(owner);
     let retrying = previous
         .as_ref()
         .map(|previous| previous.controls)
@@ -215,11 +206,7 @@ fn store_failed_in(
 }
 
 fn change_controls(owner: Owner, f: impl FnOnce(&mut Recovery) -> bool) -> bool {
-    let Some(mut failure) = owner
-        .run(WindowSet::lookup)
-        .chrome()
-        .and_then(|s| s.store_startup_failure_untracked())
-    else {
+    let Some(mut failure) = crate::root::chrome::store_startup_failure_untracked(owner) else {
         return false;
     };
     let changed = f(&mut failure.controls);
@@ -231,11 +218,7 @@ fn change_controls(owner: Owner, f: impl FnOnce(&mut Recovery) -> bool) -> bool 
 }
 
 fn change_effect(owner: Owner, f: impl FnOnce(&mut Recovery) -> Effect) -> Effect {
-    let Some(mut failure) = owner
-        .run(WindowSet::lookup)
-        .chrome()
-        .and_then(|s| s.store_startup_failure_untracked())
-    else {
+    let Some(mut failure) = crate::root::chrome::store_startup_failure_untracked(owner) else {
         return Effect::None;
     };
     let effect = f(&mut failure.controls);
@@ -250,11 +233,7 @@ fn change_effect(owner: Owner, f: impl FnOnce(&mut Recovery) -> Effect) -> Effec
 }
 
 fn finish_work(owner: Owner, notice: Option<Notice>) {
-    let Some(mut failure) = owner
-        .run(WindowSet::lookup)
-        .chrome()
-        .and_then(|s| s.store_startup_failure_untracked())
-    else {
+    let Some(mut failure) = crate::root::chrome::store_startup_failure_untracked(owner) else {
         return;
     };
     failure.controls.finish_work();
@@ -266,11 +245,7 @@ fn finish_work(owner: Owner, notice: Option<Notice>) {
 }
 
 fn controls(owner: Owner) -> Option<Recovery> {
-    owner
-        .run(WindowSet::lookup)
-        .chrome()
-        .and_then(|s| s.store_startup_failure())
-        .map(|failure| failure.controls)
+    crate::root::chrome::store_startup_failure(owner).map(|failure| failure.controls)
 }
 
 fn handle_recovery_store_error(
@@ -279,10 +254,7 @@ fn handle_recovery_store_error(
     error: iptv_runtime::Error,
 ) {
     owner.start_recordings();
-    let (path, suppress_path) = ui_owner
-        .run(WindowSet::lookup)
-        .chrome()
-        .and_then(|s| s.store_startup_failure_untracked())
+    let (path, suppress_path) = crate::root::chrome::store_startup_failure_untracked(ui_owner)
         .map_or((None, false), |failure| {
             (
                 failure.path.clone(),
@@ -414,11 +386,7 @@ pub(crate) fn store_failure_key(ui: nsh_core::prelude::Owner, action: iptv_nav::
     };
     if !change_controls(ui, |controls| controls.step(delta)) {
         let distance = crate::kit::scale::now() * 96.0;
-        let scroll = ui
-            .run(WindowSet::lookup)
-            .chrome()
-            .map(|s| s.store_failure_scroll())
-            .unwrap_or_else(crate::kit::ui_kit::FocusScroll::new);
+        let scroll = crate::root::chrome::store_failure_scroll(ui);
         match action {
             Action::MoveUp => scroll.scroll_by(-distance),
             Action::MoveDown => scroll.scroll_by(distance),

@@ -1,8 +1,6 @@
 //! Remote input: NSH keystrokes → `iptv_nav` keys → short/long presses →
 //! context keymap → actions applied to the app state.
 
-use crate::stores::window::WindowSet;
-
 use std::cell::RefCell;
 use std::rc::Rc;
 use std::time::Duration;
@@ -86,13 +84,13 @@ enum Capture {
 
 /// What takes the keys now, if anything (tracked).
 fn capture(ui: nsh_core::prelude::Owner) -> Option<Capture> {
-    ui.run(WindowSet::lookup)
+    ui.run(crate::stores::window::WindowSet::lookup)
         .parental()
         .and_then(|store| store.prompt())
         .map(Capture::Pin)
         .or_else(|| {
-            ui.run(WindowSet::lookup)
-                .remote_editor()
+            ui.run(crate::stores::window::WindowSet::lookup)
+                .main(|main| main.remote_editor)
                 .is_some_and(|store| store.capturing())
                 .then_some(Capture::Editor)
         })
@@ -120,17 +118,11 @@ fn surface(ui: &nsh_core::prelude::Owner) -> Surface {
     let owner = *ui;
     let owner = if let Some(overlay) = crate::wiring::navigation::top_overlay(owner) {
         if overlay == crate::shell::overlays::Overlay::ChannelList {
-            owner
-                .run(WindowSet::lookup)
-                .channels_list()
-                .and_then(|s| s.state().map(|c| c.pane))
+            crate::root::channels_list::pane(owner)
                 .map(InputOwner::ChannelList)
                 .unwrap_or(InputOwner::Overlay(overlay))
         } else if overlay == crate::shell::overlays::Overlay::Settings
-            && let Some(id) = owner
-                .run(WindowSet::lookup)
-                .settings()
-                .and_then(|s| s.focused_playlist())
+            && let Some(id) = crate::root::settings_screen::focused_playlist(owner)
         {
             InputOwner::SettingsPlaylist(id)
         } else {
@@ -626,10 +618,14 @@ fn key_event(
                         ui,
                         crate::root::chrome::ChromeCommand::SetInput(crate::Input::Keys),
                     );
-                    if let Some(store) = ui.run(WindowSet::lookup).parental() {
+                    if let Some(store) = ui.run(crate::stores::window::WindowSet::lookup).parental()
+                    {
                         store.remote(key);
                     }
-                } else if let Some(store) = ui.run(WindowSet::lookup).remote_editor() {
+                } else if let Some(store) = ui
+                    .run(crate::stores::window::WindowSet::lookup)
+                    .main(|main| main.remote_editor)
+                {
                     store.capture(key);
                 }
             }
@@ -786,11 +782,7 @@ fn key_event(
     log::info!(
         "iptv key={} phase={phase:?} ctx={ctx:?} action={action:?} n={} handler_us={us} mode={:?} panels={:?}",
         key.name(),
-        ui.run(WindowSet::lookup)
-            .chrome()
-            .map(|s| s.stats())
-            .unwrap_or_default()
-            .keys,
+        crate::root::chrome::stats(ui).keys,
         crate::root::chrome::mode(ui),
         crate::root::panels::shown(ui)
     );
@@ -946,11 +938,7 @@ fn apply(ui: nsh_core::prelude::Owner, key: RemoteKey, press: Press, action: Act
     crate::playback::browse_playback::activity(ui);
     // The first key after touch or a pointer starts from a row on screen.
     if crate::root::chrome::input(ui) != Input::Keys {
-        if let Some((first, last)) = ui
-            .run(WindowSet::lookup)
-            .guide()
-            .and_then(|s| s.visible_rows())
-        {
+        if let Some((first, last)) = crate::root::guide::visible_rows(ui) {
             crate::root::guide::command(
                 ui,
                 crate::root::guide::GuideCommand::AdoptRows { first, last },

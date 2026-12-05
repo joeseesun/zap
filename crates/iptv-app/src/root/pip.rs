@@ -77,6 +77,10 @@ pub(crate) fn can_enter(owner: Owner, playing: bool) -> bool {
     store(owner).is_some_and(|s| s.can_enter(playing))
 }
 
+pub(crate) fn disabled_reason(owner: Owner, playing: bool) -> Option<capabilities::Reason> {
+    store(owner).and_then(|s| s.disabled_reason(playing))
+}
+
 pub(crate) fn disabled_reason_untracked(
     owner: Owner,
     playing: bool,

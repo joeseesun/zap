@@ -71,7 +71,13 @@ pub(crate) fn build_multiview_store(owner: Owner) -> MultiviewStore {
 }
 
 fn store(owner: Owner) -> Option<MultiviewStore> {
-    owner.run(WindowSet::lookup).multiview()
+    owner.run(WindowSet::lookup).main(|main| main.multiview)
+}
+
+pub(crate) fn subscribe(owner: Owner) {
+    if let Some(store) = store(owner) {
+        store.subscribe();
+    }
 }
 
 pub(crate) fn session(owner: Owner) -> bool {
