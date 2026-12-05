@@ -164,7 +164,7 @@ impl Picker {
             Kind::AudioDelay => {
                 delay_entries(media.delay_ms_untracked(), move |ms| media.set_delay_ms(ms))
             }
-            Kind::Track(_) | Kind::More => unreachable!("these choices have their own feed"),
+            Kind::Track(_) | Kind::More => return PresentedFeed::Keep,
         };
         PresentedFeed::Rows(entries)
     }
@@ -187,7 +187,9 @@ impl Picker {
     }
 
     pub(crate) fn open(&self, control: Control) {
-        if let Some(kind) = Kind::from_control(control) {
+        if let Some(kind) = Kind::from_control(control)
+            && !matches!(kind, Kind::More)
+        {
             self.open_kind(kind);
         }
     }
