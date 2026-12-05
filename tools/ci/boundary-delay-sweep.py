@@ -124,7 +124,9 @@ class MappingRule:
 CHANGED_FILE_RULES: tuple[MappingRule, ...] = (
     MappingRule(
         prefixes=(
-            "crates/iptv-app/src/screens/casting.rs",
+            "crates/iptv-app/src/stores/cast.rs",
+            "crates/iptv-app/src/shell/ports/cast.rs",
+            "crates/iptv-app/src/root/cast.rs",
             "crates/iptv-app/src/screens/airplay.rs",
             "crates/iptv-app/src/screens/cast_pairing.rs",
             "crates/iptv-app/src/host/native/casting.rs",
@@ -139,7 +141,9 @@ CHANGED_FILE_RULES: tuple[MappingRule, ...] = (
     ),
     MappingRule(
         prefixes=(
-            "crates/iptv-app/src/screens/casting.rs",
+            "crates/iptv-app/src/stores/cast.rs",
+            "crates/iptv-app/src/shell/ports/cast.rs",
+            "crates/iptv-app/src/root/cast.rs",
             "crates/iptv-app/src/screens/airplay.rs",
             "crates/iptv-app/src/screens/cast_pairing.rs",
             "crates/iptv-app/src/host/native/casting.rs",

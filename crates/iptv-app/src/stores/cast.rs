@@ -1,0 +1,1406 @@
+//! Feature store for Cast, AirPlay, and receiver pairing/firewall prompts.
+
+use std::collections::HashSet;
+use std::rc::Rc;
+use std::time::Duration;
+
+use iptv_core::cast::{Command, Controls, Error, NetworkProtocol, Receiver, RemoteState, Target};
+use iptv_core::playback::PlaySource;
+use iptv_guide::playback::{PlaybackContext, Resolution, ResolutionAuthority};
+use iptv_nav::Action;
+use iptv_presentation::cast::{Effect, FirewallHelp, Prompt, State};
+use iptv_runtime::cast::{
+    Destination, ExternalPlaybackAuthorization, PairingPrompt, PairingRequest, Prepared, Source,
+    pairing_prompt,
+};
+use iptv_runtime::model::{ResolveFailure, StreamPurpose};
+use nsh_core::prelude::*;
+
+use crate::stores::ports::{BoxFuture, KeyboardPort, NoticePort, StoreNotice, TaskPort};
+
+/// Whether a cast handoff is in flight (for tests). The play bar's Cast
+/// control shows it only while the bar shows, and the bar hides on its own.
+#[cfg(feature = "test-support")]
+pub fn busy_now() -> bool {
+    BUSY.load(std::sync::atomic::Ordering::Relaxed)
+}
+
+#[cfg(feature = "test-support")]
+static BUSY: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// Linux firewall backend reported by the host port.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum FirewallKind {
+    Ufw,
+    Firewalld,
+    Unknown,
+}
+
+/// Prepared channel metadata needed to start casting a live channel.
+pub(crate) struct CastChannelPlan {
+    pub(crate) key: String,
+    pub(crate) resolution: Resolution,
+    pub(crate) context: Option<Rc<PlaybackContext>>,
+    pub(crate) authority: ResolutionAuthority,
+}
+
+/// Chooser mutations requested by [`CastStore`].
+pub(crate) enum CastChooserAction {
+    ShowReceivers(Vec<Receiver>),
+    OpenAirPlay,
+    OpenCastEnded,
+    CloseIfCastOrAirPlay,
+    CloseIfCastOrEnded,
+    Close,
+}
+
+/// Native AirPlay host events delivered from `screens/airplay.rs`.
+pub(crate) enum AirPlayEvent {
+    RoutesDetected(bool),
+    RoutesOpen,
+    RoutesClosed,
+    RouteSelected,
+    LocalSelected,
+    OverlayDisposed,
+}
+
+/// User actions from `screens/cast_pairing.rs` and modal key dispatch.
+pub(crate) enum PairingAction {
+    Key(Action),
+    SetPin(String),
+    Submit,
+    Close,
+    Forget,
+    CopyFirewall,
+    FinishFirewall,
+    ShowAirPlaySetup,
+    PlayingEnded,
+}
+
+/// Narrow runtime and host port for [`CastStore`].
+pub(crate) trait CastPort {
+    fn cast_available(&self) -> bool;
+    fn network_cast_available(&self) -> bool;
+    fn native_cast_available(&self) -> bool;
+    fn native_cast_view(&self) -> Option<u64>;
+    fn cast_target(&self) -> Option<(Target, String)>;
+    fn cast_controls(&self) -> Option<Controls>;
+    fn active_cast_ticket(&self) -> Option<u64>;
+    fn cast_intent(&self) -> u64;
+    fn next_cast_intent(&self) -> u64;
+    fn cast_intent_current(&self, ticket: u64) -> bool;
+    fn cancel_stream_resolution(&self, purpose: StreamPurpose);
+    fn cancel_pending_native_cast(&self);
+    fn airplay_firewall_notice(&self) -> bool;
+    fn airplay_firewall_acknowledged(&self) -> bool;
+    fn acknowledge_airplay_firewall(&self);
+    fn airplay_casting_enabled(&self) -> bool;
+    fn is_linux(&self) -> bool;
+    fn is_linux_or_windows(&self) -> bool;
+    fn is_tv(&self) -> bool;
+    fn local_ipv4_subnet(&self) -> Option<String>;
+    fn detect_linux_firewall(&self) -> FirewallKind;
+    fn airplay_ports(&self) -> (u16, u16);
+    fn copy_clipboard(&self, text: String);
+    fn plan_channel(&self, channel: usize) -> Option<CastChannelPlan>;
+    fn find_channel(&self, key: &str) -> Option<usize>;
+    fn cast_receivers_progressively(
+        &self,
+        progress: Box<dyn FnMut(Vec<Receiver>)>,
+    ) -> BoxFuture<Result<Vec<Receiver>, Error>>;
+    fn authorize_cast_playback(
+        &self,
+        authority: ResolutionAuthority,
+    ) -> BoxFuture<Option<ExternalPlaybackAuthorization>>;
+    fn resolve_stream(
+        &self,
+        purpose: StreamPurpose,
+        resolution: Resolution,
+        context: Option<Rc<PlaybackContext>>,
+    ) -> BoxFuture<Result<PlaySource, ResolveFailure>>;
+    fn apply_user_agent(&self, headers: &mut Vec<(String, String)>);
+    fn viewing_cast_format(
+        &self,
+        source: &PlaySource,
+        authority: &ResolutionAuthority,
+    ) -> iptv_runtime::cast::SourceFormat;
+    fn prepare_cast(
+        &self,
+        ticket: u64,
+        receiver: Receiver,
+        source: Source,
+        authority: ResolutionAuthority,
+        grant: ExternalPlaybackAuthorization,
+        pairing: PairingPrompt,
+    ) -> BoxFuture<Result<Box<dyn Prepared>, Error>>;
+    fn prepare_native_cast(
+        &self,
+        source: PlaySource,
+    ) -> BoxFuture<Result<Box<dyn Prepared>, Error>>;
+    fn replace_native_cast(&self) -> BoxFuture<Result<(), Error>>;
+    fn replace_network_cast(&self) -> BoxFuture<Result<(), Error>>;
+    fn cast_command(&self, command: Command) -> BoxFuture<Result<(), Error>>;
+    fn reserve_cast_viewing(&self, source: iptv_library::SourceId) -> Option<Box<dyn Send>>;
+    fn load_cast(
+        &self,
+        ticket: u64,
+        prepared: Box<dyn Prepared>,
+        grant: ExternalPlaybackAuthorization,
+    ) -> BoxFuture<Result<Box<dyn Prepared>, Error>>;
+    fn retire_viewing_inputs(&self, surface: usize) -> BoxFuture<()>;
+    fn admit_cast(
+        &self,
+        ticket: u64,
+        prepared: Box<dyn Prepared>,
+        destination: Destination,
+        claim: Box<dyn Send>,
+        grant: ExternalPlaybackAuthorization,
+    ) -> BoxFuture<Result<bool, Error>>;
+    fn flush_native_cast(&self) -> BoxFuture<()>;
+    fn poll_cast(&self, ticket: u64) -> BoxFuture<Result<RemoteState, Error>>;
+    fn forget_cast_pairing(&self, receiver: Receiver) -> BoxFuture<Result<(), Error>>;
+    fn cast_last_peer_ip(&self) -> Option<String>;
+    fn parental_end_transfer(&self, target: &iptv_core::parental::Target);
+}
+
+/// Cross-feature hooks needed by [`CastStore`].
+#[derive(Clone)]
+#[allow(clippy::type_complexity)]
+pub(crate) struct CastHooks {
+    pub(crate) can_cast_playback: Rc<dyn Fn() -> bool>,
+    pub(crate) playing_channel: Rc<dyn Fn() -> Option<usize>>,
+    pub(crate) main_channel_key: Rc<dyn Fn() -> Option<String>>,
+    pub(crate) is_paused: Rc<dyn Fn() -> bool>,
+    pub(crate) set_paused_signal: Rc<dyn Fn(bool)>,
+    pub(crate) set_playing_channel: Rc<dyn Fn(Option<usize>)>,
+    pub(crate) set_main_key: Rc<dyn Fn(Option<String>)>,
+    pub(crate) set_player_paused: Rc<dyn Fn(bool)>,
+    pub(crate) play_live_return: Rc<dyn Fn(usize, Option<bool>)>,
+    pub(crate) live_target: Rc<dyn Fn(usize) -> Option<iptv_core::parental::Target>>,
+    pub(crate) stop_for_handoff: Rc<dyn Fn(&iptv_core::parental::Target)>,
+    pub(crate) is_cast_chooser_open: Rc<dyn Fn() -> bool>,
+    pub(crate) chooser: Rc<dyn Fn(CastChooserAction)>,
+}
+
+struct CastDeps {
+    is_main_window: bool,
+    port: Rc<dyn CastPort>,
+    tasks: Rc<dyn TaskPort>,
+    notices: Rc<dyn NoticePort>,
+    keyboard: Rc<dyn KeyboardPort>,
+    hooks: CastHooks,
+}
+
+/// Per-window store for Cast, AirPlay, and receiver pairing prompts.
+#[derive(Clone, Copy)]
+pub(crate) struct CastStore {
+    owner: Owner,
+    state: Signal<State>,
+    busy: Memo<bool>,
+    paused_intent: Memo<Option<bool>>,
+    controls: Memo<Controls>,
+    picker_open: Memo<bool>,
+    discovering: Memo<bool>,
+    remote: Memo<bool>,
+    prompt: Memo<Option<Prompt>>,
+    pairing: Stored<Option<PairingRequest>>,
+    airplay_routes: Signal<bool>,
+    airplay_menu: Signal<u64>,
+    cached_receivers: Stored<(bool, Vec<Receiver>)>,
+    evicted_receivers: Stored<HashSet<String>>,
+    pending_airplay_choice: Stored<Option<(u64, Option<String>)>>,
+    deps: Stored<CastDeps>,
+}
+
+const SUBNET_PLACEHOLDER: &str = "LAN_SUBNET";
+
+pub(crate) fn firewall_source(help: &FirewallHelp) -> &str {
+    help.peer_ip
+        .as_deref()
+        .or(help.subnet.as_deref())
+        .unwrap_or(SUBNET_PLACEHOLDER)
+}
+
+pub(crate) fn firewall_commands_for(help: &FirewallHelp, firewall: FirewallKind) -> String {
+    let source = firewall_source(help);
+    let family = if source.contains(':') { "ipv6" } else { "ipv4" };
+    let mut lines = Vec::new();
+    for (port, proto) in [(help.tcp_port, "tcp"), (help.udp_port, "udp")] {
+        let Some(port) = port else { continue };
+        match firewall {
+            FirewallKind::Ufw => lines.push(format!(
+                "sudo ufw allow from {source} to any port {port} proto {proto}"
+            )),
+            // Permanent, like ufw, so the rule survives a reload or reboot.
+            FirewallKind::Firewalld => lines.push(format!(
+                "sudo firewall-cmd --permanent --add-rich-rule='rule family=\"{family}\" source address=\"{source}\" port port=\"{port}\" protocol=\"{proto}\" accept'"
+            )),
+            FirewallKind::Unknown => {}
+        }
+    }
+    if matches!(firewall, FirewallKind::Firewalld) && !lines.is_empty() {
+        lines.push("sudo firewall-cmd --reload".to_owned());
+    }
+    lines.join("\n")
+}
+
+/// Receivers found so far, followed by earlier ones that have not answered yet.
+fn merge_found(mut found: Vec<Receiver>, previous: &[Receiver]) -> Vec<Receiver> {
+    let missing: Vec<Receiver> = previous
+        .iter()
+        .filter(|receiver| !found.iter().any(|seen| seen.id == receiver.id))
+        .cloned()
+        .collect();
+    found.extend(missing);
+    found
+}
+
+impl CastStore {
+    pub(crate) fn new(
+        is_main_window: bool,
+        port: impl CastPort + 'static,
+        tasks: impl TaskPort + 'static,
+        notices: impl NoticePort + 'static,
+        keyboard: impl KeyboardPort + 'static,
+        hooks: CastHooks,
+    ) -> Self {
+        let state = signal(State::default());
+        let busy = computed(move || state.with(|state| state.busy));
+        #[cfg(feature = "test-support")]
+        if is_main_window {
+            effect(move || {
+                BUSY.store(busy.get(), std::sync::atomic::Ordering::Relaxed);
+            });
+        }
+        Self {
+            owner: Owner::current(),
+            state,
+            busy,
+            paused_intent: computed(move || state.with(|state| state.paused_intent)),
+            controls: computed(move || state.with(|state| state.controls)),
+            picker_open: computed(move || state.with(|state| state.picker_open)),
+            discovering: computed(move || state.with(|state| state.discovering)),
+            remote: computed(move || state.with(|state| state.remote)),
+            prompt: computed(move || state.with(State::prompt)),
+            pairing: stored(None),
+            airplay_routes: signal(false),
+            airplay_menu: signal(0),
+            cached_receivers: stored((false, Vec::new())),
+            evicted_receivers: stored(HashSet::new()),
+            pending_airplay_choice: stored(None),
+            deps: stored(CastDeps {
+                is_main_window,
+                port: Rc::new(port),
+                tasks: Rc::new(tasks),
+                notices: Rc::new(notices),
+                keyboard: Rc::new(keyboard),
+                hooks,
+            }),
+        }
+    }
+
+    fn port(&self) -> Rc<dyn CastPort> {
+        self.deps.with(|d| Rc::clone(&d.port))
+    }
+
+    fn tasks(&self) -> Rc<dyn TaskPort> {
+        self.deps.with(|d| Rc::clone(&d.tasks))
+    }
+
+    fn notices(&self) -> Rc<dyn NoticePort> {
+        self.deps.with(|d| Rc::clone(&d.notices))
+    }
+
+    fn keyboard(&self) -> Rc<dyn KeyboardPort> {
+        self.deps.with(|d| Rc::clone(&d.keyboard))
+    }
+
+    fn hooks(&self) -> CastHooks {
+        self.deps.with(|d| d.hooks.clone())
+    }
+
+    fn is_main_window(&self) -> bool {
+        self.deps.with(|d| d.is_main_window)
+    }
+
+    pub(crate) fn is_remote(&self) -> bool {
+        self.remote.get()
+    }
+
+    pub(crate) fn is_busy(&self) -> bool {
+        self.busy.get()
+    }
+
+    pub(crate) fn paused_intent(&self) -> Option<bool> {
+        self.paused_intent.get()
+    }
+
+    pub(crate) fn picker_open(&self) -> bool {
+        self.picker_open.get()
+    }
+
+    pub(crate) fn pairing_open(&self) -> bool {
+        self.prompt.with(Option::is_some)
+    }
+
+    pub(crate) fn prompt(&self) -> Option<Prompt> {
+        self.prompt.get()
+    }
+
+    pub(crate) fn firewall_help(&self) -> Option<FirewallHelp> {
+        self.state.with(|state| state.firewall_help().cloned())
+    }
+
+    pub(crate) fn firewall_kind(&self) -> FirewallKind {
+        self.port().detect_linux_firewall()
+    }
+
+    pub(crate) fn airplay_menu_serial(&self) -> u64 {
+        self.airplay_menu.get()
+    }
+
+    pub(crate) fn native_cast_view(&self) -> Option<u64> {
+        self.port().native_cast_view()
+    }
+
+    pub(crate) fn airplay_beside_cast(&self) -> bool {
+        let port = self.port();
+        port.native_cast_available() && port.network_cast_available()
+    }
+
+    pub(crate) fn airplay_in_use(&self) -> bool {
+        self.remote.get()
+            && self
+                .port()
+                .cast_target()
+                .is_some_and(|(target, _)| target == Target::AirPlay)
+    }
+
+    pub(crate) fn available(&self) -> bool {
+        let port = self.port();
+        port.cast_available()
+            && !port.is_tv()
+            && self.is_main_window()
+            && (self.remote.get() || (self.hooks().can_cast_playback)())
+    }
+
+    pub(crate) fn airplay_offered(&self) -> bool {
+        let port = self.port();
+        port.native_cast_available()
+            && self.available()
+            && (!port.network_cast_available()
+                || port.native_cast_view().is_none()
+                || self.airplay_routes.get()
+                || self.picker_open.get()
+                || self.airplay_in_use())
+    }
+
+    pub(crate) fn local_blocked(&self) -> bool {
+        if self.remote.get_untracked() || self.busy.get_untracked() {
+            self.notices().notify(StoreNotice::CastLocalBlocked);
+            true
+        } else {
+            false
+        }
+    }
+
+    pub(crate) fn supports(&self, command: Command) -> bool {
+        !self.remote.get() || self.controls.with(|controls| controls.supports(command))
+    }
+
+    pub(crate) fn destination_selected(&self, value: &str) -> bool {
+        if let Some(connecting) = self.state.with(|state| state.connecting.clone()) {
+            return value == connecting;
+        }
+        match self.port().cast_target() {
+            None => value == "local",
+            Some((Target::Network(receiver), _)) => value == receiver.id,
+            Some((Target::AirPlay, _)) => false,
+        }
+    }
+
+    pub(crate) fn hold_paused(&self, paused: bool) -> bool {
+        if !self.busy.get_untracked() {
+            return false;
+        }
+        self.state
+            .update(|state| state.paused_intent = Some(paused));
+        self.remote.get_untracked()
+    }
+
+    pub(crate) fn bump_airplay_menu(&self) {
+        self.airplay_menu.update(|n| *n += 1);
+    }
+
+    pub(crate) fn open(&self) {
+        if self.discovering.get_untracked() {
+            return;
+        }
+        let port = self.port();
+        let hooks = self.hooks();
+        let airplay = port.airplay_casting_enabled();
+        let cached = self.cached_receivers.with(|(scanned_with, cached)| {
+            if port.is_linux_or_windows() && *scanned_with != airplay {
+                Vec::new()
+            } else {
+                cached.clone()
+            }
+        });
+        (hooks.chooser)(CastChooserAction::ShowReceivers(cached.clone()));
+        if !port.network_cast_available() {
+            return;
+        }
+        self.evicted_receivers.replace(HashSet::new());
+        self.state.update(|state| state.discovering = true);
+        let channel = untracked(|| (hooks.main_channel_key)());
+        let store = *self;
+        let showing = move || {
+            store.owner.is_live()
+                && (hooks.is_cast_chooser_open)()
+                && channel == untracked(|| (hooks.main_channel_key)())
+                && untracked(|| store.available())
+        };
+        let showing_progress = showing.clone();
+        let cached_progress = cached;
+        let chooser_progress = Rc::clone(&hooks.chooser);
+        let scan = port.cast_receivers_progressively(Box::new(move |found| {
+            if showing_progress() {
+                (chooser_progress)(CastChooserAction::ShowReceivers(merge_found(
+                    found,
+                    &cached_progress,
+                )));
+            }
+        }));
+        self.tasks().spawn(Box::pin(async move {
+            let result = scan.await;
+            if !store.owner.is_live() {
+                return;
+            }
+            store.state.update(|state| state.discovering = false);
+            if let Ok(mut receivers) = result {
+                store.evicted_receivers.with(|evicted| {
+                    if !evicted.is_empty() {
+                        receivers.retain(|receiver| !evicted.contains(&receiver.id));
+                    }
+                });
+                store.cached_receivers.replace((airplay, receivers.clone()));
+                if showing() {
+                    (hooks.chooser)(CastChooserAction::ShowReceivers(receivers));
+                }
+            }
+        }));
+    }
+
+    pub(crate) fn play_here(&self) {
+        if self.busy.get_untracked() {
+            let port = self.port();
+            port.cancel_stream_resolution(StreamPurpose::Cast);
+            let ticket = if self.remote.get_untracked() {
+                port.cast_intent()
+            } else {
+                let ticket = port.next_cast_intent();
+                port.cancel_pending_native_cast();
+                ticket
+            };
+            self.state.update(|state| {
+                state.local_pending = Some(ticket);
+                state.connecting = None;
+            });
+        } else if self.remote.get_untracked() {
+            self.control(Command::Stop, true);
+        }
+    }
+
+    pub(crate) fn select(&self, receiver: Receiver) {
+        let port = self.port();
+        if port.cast_target().is_some_and(
+            |(target, _)| matches!(target, Target::Network(current) if current.id == receiver.id),
+        ) {
+            self.play_here();
+            return;
+        }
+        if receiver.protocol == NetworkProtocol::AirPlay
+            && port.airplay_firewall_notice()
+            && !self.busy.get_untracked()
+            && !port.airplay_firewall_acknowledged()
+            && untracked(|| (self.hooks().playing_channel)()).is_some()
+        {
+            self.show_airplay_setup(Some(receiver));
+            return;
+        }
+        if let Some(channel) = untracked(|| (self.hooks().playing_channel)()) {
+            self.start(channel, Target::Network(receiver));
+        }
+    }
+
+    pub(crate) fn select_airplay(&self) {
+        let port = self.port();
+        if port.native_cast_available()
+            && !self.busy.get_untracked()
+            && !port
+                .cast_target()
+                .is_some_and(|(target, _)| target == Target::AirPlay)
+            && let Some(channel) = untracked(|| (self.hooks().playing_channel)())
+        {
+            self.start(channel, Target::AirPlay);
+        }
+    }
+
+    pub(crate) fn change(&self, channel: usize) -> bool {
+        if let Some((receiver, _)) = self.port().cast_target() {
+            self.start(channel, receiver);
+            true
+        } else {
+            false
+        }
+    }
+
+    pub(crate) fn set_paused(&self, paused: bool) {
+        let command = if paused {
+            Command::Pause
+        } else {
+            Command::Play
+        };
+        if untracked(|| (self.hooks().is_paused)()) != paused
+            && untracked(|| self.supports(command))
+        {
+            self.control(command, false);
+        }
+    }
+
+    pub(crate) fn stop(&self) {
+        self.port().cancel_stream_resolution(StreamPurpose::Cast);
+        self.control(Command::Stop, false);
+    }
+
+    pub(crate) fn volume(&self, command: Command) -> bool {
+        if !self.remote.get_untracked() {
+            return false;
+        }
+        if untracked(|| self.supports(command)) {
+            let store = *self;
+            let port = self.port();
+            let notices = self.notices();
+            self.tasks().spawn(Box::pin(async move {
+                if let Err(error) = port.cast_command(command).await
+                    && store.owner.is_live()
+                {
+                    notices.notify(StoreNotice::CastError(error));
+                }
+            }));
+        }
+        true
+    }
+
+    pub(crate) fn airplay_event(&self, event: AirPlayEvent) -> Option<bool> {
+        if matches!(event, AirPlayEvent::OverlayDisposed) {
+            if self.owner.is_live() && untracked(|| self.picker_open.try_get()).unwrap_or(false) {
+                self.state.update(|state| state.picker_open = false);
+            }
+            return None;
+        }
+        if !self.owner.is_live() {
+            return None;
+        }
+        let port = self.port();
+        let hooks = self.hooks();
+        match event {
+            AirPlayEvent::RoutesDetected(detected) => {
+                if self.airplay_routes.get_untracked() != detected {
+                    self.airplay_routes.set(detected);
+                }
+                None
+            }
+            AirPlayEvent::RoutesOpen => {
+                self.pending_airplay_choice.replace(Some((
+                    port.cast_intent(),
+                    untracked(|| (hooks.main_channel_key)()),
+                )));
+                self.state.update(|state| state.picker_open = true);
+                None
+            }
+            AirPlayEvent::RoutesClosed => {
+                self.state.update(|state| state.picker_open = false);
+                if !self.busy.get_untracked() {
+                    (hooks.chooser)(CastChooserAction::Close);
+                }
+                None
+            }
+            AirPlayEvent::RouteSelected => {
+                let valid =
+                    self.pending_airplay_choice
+                        .replace(None)
+                        .is_some_and(|(ticket, channel)| {
+                            port.cast_intent_current(ticket)
+                                && channel.is_some()
+                                && channel == untracked(|| (hooks.main_channel_key)())
+                                && untracked(|| self.available())
+                        });
+                let started = if valid && !self.busy.get_untracked() {
+                    self.select_airplay();
+                    self.busy.get_untracked()
+                } else {
+                    false
+                };
+                Some(started)
+            }
+            AirPlayEvent::LocalSelected => {
+                self.play_here();
+                None
+            }
+            AirPlayEvent::OverlayDisposed => None,
+        }
+    }
+
+    pub(crate) fn pairing_action(&self, action: PairingAction) {
+        match action {
+            PairingAction::Key(key) => self.handle_pairing_key(key),
+            PairingAction::SetPin(text) => {
+                self.state.update(|state| state.set_pin(&text));
+            }
+            PairingAction::Submit => self.submit_pin(),
+            PairingAction::Close => self.close_pairing(),
+            PairingAction::Forget => self.forget_pairing(),
+            PairingAction::CopyFirewall => self.copy_firewall_commands(),
+            PairingAction::FinishFirewall => {
+                if let Some(receiver) = self.finish_firewall_help() {
+                    self.select(receiver);
+                }
+            }
+            PairingAction::ShowAirPlaySetup => self.show_airplay_setup(None),
+            PairingAction::PlayingEnded => {
+                let continues = self.state.with_untracked(|state| {
+                    state.firewall_help().is_some_and(|h| h.then.is_some())
+                });
+                if continues {
+                    self.close_pairing();
+                }
+            }
+        }
+    }
+
+    fn handle_pairing_key(&self, action: Action) {
+        if let Some(Prompt::Forget { selected, .. }) = self.prompt.get_untracked() {
+            match action {
+                Action::MoveLeft | Action::MoveRight => self
+                    .state
+                    .update(|state| state.select_forget(action == Action::MoveRight)),
+                Action::Select if selected => self.forget_pairing(),
+                Action::Select | Action::Back | Action::ShowMenu => self.close_pairing(),
+                _ => {}
+            }
+            return;
+        }
+        if let Some(Prompt::Firewall { copy_selected }) = self.prompt.get_untracked() {
+            match action {
+                Action::MoveLeft | Action::MoveRight => self
+                    .state
+                    .update(|state| state.select_firewall_copy(action == Action::MoveLeft)),
+                Action::Select if copy_selected => self.copy_firewall_commands(),
+                Action::Select => {
+                    if let Some(receiver) = self.finish_firewall_help() {
+                        self.select(receiver);
+                    }
+                }
+                Action::Back | Action::ShowMenu => self.close_pairing(),
+                _ => {}
+            }
+            return;
+        }
+        match action {
+            Action::Back | Action::ShowMenu => self.close_pairing(),
+            Action::Select => self.submit_pin(),
+            _ => {}
+        }
+    }
+
+    fn start_pairing_prompt(&self, ticket: u64) -> PairingPrompt {
+        let (prompt, request) = pairing_prompt();
+        let store = *self;
+        let port = self.port();
+        self.tasks().spawn(Box::pin(async move {
+            if let Ok(request) = request.await
+                && store.owner.is_live()
+                && port.cast_intent_current(ticket)
+                && store.busy.try_get() == Some(true)
+            {
+                store.pairing.replace(Some(request));
+                store.state.update(|state| state.open_pin(ticket));
+            }
+        }));
+        prompt
+    }
+
+    fn offer_forget(&self, ticket: u64, receiver: Receiver, reason: Error) {
+        self.pairing.replace(None);
+        self.state
+            .update(|state| state.offer_forget(ticket, receiver, reason));
+    }
+
+    fn show_airplay_setup(&self, then: Option<Receiver>) {
+        let port = self.port();
+        let (tcp_port, udp_port) = port.airplay_ports();
+        let subnet = port.local_ipv4_subnet();
+        let firewall = port.detect_linux_firewall();
+        self.pairing.replace(None);
+        let mut help = FirewallHelp {
+            peer_ip: None,
+            tcp_port: Some(tcp_port),
+            udp_port: Some(udp_port),
+            subnet,
+            copy_selected: true,
+            then,
+        };
+        help.copy_selected = !firewall_commands_for(&help, firewall).is_empty();
+        self.state.update(|state| state.open_firewall_help(help));
+    }
+
+    fn show_firewall_blocked(&self, peer_ip: String, tcp_port: Option<u16>, udp_port: Option<u16>) {
+        self.pairing.replace(None);
+        self.state.update(|state| {
+            state.open_firewall_help(FirewallHelp {
+                peer_ip: Some(peer_ip),
+                tcp_port,
+                udp_port,
+                subnet: None,
+                copy_selected: true,
+                then: None,
+            });
+        });
+    }
+
+    fn copy_firewall_commands(&self) {
+        let port = self.port();
+        let firewall = port.detect_linux_firewall();
+        let commands = self.state.with_untracked(|state| {
+            state
+                .firewall_help()
+                .map(|help| firewall_commands_for(help, firewall))
+        });
+        if let Some(commands) = commands
+            && !commands.is_empty()
+        {
+            port.copy_clipboard(commands);
+            self.notices()
+                .notify(StoreNotice::CastCopiedFirewallCommand);
+        }
+    }
+
+    fn finish_firewall_help(&self) -> Option<Receiver> {
+        let help = self
+            .state
+            .with_untracked(|state| state.firewall_help().cloned());
+        self.close_pairing();
+        let help = help?;
+        if help.peer_ip.is_none() {
+            self.port().acknowledge_airplay_firewall();
+        }
+        help.then
+    }
+
+    fn close_pairing_for(&self, ticket: u64) {
+        if untracked(|| self.prompt.try_get()).is_some()
+            && self.state.with_untracked(State::pairing_ticket) == Some(ticket)
+        {
+            self.close_pairing();
+        }
+    }
+
+    fn close_pairing(&self) {
+        self.pairing.replace(None);
+        self.state.update(State::close_pairing);
+        self.keyboard().dismiss_keyboard();
+    }
+
+    fn submit_pin(&self) {
+        if self.prompt.get_untracked() != Some(Prompt::Pin) {
+            return;
+        }
+        let mut effect = None;
+        self.state.update(|state| effect = state.submit_pin());
+        let Some(Effect::SubmitPin { ticket, pin }) = effect else {
+            self.notices().notify(StoreNotice::CastEnterFourDigits);
+            return;
+        };
+        if let Some(request) = self.pairing.replace(None) {
+            self.close_pairing();
+            if self.port().cast_intent_current(ticket) {
+                let _ = request.submit(pin);
+            }
+        }
+    }
+
+    fn forget_pairing(&self) {
+        if self.busy.get_untracked() {
+            return;
+        }
+        let Some((ticket, receiver)) = self.state.with_untracked(State::forget_receiver) else {
+            return;
+        };
+        self.close_pairing();
+        let port = self.port();
+        if !port.cast_intent_current(ticket) {
+            return;
+        }
+        self.state.update(|state| state.busy = true);
+        let store = *self;
+        let notices = self.notices();
+        self.tasks().spawn(Box::pin(async move {
+            let result = port.forget_cast_pairing(receiver).await;
+            if store.owner.is_live() && store.busy.try_get().is_some() {
+                store.state.update(|state| state.busy = false);
+                if result.is_err() {
+                    notices.notify(StoreNotice::CastForgetPairingFailed);
+                }
+                store.finish_pending_stop();
+            }
+        }));
+    }
+
+    fn pending_stop_current(&self) -> bool {
+        let port = self.port();
+        self.state
+            .with_untracked(|state| state.stop_pending)
+            .is_some_and(|ticket| port.cast_intent_current(ticket))
+    }
+
+    fn pending_local_current(&self) -> bool {
+        let port = self.port();
+        self.state
+            .with_untracked(|state| state.local_pending)
+            .is_some_and(|ticket| port.cast_intent_current(ticket))
+    }
+
+    fn start(&self, channel: usize, receiver: Target) {
+        if self.busy.get_untracked() {
+            return;
+        }
+        let port = self.port();
+        let hooks = self.hooks();
+        let notices = self.notices();
+        let airplay = receiver == Target::AirPlay;
+        let Some(plan) = port.plan_channel(channel) else {
+            return;
+        };
+        let Some(target) = (hooks.live_target)(channel) else {
+            return;
+        };
+        let previous = port
+            .cast_target()
+            .map(|(_, key)| key)
+            .or_else(|| untracked(|| (hooks.main_channel_key)()));
+        let old_paused = untracked(|| (hooks.is_paused)());
+        let ticket = port.next_cast_intent();
+        let port_check = Rc::clone(&port);
+        let current = move || port_check.cast_intent_current(ticket);
+        self.state.update(|state| {
+            state.busy = true;
+            state.provider_stop_unconfirmed = false;
+            state.connecting = match &receiver {
+                Target::Network(network) => Some(network.id.clone()),
+                Target::AirPlay => None,
+            };
+        });
+        if let Target::Network(network) = &receiver {
+            notices.notify(StoreNotice::CastConnecting(network.name.clone()));
+        }
+        if airplay && port.native_cast_view().is_none() {
+            (hooks.chooser)(CastChooserAction::OpenAirPlay);
+        }
+        let store = *self;
+        self.tasks().spawn(Box::pin(async move {
+            let mut retired = false;
+            let mut transferred = false;
+            let mut evict_unavailable = false;
+            let result = async {
+                let check = || async {
+                    if !store.owner.is_live() {
+                        return Err(Error::Cancelled);
+                    }
+                    let grant = port
+                        .authorize_cast_playback(plan.authority.clone())
+                        .await
+                        .ok_or(Error::Denied)?;
+                    if !store.owner.is_live() {
+                        return Err(Error::Cancelled);
+                    }
+                    if !current() || !grant.is_current() {
+                        return Err(Error::Denied);
+                    }
+                    Ok(grant)
+                };
+                check().await?;
+                if !current() || store.pending_stop_current() || store.pending_local_current() {
+                    return Err(Error::Cancelled);
+                }
+                let mut source = port
+                    .resolve_stream(StreamPurpose::Cast, plan.resolution, plan.context)
+                    .await
+                    .map_err(|failure| match failure {
+                        ResolveFailure::Cancelled => Error::Cancelled,
+                        ResolveFailure::Unavailable => Error::Unsupported,
+                        ResolveFailure::Network
+                        | ResolveFailure::TimedOut
+                        | ResolveFailure::Portal(_) => Error::Unavailable,
+                    })?;
+                check().await?;
+                port.apply_user_agent(&mut source.headers);
+                let prepared = if let Target::Network(network) = &receiver {
+                    let grant = check().await?;
+                    let pairing = store.start_pairing_prompt(ticket);
+                    let prepared = port
+                        .prepare_cast(
+                            ticket,
+                            network.clone(),
+                            Source {
+                                media: source.clone(),
+                                format: port.viewing_cast_format(&source, &plan.authority),
+                            },
+                            plan.authority.clone(),
+                            grant,
+                            pairing,
+                        )
+                        .await;
+                    if store.owner.is_live() {
+                        store.close_pairing_for(ticket);
+                    }
+                    let prepared = prepared.inspect_err(|error| {
+                        evict_unavailable = *error == Error::Unavailable;
+                    })?;
+                    check().await?;
+                    Some(prepared)
+                } else {
+                    None
+                };
+                if let Some((current_target, _)) = port.cast_target() {
+                    if airplay && current_target == Target::AirPlay {
+                        port.replace_native_cast().await?;
+                    } else {
+                        let same = matches!(
+                            (&current_target, &receiver),
+                            (Target::Network(old), Target::Network(new)) if old.id == new.id
+                        );
+                        let result = if same {
+                            port.replace_network_cast().await
+                        } else {
+                            port.cast_command(Command::Stop).await
+                        };
+                        match result {
+                            Err(Error::StopUnconfirmed) => {
+                                notices.notify(StoreNotice::CastError(Error::StopUnconfirmed));
+                            }
+                            Err(Error::ProviderStopUnconfirmed) => {
+                                if store.owner.is_live() {
+                                    store.state.update(|state| state.remote = false);
+                                    (hooks.set_playing_channel)(None);
+                                }
+                                return Err(Error::ProviderStopUnconfirmed);
+                            }
+                            result => result?,
+                        }
+                    }
+                    retired = true;
+                    if store.owner.is_live() {
+                        store.state.update(|state| state.remote = false);
+                    }
+                }
+                let prepared = match prepared {
+                    Some(prepared) => prepared,
+                    None => port.prepare_native_cast(source).await?,
+                };
+                let grant = check().await?;
+                let claim = port
+                    .reserve_cast_viewing(iptv_library::SourceId(plan.authority.source()))
+                    .ok_or(Error::Busy)?;
+                if store.owner.is_live() {
+                    (hooks.set_paused_signal)(true);
+                }
+                let prepared = port.load_cast(ticket, prepared, grant).await?;
+                check().await?;
+                if store.owner.is_live() {
+                    (hooks.stop_for_handoff)(&target);
+                }
+                transferred = true;
+                retired = true;
+                port.retire_viewing_inputs(0).await;
+                let grant = check().await?;
+                let paused = port
+                    .admit_cast(
+                        ticket,
+                        prepared,
+                        Destination {
+                            receiver: receiver.clone(),
+                            key: plan.key.clone(),
+                            authority: plan.authority.clone(),
+                        },
+                        claim,
+                        grant,
+                    )
+                    .await
+                    .inspect_err(|error| {
+                        evict_unavailable = *error == Error::Unavailable;
+                    })?;
+                if !current() {
+                    if port.cast_command(Command::Stop).await.is_err() && store.owner.is_live() {
+                        store.monitor(ticket);
+                    }
+                    transferred = false;
+                    return Err(Error::Denied);
+                }
+                if store.owner.is_live() {
+                    (hooks.set_main_key)(Some(plan.key.clone()));
+                    (hooks.set_playing_channel)(port.find_channel(&plan.key));
+                    store.state.update(|state| {
+                        state.controls = port.cast_controls().unwrap_or(Controls::NONE);
+                    });
+                    store.state.update(|state| state.remote = true);
+                    (hooks.set_paused_signal)(paused);
+                    store.monitor(ticket);
+                }
+                Ok(())
+            }
+            .await;
+            if airplay && result.is_err() {
+                port.flush_native_cast().await;
+            }
+            if !store.owner.is_live() {
+                if transferred && result.is_err() {
+                    port.parental_end_transfer(&target);
+                }
+                return;
+            }
+            store.state.update(|state| {
+                state.busy = false;
+                state.connecting = None;
+            });
+            if let Err(e) = result {
+                if evict_unavailable && let Target::Network(ref unavailable) = receiver {
+                    let updated = store.cached_receivers.with(|(scanned_with, cached)| {
+                        let mut cached = cached.clone();
+                        cached.retain(|entry| entry.id != unavailable.id);
+                        (*scanned_with, cached)
+                    });
+                    store.cached_receivers.replace(updated);
+                    let evicted = store.evicted_receivers.with(|evicted| {
+                        let mut evicted = evicted.clone();
+                        evicted.insert(unavailable.id.clone());
+                        evicted
+                    });
+                    store.evicted_receivers.replace(evicted);
+                }
+                let returning_local = store.pending_local_current();
+                if matches!(e, Error::PairingIdentityChanged | Error::PairingInvalid)
+                    && current()
+                    && let Target::Network(receiver) = receiver
+                {
+                    store.offer_forget(ticket, receiver, e);
+                } else if !returning_local || e == Error::ProviderStopUnconfirmed {
+                    notices.notify(StoreNotice::CastError(e));
+                    if port.is_linux()
+                        && current()
+                        && let Some(peer_ip) = port.cast_last_peer_ip()
+                    {
+                        match e {
+                            Error::NoRequest { relay_port } => {
+                                store.show_firewall_blocked(peer_ip, Some(relay_port), None);
+                            }
+                            Error::AirPlayTiming { port: timing_port } => {
+                                store.show_firewall_blocked(peer_ip, None, Some(timing_port));
+                            }
+                            _ => {}
+                        }
+                    }
+                }
+
+                if retired && (store.pending_stop_current() || e == Error::ProviderStopUnconfirmed)
+                {
+                    (hooks.set_playing_channel)(None);
+                } else if current() || returning_local {
+                    (hooks.set_paused_signal)(old_paused);
+                    if retired
+                        && let Some(ch) = previous.as_deref().and_then(|key| port.find_channel(key))
+                    {
+                        (hooks.set_playing_channel)(None);
+                        (hooks.play_live_return)(ch, Some(old_paused));
+                        if transferred
+                            && untracked(|| (hooks.playing_channel)()) == Some(ch)
+                            && (hooks.live_target)(ch).as_ref() == Some(&target)
+                        {
+                            transferred = false;
+                        }
+                    }
+                }
+                if e == Error::ProviderStopUnconfirmed {
+                    store
+                        .state
+                        .update(|state| state.provider_stop_unconfirmed = true);
+                }
+                if transferred {
+                    port.parental_end_transfer(&target);
+                }
+            }
+            (hooks.chooser)(CastChooserAction::CloseIfCastOrAirPlay);
+            store.finish_pending_stop();
+        }));
+    }
+
+    fn monitor(&self, ticket: u64) {
+        let store = *self;
+        let port = self.port();
+        let tasks = self.tasks();
+        let notices = self.notices();
+        let hooks = self.hooks();
+        let _timer = set_timeout(Duration::from_secs(3), move || {
+            if !store.owner.is_live() || port.active_cast_ticket() != Some(ticket) {
+                return;
+            }
+            tasks.spawn(Box::pin(async move {
+                match port.poll_cast(ticket).await {
+                    ended @ (Ok(RemoteState::Ended)
+                    | Err(Error::StopUnconfirmed | Error::ProviderStopUnconfirmed))
+                        if store.owner.is_live()
+                            && port.cast_target().is_none()
+                            && store.remote.get_untracked() =>
+                    {
+                        let unconfirmed = ended == Err(Error::ProviderStopUnconfirmed);
+                        store.state.update(|state| {
+                            state.remote = false;
+                            state.provider_stop_unconfirmed = unconfirmed;
+                        });
+                        (hooks.set_playing_channel)(None);
+                        if let Err(error) = ended {
+                            notices.notify(StoreNotice::CastError(error));
+                        }
+                        if !unconfirmed && !store.busy.get_untracked() {
+                            (hooks.chooser)(CastChooserAction::OpenCastEnded);
+                        }
+                    }
+                    Ok(state) => {
+                        if store.owner.is_live() && port.active_cast_ticket() == Some(ticket) {
+                            if let Some(controls) = port.cast_controls() {
+                                store.state.update(|state| state.controls = controls);
+                            }
+                            if matches!(state, RemoteState::Playing | RemoteState::Paused) {
+                                (hooks.set_paused_signal)(state == RemoteState::Paused);
+                            }
+                            store.monitor(ticket);
+                        }
+                    }
+                    Err(_)
+                        if store.owner.is_live() && port.active_cast_ticket() == Some(ticket) =>
+                    {
+                        store.monitor(ticket);
+                    }
+                    Err(_) => {}
+                }
+            }));
+        });
+    }
+
+    fn control(&self, command: Command, resume_local: bool) {
+        let paused = match command {
+            Command::Pause => Some(true),
+            Command::Play => Some(false),
+            _ => None,
+        };
+        let port = self.port();
+        if self.busy.get_untracked() {
+            if command == Command::Stop && !resume_local {
+                port.cancel_stream_resolution(StreamPurpose::Cast);
+                self.state
+                    .update(|state| state.stop_pending = Some(port.cast_intent()));
+            }
+            return;
+        }
+        let Some((_, key)) = port.cast_target() else {
+            return;
+        };
+        self.state.update(|state| {
+            state.busy = true;
+            if paused.is_some() {
+                state.paused_intent = paused;
+            }
+        });
+        let store = *self;
+        let notices = self.notices();
+        let hooks = self.hooks();
+        self.tasks().spawn(Box::pin(async move {
+            let result = port.cast_command(command).await;
+            if !store.owner.is_live() {
+                return;
+            }
+            store.state.update(|state| {
+                state.busy = false;
+                if paused.is_some() && state.paused_intent == paused {
+                    state.paused_intent = None;
+                }
+            });
+            match result {
+                Ok(()) | Err(Error::StopUnconfirmed | Error::ProviderStopUnconfirmed)
+                    if command == Command::Stop =>
+                {
+                    if store.remote.get_untracked()
+                        && let Err(error) = result
+                    {
+                        notices.notify(StoreNotice::CastError(error));
+                    }
+                    store.state.update(|state| {
+                        state.remote = false;
+                        state.provider_stop_unconfirmed |=
+                            result == Err(Error::ProviderStopUnconfirmed);
+                    });
+                    (hooks.set_playing_channel)(None);
+                    if resume_local
+                        && result != Err(Error::ProviderStopUnconfirmed)
+                        && !store.pending_stop_current()
+                        && let Some(ch) = port.find_channel(&key)
+                    {
+                        (hooks.play_live_return)(ch, None);
+                    }
+                }
+                _ if command != Command::Stop && !store.remote.get_untracked() => {
+                    if untracked(|| (hooks.playing_channel)()).is_none()
+                        && !store.pending_stop_current()
+                        && !store
+                            .state
+                            .with_untracked(|state| state.provider_stop_unconfirmed)
+                    {
+                        (hooks.chooser)(CastChooserAction::OpenCastEnded);
+                    }
+                }
+                Ok(()) => (hooks.set_paused_signal)(command == Command::Pause),
+                Err(e) => notices.notify(StoreNotice::CastError(e)),
+            }
+            store.finish_pending_stop();
+        }));
+    }
+
+    fn finish_pending_stop(&self) {
+        let stop_requested = self.pending_stop_current();
+        self.state.update(|state| state.stop_pending = None);
+        let local = self.pending_local_current()
+            && !self
+                .state
+                .with_untracked(|state| state.provider_stop_unconfirmed);
+        self.state.update(|state| state.local_pending = None);
+        let port = self.port();
+        let hooks = self.hooks();
+        if self.remote.get_untracked() {
+            if stop_requested {
+                self.stop();
+            } else if local {
+                (hooks.chooser)(CastChooserAction::Close);
+                self.control(Command::Stop, true);
+            }
+        } else if local
+            && !stop_requested
+            && untracked(|| (hooks.playing_channel)()).is_none()
+            && let Some(key) = untracked(|| (hooks.main_channel_key)())
+            && let Some(channel) = port.find_channel(&key)
+        {
+            (hooks.chooser)(CastChooserAction::CloseIfCastOrEnded);
+            (hooks.play_live_return)(channel, None);
+        }
+        if !self.busy.get_untracked()
+            && let Some(paused) = self.state.with_untracked(|state| state.paused_intent)
+        {
+            self.state.update(|state| state.paused_intent = None);
+            if untracked(|| (hooks.playing_channel)()).is_some() {
+                (hooks.set_player_paused)(paused);
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn firewall_commands_format_subnet_and_exact_peer_rules() {
+        let setup = FirewallHelp {
+            peer_ip: None,
+            tcp_port: Some(49152),
+            udp_port: Some(49153),
+            subnet: Some("192.0.2.0/24".into()),
+            copy_selected: true,
+            then: None,
+        };
+        assert_eq!(
+            firewall_commands_for(&setup, FirewallKind::Ufw),
+            "sudo ufw allow from 192.0.2.0/24 to any port 49152 proto tcp\n\
+             sudo ufw allow from 192.0.2.0/24 to any port 49153 proto udp"
+        );
+        assert_eq!(
+            firewall_commands_for(&setup, FirewallKind::Firewalld),
+            "sudo firewall-cmd --permanent --add-rich-rule='rule family=\"ipv4\" source address=\"192.0.2.0/24\" port port=\"49152\" protocol=\"tcp\" accept'\n\
+             sudo firewall-cmd --permanent --add-rich-rule='rule family=\"ipv4\" source address=\"192.0.2.0/24\" port port=\"49153\" protocol=\"udp\" accept'\n\
+             sudo firewall-cmd --reload"
+        );
+        assert_eq!(firewall_commands_for(&setup, FirewallKind::Unknown), "");
+
+        let undetected = FirewallHelp {
+            subnet: None,
+            ..setup.clone()
+        };
+        assert!(firewall_commands_for(&undetected, FirewallKind::Ufw).contains("from LAN_SUBNET "));
+
+        let blocked = FirewallHelp {
+            peer_ip: Some("192.0.2.10".into()),
+            tcp_port: None,
+            udp_port: Some(49153),
+            subnet: None,
+            copy_selected: true,
+            then: None,
+        };
+        assert_eq!(
+            firewall_commands_for(&blocked, FirewallKind::Ufw),
+            "sudo ufw allow from 192.0.2.10 to any port 49153 proto udp"
+        );
+    }
+
+    #[component]
+    fn CastProjections() -> impl IntoElement {
+        let state = signal(State::default());
+        let remote = computed(move || state.with(|s| s.remote));
+        let controls = computed(move || state.with(|s| s.controls));
+        let discovering = computed(move || state.with(|s| s.discovering));
+        let remote_updates = signal(0);
+        effect(move || {
+            remote.get();
+            controls.get();
+            untracked(|| remote_updates.update(|updates| *updates += 1));
+        });
+        view()
+            .child(text(move || {
+                format!("Remote updates {}", remote_updates.get())
+            }))
+            .child(text(move || format!("Discovery {}", discovering.get())))
+            .child(
+                view()
+                    .label("Start discovery")
+                    .h(px(40.0))
+                    .on_press(move || state.update(|s| s.discovering = true)),
+            )
+            .child(
+                view()
+                    .label("Connect remotely")
+                    .h(px(40.0))
+                    .on_press(move || state.update(|s| s.remote = true)),
+            )
+    }
+
+    #[test]
+    fn receiver_discovery_does_not_notify_remote_controls() {
+        let mut app = nsh_testing::Headless::start(nsh_engine::EngineConfig::new(
+            nsh_core::element::Root::of::<CastProjections>(),
+        ))
+        .unwrap();
+        app.wait_for("text:Remote updates 1").unwrap();
+        app.press("label:Start discovery").unwrap();
+        app.wait_for("text:Discovery true").unwrap();
+        assert!(app.screen().matches("text:Remote updates 1").unwrap());
+        app.press("label:Connect remotely").unwrap();
+        app.wait_for("text:Remote updates 2").unwrap();
+    }
+}

@@ -24,7 +24,7 @@ impl Overlay {
             Overlay::Parental => crate::stores::window::WindowStores::of(ui.owner)
                 .parental
                 .is_some_and(|store| store.is_open()),
-            Overlay::CastPairing => crate::screens::cast_pairing::is_open(ui.cast),
+            Overlay::CastPairing => crate::root::cast::pairing_open(ui.owner),
             Overlay::RestoreReview => crate::stores::window::WindowStores::of(ui.owner)
                 .backup
                 .is_some_and(|store| store.is_open()),

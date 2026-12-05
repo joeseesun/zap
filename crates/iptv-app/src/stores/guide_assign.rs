@@ -687,7 +687,7 @@ mod tests {
             port.poll_tasks();
             assert!(!store.is_open());
             assert_eq!(
-                port.notices.borrow().last().copied(),
+                port.notices.borrow().last().cloned(),
                 Some(StoreNotice::NoGuideDataStored)
             );
         });

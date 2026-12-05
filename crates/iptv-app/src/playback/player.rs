@@ -119,13 +119,13 @@ impl Ui {
         playback: Playback,
         grant: Option<iptv_runtime::parental::VerifiedGrant>,
     ) {
-        if self.cast.busy.get_untracked() {
+        if untracked(|| crate::root::cast::is_busy(self.owner)) {
             crate::kit::toast::notify(crate::kit::i18n::tr(
                 "Wait for the current cast request to finish.",
             ));
             return;
         }
-        if playback != Playback::Live && crate::screens::casting::local_blocked(self.cast) {
+        if playback != Playback::Live && crate::root::cast::local_blocked(self.owner) {
             return;
         }
         external_player::cancel_pending(self.cast);
@@ -143,7 +143,7 @@ impl Ui {
         }
         if self.playback.player_surface == 0
             && playback == Playback::Live
-            && crate::screens::casting::change(*self, channel)
+            && crate::root::cast::change(self.owner, channel)
         {
             return;
         }
@@ -479,11 +479,11 @@ pub fn start(ui: &Ui, channel: usize) {
 /// toggle_pause; dedicated media keys use this same local/remote dispatch.
 pub(crate) fn set_paused(ui: Ui, paused: bool) {
     crate::playback::interruption::viewer_acted(ui.playback);
-    if crate::screens::casting::hold_paused(ui.cast, paused) {
+    if crate::root::cast::hold_paused(ui.owner, paused) {
         return;
     }
-    if ui.cast.remote.get_untracked() {
-        crate::screens::casting::set_paused(ui, paused);
+    if untracked(|| crate::root::cast::is_remote(ui.owner)) {
+        crate::root::cast::set_paused(ui.owner, paused);
     } else if !paused
         && crate::playback::on_demand::active(ui.playback)
         && ui.playback.player.main().finished.get_untracked()
@@ -498,13 +498,13 @@ pub(crate) fn set_paused(ui: Ui, paused: bool) {
 }
 
 pub fn toggle_pause(ui: Ui) {
-    let replay = !ui.cast.remote.get_untracked()
+    let replay = !untracked(|| crate::root::cast::is_remote(ui.owner))
         && crate::playback::on_demand::active(ui.playback)
         && ui.playback.player.main().finished.get_untracked()
         && ui.playback.player.main().accepts_native(None);
     set_paused(
         ui,
-        !replay && !crate::screens::casting::paused_now(ui.cast, ui.playback),
+        !replay && !crate::root::cast::paused_now(ui.owner, ui.playback),
     );
 }
 
@@ -658,7 +658,7 @@ fn stop_current(ui: Ui, handoff: Option<&iptv_core::parental::Target>) {
 }
 
 pub fn play_recording(ui: Ui, job: iptv_core::recording::Job, source: PlaySource) {
-    if crate::screens::casting::local_blocked(ui.cast) {
+    if crate::root::cast::local_blocked(ui.owner) {
         return;
     }
     crate::playback::seek::cancel(ui.playback);
@@ -692,7 +692,7 @@ pub fn play_recording(ui: Ui, job: iptv_core::recording::Job, source: PlaySource
 /// false) where the screen shows the player now, the preview behind a
 /// series' details for its next episode (#187).
 pub fn play_vod(ui: Ui, playing: iptv_core::vod::Playing, source: PlaySource, full_screen: bool) {
-    if crate::screens::casting::local_blocked(ui.cast) {
+    if crate::root::cast::local_blocked(ui.owner) {
         return;
     }
     crate::playback::interruption::viewer_acted(ui.playback);

@@ -98,7 +98,7 @@ pub fn supported(playback: crate::PlaybackUi) -> bool {
 
 /// Whether the control strip's button can open the window now.
 pub fn can_enter(ui: Ui) -> bool {
-    if ui.cast.remote.get() {
+    if crate::root::cast::is_remote(ui.owner) {
         return false;
     }
     let playing = playing(ui);
@@ -140,7 +140,7 @@ pub fn bind(ui: Ui) {
 /// The control strip's button: asks the host to open the window (on the
 /// desktops, opens the app's own).
 pub fn enter(ui: Ui) {
-    if ui.cast.remote.get_untracked() {
+    if untracked(|| crate::root::cast::is_remote(ui.owner)) {
         crate::kit::toast::notify(crate::kit::i18n::tr(
             "Stop casting to open picture in picture.",
         ));

@@ -18,7 +18,7 @@ use crate::playback::{
     browse_playback, external_player, media, multiview, multiview_picker, player, player_panels,
     touch_zap,
 };
-use crate::screens::{casting, settings_view};
+use crate::screens::settings_view;
 use crate::shell::{chooser, desktop, startup_view};
 use crate::theme::{self, Theme};
 #[cfg(feature = "test-support")]
@@ -115,6 +115,19 @@ pub struct SharedUi {
     pub account_streams: Signal<Option<u32>>,
 }
 
+#[derive(Clone, Copy)]
+pub(crate) struct CastUi {
+    pub(crate) external: external_player::ExternalUi,
+}
+
+impl CastUi {
+    pub(crate) fn new() -> Self {
+        Self {
+            external: external_player::ExternalUi::new(),
+        }
+    }
+}
+
 /// One window's presentation. Copying handles is only for regions of that window;
 /// a new window must allocate fresh state through `Ui::new`.
 #[derive(Clone, Copy)]
@@ -122,7 +135,7 @@ pub struct Ui {
     pub app: SharedUi,
     /// Owns work that must survive changes to controls inside this window.
     pub(crate) owner: Owner,
-    pub(crate) cast: casting::CastUi,
+    pub(crate) cast: CastUi,
     pub(crate) guide: GuideUi,
     pub(crate) playback: PlaybackUi,
     pub(crate) screens: ScreensUi,
@@ -328,7 +341,7 @@ impl Ui {
         let ui = Self {
             app,
             owner: Owner::current(),
-            cast: casting::CastUi::new(),
+            cast: CastUi::new(),
             guide: GuideUi {
                 focus: signal(Focus::default()),
                 browse_playback: signal(Default::default()),

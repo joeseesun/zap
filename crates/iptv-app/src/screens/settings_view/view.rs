@@ -556,7 +556,7 @@ fn footer(ui: Ui, size: Scale) -> impl IntoElement {
             Some(Row::Setting(st))
                 if crate::host::LINUX && st.key == iptv_settings::keys::AIRPLAY_CASTING.as_str() =>
             {
-                let (tcp, udp) = crate::screens::cast_pairing::airplay_ports();
+                let (tcp, udp) = crate::root::cast::airplay_ports();
                 trf(
                     "Show AirPlay receivers alongside Chromecast. By default, this computer's firewall must allow TCP {tcp} and UDP {udp} from your TV or AirPlay device.",
                     &[("tcp", tcp.to_string().as_str().into()), ("udp", udp.to_string().as_str().into())],

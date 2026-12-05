@@ -1,5 +1,6 @@
 //! Host-supplied casting operations and per-owner handoff state.
-use crate::{ExternalPlaybackAuthorization, Runtime};
+pub use crate::ExternalPlaybackAuthorization;
+use crate::Runtime;
 use futures_channel::oneshot;
 use iptv_core::{
     cast::{Command, Controls, Error, Receiver, RemoteState, Target},

@@ -41,10 +41,6 @@ pub use host::exports::*;
 pub use playback::video::has_source as player_has_source;
 #[doc(hidden)]
 pub use playback::video::opens as player_opens;
-/// Whether a cast handoff is in flight (headless tests).
-#[cfg(feature = "test-support")]
-#[doc(hidden)]
-pub use screens::casting::busy_now as cast_busy;
 pub use shell::app::App;
 pub use shell::back::confirm_leaving;
 /// Whether a keyboard binding fires on auto-repeats now (headless tests).
@@ -53,11 +49,17 @@ pub use shell::input::keyboard_repeats;
 /// The document pickers a device has, and the ones headless apps get.
 #[cfg(feature = "test-support")]
 pub use stores::backup::{Pickers, set_pickers_for_test};
+/// Whether a cast handoff is in flight (headless tests).
+#[cfg(feature = "test-support")]
+#[doc(hidden)]
+pub use stores::cast::busy_now as cast_busy;
 pub use time::clock;
 pub use ui::{Input, Playback, SharedUi, Stats, Ui, ViewMode, channel_name, in_archive, tint};
 pub use wiring::runtime_owner::schedule;
 
-pub(crate) use ui::{ChromeUi, GuideUi, PlaybackUi, ScreensUi, pointer_down, pointer_input};
+pub(crate) use ui::{
+    CastUi, ChromeUi, GuideUi, PlaybackUi, ScreensUi, pointer_down, pointer_input,
+};
 
 /// The app's guide clock and its UI tick.
 pub mod time {

@@ -5,6 +5,7 @@
 //! projections to its view.
 
 pub(crate) mod backup;
+pub(crate) mod cast;
 pub(crate) mod custom_groups;
 pub(crate) mod epg_sources;
 pub(crate) mod guide_assign;

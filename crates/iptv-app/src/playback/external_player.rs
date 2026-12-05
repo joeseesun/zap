@@ -56,7 +56,7 @@ struct Transport {
     session: host::ExternalSession,
 }
 
-pub fn enforce(cast: crate::screens::casting::CastUi) {
+pub fn enforce(cast: crate::CastUi) {
     let Some(active) = cast.external.active() else {
         return;
     };
@@ -82,13 +82,13 @@ pub fn enforce(cast: crate::screens::casting::CastUi) {
     });
 }
 
-fn active_ticket(cast: crate::screens::casting::CastUi, ticket: u64) -> bool {
+fn active_ticket(cast: crate::CastUi, ticket: u64) -> bool {
     cast.external
         .state
         .with_untracked(|state| state.is_active(ticket))
 }
 
-fn clear_retired(cast: crate::screens::casting::CastUi, handoff: &Handoff) {
+fn clear_retired(cast: crate::CastUi, handoff: &Handoff) {
     if active_ticket(cast, handoff.ticket) {
         cast.external.session.replace(None);
         cast.external
@@ -100,7 +100,7 @@ fn clear_retired(cast: crate::screens::casting::CastUi, handoff: &Handoff) {
     }
 }
 
-pub(crate) fn pending_target(cast: crate::screens::casting::CastUi) -> Option<Target> {
+pub(crate) fn pending_target(cast: crate::CastUi) -> Option<Target> {
     cast.external
         .state
         .with_untracked(|state| state.pending_target().cloned())
@@ -116,7 +116,7 @@ pub(crate) fn handoff_target(ui: Ui) -> Option<Target> {
     })
 }
 
-pub(crate) fn is_playing(cast: crate::screens::casting::CastUi) -> bool {
+pub(crate) fn is_playing(cast: crate::CastUi) -> bool {
     cast.external.session.with(|transport| {
         transport
             .as_ref()
@@ -124,12 +124,12 @@ pub(crate) fn is_playing(cast: crate::screens::casting::CastUi) -> bool {
     })
 }
 
-pub(crate) fn returned(cast: crate::screens::casting::CastUi) {
+pub(crate) fn returned(cast: crate::CastUi) {
     stop(cast);
     host::external_player_returned();
 }
 
-pub(crate) fn stop(cast: crate::screens::casting::CastUi) {
+pub(crate) fn stop(cast: crate::CastUi) {
     cancel_pending(cast);
     if let Some(active) = cast.external.active() {
         active.transport.session.close();
@@ -137,7 +137,7 @@ pub(crate) fn stop(cast: crate::screens::casting::CastUi) {
     }
 }
 
-fn clear_pending_target(cast: crate::screens::casting::CastUi, ticket: Option<u64>) {
+fn clear_pending_target(cast: crate::CastUi, ticket: Option<u64>) {
     let external = cast.external;
     let Some(mut state) = untracked(|| external.state.try_get()) else {
         return;
@@ -288,7 +288,7 @@ fn group(guide: crate::GuideUi) -> Option<(ListId, usize)> {
         .then(|| (ListId::of(entry, &*schedule), group))
 }
 
-pub fn cancel_pending(cast: crate::screens::casting::CastUi) {
+pub fn cancel_pending(cast: crate::CastUi) {
     crate::wiring::runtime_owner::runtime().cancel_stream_resolution(StreamPurpose::External);
     cast.external.state.update(State::supersede);
     clear_pending_target(cast, None);

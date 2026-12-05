@@ -22,7 +22,7 @@ pub(super) fn apply(ui: Ui, action: Action) -> bool {
                 store.key(action);
             }
         }
-        Some(Overlay::CastPairing) => crate::screens::cast_pairing::key(ui, action),
+        Some(Overlay::CastPairing) => crate::root::cast::pairing_key(ui.owner, action),
         Some(Overlay::RestoreReview) => {
             if let Some(store) = crate::stores::window::WindowStores::of(ui.owner).backup {
                 store.key(action);

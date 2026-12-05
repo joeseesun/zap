@@ -8,6 +8,7 @@
 use nsh_core::prelude::{Owner, provide_context, use_context};
 
 use crate::stores::backup::BackupStore;
+use crate::stores::cast::CastStore;
 use crate::stores::custom_groups::CustomGroupsStore;
 use crate::stores::epg_sources::EpgSourcesStore;
 use crate::stores::guide_assign::GuideAssignStore;
@@ -25,6 +26,7 @@ use crate::stores::wizard::WizardStore;
 #[derive(Clone, Copy, Default)]
 pub(crate) struct WindowStores {
     pub(crate) backup: Option<BackupStore>,
+    pub(crate) cast: Option<CastStore>,
     pub(crate) custom_groups: Option<CustomGroupsStore>,
     pub(crate) epg_sources: Option<EpgSourcesStore>,
     pub(crate) guide_assign: Option<GuideAssignStore>,

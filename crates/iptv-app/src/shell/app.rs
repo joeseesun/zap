@@ -288,6 +288,14 @@ fn ready_app(input: Stored<Option<input::InputScope>>) -> impl IntoElement {
         LiveKeyboardPort,
         crate::root::search::hooks(ui),
     );
+    let cast = crate::stores::cast::CastStore::new(
+        ui.playback.player_surface == 0,
+        crate::shell::ports::cast::LiveCastPort::new(Rc::clone(&rt)),
+        LiveTaskPort,
+        LiveNoticePort,
+        LiveKeyboardPort,
+        crate::root::cast::hooks(ui),
+    );
     let backup = BackupStore::new(
         LiveBackupPort::new(Rc::clone(&rt)),
         LiveTaskPort,
@@ -504,6 +512,7 @@ fn ready_app(input: Stored<Option<input::InputScope>>) -> impl IntoElement {
     });
     WindowStores {
         backup: Some(backup),
+        cast: Some(cast),
         custom_groups: Some(custom_groups),
         epg_sources: Some(epg_sources),
         guide_assign: Some(guide_assign),
@@ -537,6 +546,12 @@ fn ready_app(input: Stored<Option<input::InputScope>>) -> impl IntoElement {
     effect(move || {
         let _ = ui.app.data_version.get();
         search.on_data_changed();
+    });
+    // A cast firewall prompt still waiting to continue has nothing to send once playback ends.
+    effect(move || {
+        if ui.playback.playing.get().is_none() {
+            cast.pairing_action(crate::stores::cast::PairingAction::PlayingEnded);
+        }
     });
     favorites::reset();
     input.replace(Some(input::bind(ui)));
@@ -616,6 +631,7 @@ fn ready_app(input: Stored<Option<input::InputScope>>) -> impl IntoElement {
         .child(ui_layers(
             ui,
             backup,
+            cast,
             custom_groups,
             epg_sources,
             guide_assign,
@@ -711,6 +727,7 @@ fn install_secondary_window_stores(
     );
     WindowStores {
         backup: None,
+        cast: None,
         custom_groups: None,
         epg_sources: None,
         guide_assign: None,
@@ -771,6 +788,7 @@ pub(crate) fn guide_chrome_pointer_events(_screens: crate::ScreensUi) -> Pointer
 fn ui_layers(
     ui: Ui,
     backup: BackupStore,
+    cast: crate::stores::cast::CastStore,
     custom_groups: CustomGroupsStore,
     epg_sources: EpgSourcesStore,
     guide_assign: GuideAssignStore,
@@ -890,7 +908,9 @@ fn ui_layers(
             Overlay::RestoreReview.accessibility_covered(ui)
         }))
         .child(settings_view::updates::layer(ui))
-        .child(cast_pairing::layer(ui))
+        .child(cast_pairing::layer(cast, ui.kit(), touch, move || {
+            Overlay::CastPairing.accessibility_hidden(ui)
+        }))
         .child(parental_view::layer(parental, ui.kit(), touch))
         .child(startup_view::store_failure_layer(ui))
         .child(desktop::quit_confirm::layer(ui))

@@ -187,7 +187,7 @@ fn row(ui: Ui, size: Scale, at: Position) -> View {
                 };
                 let checked = match c.kind {
                     Kind::Cast => c.values.get(index).is_some_and(|value| {
-                        crate::screens::casting::destination_selected(ui.cast, value)
+                        crate::root::cast::destination_selected(ui.owner, value)
                     }),
                     Kind::History
                     | Kind::AirPlay
@@ -322,7 +322,10 @@ fn panel(
         .child(if leave {
             view()
         } else {
-            crate::screens::airplay::picker(ui, move || kind() == Some(Kind::AirPlay))
+            crate::root::cast::airplay_picker(
+                ui,
+                crate::kit::facts::TouchHook::new(move || ui.touched()),
+            )
         })
         .child(
             virtual_list(count, move |at| row(ui, size, at))

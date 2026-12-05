@@ -304,10 +304,10 @@ fn update(ui: Ui, f: impl FnOnce(&mut Screen, &Ctx) -> Effect) {
                     || !crate::wiring::runtime_owner::runtime().parental_settings_allowed())
             {
                 if let Some(parental) = crate::stores::window::WindowStores::of(ui.owner).parental {
-                    parental.protected_settings(move || store(ui.cast, key, value));
+                    parental.protected_settings(move || store(ui.owner, key, value));
                 }
             } else {
-                store(ui.cast, key, value);
+                store(ui.owner, key, value);
             }
         }
         // Playlist rows act on the settings as the commands do: behind the
@@ -326,13 +326,13 @@ fn update(ui: Ui, f: impl FnOnce(&mut Screen, &Ctx) -> Effect) {
     }
 }
 
-fn store(cast: crate::screens::casting::CastUi, key: &'static str, value: Value) {
+fn store(owner: Owner, key: &'static str, value: Value) {
     let enabling_linux_airplay = crate::host::LINUX
         && key == iptv_settings::keys::AIRPLAY_CASTING.as_str()
         && value == Value::Bool(true);
     match save_setting(key, value) {
         Ok(()) if enabling_linux_airplay => {
-            crate::screens::cast_pairing::show_airplay_setup(cast, None);
+            crate::root::cast::show_airplay_setup(owner);
         }
         Ok(()) => {}
         Err(error) => notify_setting_error(error),
