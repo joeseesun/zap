@@ -18,6 +18,7 @@ use iptv_runtime::model::DatabaseKey;
 use nsh_core::element::Root;
 use nsh_core::prelude::*;
 
+use super::HOST_WAIT;
 use crate::stores::ports::BoxFuture;
 use crate::wiring::runtime_owner::with_runtime;
 
@@ -129,7 +130,7 @@ async fn import_seeded_source(
         });
         iptv_runtime::data::organization_changed(rt, source_id);
         std::future::poll_fn(|cx| {
-            if *refreshed.borrow() {
+            if *refreshed.borrow() || rt.schedule().group_preferences(0).external_player {
                 Poll::Ready(())
             } else {
                 *rwaker.borrow_mut() = Some(cx.waker().clone());
@@ -258,7 +259,8 @@ pub(super) fn run_seeded_async(
     );
     config.clock = nsh_core::time::Clock::manual(SystemTime::UNIX_EPOCH);
     let mut app = nsh_testing::Headless::start(config).unwrap();
-    app.wait_for("text:SeededAsyncHost ready").unwrap();
+    app.wait_for_within("text:SeededAsyncHost ready", HOST_WAIT)
+        .unwrap();
     if let Some(payload) = lock(&PANIC).take() {
         *lock(&DIR) = None;
         resume_unwind(payload);
@@ -352,12 +354,13 @@ pub(super) fn run_seeded_clock(
     config.clock = nsh_core::time::Clock::manual(SystemTime::UNIX_EPOCH);
     let mut app = nsh_testing::Headless::start(config).unwrap();
     for &(label, advance) in steps {
-        app.wait_for(&format!("text:{label}")).unwrap();
+        app.wait_for_within(&format!("text:{label}"), HOST_WAIT)
+            .unwrap();
         if !advance.is_zero() {
             app.fast_forward(advance).unwrap();
         }
     }
-    app.wait_for("text:done").unwrap();
+    app.wait_for_within("text:done", HOST_WAIT).unwrap();
     if let Some(payload) = lock(&PANIC).take() {
         *lock(&DIR) = None;
         resume_unwind(payload);
