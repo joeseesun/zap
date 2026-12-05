@@ -385,10 +385,7 @@ fn quick_card(
 ) -> impl IntoElement {
     let hooks = store.hooks();
     let keys_shown = hooks.keys_shown.clone();
-    let focused = move || {
-        let p = store.panels_snapshot();
-        keys_shown() && p.shown == Shown::Card && p.quick == Some(i)
-    };
+    let focused = move || keys_shown() && store.is_quick_focused(i);
     let multiview_detour = hooks.multiview_detour.clone();
     let is_favorite = hooks.is_favorite.clone();
     let multiview_available = hooks.multiview_available.clone();
@@ -482,8 +479,10 @@ fn strip(
             store.panels_snapshot().controls().nth(index)
         });
         let focused = move || {
-            let p = store.panels_snapshot();
-            keys_shown() && p.shown == Shown::Controls && control.get() == Some(p.focused())
+            keys_shown()
+                && store
+                    .focused_strip_control()
+                    .is_some_and(|focused| control.get() == Some(focused))
         };
         pill(
             kit,
