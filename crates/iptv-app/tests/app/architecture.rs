@@ -532,10 +532,8 @@ const FEATURE_TREES: [&str; 4] = ["guide", "playback", "library_ui", "screens"];
 const CROSS_SCREEN_IMPORTS: &[(&str, &str)] = &[
     ("guide/grid.rs", "playback::browse_playback"),
     ("guide/grid/pan.rs", "playback::browse_playback"),
-    ("guide/header.rs", "playback::on_demand"),
     ("guide/header.rs", "playback::panels"),
     ("guide/header.rs", "playback::play_bar"),
-    ("guide/lists.rs", "playback::on_demand"),
     ("guide/rail.rs", "playback::panels"),
     ("playback/archive_playback.rs", "guide::favorites"),
     ("playback/archive_playback.rs", "guide::unix_of"),
@@ -596,7 +594,6 @@ const CROSS_SCREEN_IMPORTS: &[(&str, &str)] = &[
     ("playback/seek.rs", "guide::clock"),
     ("playback/seek.rs", "guide::unix_of"),
     ("playback/touch_zap.rs", "guide::listing_labels"),
-    ("playback/touch_zap.rs", "guide::lists"),
     ("playback/video.rs", "guide::unix_of"),
     ("playback/video.rs", "screens::channels_view"),
     ("screens/channels_view.rs", "guide::clock"),
@@ -4073,7 +4070,7 @@ const EXTERNAL_SIGNAL_WRITE_LIMITS: &[(&str, usize)] = &[
 const VIEW_RUNTIME_SETTINGS_REF_LIMITS: &[(&str, usize)] = &[
     ("guide", 62),
     ("library_ui", 0),
-    ("playback", 52),
+    ("playback", 51),
     ("screens", 7),
     ("shell", 38),
 ];

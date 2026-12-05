@@ -333,6 +333,7 @@ pub(crate) fn layer(ui: Ui) -> impl IntoElement {
         move || preview.with(Option::is_some),
         move || {
             let channel = move || preview.get().map_or(0, |p| p.channel);
+            let schedule_now = crate::wiring::runtime_owner::schedule;
             let top = move || {
                 let y = preview.get().map_or(0.0, |p| p.y);
                 let (high, low) = (
@@ -372,9 +373,10 @@ pub(crate) fn layer(ui: Ui) -> impl IntoElement {
                         .child(
                             text(move || {
                                 let channel = channel();
+                                let schedule = schedule_now();
                                 format!(
                                     "{}  {}",
-                                    crate::guide::lists::number(ui.guide, channel),
+                                    ui.guide.facts().channel_number(channel, &*schedule),
                                     channel_name(channel)
                                 )
                             })
@@ -388,8 +390,8 @@ pub(crate) fn layer(ui: Ui) -> impl IntoElement {
                             text(move || {
                                 ui.guide_data();
                                 let channel = channel();
-                                let schedule = crate::wiring::runtime_owner::schedule();
-                                let now = ui.guide.focus.with(|f| f.now);
+                                let schedule = schedule_now();
+                                let now = ui.guide.facts().now_minute();
                                 crate::guide::listing_labels::listing(
                                     schedule.listing(channel, schedule.program_at(channel, now)),
                                 )

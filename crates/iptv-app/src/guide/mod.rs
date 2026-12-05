@@ -1,6 +1,7 @@
 //! Guide views, schedule navigation, and channel lists.
 
 pub(crate) mod clock;
+pub(crate) mod facts;
 pub(crate) mod fav_editor;
 pub(crate) mod favorites;
 pub(crate) mod grid;

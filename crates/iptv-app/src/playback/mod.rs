@@ -3,6 +3,7 @@
 pub(crate) mod archive_playback;
 pub(crate) mod browse_playback;
 pub(crate) mod external_player;
+pub(crate) mod facts;
 pub(crate) mod interruption;
 pub(crate) mod media;
 pub(crate) mod multiview;

@@ -55,7 +55,8 @@ pub(super) fn cell(
     number_w: Memo<f32>,
     editing: Memo<Option<bool>>,
 ) -> impl IntoElement {
-    let playing = move || channel.get().is_some() && ui.playback.playing.get() == channel.get();
+    let playing =
+        move || channel.get().is_some() && ui.playback.facts().playing_channel() == channel.get();
     let color = move || {
         if editing.get() == Some(false) {
             rgb(crate::theme::FOCUSED_TEXT)
