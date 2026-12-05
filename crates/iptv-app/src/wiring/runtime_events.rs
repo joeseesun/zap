@@ -198,3 +198,7 @@ pub(crate) fn focused_channel(owner: nsh_core::prelude::Owner) -> Option<usize> 
 pub(crate) fn account_streams_reported(limit: Option<u32>) {
     crate::wiring::runtime_owner::runtime().emit(RuntimeEvent::AccountStreams(limit));
 }
+
+#[cfg(test)]
+#[path = "../test_support/runtime_events.rs"]
+mod tests;

@@ -309,6 +309,9 @@ impl PanelsStore {
 }
 
 #[cfg(test)]
+pub(crate) use tests::noop_hooks as noop_test_hooks;
+
+#[cfg(test)]
 mod tests {
     use super::*;
     use nsh_core::element::create_root;
@@ -347,7 +350,7 @@ mod tests {
         }
     }
 
-    fn noop_hooks() -> PanelsHooks {
+    pub(crate) fn noop_hooks() -> PanelsHooks {
         PanelsHooks {
             mode: Rc::new(|| ViewMode::Fullscreen),
             keys_shown: Rc::new(|| false),
