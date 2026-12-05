@@ -1,5 +1,6 @@
 //! Baseline pins for `playback/player/recover.rs`.
 
+use std::rc::Rc;
 use std::sync::{
     Arc,
     atomic::{AtomicBool, AtomicU64, Ordering},
@@ -10,9 +11,12 @@ use iptv_core::playback::{ErrorKind, PlayerState};
 use iptv_presentation::playback_health::Phase;
 use nsh_core::prelude::*;
 
+use super::seeded::{SeedOptions, run_seeded_clock};
 use super::{FixtureStores, record_effect, run_headless_timer, with_fixture};
+use crate::Playback;
 use crate::playback::player;
 use crate::root::{self, player::PlayerCommand};
+use crate::wiring::runtime_owner::with_runtime;
 
 #[test]
 fn recover_on_state_ended_sets_finished_before_health_update() {
@@ -146,4 +150,239 @@ fn recover_retry_timer_fires_on_live_window_and_is_noop_when_disposed() {
         fx.dispose();
         Box::new(|| {})
     });
+}
+
+#[test]
+fn recover_retry_reopens_seeded_stream_when_due_and_ignores_stale_session() {
+    // 1. Live session: on_error schedules retry -> before due, health is still
+    //    Reconnecting; after due, run_retry runs h.due(retry, now) -> Resolving.
+    let reopened = Arc::new(AtomicBool::new(false));
+    let reopened_out = Arc::clone(&reopened);
+    run_seeded_clock(
+        SeedOptions::default(),
+        &[
+            ("armed", Duration::from_millis(200)),
+            ("before_due", Duration::from_secs(5)),
+        ],
+        move |env, stage| {
+            let fx = FixtureStores::new(Rc::clone(&env.runtime));
+            let ui = fx.owner;
+            root::player::command(ui, PlayerCommand::SetPlayback(Playback::Live));
+            root::player::command(ui, PlayerCommand::SetPlaying(Some(0)));
+            let main = fx.player.main();
+            main.health.update(|h| {
+                h.start(true, root::shared::now_ms(ui));
+            });
+
+            player::on_error(ui, 0, "ERROR_CODE_IO_NETWORK_CONNECTION_FAILED", Some(503));
+            assert!(
+                main.health
+                    .with_untracked(|h| matches!(h.phase(), Phase::Retrying { .. })),
+                "on_error should schedule a Reconnecting retry"
+            );
+
+            let rt_check = Rc::clone(&env.runtime);
+            drop(set_timeout(Duration::from_millis(200), move || {
+                with_runtime(Rc::clone(&rt_check), || {
+                    assert!(
+                        main.health
+                            .with_untracked(|h| matches!(h.phase(), Phase::Retrying { .. })),
+                        "retry must not fire before its scheduled delay"
+                    );
+                });
+                let rt_done = Rc::clone(&rt_check);
+                drop(set_timeout(Duration::from_secs(5), move || {
+                    with_runtime(Rc::clone(&rt_done), || {
+                        let is_resolving = main
+                            .health
+                            .with_untracked(|h| matches!(h.phase(), Phase::Resolving));
+                        reopened_out.store(is_resolving, Ordering::SeqCst);
+                        fx.dispose();
+                    });
+                    stage.set("done");
+                }));
+                stage.set("before_due");
+            }));
+            stage.set("armed");
+        },
+    );
+    assert!(
+        reopened.load(Ordering::SeqCst),
+        "expected scheduled retry to transition health from Reconnecting to Resolving"
+    );
+
+    // 2. Stale session: starting a newer Playing session before the retry timer
+    //    fires causes run_retry to ignore the stale retry and leave Playing intact.
+    let stayed_playing = Arc::new(AtomicBool::new(false));
+    let stale_out = Arc::clone(&stayed_playing);
+    run_seeded_clock(
+        SeedOptions::default(),
+        &[("armed", Duration::from_secs(5))],
+        move |env, stage| {
+            let fx = FixtureStores::new(Rc::clone(&env.runtime));
+            let ui = fx.owner;
+            root::player::command(ui, PlayerCommand::SetPlayback(Playback::Live));
+            root::player::command(ui, PlayerCommand::SetPlaying(Some(0)));
+            let main = fx.player.main();
+            main.health.update(|h| {
+                h.start(true, root::shared::now_ms(ui));
+            });
+            player::on_error(ui, 0, "ERROR_CODE_IO_NETWORK_CONNECTION_FAILED", Some(503));
+            // Start a newer session and mark it Playing so the earlier retry is stale.
+            main.health.update(|h| {
+                let now = root::shared::now_ms(ui);
+                h.start(true, now);
+                h.resolved(now);
+                h.on_state(PlayerState::Ready, now);
+            });
+            assert!(
+                main.health
+                    .with_untracked(|h| matches!(h.phase(), Phase::Playing))
+            );
+
+            let rt_done = Rc::clone(&env.runtime);
+            drop(set_timeout(Duration::from_secs(5), move || {
+                with_runtime(Rc::clone(&rt_done), || {
+                    let still_playing = main
+                        .health
+                        .with_untracked(|h| matches!(h.phase(), Phase::Playing));
+                    stale_out.store(still_playing, Ordering::SeqCst);
+                    fx.dispose();
+                });
+                stage.set("done");
+            }));
+            stage.set("armed");
+        },
+    );
+    assert!(
+        stayed_playing.load(Ordering::SeqCst),
+        "stale retry timer must not disturb a newer Playing session"
+    );
+}
+
+#[test]
+fn recover_retry_advances_catchup_resume_position_before_reopening() {
+    let observed_offset = Arc::new(AtomicU64::new(0));
+    let out = Arc::clone(&observed_offset);
+    run_seeded_clock(
+        SeedOptions::default(),
+        &[("armed", Duration::from_secs(5))],
+        move |env, stage| {
+            let fx = FixtureStores::new(Rc::clone(&env.runtime));
+            let ui = fx.owner;
+            root::player::command(
+                ui,
+                PlayerCommand::SetPlayback(Playback::CatchUp {
+                    start: 100,
+                    offset: 30,
+                }),
+            );
+            root::player::command(ui, PlayerCommand::SetPlaying(Some(0)));
+            let main = fx.player.main();
+            main.position_ms.set(12_500);
+            main.health.update(|h| {
+                h.start(true, root::shared::now_ms(ui));
+            });
+            player::on_error(ui, 0, "ERROR_CODE_IO_NETWORK_CONNECTION_FAILED", Some(503));
+
+            let rt_done = Rc::clone(&env.runtime);
+            drop(set_timeout(Duration::from_secs(5), move || {
+                with_runtime(Rc::clone(&rt_done), || {
+                    if let Playback::CatchUp { start: 100, offset } =
+                        root::player::playback_untracked(ui)
+                    {
+                        out.store(offset as u64, Ordering::SeqCst);
+                    }
+                    fx.dispose();
+                });
+                stage.set("done");
+            }));
+            stage.set("armed");
+        },
+    );
+    assert_eq!(
+        observed_offset.load(Ordering::SeqCst),
+        42,
+        "expected catch-up offset 30 + (12_500 / 1000) = 42"
+    );
+}
+
+#[test]
+fn recover_watch_stall_triggers_retry_when_buffering_exceeds_deadline() {
+    let reopened = Arc::new(AtomicBool::new(false));
+    let out = Arc::clone(&reopened);
+    run_seeded_clock(
+        SeedOptions::default(),
+        &[
+            ("armed", Duration::from_secs(10)),
+            ("before_stall", Duration::from_secs(20)),
+            ("stalled", Duration::from_secs(5)),
+        ],
+        move |env, stage| {
+            let fx = FixtureStores::new(Rc::clone(&env.runtime));
+            let ui = fx.owner;
+            root::player::command(ui, PlayerCommand::SetPlayback(Playback::Live));
+            root::player::command(ui, PlayerCommand::SetPlaying(Some(0)));
+            let main = fx.player.main();
+            main.health.update(|h| {
+                let now = root::shared::now_ms(ui);
+                h.start(true, now);
+                h.resolved(now);
+                h.on_state(PlayerState::Ready, now);
+            });
+            assert_eq!(main.health.with_untracked(|h| h.stall_deadline()), None);
+            // Transitioning Playing -> Buffering moves stall_deadline from None -> Some(deadline),
+            // which causes recover::on_state to arm watch_stall.
+            player::on_state(ui, 0, PlayerState::Buffering);
+            assert!(
+                main.health
+                    .with_untracked(|h| matches!(h.phase(), Phase::Buffering)),
+                "playing -> buffering should enter Phase::Buffering"
+            );
+            let deadline = main
+                .health
+                .with_untracked(|h| h.stall_deadline())
+                .expect("buffering arms a stall deadline");
+            assert!(deadline > 10_000, "unexpected stall deadline {deadline}");
+
+            let rt_mid = Rc::clone(&env.runtime);
+            drop(set_timeout(Duration::from_secs(10), move || {
+                with_runtime(Rc::clone(&rt_mid), || {
+                    assert!(
+                        main.health
+                            .with_untracked(|h| matches!(h.phase(), Phase::Buffering)),
+                        "stall must not fire before its deadline"
+                    );
+                });
+                let rt_stalled = Rc::clone(&rt_mid);
+                drop(set_timeout(Duration::from_secs(20), move || {
+                    with_runtime(Rc::clone(&rt_stalled), || {
+                        assert!(
+                            main.health
+                                .with_untracked(|h| matches!(h.phase(), Phase::Retrying { .. })),
+                            "exceeding stall deadline must enter Phase::Retrying"
+                        );
+                    });
+                    let rt_done = Rc::clone(&rt_stalled);
+                    drop(set_timeout(Duration::from_secs(5), move || {
+                        with_runtime(Rc::clone(&rt_done), || {
+                            let retried = main
+                                .health
+                                .with_untracked(|h| matches!(h.phase(), Phase::Resolving));
+                            out.store(retried, Ordering::SeqCst);
+                            fx.dispose();
+                        });
+                        stage.set("done");
+                    }));
+                    stage.set("stalled");
+                }));
+                stage.set("before_stall");
+            }));
+            stage.set("armed");
+        },
+    );
+    assert!(
+        reopened.load(Ordering::SeqCst),
+        "expected stall deadline to schedule retry and reopen seeded stream"
+    );
 }

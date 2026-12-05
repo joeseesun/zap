@@ -1,11 +1,18 @@
 //! Baseline pins for `playback/external_player.rs`.
 
-use iptv_core::parental::Target;
-use iptv_presentation::lists::ListId;
+use std::rc::Rc;
 
-use super::{record_effect, with_fixture};
+use iptv_core::parental::Target;
+use iptv_presentation::external_player::Handoff;
+use iptv_presentation::lists::{ChannelList, Entry, ListId};
+
+use super::seeded::{SeedOptions, run_seeded_async};
+use super::{FixtureStores, record_effect, with_fixture};
+use crate::host::ExternalSession;
 use crate::playback::external_player;
-use crate::root;
+use crate::root::{self, external_player::ExternalTransport};
+use crate::stores::guide::GuideCommand;
+use crate::stores::shared::SharedCommand;
 
 fn sample_target(id: &str) -> Target {
     Target::live(1, id)
@@ -102,4 +109,142 @@ fn external_player_maybe_open_returns_false_without_external_group_and_missing_h
         external_player::cancel_pending(ui);
         external_player::stop(ui);
     });
+}
+
+#[test]
+fn external_player_retired_active_session_cleared_by_enforce_and_cancel_pending() {
+    run_seeded_async(
+        SeedOptions {
+            external_player_group: true,
+        },
+        |env| {
+            Box::pin(async move {
+                let fx = FixtureStores::new(Rc::clone(&env.runtime));
+                let ui = fx.owner;
+                let authority =
+                    iptv_runtime::Runtime::playback_authority(&*env.runtime.schedule(), 0)
+                        .expect("seeded authority");
+                let target = Target::live(authority.source(), authority.channel().id.as_str());
+
+                // 1. Activate a retired session: is_playing() and handoff_target() stay false/None,
+                //    and enforce() clears the retired session from the store.
+                let ticket = root::external_player::request_untracked(ui);
+                let handoff = Handoff {
+                    ticket,
+                    target: target.clone(),
+                };
+                let transport = ExternalTransport {
+                    authority: authority.clone(),
+                    group: env.group_id.clone(),
+                    session: ExternalSession::retired_for_test(),
+                };
+                assert!(root::external_player::activate(
+                    ui,
+                    handoff.clone(),
+                    transport.clone()
+                ));
+                assert!(root::external_player::active(ui).is_some());
+                assert!(!external_player::is_playing(ui));
+                assert_eq!(external_player::handoff_target(ui), None);
+
+                external_player::enforce(ui);
+                assert!(
+                    root::external_player::active(ui).is_none(),
+                    "enforce() must clear a retired active session"
+                );
+
+                // 2. cancel_pending() also bumps the ticket and clears a retired active session.
+                let ticket2 = root::external_player::request_untracked(ui);
+                let handoff2 = Handoff {
+                    ticket: ticket2,
+                    target: target.clone(),
+                };
+                assert!(root::external_player::activate(
+                    ui,
+                    handoff2,
+                    transport.clone()
+                ));
+                root::external_player::mark_pending(ui, ticket2, target.clone());
+                assert_eq!(external_player::handoff_target(ui), Some(target.clone()));
+
+                external_player::cancel_pending(ui);
+                assert_eq!(root::external_player::request_untracked(ui), ticket2 + 1);
+                assert_eq!(external_player::pending_target(ui), None);
+                assert!(
+                    root::external_player::active(ui).is_none(),
+                    "cancel_pending() must clear a retired active session"
+                );
+
+                // 3. stop() cancels pending, closes any active session, and clears pending target.
+                let ticket3 = root::external_player::request_untracked(ui);
+                let handoff3 = Handoff {
+                    ticket: ticket3,
+                    target: target.clone(),
+                };
+                assert!(root::external_player::activate(ui, handoff3, transport));
+                root::external_player::mark_pending(ui, ticket3, target);
+                external_player::stop(ui);
+                assert_eq!(root::external_player::request_untracked(ui), ticket3 + 1);
+                assert_eq!(external_player::pending_target(ui), None);
+
+                fx.dispose();
+            })
+        },
+    );
+}
+
+#[test]
+fn external_player_maybe_open_checks_group_membership_and_supersedes_ticket() {
+    run_seeded_async(
+        SeedOptions {
+            external_player_group: true,
+        },
+        |env| {
+            Box::pin(async move {
+                let fx = FixtureStores::new(Rc::clone(&env.runtime));
+                let ui = fx.owner;
+                root::shared::apply(ui, SharedCommand::SetLibraryShown(Some(env.source_id)));
+
+                // 1. In ALL list (not a provider group), maybe_open returns false (Internal).
+                assert!(!external_player::maybe_open(ui, 0, None));
+
+                // 2. Select the seeded "News" group (index 0, external_player = true).
+                let group_entry = Entry::Group(0).index();
+                fx.guide.command(GuideCommand::RestoreCatalog {
+                    list: Rc::new(ChannelList::new(group_entry, vec![0, 1])),
+                    focus: Default::default(),
+                    default_row: false,
+                });
+
+                // Channel outside the group returns false (Internal).
+                assert!(!external_player::maybe_open(ui, 99, None));
+
+                // 3. Channel 0 inside the external-player group: if a handler is available,
+                //    maybe_open supersedes the request ticket and returns true (Handled);
+                //    immediately cancel_pending so no external process is launched.
+                assert!(
+                    env.runtime.schedule().group_preferences(0).external_player,
+                    "seeded group 0 must have external_player=true"
+                );
+                assert!(
+                    env.runtime.schedule().group_channels(0).contains(&0),
+                    "seeded group 0 must contain channel 0"
+                );
+                assert_eq!(root::guide::list_entry_untracked(ui), group_entry);
+                if crate::host::external_player_available() {
+                    let before = root::external_player::request_untracked(ui);
+                    assert!(external_player::maybe_open(ui, 0, None));
+                    assert_eq!(
+                        root::external_player::request_untracked(ui),
+                        before + 1,
+                        "maybe_open must bump request ticket via cancel_pending"
+                    );
+                    external_player::cancel_pending(ui);
+                    assert_eq!(root::external_player::request_untracked(ui), before + 2);
+                }
+
+                fx.dispose();
+            })
+        },
+    );
 }

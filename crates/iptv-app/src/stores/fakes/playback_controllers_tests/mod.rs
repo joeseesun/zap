@@ -10,6 +10,7 @@ mod on_demand;
 mod pip;
 mod recover;
 mod resume;
+mod seeded;
 mod watch_time;
 
 use std::any::Any;
