@@ -158,7 +158,12 @@ impl CastPort for LiveCastPort {
     }
 
     fn find_channel(&self, key: &str) -> Option<usize> {
-        self.runtime.schedule().find_channel(key)
+        let channel = self.runtime.schedule().find_channel(key);
+        #[cfg(feature = "test-support")]
+        crate::cast_handoff_trace::record_handoff_write(
+            crate::cast_handoff_trace::CastHandoffWrite::LookupChannel,
+        );
+        channel
     }
 
     fn cast_receivers_progressively(

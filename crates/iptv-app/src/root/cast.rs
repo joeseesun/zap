@@ -190,8 +190,17 @@ pub(crate) fn hooks(ui: nsh_core::prelude::Owner) -> CastHooks {
         handoff_stop_local: Rc::new(move |target| {
             crate::root::live_tune::cast_stop_local(ui, target);
         }),
-        handoff_remote_active: Rc::new(move |key, channel, paused| {
-            crate::root::live_tune::cast_remote_active(ui, key, channel, paused);
+        handoff_remote_key: Rc::new(move |key| {
+            crate::root::player::command(
+                ui,
+                crate::root::player::PlayerCommand::SetCastRemoteKey(key),
+            );
+        }),
+        handoff_remote_channel: Rc::new(move |channel| {
+            crate::root::player::command(
+                ui,
+                crate::root::player::PlayerCommand::SetPlaying(channel),
+            );
         }),
         handoff_set_paused: Rc::new(move |paused, local_player| {
             crate::root::live_tune::cast_set_paused(ui, paused, local_player);

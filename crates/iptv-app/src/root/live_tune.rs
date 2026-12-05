@@ -176,23 +176,6 @@ pub(crate) fn cast_stop_local(ui: nsh_core::prelude::Owner, target: &Target) {
     crate::playback::player::stop_for_handoff(ui, target);
 }
 
-/// Records that remote cast playback is now active on `key` / `channel`.
-pub(crate) fn cast_remote_active(
-    ui: nsh_core::prelude::Owner,
-    key: String,
-    channel: Option<usize>,
-    paused: bool,
-) {
-    crate::root::player::command(
-        ui,
-        crate::root::player::PlayerCommand::CastRemoteActivated {
-            key,
-            channel,
-            paused,
-        },
-    );
-}
-
 /// Applies a pause-state change during cast or local playback handoff.
 pub(crate) fn cast_set_paused(ui: nsh_core::prelude::Owner, paused: bool, local_player: bool) {
     if local_player {

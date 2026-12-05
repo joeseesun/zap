@@ -16,17 +16,9 @@ use iptv_runtime::cast::{
 use iptv_runtime::model::{ResolveFailure, StreamPurpose};
 use nsh_core::prelude::*;
 
+#[cfg(feature = "test-support")]
+use crate::cast_handoff_trace::{CastHandoffWrite, record_handoff_write, set_cast_busy};
 use crate::stores::ports::{BoxFuture, KeyboardPort, NoticePort, StoreNotice, TaskPort};
-
-/// Whether a cast handoff is in flight (for tests). The play bar's Cast
-/// control shows it only while the bar shows, and the bar hides on its own.
-#[cfg(feature = "test-support")]
-pub fn busy_now() -> bool {
-    BUSY.load(std::sync::atomic::Ordering::Relaxed)
-}
-
-#[cfg(feature = "test-support")]
-static BUSY: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
 /// Linux firewall backend reported by the host port.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -172,7 +164,8 @@ pub(crate) struct CastHooks {
     pub(crate) main_channel_key: Rc<dyn Fn() -> Option<String>>,
     pub(crate) is_paused: Rc<dyn Fn() -> bool>,
     pub(crate) handoff_stop_local: Rc<dyn Fn(&iptv_core::parental::Target)>,
-    pub(crate) handoff_remote_active: Rc<dyn Fn(String, Option<usize>, bool)>,
+    pub(crate) handoff_remote_key: Rc<dyn Fn(String)>,
+    pub(crate) handoff_remote_channel: Rc<dyn Fn(Option<usize>)>,
     pub(crate) handoff_set_paused: Rc<dyn Fn(bool, bool)>,
     pub(crate) handoff_end: Rc<dyn Fn(Option<usize>, Option<bool>)>,
     pub(crate) live_target: Rc<dyn Fn(usize) -> Option<iptv_core::parental::Target>>,
@@ -267,7 +260,7 @@ impl CastStore {
         #[cfg(feature = "test-support")]
         if is_main_window {
             effect(move || {
-                BUSY.store(busy.get(), std::sync::atomic::Ordering::Relaxed);
+                set_cast_busy(busy.get());
             });
         }
         Self {
@@ -1012,11 +1005,15 @@ impl CastStore {
                     .ok_or(Error::Busy)?;
                 if store.owner.is_live() {
                     (hooks.handoff_set_paused)(true, false);
+                    #[cfg(feature = "test-support")]
+                    record_handoff_write(CastHandoffWrite::PauseForLoad);
                 }
                 let prepared = port.load_cast(ticket, prepared, grant).await?;
                 check().await?;
                 if store.owner.is_live() {
                     (hooks.handoff_stop_local)(&target);
+                    #[cfg(feature = "test-support")]
+                    record_handoff_write(CastHandoffWrite::StopLocal);
                 }
                 transferred = true;
                 retired = true;
@@ -1046,15 +1043,17 @@ impl CastStore {
                     return Err(Error::Denied);
                 }
                 if store.owner.is_live() {
-                    (hooks.handoff_remote_active)(
-                        plan.key.clone(),
-                        port.find_channel(&plan.key),
-                        paused,
-                    );
+                    (hooks.handoff_remote_key)(plan.key.clone());
+                    (hooks.handoff_remote_channel)(port.find_channel(&plan.key));
                     store.state.update(|state| {
                         state.controls = port.cast_controls().unwrap_or(Controls::NONE);
-                        state.remote = true;
                     });
+                    #[cfg(feature = "test-support")]
+                    record_handoff_write(CastHandoffWrite::RemoteControls);
+                    store.state.update(|state| state.remote = true);
+                    #[cfg(feature = "test-support")]
+                    record_handoff_write(CastHandoffWrite::RemoteActive);
+                    (hooks.handoff_set_paused)(paused, false);
                     store.monitor(ticket);
                 }
                 Ok(())

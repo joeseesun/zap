@@ -8,7 +8,8 @@ cast	CastHooks::chooser::OpenAirPlay	shell
 cast	CastHooks::chooser::OpenCastEnded	shell
 cast	CastHooks::chooser::ShowReceivers	shell
 cast	CastHooks::handoff_end	playback
-cast	CastHooks::handoff_remote_active	playback
+cast	CastHooks::handoff_remote_channel	playback
+cast	CastHooks::handoff_remote_key	playback
 cast	CastHooks::handoff_set_paused	playback
 cast	CastHooks::handoff_stop_local	playback
 cast	CastHooks::is_cast_chooser_open	shell

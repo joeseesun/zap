@@ -444,13 +444,14 @@ root/cast.rs	root::chooser::open
 root/cast.rs	root::chooser::open_kind_untracked
 root/cast.rs	root::chooser::show_receivers
 root/cast.rs	root::live_tune::cast_end
-root/cast.rs	root::live_tune::cast_remote_active
 root/cast.rs	root::live_tune::cast_set_paused
 root/cast.rs	root::live_tune::cast_stop_local
 root/cast.rs	root::live_tune::live_target
 root/cast.rs	root::multiview::is_open
 root/cast.rs	root::pip::in_window
 root/cast.rs	root::play_bar::shows
+root/cast.rs	root::player::PlayerCommand
+root/cast.rs	root::player::command
 root/cast.rs	root::player::facts
 root/cast.rs	root::player::paused
 root/cast.rs	root::player::paused_untracked

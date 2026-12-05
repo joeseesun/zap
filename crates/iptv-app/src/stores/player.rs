@@ -15,6 +15,8 @@ use iptv_presentation::interruption::{Interruptions, Response as InterruptionRes
 use nsh_core::prelude::*;
 
 use crate::Playback;
+#[cfg(feature = "test-support")]
+use crate::cast_handoff_trace::{CastHandoffWrite, record_handoff_write};
 
 /// Read-only projection of one window's playback state.
 #[derive(Clone, Copy)]
@@ -109,27 +111,14 @@ pub(crate) enum PlayerCommand {
     SetPaused(bool),
     TogglePaused,
     SetStatus(String),
-    SchedulePendingZap {
-        target: ZapTarget,
-        touch: bool,
-    },
+    SchedulePendingZap { target: ZapTarget, touch: bool },
     CancelPendingZap,
     SetSeekTarget(Option<i32>),
     ViewerActed,
-    ObservedInterruption {
-        paused: bool,
-        stream_id: u64,
-    },
-    StartMainAdmitted {
-        channel: usize,
-        playback: Playback,
-    },
+    ObservedInterruption { paused: bool, stream_id: u64 },
+    StartMainAdmitted { channel: usize, playback: Playback },
     StartSecondaryAdmitted,
-    CastRemoteActivated {
-        key: String,
-        channel: Option<usize>,
-        paused: bool,
-    },
+    SetCastRemoteKey(String),
 }
 
 /// Per-window player state.
@@ -258,9 +247,20 @@ impl PlayerStore {
 
     pub(crate) fn command(&self, cmd: PlayerCommand) {
         match cmd {
-            PlayerCommand::SetPlaying(channel) => self.playing.set(channel),
+            PlayerCommand::SetPlaying(channel) => {
+                self.playing.set(channel);
+                #[cfg(feature = "test-support")]
+                record_handoff_write(match channel {
+                    Some(_) => CastHandoffWrite::RemoteChannel(channel),
+                    None => CastHandoffWrite::ClearPlaying,
+                });
+            }
             PlayerCommand::SetPlayback(playback) => self.playback.set(playback),
-            PlayerCommand::SetPaused(paused) => self.paused.set(paused),
+            PlayerCommand::SetPaused(paused) => {
+                self.paused.set(paused);
+                #[cfg(feature = "test-support")]
+                record_handoff_write(CastHandoffWrite::PlaybackPaused(paused));
+            }
             PlayerCommand::TogglePaused => self.paused.update(|p| *p = !*p),
             PlayerCommand::SetStatus(status) => self.player_status.set(status),
             PlayerCommand::SchedulePendingZap { target, touch } => {
@@ -293,14 +293,10 @@ impl PlayerStore {
                 self.playback.set(Playback::Live);
                 self.paused.set(false);
             }
-            PlayerCommand::CastRemoteActivated {
-                key,
-                channel,
-                paused,
-            } => {
+            PlayerCommand::SetCastRemoteKey(key) => {
                 self.main_key.set(Some(key));
-                self.playing.set(channel);
-                self.paused.set(paused);
+                #[cfg(feature = "test-support")]
+                record_handoff_write(CastHandoffWrite::RemoteKey);
             }
         }
     }

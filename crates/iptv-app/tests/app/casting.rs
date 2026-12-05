@@ -1,5 +1,6 @@
 //! The actual picker and playback controls with a generated Cast receiver.
 use crate::{Headless, browse_fixture, personalization};
+use iptv_app::{CastHandoffWrite, take_handoff_writes};
 use iptv_core::{
     cast::{Command, Controls, Error, NetworkProtocol, Receiver, RemoteState},
     playback::PlaySource,
@@ -778,6 +779,7 @@ fn an_unconfirmed_system_stop_is_reported_while_forgetting_another_pairing() {
 #[test]
 fn play_pause_uses_the_receivers_confirmed_pause_state_at_handoff() {
     let Some(home) = isolated!() else { return };
+    take_handoff_writes();
     let fake = FakeCast {
         initially_paused: true,
         ..Default::default()
@@ -796,6 +798,28 @@ fn play_pause_uses_the_receivers_confirmed_pause_state_at_handoff() {
         || fake.events.lock().unwrap().contains(&"allow"),
     ));
     ready_controls(app);
+    let writes = take_handoff_writes();
+    let handoff = writes
+        .iter()
+        .position(|write| *write == CastHandoffWrite::PauseForLoad)
+        .expect("the local pause starts the handoff");
+    assert!(
+        matches!(
+            &writes[handoff..],
+            [
+                CastHandoffWrite::PauseForLoad,
+                CastHandoffWrite::StopLocal,
+                CastHandoffWrite::RemoteKey,
+                CastHandoffWrite::LookupChannel,
+                CastHandoffWrite::RemoteChannel(Some(_)),
+                CastHandoffWrite::RemoteControls,
+                CastHandoffWrite::RemoteActive,
+                CastHandoffWrite::PlaybackPaused(true),
+                ..,
+            ]
+        ),
+        "{writes:?}"
+    );
     step(app.press("id:play-bar-play-pause"));
     step(
         app.wait_outside("play the paused receiver", Duration::from_secs(10), || {
@@ -1038,6 +1062,7 @@ fn a_global_stop_queued_during_pause_uses_its_own_cast_intent() {
 #[test]
 fn pause_pressed_during_a_slow_handoff_reaches_the_receiver() {
     let Some(home) = isolated!() else { return };
+    take_handoff_writes();
     let fake = FakeCast::default();
     // The receiver keeps loading until the test lets it finish.
     let (release, held) = tokio::sync::oneshot::channel();
@@ -1049,6 +1074,15 @@ fn pause_pressed_during_a_slow_handoff_reaches_the_receiver() {
             fake.events.lock().unwrap().contains(&"load")
         }),
     );
+    let writes = take_handoff_writes();
+    assert!(
+        writes.ends_with(&[
+            CastHandoffWrite::PlaybackPaused(true),
+            CastHandoffWrite::PauseForLoad,
+        ]),
+        "local pause must already be written while receiver load is held: {writes:?}"
+    );
+    assert!(iptv_app::player_has_source(0));
     step(app.press_remote(nsh_tv::RemoteKey::Pause));
     assert!(iptv_app::cast_busy(), "the press landed during the handoff");
     release.send(()).unwrap();
