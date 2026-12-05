@@ -102,7 +102,7 @@ impl FixtureStores {
             let external_player = root::external_player::build_external_player_store();
             let panels = root::panels::build_panels_store(epoch);
             let play_bar = root::play_bar::build_play_bar_store(ui, epoch);
-            let channels_list = root::channels_list::build_channels_list_store(ui);
+            let channels_list = root::channels_list::build_channels_list_store(ui, chrome);
             let chooser = ChooserStore::new(
                 chooser::FakeChooserPort::default(),
                 NoTasks,

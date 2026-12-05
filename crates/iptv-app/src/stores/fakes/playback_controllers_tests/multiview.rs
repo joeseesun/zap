@@ -36,8 +36,9 @@ fn multiview_open_writes_in_separate_ordered_updates() {
         let ui = fx.owner;
         prime_playing_fullscreen(&fx, 0);
         root::player::command(ui, PlayerCommand::SetPaused(true));
-        root::panels::command(ui, PanelCommand::ShowControls);
         root::channels_list::open(ui, ListMode::Overlay);
+        root::panels::command(ui, PanelCommand::ShowBanner);
+        assert_ne!(root::panels::shown(ui), Shown::Hidden);
 
         let trace = record_effect(ui, move || {
             (
@@ -50,17 +51,15 @@ fn multiview_open_writes_in_separate_ordered_updates() {
         });
         trace.borrow_mut().clear();
 
-        // Expected separate updates in order:
+        // Expected 5 separate unbatched updates in order:
         // 1. SetPaused(false)
-        // 2. PanelCommand::Hide (panels was shown via ShowBanner/ShowControls if enabled)
+        // 2. PanelCommand::Hide
         // 3. channels_list::close
         // 4. MultiviewCommand::Open
         // 5. apply_step(Add) -> picker opens
         multiview::open(ui);
 
         let samples = trace.borrow();
-        // Verify exact ordered transitions (no batching together of SetPaused,
-        // channels_list::close, MultiviewCommand::Open, and open_picker):
         let deduped: Vec<_> = {
             let mut v = Vec::new();
             for s in samples.iter().copied() {
@@ -73,17 +72,17 @@ fn multiview_open_writes_in_separate_ordered_updates() {
         assert_eq!(
             deduped,
             vec![
+                (false, true, true, false, false),
                 (false, false, true, false, false),
                 (false, false, false, false, false),
                 (false, false, false, true, false),
                 (false, false, false, true, true),
             ]
         );
-        // Also assert that separate signal writes were NOT merged into one batch
-        // (at least 4 distinct effect notifications occurred).
+        // Assert all 5 signal writes occurred as separate effect notifications.
         assert!(
-            samples.len() >= 4,
-            "expected separate updates, got {samples:?}"
+            samples.len() >= 5,
+            "expected 5 separate updates, got {samples:?}"
         );
         assert!(multiview::is_open(ui));
         assert!(multiview::picking(ui));
