@@ -47,15 +47,18 @@ class CouplingReportTests(unittest.TestCase):
                      "view-runtime-settings-ref-limits", "ui-parameter-limits",
                      "external-signal-write-limits"):
             self.rows(name, "crate\t1\n")
+        self.rows("root-call-site-limits", "crate\t1\nroot\t2\n")
         self.rows("ambient-service-call-limits", "playback\t2\nroot\t3\n")
         head = self.commit("with data")
         self.rows("converted-store-needs", "")
-        report = "\n".join(REPORT.render(head, "Head"))
+        report = "\n".join(REPORT.render(head, "Head").lines)
         self.assertIn("| Checked-in needs | 2 |", report)
         self.assertIn("| Root forwarders | 2 |", report)
+        self.assertIn("| Root call sites outside root | 1 |", report)
+        self.assertIn("| Root-to-root call sites | 2 |", report)
         self.assertIn("| Ambient runtime, schedule and settings calls | 5 |", report)
         self.assertIn("| a | b | 1 | 1 |", report)
-        self.assertIn("predates the architecture data files", "\n".join(REPORT.render(self.base, "Base")))
+        self.assertIn("predates the architecture data files", "\n".join(REPORT.render(self.base, "Base").lines))
         self.assertEqual(REPORT.git("merge-base", head, self.base), self.base)
 
     def test_missing_and_malformed_lists(self):
@@ -145,6 +148,31 @@ class CouplingReportTests(unittest.TestCase):
         self.rows("crossings", "guide\tplayer\tpause\tcallback\nguide\tplayer\tpause\tmethod\n")
         with self.assertRaisesRegex(ValueError, "duplicate"):
             REPORT.crossing_inventory(None)
+
+    def test_comparison_leads_with_changes_and_folds_each_revision(self):
+        edge = ("guide", "player", "playing")
+        head = REPORT.RevisionReport(
+            ["## Head", "", "head metrics and records"],
+            {"Root functions": 3, "Ports": 2, "Owners": 7, "Head only": 0},
+            {edge: "fact"},
+        )
+        base = REPORT.RevisionReport(
+            ["## Merge base", "", "base metrics and records"],
+            {"Root functions": 4, "Ports": 2, "Owners": 5, "Base only": 1},
+            {edge: "method"},
+        )
+        lines = REPORT.compare(head, base, "Head (123)", "Merge base (456)")
+        self.assertEqual(lines[2], "### Crossing changes")
+        self.assertLess(lines.index("### Architecture"), lines.index("<details><summary>Head (123) details</summary>"))
+        report = "\n".join(lines)
+        self.assertIn("| Same identity, different evidence route | 1 |", report)
+        self.assertIn("| Root functions | 3 | 4 | -1 |", report)
+        self.assertIn("| Ports | 2 | 2 | 0 |", report)
+        self.assertIn("| Owners | 7 | 5 | +2 |", report)
+        self.assertIn("| Head only | 0 | — | — |", report)
+        self.assertIn("| Base only | — | 1 | — |", report)
+        self.assertIn("<details><summary>Head (123) details</summary>\n\nhead metrics and records\n\n</details>", report)
+        self.assertIn("<details><summary>Merge base (456) details</summary>\n\nbase metrics and records\n\n</details>", report)
 
     def test_playback_to_chooser_keeps_file_parts_and_deduplicates_operations(self):
         self.rows("playback-to-chooser", """playback\tclose\tplayback/pip.rs
