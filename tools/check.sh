@@ -41,6 +41,7 @@ if [ "${IPTV_DENY_ADVISORIES:-true}" = false ]; then
 else
   cargo deny --locked check
 fi
+# The core plan also compiles the app unit tests without test-support.
 python3 tools/ci/check-plan.py run --tier "$tier" --host "$host" ${part:+--part "$part"}
 if [ "${IPTV_HELPERS_CHECKED:-false}" != true ]; then
 IPTV_REAL_CARGO="$(command -v cargo)" python3 tools/ci/test-locked-cargo.py

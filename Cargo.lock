@@ -2499,6 +2499,7 @@ dependencies = [
  "rcgen",
  "rusqlite",
  "serde_json",
+ "syn 2.0.119",
  "sys-locale",
  "tempfile",
  "tokio",

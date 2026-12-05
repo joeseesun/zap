@@ -73,8 +73,14 @@ fn secondary_playlist_menu_has_its_own_overlay_and_writes_shared_visibility() {
     let auxiliary_menu = format!("{auxiliary} >> id:menu-panel");
     let checkbox = format!("{auxiliary_menu} >> role:checkbox[Alpha]");
 
-    app.wait_for(main_group).unwrap();
-    app.right_click(main_group).unwrap();
+    let open_main_menu = |app: &mut Headless| {
+        app.wait_for("id:app-ui >> id:guide-ui").unwrap();
+        // The guide grid can be visible with the groups pane collapsed.
+        app.open_guide_groups().unwrap();
+        app.wait_for(main_group).unwrap();
+        app.right_click(main_group).unwrap();
+    };
+    open_main_menu(&mut app);
     app.wait_for(main_checkbox).unwrap();
 
     open_player_window(&mut app);
@@ -106,8 +112,7 @@ fn secondary_playlist_menu_has_its_own_overlay_and_writes_shared_visibility() {
     app.wait_for_gone(auxiliary, Duration::from_secs(5))
         .unwrap();
     if !app.screen().matches(main_checkbox).unwrap() {
-        app.wait_for(main_group).unwrap();
-        app.right_click(main_group).unwrap();
+        open_main_menu(&mut app);
     }
     app.wait_until(
         "the main window sees the policy written through the secondary menu",

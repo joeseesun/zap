@@ -47,11 +47,13 @@ class CouplingReportTests(unittest.TestCase):
                      "view-runtime-settings-ref-limits", "ui-parameter-limits",
                      "external-signal-write-limits"):
             self.rows(name, "crate\t1\n")
+        self.rows("ambient-service-call-limits", "playback\t2\nroot\t3\n")
         head = self.commit("with data")
         self.rows("converted-store-needs", "")
         report = "\n".join(REPORT.render(head, "Head"))
         self.assertIn("| Checked-in needs | 2 |", report)
         self.assertIn("| Root forwarders | 2 |", report)
+        self.assertIn("| Ambient runtime, schedule and settings calls | 5 |", report)
         self.assertIn("| a | b | 1 | 1 |", report)
         self.assertIn("predates the architecture data files", "\n".join(REPORT.render(self.base, "Base")))
         self.assertEqual(REPORT.git("merge-base", head, self.base), self.base)
@@ -74,11 +76,85 @@ class CouplingReportTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "2 columns"):
             REPORT.load_rows(None, "bad", 2)
 
+    def test_scanner_receives_committed_source_and_lists_from_each_revision(self):
+        for name in ("iptv-app", "iptv-runtime"):
+            source = self.data.parents[3] / name / "src"
+            source.mkdir(parents=True)
+            (source / "lib.rs").write_text("// base\n", encoding="utf-8")
+        app_source = self.data.parents[2] / "src/lib.rs"
+        self.rows("converted-store-needs", "a\told\tb\n")
+        base = self.commit("base source and lists")
+        app_source.write_text("// head\n", encoding="utf-8")
+        self.rows("converted-store-needs", "a\tnew\tb\n")
+        head = self.commit("head source and lists")
+        app_source.write_text("// dirty\n", encoding="utf-8")
+
+        seen = []
+
+        def scan(args, **_kwargs):
+            self.assertEqual(args[:4], ["cargo", "run", "--quiet", "--locked"])
+            tree, data, output = args[-3:]
+            self.assertEqual(data, output)
+            source = tree / "crates/iptv-app/src/lib.rs"
+            needs = data / "converted-store-needs.tsv"
+            seen.append((source.read_text(encoding="utf-8"), needs.read_text(encoding="utf-8")))
+
+        with tempfile.TemporaryDirectory() as temporary, patch.object(REPORT.subprocess, "run", side_effect=scan):
+            for ref, side in ((base, "base"), (head, "head")):
+                output = Path(temporary) / side
+                REPORT.scan_revision(ref, output)
+                self.assertEqual((output / "revision.txt").read_text(encoding="utf-8").strip(), ref)
+        self.assertEqual(seen, [("// base\n", "a\told\tb\n"), ("// head\n", "a\tnew\tb\n")])
+
     def test_head_scenario_timings_use_existing_host_artifacts(self):
         self.rows("ignored", "not a timing")
         (self.data / "vod-empty.txt").write_text("250\n", encoding="utf-8")
         (self.data / "vod-loaded.txt").write_text("320\n", encoding="utf-8")
         self.assertEqual(REPORT.scenario_timings(self.data), [("vod-empty", 250), ("vod-loaded", 320)])
+
+    def test_crossings_use_operation_identity_and_summarize_measure_rows(self):
+        data = {
+            "crossings": "guide\tplayer\tplaying\tfact\nplayer\tguide\tfocus\tmethod\n",
+            "crossing-owner-evidence": "guide\tplayer\tplaying\tGuideHooks::playing\n",
+            "screen-references": "Overlay::Guide\tshell/app.rs\t3\n",
+            "runtime-ports": "guide\tload\n",
+            "runtime-state-accesses": "opening\tcatalog\tcatalog\topening.rs::read\t2\n",
+            "wiring": "effect\tshell/app.rs\tcompose\t2\n",
+            "root-functions": "root/player.rs\tpause\tforwarder\n",
+            "test-tiers": "scenario\ttests/app/guide.rs\topen_guide\n",
+            "app-size": "guide\t100\nshell\t200\n",
+        }
+        for name, rows in data.items():
+            self.rows(name, rows)
+        out = []
+        head = REPORT.crossing_inventory(None)
+        REPORT.crossing_tables(out, None, head)
+        report = "\n".join(out)
+        self.assertIn("| Overlay::Guide | 3 |", report)
+        self.assertIn("Owners inherited from round one labels", report)
+        self.assertIn("| opening | catalog | 2 |", report)
+        self.assertIn("| Total | 300 |", report)
+        base = {("guide", "player", "playing"): "method", ("guide", "player", "old"): "method"}
+        REPORT.crossing_changes(out, head, base)
+        report = "\n".join(out)
+        self.assertIn("| Same identity, different evidence route | 1 |", report)
+        self.assertIn("| Added identities | 1 |", report)
+        self.assertIn("| Missing identities awaiting disposition | 1 |", report)
+
+    def test_two_routes_cannot_duplicate_a_crossing_identity(self):
+        self.rows("crossings", "guide\tplayer\tpause\tcallback\nguide\tplayer\tpause\tmethod\n")
+        with self.assertRaisesRegex(ValueError, "duplicate"):
+            REPORT.crossing_inventory(None)
+
+    def test_playback_to_chooser_keeps_file_parts_and_deduplicates_operations(self):
+        self.rows("playback-to-chooser", """playback\tclose\tplayback/pip.rs
+playback\topen\tplayback/player_keys.rs
+playback-root\tclose\troot/panels.rs
+playback-root\tclose\troot/play_bar.rs
+playback-root\topen\troot/play_bar.rs
+playback-root\topen_more\troot/play_bar.rs
+""")
+        self.assertEqual(REPORT.playback_chooser_counts(None), (2, 3, 5, 3))
 
     def test_invalid_revision_fails_instead_of_looking_like_missing_data(self):
         with self.assertRaises(subprocess.CalledProcessError):

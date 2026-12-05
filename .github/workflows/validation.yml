@@ -137,29 +137,6 @@ jobs:
           persist-credentials: false
           fetch-depth: 0
           filter: blob:none
-      - name: Report application coupling
-        if: github.event_name == 'pull_request'
-        env:
-          PR_HEAD: ${{ github.event.pull_request.head.sha }}
-          PR_BASE: ${{ github.event.pull_request.base.sha }}
-        run: |
-          merge_base=$(git merge-base "$PR_HEAD" "$PR_BASE")
-          args=(--head "$PR_HEAD" --merge-base "$merge_base")
-          # Older branches keep the same reviewed records as Rust data.
-          for side in head base; do
-            ref=$PR_HEAD
-            if [ "$side" = base ]; then ref=$merge_base; fi
-            if git cat-file -e "$ref:crates/iptv-app/tests/app/architecture-data/converted-store-needs.tsv" 2>/dev/null; then
-              continue
-            fi
-            baseline=$(mktemp -d)
-            if git show "$ref:crates/iptv-app/tests/app/architecture.rs" > "$baseline/architecture.rs" 2>/dev/null &&
-               grep -q '^const OWNER_PARAMETER_LIMITS:' "$baseline/architecture.rs"; then
-              python3 tools/ci/migrate-architecture-lists.py "$baseline/architecture.rs" "$baseline/lists"
-              args+=("--$side-data" "$baseline/lists")
-            fi
-          done
-          python3 tools/ci/coupling-report.py "${args[@]}" >> "$GITHUB_STEP_SUMMARY"
       - name: Test tier selection and failure propagation
         run: python3 tools/ci/test-validation-plan.py
       - name: Lint workflow definitions
@@ -175,9 +152,30 @@ jobs:
           tar -xzf "$archive" -C "$RUNNER_TEMP/actionlint" actionlint
           "$RUNNER_TEMP/actionlint/actionlint" -shellcheck= -pyflakes=
       - name: Read the compiler and NSH pins
-        if: needs.plan.outputs.helpers_full == 'true'
+        if: github.event_name == 'pull_request' || needs.plan.outputs.helpers_full == 'true'
         id: pins
         run: python3 tools/ci/pins.py >> "$GITHUB_OUTPUT"
+      - uses: dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec # stable
+        if: github.event_name == 'pull_request' || needs.plan.outputs.helpers_full == 'true'
+        with:
+          toolchain: ${{ steps.pins.outputs.toolchain }}
+      - name: Report application coupling
+        if: github.event_name == 'pull_request'
+        env:
+          PR_HEAD: ${{ github.event.pull_request.head.sha }}
+          PR_BASE: ${{ github.event.pull_request.base.sha }}
+        run: |
+          set -euo pipefail
+          output="$RUNNER_TEMP/coupling-report"
+          mkdir -p "$output"
+          python3 tools/ci/coupling-report.py --head "$PR_HEAD" --base "$PR_BASE" \
+            --scan-output "$output" | tee "$output/report.md" >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        if: github.event_name == 'pull_request'
+        with:
+          name: coupling-report
+          path: ${{ runner.temp }}/coupling-report/
+          if-no-files-found: error
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         if: needs.plan.outputs.helpers_full == 'true'
         with:
@@ -187,10 +185,6 @@ jobs:
           persist-credentials: false
       - if: needs.plan.outputs.helpers_full == 'true'
         run: mv nsh-source ../nsh-patina
-      - uses: dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec # stable
-        if: needs.plan.outputs.helpers_full == 'true'
-        with:
-          toolchain: ${{ steps.pins.outputs.toolchain }}
       # The update manifest tests always round-trip through the reference
       # minisign (tools/ci/test-sign-update-manifest.py), never skip it.
       - name: Install the pinned minisign
