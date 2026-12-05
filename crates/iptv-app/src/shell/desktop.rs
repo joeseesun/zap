@@ -84,7 +84,7 @@ pub fn bind(ui: Ui) {
         } else if recording {
             hide_main(window);
         } else {
-            quit(ui.playback);
+            quit(ui.owner);
         }
     };
     // The last player window closed while closing hid the main window:
@@ -93,7 +93,7 @@ pub fn bind(ui: Ui) {
     let windows_open = std::cell::Cell::new(false);
     let last_window = window.clone();
     effect(move || {
-        let open = crate::playback::player_windows::any_open(ui.playback);
+        let open = crate::playback::player_windows::any_open(ui.owner);
         if windows_open.replace(open) && !open {
             untracked(|| {
                 if !QUITTING.with(Cell::get) && main_hidden() {
@@ -126,14 +126,14 @@ pub fn bind(ui: Ui) {
             return;
         }
         if reason == nsh_core::desktop::CloseReason::System {
-            quit(ui.playback);
+            quit(ui.owner);
             return;
         }
         // Closing a window affects that window only (#475): while player
         // windows are open the main window hides, its own playback stopped,
         // and they play on. Patina goes on until the last window closes
         // (the effect above).
-        if untracked(|| crate::playback::player_windows::any_open(ui.playback)) {
+        if untracked(|| crate::playback::player_windows::any_open(ui.owner)) {
             hide_main(&close_window);
             return;
         }
@@ -150,7 +150,7 @@ pub fn bind(ui: Ui) {
             crate::playback::pip::exit(ui, iptv_presentation::pip_window::Exit::BackToApp);
             quit_confirm::open(ui.chrome);
         } else {
-            quit(ui.playback);
+            quit(ui.owner);
         }
     });
 }
@@ -200,7 +200,7 @@ pub(crate) fn stop_recordings_and_quit(ui: Ui) {
             }
             timer(std::time::Duration::from_millis(200)).await;
         }
-        quit(ui.playback);
+        quit(ui.owner);
         // Still here (the recorder had not closed): the viewer may try again.
         QUITTING.with(|quitting| quitting.set(false));
     });
@@ -307,7 +307,7 @@ pub fn menus(ui: Ui) {
     // Read apart, so the menu is not rebuilt on every change of the player
     // windows (a volume step) or of multiview (a focus move).
     let new_window = nsh_core::prelude::computed(move || {
-        crate::playback::player_windows::can_open_window(ui.playback)
+        crate::playback::player_windows::can_open_window(ui.owner, ui.playback)
     });
     effect(move || {
         let role = MenuItem::role;
@@ -337,6 +337,7 @@ pub fn menus(ui: Ui) {
                     .disabled(!new_window.get())
                     .on_select(move || {
                         crate::playback::player_windows::open_window_from_focused(
+                            ui.owner,
                             ui.playback,
                             ui.guide,
                         )
@@ -470,9 +471,9 @@ thread_local! {
 }
 
 /// Explicit quit preserves future recording intent but stops the native host.
-pub(crate) fn quit(playback: crate::PlaybackUi) {
+pub(crate) fn quit(owner: nsh_core::prelude::Owner) {
     if crate::wiring::runtime_owner::runtime().shutdown_recording_host() {
-        close_after_shutdown(playback);
+        close_after_shutdown(owner);
     } else {
         crate::kit::toast::notify(tr(
             "The recording host is still closing; try quitting again",
@@ -480,8 +481,8 @@ pub(crate) fn quit(playback: crate::PlaybackUi) {
     }
 }
 
-pub(crate) fn close_after_shutdown(ui: crate::PlaybackUi) {
-    crate::playback::player::watch_time::flush(ui);
+pub(crate) fn close_after_shutdown(owner: nsh_core::prelude::Owner) {
+    crate::playback::player::watch_time::flush(owner);
     crate::host::diagnostics::flush();
     with_window(WindowRef::close);
     // The window may be hidden (macOS), and closing it alone would

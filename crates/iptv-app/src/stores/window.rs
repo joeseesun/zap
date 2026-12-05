@@ -19,11 +19,16 @@ use crate::stores::guide_inspect::GuideInspectStore;
 use crate::stores::guide_repair::GuideRepairStore;
 use crate::stores::media::MediaStore;
 use crate::stores::menu::MenuStore;
+use crate::stores::multiview::MultiviewStore;
 use crate::stores::organization::OrganizationStore;
 use crate::stores::panels::PanelsStore;
 use crate::stores::parental::ParentalStore;
+use crate::stores::pip::PipStore;
 use crate::stores::play_bar::PlayBarStore;
+use crate::stores::player::PlayerStore;
+use crate::stores::player_windows::PlayerWindowsStore;
 use crate::stores::playlists::PlaylistsStore;
+use crate::stores::rate_match::RateMatchStore;
 use crate::stores::recordings::RecordingsStore;
 use crate::stores::remote_editor::RemoteEditorStore;
 use crate::stores::search::SearchStore;
@@ -47,11 +52,16 @@ pub(crate) struct WindowStores {
     pub(crate) guide_repair: Option<GuideRepairStore>,
     pub(crate) media: Option<MediaStore>,
     pub(crate) menu: Option<MenuStore>,
+    pub(crate) multiview: Option<MultiviewStore>,
     pub(crate) organization: Option<OrganizationStore>,
     pub(crate) panels: Option<PanelsStore>,
     pub(crate) parental: Option<ParentalStore>,
+    pub(crate) pip: Option<PipStore>,
     pub(crate) play_bar: Option<PlayBarStore>,
+    pub(crate) player: Option<PlayerStore>,
+    pub(crate) player_windows: Option<PlayerWindowsStore>,
     pub(crate) playlists: Option<PlaylistsStore>,
+    pub(crate) rate_match: Option<RateMatchStore>,
     pub(crate) recordings: Option<RecordingsStore>,
     pub(crate) remote_editor: Option<RemoteEditorStore>,
     pub(crate) search: Option<SearchStore>,
@@ -71,7 +81,10 @@ pub(crate) struct SecondaryStores {
     pub(crate) organization: OrganizationStore,
     pub(crate) panels: PanelsStore,
     pub(crate) parental: ParentalStore,
+    pub(crate) pip: PipStore,
     pub(crate) play_bar: PlayBarStore,
+    pub(crate) player: PlayerStore,
+    pub(crate) player_windows: PlayerWindowsStore,
     pub(crate) search: SearchStore,
 }
 

@@ -8,7 +8,7 @@ pub(super) fn bind(ui: Ui) {
     effect(move || {
         // A modal may open and close before the digit timer fires. Cancel on
         // opening so its keys can never resume an abandoned channel number.
-        if ui.top_overlay().is_some() || crate::playback::multiview::is_open(ui.playback) {
+        if ui.top_overlay().is_some() || crate::playback::multiview::is_open(ui.owner) {
             crate::root::panels::take_channel_number(ui.owner);
         }
     });
@@ -64,10 +64,10 @@ fn commit(ui: Ui, identity: Option<iptv_search::ChannelId>) {
 fn arm(ui: Ui) {
     let digits = crate::root::panels::channel_number_digits(ui.owner);
     if !digits.is_empty() {
-        crate::kit::toast::notify_on(ui.playback.player_surface, &digits);
+        crate::kit::toast::notify_on(crate::root::player::surface(ui.owner), &digits);
     }
     let _task = set_timeout(Duration::from_millis(timeout()), move || {
-        if ui.top_overlay().is_some() || crate::playback::multiview::is_open(ui.playback) {
+        if ui.top_overlay().is_some() || crate::playback::multiview::is_open(ui.owner) {
             crate::root::panels::take_channel_number(ui.owner);
             return;
         }

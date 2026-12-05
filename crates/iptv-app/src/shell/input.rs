@@ -127,7 +127,7 @@ fn surface(ui: &Ui) -> Surface {
         } else {
             InputOwner::Overlay(overlay)
         }
-    } else if crate::playback::multiview::is_open(ui.playback) {
+    } else if crate::playback::multiview::is_open(ui.owner) {
         InputOwner::Multiview
     } else if ui.chrome.mode.get() == ViewMode::Fullscreen {
         if crate::playback::play_bar::captures(*ui) {
@@ -321,7 +321,7 @@ pub fn context(ui: &Ui) -> Context {
     if let Some(overlay) = ui.top_overlay() {
         return overlay.key_context();
     }
-    if crate::playback::multiview::is_open(ui.playback) {
+    if crate::playback::multiview::is_open(ui.owner) {
         return Context::Multiview; // Up/Down/Left/Right, OK, Long OK, Menu
     }
     match (ui.chrome.mode.get(), ui.guide.focus.with(|f| f.pane)) {
@@ -429,7 +429,7 @@ pub(crate) fn bind(ui: Ui) -> InputScope {
     if crate::shell::desktop::DESKTOP {
         on_key("shift+f10", move |_| {
             // A compact window has no menus to show.
-            if crate::playback::pip::in_window(ui.playback) {
+            if crate::playback::pip::in_window(ui.owner) {
                 return;
             }
             if context(&ui) == Context::Groups && ui.guide.focus.with(|f| f.pane == Pane::Groups) {
@@ -472,12 +472,12 @@ pub(crate) fn bind(ui: Ui) -> InputScope {
     if crate::host::PLAYER_POPUPS && !crate::host::MACOS {
         on_key("ctrl+n", move |_| {
             crate::guide::lists::settle(ui);
-            crate::playback::player_windows::open_window(ui.playback, ui.guide)
+            crate::playback::player_windows::open_window(ui.owner, ui.playback, ui.guide)
         });
     }
     // Spike shortcuts for the view modes, in every window (each has its
     // guide). A compact window, the main one too, has no guide to show.
-    let view_keys = move || !crate::playback::pip::in_window(ui.playback);
+    let view_keys = move || !crate::playback::pip::in_window(ui.owner);
     on_key("o", move |_| {
         if untracked(view_keys) {
             crate::guide::lists::settle(ui);
@@ -505,11 +505,11 @@ fn key_event(
     source: Option<SourceTime>,
 ) {
     // A key in a window: what it says shows in that window's notice line.
-    crate::kit::toast::set_active(ui.playback.player_surface);
+    crate::kit::toast::set_active(crate::root::player::surface(ui.owner));
     // A compact window (any window's picture in picture) takes only the
     // transport keys, and Back (Escape on a keyboard), which brings it back
     // as it was.
-    if crate::playback::pip::in_window(ui.playback) {
+    if crate::playback::pip::in_window(ui.owner) {
         if key == RemoteKey::Back {
             // On release, so that no Back reaches the window it restores.
             if phase == Phase::Up {
@@ -658,7 +658,7 @@ fn key_event(
         let has_long = long_press()
             && nav.keymap.has_long(ctx, key)
             && (crate::shell::keymap::overridden(ctx, key)
-                || !crate::playback::player_keys::seeks(ui.playback, ctx, key));
+                || !crate::playback::player_keys::seeks(ui.owner, ctx, key));
         let decision = nav
             .presses
             .feed_timed(here, key, phase, now, source, has_long);
@@ -908,7 +908,10 @@ fn apply(ui: Ui, key: RemoteKey, press: Press, action: Action, repeat: bool) {
         return;
     }
     if !matches!(action, Action::ChannelUp | Action::ChannelDown) {
-        ui.playback.pending_zap.set(None);
+        crate::root::player::command(
+            ui.owner,
+            crate::root::player::PlayerCommand::SetPendingZap(None),
+        );
     }
     crate::playback::browse_playback::activity(ui);
     // The first key after touch or a pointer starts from a row on screen.
@@ -930,7 +933,7 @@ fn apply(ui: Ui, key: RemoteKey, press: Press, action: Action, repeat: bool) {
     if modal_actions::apply(ui, action) {
         return;
     }
-    if crate::playback::multiview::is_open(ui.playback) {
+    if crate::playback::multiview::is_open(ui.owner) {
         crate::playback::multiview::key(ui, action);
         return;
     }
@@ -966,12 +969,8 @@ mod tests {
         let runtime = Rc::new(crate::wiring::runtime_owner::new_runtime(
             directory.path().to_owned(),
         ));
-        let ui = crate::wiring::runtime_owner::with_runtime(runtime, || {
-            Ui::new(
-                crate::SharedUi::new(),
-                crate::playback::player::Player::new(),
-            )
-        });
+        let ui =
+            crate::wiring::runtime_owner::with_runtime(runtime, || Ui::new(crate::SharedUi::new()));
         crate::playback::external_player::cancel_pending(ui.cast);
         view()
             .child(text(move || {

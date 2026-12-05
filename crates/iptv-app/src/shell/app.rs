@@ -180,7 +180,8 @@ fn ready_app(input: Stored<Option<input::InputScope>>) -> impl IntoElement {
     startup::mark("settings loaded");
     // Establish host-report signals before eager feature bindings subscribe.
     let device_bridge = device_wiring::bridge();
-    let ui = Ui::new(SharedUi::new(), player::Player::new());
+    let ui = Ui::new(SharedUi::new());
+    let (player_store, main_player) = crate::root::player::build_player_store();
     let rt = runtime();
     let guide_assign = GuideAssignStore::new(
         LiveGuideAssignPort::new(Rc::clone(&rt)),
@@ -219,23 +220,21 @@ fn ready_app(input: Stored<Option<input::InputScope>>) -> impl IntoElement {
                 crate::root::live_tune::enforce(ui);
             }),
             vod_playing_none: std::rc::Rc::new(move || {
-                ui.playback.player.vod.with_untracked(Option::is_none)
+                main_player.vod.with_untracked(Option::is_none)
             }),
             vod_playing_item_is: std::rc::Rc::new(move |key| {
-                ui.playback.player.vod.with_untracked(|p| {
+                main_player.vod.with_untracked(|p| {
                     p.as_ref()
                         .is_some_and(|(p, _)| p.parent.as_ref().unwrap_or(&p.key) == key)
                 })
             }),
             vod_playing_key_is: std::rc::Rc::new(move |key| {
-                ui.playback
-                    .player
+                main_player
                     .vod
                     .with_untracked(|p| p.as_ref().is_some_and(|(p, _)| &p.key == key))
             }),
             vod_playing_ended_is: std::rc::Rc::new(move |key| {
-                ui.playback
-                    .player
+                main_player
                     .vod
                     .with_untracked(|p| p.as_ref().is_some_and(|(p, _)| p.ended && &p.key == key))
             }),
@@ -277,7 +276,7 @@ fn ready_app(input: Stored<Option<input::InputScope>>) -> impl IntoElement {
         crate::root::recordings::hooks(ui),
     );
     let search = crate::stores::search::SearchStore::new(
-        ui.playback.player_surface,
+        player_store.surface(),
         crate::stores::search::SearchRegistry::new(),
         crate::shell::ports::search::LiveSearchPort::new(Rc::clone(&rt)),
         LiveTaskPort,
@@ -286,7 +285,7 @@ fn ready_app(input: Stored<Option<input::InputScope>>) -> impl IntoElement {
         crate::root::search::hooks(ui),
     );
     let cast = crate::stores::cast::CastStore::new(
-        ui.playback.player_surface == 0,
+        player_store.surface() == 0,
         crate::shell::ports::cast::LiveCastPort::new(Rc::clone(&rt)),
         LiveTaskPort,
         LiveNoticePort,
@@ -514,18 +513,22 @@ fn ready_app(input: Stored<Option<input::InputScope>>) -> impl IntoElement {
     });
     let favorites_editor =
         crate::root::favorites_editor::build_favorites_editor_store(ui, Rc::clone(&rt));
-    let media = crate::root::media::build_media_store(ui);
+    let media = crate::root::media::build_media_store(ui, player_store.surface());
+    let multiview = crate::root::multiview::build_multiview_store();
     let panels = crate::root::panels::build_panels_store(ui.app.epoch);
+    let pip = crate::root::pip::build_pip_store();
     let play_bar = crate::root::play_bar::build_play_bar_store(ui.owner, ui.app.epoch);
+    let player_windows = crate::root::player_windows::build_player_windows_store();
+    let rate_match = crate::root::rate_match::build_rate_match_store(ui.owner, ui.app.epoch);
     let channels_list = crate::root::channels_list::build_channels_list_store(ui);
     let chooser = crate::root::chooser::build_chooser_store(ui, Rc::clone(&rt));
     effect(move || {
-        let live = ui.playback.player.main().tracks.get();
+        let live = main_player.main().tracks.get();
         untracked(|| chooser.sync_tracks(live));
     });
     let remote_editor = crate::root::remote_editor::build_remote_editor_store(Rc::clone(&rt));
     let settings_store = crate::root::settings_screen::build_settings_store(ui, Rc::clone(&rt));
-    let menu = crate::root::menu::build_menu_store(ui, Rc::clone(&rt));
+    let menu = crate::root::menu::build_menu_store(ui, Rc::clone(&rt), player_store.surface());
     effect(move || {
         ui.app.settings.get();
         untracked(|| remote_editor.on_settings_changed());
@@ -552,11 +555,16 @@ fn ready_app(input: Stored<Option<input::InputScope>>) -> impl IntoElement {
         guide_repair: Some(guide_repair),
         media: Some(media),
         menu: Some(menu),
+        multiview: Some(multiview),
         organization: Some(organization),
         panels: Some(panels),
         parental: Some(parental),
+        pip: Some(pip),
         play_bar: Some(play_bar),
+        player: Some(player_store),
+        player_windows: Some(player_windows),
         playlists: Some(playlists),
+        rate_match: Some(rate_match),
         recordings: Some(recordings),
         remote_editor: Some(remote_editor),
         search: Some(search),
@@ -566,12 +574,12 @@ fn ready_app(input: Stored<Option<input::InputScope>>) -> impl IntoElement {
         wizard: Some(wizard),
     }
     .provide();
-    crate::root::menu::bind(ui.owner, ui.app, ui.guide, ui.playback, menu);
+    crate::root::menu::bind(ui.owner, ui.app, ui.guide, menu);
     LiveTuneEpoch::new().provide();
     let touch = TouchHook::new(move || ui.touched());
     settings_wiring::bind(ui);
     browse_playback::bind(ui);
-    crate::playback::rate_match::bind(ui);
+    crate::root::rate_match::bind(ui, rate_match);
     interruption::bind(ui);
     desktop::bind(ui);
     desktop::menus(ui);
@@ -589,7 +597,7 @@ fn ready_app(input: Stored<Option<input::InputScope>>) -> impl IntoElement {
     });
     // A cast firewall prompt still waiting to continue has nothing to send once playback ends.
     effect(move || {
-        if ui.playback.playing.get().is_none() {
+        if crate::root::player::playing(ui.owner).is_none() {
             cast.pairing_action(crate::stores::cast::PairingAction::PlayingEnded);
         }
     });
@@ -626,7 +634,7 @@ fn ready_app(input: Stored<Option<input::InputScope>>) -> impl IntoElement {
         .on_mouse_move(move |e: &MouseEvent| pointer_moved(ui, e))
         .on_mouse_enter(move |e: &MouseEvent| {
             desktop::pointer_entered(
-                ui.playback.player_surface,
+                crate::root::player::surface(ui.owner),
                 e.page_position.x.0,
                 e.page_position.y.0,
             )
@@ -662,9 +670,7 @@ fn ready_app(input: Stored<Option<input::InputScope>>) -> impl IntoElement {
         .child(video::layer(ui, 0))
         .children((1..player::SURFACES).map(move |s| {
             when(
-                move || {
-                    multiview::mounted(ui.playback, s) || player_windows::mounted(ui.playback, s)
-                },
+                move || multiview::mounted(ui.owner, s) || player_windows::mounted(ui.owner, s),
                 move || video::layer(ui, s),
             )
         }))
@@ -685,6 +691,7 @@ fn ready_app(input: Stored<Option<input::InputScope>>) -> impl IntoElement {
                 organization,
                 parental,
                 playlists,
+                rate_match,
                 recordings,
                 remote_editor,
                 search,
@@ -698,13 +705,13 @@ fn ready_app(input: Stored<Option<input::InputScope>>) -> impl IntoElement {
         // The iPad's picture in picture: the video plays in the system's
         // window only; the app shows where it went.
         .child(when(
-            move || pip::beside_app(ui.playback),
+            move || pip::beside_app(ui.owner),
             move || pip_placeholder(ui.app),
         ))
         // A desktop's picture in picture: this window made compact, its
         // controls over the video (the UI above is hidden meanwhile).
         .child(when(
-            move || pip::in_window(ui.playback),
+            move || pip::in_window(ui.owner),
             move || {
                 view()
                     .test_id("main-pip")
@@ -723,8 +730,11 @@ fn ready_app(input: Stored<Option<input::InputScope>>) -> impl IntoElement {
 fn install_secondary_window_stores(
     local: Ui,
     parent: Ui,
+    surface: usize,
 ) -> crate::stores::window::SecondaryStores {
     let rt = runtime();
+    let (local_player, local_native_player) =
+        crate::root::player::build_secondary_player_store(parent.owner, surface);
     let mut local_parental = ParentalStore::new(
         LiveParentalPort::new(Rc::clone(&rt)),
         LiveTaskPort,
@@ -762,7 +772,7 @@ fn install_secondary_window_stores(
         .map(|s| s.registry())
         .unwrap_or_default();
     let local_search = crate::stores::search::SearchStore::new(
-        local.playback.player_surface,
+        local_player.surface(),
         search_registry,
         crate::shell::ports::search::LiveSearchPort::new(Rc::clone(&rt)),
         LiveTaskPort,
@@ -770,14 +780,18 @@ fn install_secondary_window_stores(
         LiveKeyboardPort,
         crate::root::search::hooks(local),
     );
-    let local_media = crate::root::media::build_media_store(local);
+    let local_media = crate::root::media::build_media_store(local, local_player.surface());
     let local_panels = crate::root::panels::build_panels_store(local.app.epoch);
+    let local_pip = crate::root::pip::build_pip_store();
     let local_play_bar = crate::root::play_bar::build_play_bar_store(local.owner, local.app.epoch);
+    let local_player_windows = WindowStores::of(parent.owner)
+        .player_windows
+        .unwrap_or_else(crate::root::player_windows::build_player_windows_store);
     let local_channels_list = crate::root::channels_list::build_channels_list_store(local);
     let local_chooser = crate::root::chooser::build_chooser_store(local, Rc::clone(&rt));
-    let local_menu = crate::root::menu::build_menu_store(local, rt);
+    let local_menu = crate::root::menu::build_menu_store(local, rt, local_player.surface());
     effect(move || {
-        let live = local.playback.player.main().tracks.get();
+        let live = local_native_player.main().tracks.get();
         untracked(|| local_chooser.sync_tracks(live));
     });
     WindowStores {
@@ -793,11 +807,16 @@ fn install_secondary_window_stores(
         guide_repair: None,
         media: Some(local_media),
         menu: Some(local_menu),
+        multiview: None,
         organization: Some(local_organization),
         panels: Some(local_panels),
         parental: Some(local_parental),
+        pip: Some(local_pip),
         play_bar: Some(local_play_bar),
+        player: Some(local_player),
+        player_windows: Some(local_player_windows),
         playlists: None,
+        rate_match: None,
         recordings: None,
         remote_editor: None,
         search: Some(local_search),
@@ -807,13 +826,7 @@ fn install_secondary_window_stores(
         wizard: None,
     }
     .provide();
-    crate::root::menu::bind(
-        local.owner,
-        local.app,
-        local.guide,
-        local.playback,
-        local_menu,
-    );
+    crate::root::menu::bind(local.owner, local.app, local.guide, local_menu);
     LiveTuneEpoch::new().provide();
     effect(move || {
         if local.chrome.mode.get() != ViewMode::Fullscreen {
@@ -832,7 +845,10 @@ fn install_secondary_window_stores(
         organization: local_organization,
         panels: local_panels,
         parental: local_parental,
+        pip: local_pip,
         play_bar: local_play_bar,
+        player: local_player,
+        player_windows: local_player_windows,
         search: local_search,
     }
 }
@@ -882,6 +898,7 @@ struct MainStores {
     organization: OrganizationStore,
     parental: ParentalStore,
     playlists: PlaylistsStore,
+    rate_match: crate::stores::rate_match::RateMatchStore,
     recordings: crate::stores::recordings::RecordingsStore,
     remote_editor: crate::stores::remote_editor::RemoteEditorStore,
     search: crate::stores::search::SearchStore,
@@ -907,6 +924,7 @@ fn ui_layers(ui: Ui, stores: MainStores, touch: TouchHook) -> View {
         organization,
         parental,
         playlists,
+        rate_match,
         recordings,
         remote_editor,
         search,
@@ -915,7 +933,7 @@ fn ui_layers(ui: Ui, stores: MainStores, touch: TouchHook) -> View {
         vod,
         wizard,
     } = stores;
-    let shown = move || pip::ui_shown(ui.playback);
+    let shown = move || pip::ui_shown(ui.owner);
     let gesture = touch_zap::Gesture::new();
     view()
         .test_id("app-ui")
@@ -936,7 +954,7 @@ fn ui_layers(ui: Ui, stores: MainStores, touch: TouchHook) -> View {
             // Made again when live video turns into a replay or back: only
             // live video has the channel actions (`touch_zap.rs`).
             when(
-                move || touch_zap::changes_channel(ui.playback),
+                move || touch_zap::changes_channel(ui.owner),
                 move || video_catcher(ui, true, gesture),
             )
             .otherwise(move || video_catcher(ui, false, gesture)),
@@ -1087,7 +1105,11 @@ fn ui_layers(ui: Ui, stores: MainStores, touch: TouchHook) -> View {
         .child(desktop::quit_confirm::layer(ui))
         // Frame-rate matching's notice and its trial prompt, under the
         // question before leaving (`Overlay::ALL`'s order).
-        .child(crate::playback::rate_match::layer(ui))
+        .child(crate::playback::rate_match::layer(
+            rate_match,
+            ui.kit(),
+            touch,
+        ))
         // The question before leaving, over every screen it can be asked
         // from (the first run's welcome screen too); mounted only while it
         // is asked.
@@ -1212,7 +1234,7 @@ fn video_catcher(ui: Ui, live: bool, gesture: touch_zap::Gesture) -> View {
     let catcher = view()
         .test_id("video")
         .accessibility_elements_hidden(move || {
-            !fullscreen() || ui.any_overlay_open() || multiview::is_open(ui.playback)
+            !fullscreen() || ui.any_overlay_open() || multiview::is_open(ui.owner)
         })
         .absolute()
         .inset_0()
@@ -1261,7 +1283,7 @@ pub(crate) fn toggle_panels(ui: Ui) {
         crate::root::channels_list::close(ui.owner);
         return;
     }
-    if untracked(|| multiview::is_open(ui.playback)) {
+    if untracked(|| multiview::is_open(ui.owner)) {
         // Beside the tiles: the menu closes first.
         if multiview::dismiss(ui) {
             return;
@@ -1292,14 +1314,14 @@ pub(crate) fn pointer_moved(ui: Ui, e: &MouseEvent) {
     // Anywhere else (the guide, lists, Recordings), a mouse that really
     // moved after keys switches to Pointer, so the ⋯ controls show: no
     // focus moves and no playback is scheduled or canceled.
-    if desktop::pointer_traveled(ui.playback.player_surface, x, y) {
+    if desktop::pointer_traveled(crate::root::player::surface(ui.owner), x, y) {
         pointer_input(ui.chrome);
     }
     // The compact window's own controls follow the pointer there
     // (`pip_window.rs`); the play bar stays as it was under them.
     if ui.chrome.mode.get_untracked() != ViewMode::Fullscreen
         || open
-        || untracked(|| pip::in_window(ui.playback))
+        || untracked(|| pip::in_window(ui.owner))
         || !desktop::pointer_moved(x, y, ui.now_ms())
     {
         return;

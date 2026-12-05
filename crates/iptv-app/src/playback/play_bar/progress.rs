@@ -17,7 +17,7 @@ pub(super) const TIMELINE_HEIGHT: f32 = 20.0;
 pub(super) fn program(ui: Ui) -> (usize, crate::guide::Program) {
     ui.guide_data();
     let schedule = crate::wiring::runtime_owner::schedule();
-    if ui.playback.playback.get() == Playback::Live
+    if crate::root::player::playback(ui.owner) == Playback::Live
         && let Some(channel) = crate::playback::browse_playback::pending_channel(ui)
     {
         return (
@@ -25,8 +25,8 @@ pub(super) fn program(ui: Ui) -> (usize, crate::guide::Program) {
             schedule.program_at(channel, ui.guide.focus.with(|f| f.now)),
         );
     }
-    let channel = ui.playback.playing.get().unwrap_or(0);
-    let minute = match ui.playback.playback.get() {
+    let channel = crate::root::player::playing(ui.owner).unwrap_or(0);
+    let minute = match crate::root::player::playback(ui.owner) {
         Playback::Live => ui.guide.focus.with(|f| f.now),
         Playback::CatchUp { start, .. } => start,
     };
@@ -38,10 +38,12 @@ pub(super) fn program(ui: Ui) -> (usize, crate::guide::Program) {
 pub(super) fn line(ui: Ui) -> impl IntoElement {
     let width = signal(0.0_f32);
     let catch_up = move || {
-        matches!(ui.playback.playback.get(), Playback::CatchUp { .. })
-            || crate::playback::on_demand::seekable(ui.playback)
+        matches!(
+            crate::root::player::playback(ui.owner),
+            Playback::CatchUp { .. }
+        ) || crate::playback::on_demand::seekable(ui.owner)
     };
-    let fraction = move || match crate::playback::seek::elapsed(ui.playback) {
+    let fraction = move || match crate::playback::seek::elapsed(ui.owner) {
         Some((at, length)) => {
             if length > 0 {
                 at as f32 / length as f32
@@ -54,7 +56,7 @@ pub(super) fn line(ui: Ui) -> impl IntoElement {
             p.progress(ui.guide.focus.with(|f| f.now))
         }
     };
-    let ends = move || match crate::playback::seek::elapsed(ui.playback) {
+    let ends = move || match crate::playback::seek::elapsed(ui.owner) {
         Some((at, length)) => (
             crate::playback::seek::hms(at),
             if length > 0 {
@@ -72,7 +74,7 @@ pub(super) fn line(ui: Ui) -> impl IntoElement {
         let Some(p) = e.points.iter().find(|p| p.changed) else {
             return;
         };
-        let Some((length, limit)) = crate::playback::seek::span(ui.playback) else {
+        let Some((length, limit)) = crate::playback::seek::span(ui.owner) else {
             return;
         };
         let target = seek_target(p.location.x.0, width.get_untracked(), length, limit);

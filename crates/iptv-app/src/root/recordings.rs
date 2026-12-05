@@ -112,25 +112,28 @@ pub(crate) fn hooks(ui: Ui) -> RecordingsHooks {
             crate::wiring::navigation::request(ui.owner, target, done);
         }),
         playing_recorded: Rc::new(move || {
-            ui.playback.player.recorded.with(|r| {
+            crate::root::player::player(ui.owner).recorded.with(|r| {
                 r.as_ref()
                     .map(|(job, _)| (job.id, job.request.title.clone()))
             })
         }),
         playing_live_channel: Rc::new(move || {
-            if ui.playback.player_surface != 0
-                || ui.playback.playback.get() != crate::Playback::Live
+            if crate::root::player::surface(ui.owner) != 0
+                || crate::root::player::playback(ui.owner) != crate::Playback::Live
             {
                 return None;
             }
-            ui.playback.playing.get()
+            crate::root::player::playing(ui.owner)
         }),
         flush_on_demand: Rc::new(move || {
             crate::playback::on_demand::flush(ui, false);
         }),
         play_recording: Rc::new(move |job, source, resume_ms| {
             crate::playback::player::play_recording(ui, job, source);
-            ui.playback.player.main().resume_ms.set(Some(resume_ms));
+            crate::root::player::player(ui.owner)
+                .main()
+                .resume_ms
+                .set(Some(resume_ms));
         }),
         stop_playback: Rc::new(move || {
             crate::playback::player_keys::stop_playback(ui);

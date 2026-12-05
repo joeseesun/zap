@@ -30,12 +30,14 @@ struct ProgramInfo {
 }
 
 fn program_info(ui: Ui) -> Option<ProgramInfo> {
-    if crate::playback::on_demand::active(ui.playback) || ui.playback.playing.get().is_none() {
+    if crate::playback::on_demand::active(ui.owner)
+        || crate::root::player::playing(ui.owner).is_none()
+    {
         return None;
     }
     let (channel, program) = progress::program(ui);
     let schedule = crate::wiring::runtime_owner::schedule();
-    let next = if ui.playback.playback.get() == Playback::Live {
+    let next = if crate::root::player::playback(ui.owner) == Playback::Live {
         let next = schedule.program_at(channel, program.end);
         match schedule.listing(channel, next) {
             Some(Listing::Title(title))
@@ -63,15 +65,24 @@ pub(super) fn header(ui: Ui) -> impl IntoElement {
     let program = computed(move || program_info(ui));
     let next = computed(move || program.with(|p| p.as_ref().and_then(|p| p.next.clone())));
     let size = move || {
-        ui.playback
-            .player
+        crate::root::player::player(ui.owner)
             .main()
             .size
             .get()
             .filter(|&(w, h)| w > 0 && h > 0)
     };
-    let fps = computed(move || fps_label(ui.playback.player.main().format.with(|f| f.fps)));
-    let live = move || !ui.playback.paused.get() && ui.playback.playback.get() == Playback::Live;
+    let fps = computed(move || {
+        fps_label(
+            crate::root::player::player(ui.owner)
+                .main()
+                .format
+                .with(|f| f.fps),
+        )
+    });
+    let live = move || {
+        !crate::root::player::paused(ui.owner)
+            && crate::root::player::playback(ui.owner) == Playback::Live
+    };
     let show_quality = move || {
         crate::kit::viewport::size().width.0 >= QUALITY_MIN_WIDTH && !crate::kit::scale::phone()
     };
@@ -79,7 +90,7 @@ pub(super) fn header(ui: Ui) -> impl IntoElement {
         next.with(Option::is_some) && crate::kit::viewport::size().width.0 >= NEXT_MIN_WIDTH
     };
     let has_title = move || {
-        crate::playback::on_demand::title(ui.playback)
+        crate::playback::on_demand::title(ui.owner)
             .or_else(|| program.with(|p| p.as_ref().map(|p| p.title.clone())))
             .is_some_and(|title| !title.trim().is_empty())
     };
@@ -134,13 +145,13 @@ pub(super) fn header(ui: Ui) -> impl IntoElement {
                 ))
                 .child(
                     text(move || {
-                        crate::playback::on_demand::title(ui.playback)
+                        crate::playback::on_demand::title(ui.owner)
                             .or_else(|| program.with(|p| p.as_ref().map(|p| p.title.clone())))
                             .filter(|title| !title.trim().is_empty())
                             .or_else(|| {
-                                (!crate::playback::on_demand::active(ui.playback)
+                                (!crate::playback::on_demand::active(ui.owner)
                                     && program.with(Option::is_none))
-                                .then(|| ui.playback.playing.get().map(channel_name))
+                                .then(|| crate::root::player::playing(ui.owner).map(channel_name))
                                 .flatten()
                             })
                             .unwrap_or_default()
@@ -158,7 +169,7 @@ pub(super) fn header(ui: Ui) -> impl IntoElement {
                     move || {
                         badge(
                             move || {
-                                let label = if ui.playback.paused.get() {
+                                let label = if crate::root::player::paused(ui.owner) {
                                     tr("PAUSED")
                                 } else if live() {
                                     tr("LIVE")

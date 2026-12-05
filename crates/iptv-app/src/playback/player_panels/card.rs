@@ -55,8 +55,8 @@ fn program(ui: Ui) -> (usize, Program) {
             crate::wiring::runtime_owner::schedule().program_at(channel, now),
         );
     }
-    let channel = ui.playback.playing.get().unwrap_or(0);
-    let minute = match ui.playback.playback.get() {
+    let channel = crate::root::player::playing(ui.owner).unwrap_or(0);
+    let minute = match crate::root::player::playback(ui.owner) {
         Playback::Live => ui.guide.focus.with(|f| f.now),
         Playback::CatchUp { start, .. } => start,
     };
@@ -69,7 +69,7 @@ fn program(ui: Ui) -> (usize, Program) {
 /// How far the program on screen is, 0–1: where the archive plays (or
 /// the seek being chosen), else now in the live program.
 fn progress(ui: Ui) -> f32 {
-    if let Some((at, length)) = crate::playback::seek::elapsed(ui.playback) {
+    if let Some((at, length)) = crate::playback::seek::elapsed(ui.owner) {
         return if length > 0 {
             at as f32 / length as f32
         } else {
@@ -87,8 +87,10 @@ fn progress(ui: Ui) -> f32 {
 
 /// The one time line's kind now.
 fn line_kind(ui: Ui) -> Line {
-    let replay = matches!(ui.playback.playback.get(), Playback::CatchUp { .. })
-        || crate::playback::on_demand::active(ui.playback);
+    let replay = matches!(
+        crate::root::player::playback(ui.owner),
+        Playback::CatchUp { .. }
+    ) || crate::playback::on_demand::active(ui.owner);
     crate::root::panels::snapshot(ui.owner)
         .line(replay)
         .unwrap_or(if replay { Line::Seek } else { Line::Progress })
@@ -97,9 +99,9 @@ fn line_kind(ui: Ui) -> Line {
 /// Its ends: live, the program's times and the minutes left; in a
 /// replay, the position (⇢ while a seek is chosen) and the length.
 fn ends(ui: Ui) -> (String, String) {
-    match (line_kind(ui), crate::playback::seek::elapsed(ui.playback)) {
+    match (line_kind(ui), crate::playback::seek::elapsed(ui.owner)) {
         (Line::Seek, Some((at, length))) => {
-            let seeking = if ui.playback.seek_target.get().is_some() {
+            let seeking = if crate::root::player::seek_target(ui.owner).is_some() {
                 "⇢ "
             } else {
                 ""
@@ -177,7 +179,7 @@ pub(super) fn time_line(ui: Ui) -> View {
 }
 
 fn number_and_name(ui: Ui, channel: usize) -> String {
-    if let Some((job, _)) = ui.playback.player.recorded.get() {
+    if let Some((job, _)) = crate::root::player::player(ui.owner).recorded.get() {
         return job.request.channel_name;
     }
     // As in the guide: its place in the list on screen.
@@ -193,7 +195,7 @@ pub(super) fn info_card(ui: Ui, panel: impl Fn() -> Rgba + Copy + 'static) -> im
     let now = move || program(ui).1;
     let next = move || crate::wiring::runtime_owner::schedule().program_at(channel(), now().end);
     let format = move || {
-        let main = ui.playback.player.main();
+        let main = crate::root::player::player(ui.owner).main();
         let (width, height) = main.size.get().unwrap_or((0, 0));
         let f = main.format.get();
         StreamFormat { width, height, ..f }
@@ -216,7 +218,7 @@ pub(super) fn info_card(ui: Ui, panel: impl Fn() -> Rgba + Copy + 'static) -> im
                 .bg(tint(WHITE, RESTING_ALPHA))
                 .child(
                     image(crate::kit::content_image::source(move || {
-                        if crate::playback::on_demand::active(ui.playback) {
+                        if crate::playback::on_demand::active(ui.owner) {
                             crate::guide::grid::no_logo()
                         } else {
                             logo(channel()).unwrap_or_else(crate::guide::grid::no_logo)
@@ -247,8 +249,7 @@ pub(super) fn info_card(ui: Ui, panel: impl Fn() -> Rgba + Copy + 'static) -> im
                 )
                 .child(
                     text(move || {
-                        ui.playback
-                            .player
+                        crate::root::player::player(ui.owner)
                             .recorded
                             .with(|r| r.as_ref().map(|(j, _)| j.request.title.clone()))
                             .unwrap_or_else(|| {
@@ -266,7 +267,7 @@ pub(super) fn info_card(ui: Ui, panel: impl Fn() -> Rgba + Copy + 'static) -> im
                 .child(time_line(ui))
                 .child(
                     text(move || {
-                        if crate::playback::on_demand::active(ui.playback) {
+                        if crate::playback::on_demand::active(ui.owner) {
                             return String::new();
                         }
                         let p = next();
@@ -290,9 +291,9 @@ pub(super) fn info_card(ui: Ui, panel: impl Fn() -> Rgba + Copy + 'static) -> im
                     .text_color(secondary()),
                 )
                 .child(when(
-                    move || rates_line(ui.playback).is_some(),
+                    move || rates_line(ui.owner).is_some(),
                     move || {
-                        text(move || rates_line(ui.playback).unwrap_or_default())
+                        text(move || rates_line(ui.owner).unwrap_or_default())
                             .test_id("player-rates")
                             .number_of_lines(1)
                             .text_size(px(OSD_DETAIL))
@@ -305,9 +306,9 @@ pub(super) fn info_card(ui: Ui, panel: impl Fn() -> Rgba + Copy + 'static) -> im
 /// "59.94 fps · display 29.97 Hz": what plays beside the display's mode,
 /// where the host reports its display (reactive). The display's rate stays
 /// across zaps; the stream's comes with each stream's format.
-fn rates_line(playback: crate::PlaybackUi) -> Option<String> {
+fn rates_line(owner: Owner) -> Option<String> {
     let hz = crate::wiring::device::display().map(|d| d.active.hz);
-    let main = playback.player.main();
+    let main = crate::root::player::player(owner).main();
     let fps = main.format.with(|f| f.fps);
     let video = main.size.with(|s| s.is_some_and(|(w, h)| w > 0 && h > 0));
     rates(crate::kit::i18n::language(), fps, video, hz)
@@ -375,9 +376,9 @@ fn badge(
             };
             tint(WHITE, alpha)
         })
-        .accessibility_elements_hidden(move || ui.playback.playing.get().is_none())
+        .accessibility_elements_hidden(move || crate::root::player::playing(ui.owner).is_none())
         .opacity(move || {
-            if ui.playback.playing.get().is_some() {
+            if crate::root::player::playing(ui.owner).is_some() {
                 1.0_f32
             } else {
                 0.0

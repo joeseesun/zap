@@ -12,7 +12,7 @@ use std::time::Duration;
 fn current(ui: Ui) -> Option<Target> {
     ui.guide_data();
     let context = crate::wiring::navigation::input_context(&ui);
-    if let Some(target) = ui.playback.pending_zap.get()
+    if let Some(target) = crate::root::player::pending_zap(ui.owner)
         && matches!(
             context,
             Context::Player | Context::Controls | Context::ChannelList
@@ -22,7 +22,7 @@ fn current(ui: Ui) -> Option<Target> {
         return Some(target);
     }
     let (ch, surface) = match context {
-        Context::ChannelList if !crate::playback::multiview::picking(ui.playback) => {
+        Context::ChannelList if !crate::playback::multiview::picking(ui.owner) => {
             let c = crate::root::channels_list::state(ui.owner)?;
             if c.pane != ListPane::Channels {
                 return None;
@@ -227,23 +227,32 @@ fn run(ui: Ui) {
                 && crate::playback::player::allow_guide_channel(channel)
             {
                 if chosen && crate::playback::external_player::maybe_open(ui, channel, None) {
-                    ui.playback.pending_zap.set(None);
+                    crate::root::player::command(
+                        ui.owner,
+                        crate::root::player::PlayerCommand::SetPendingZap(None),
+                    );
                     return;
                 }
-                if !playing_live(ui.playback, channel) {
+                if !playing_live(ui.owner, channel) {
                     let state = ui.guide.browse_playback.get_untracked();
                     ui.play(channel, Playback::Live);
                     ui.guide.browse_playback.set(state);
                 }
                 if target.surface == Surface::Player {
-                    ui.playback.pending_zap.set(None);
+                    crate::root::player::command(
+                        ui.owner,
+                        crate::root::player::PlayerCommand::SetPendingZap(None),
+                    );
                     crate::guide::lists::show_channel(ui, channel);
                     let list = ui.guide.list.get_untracked();
                     crate::root::channels_list::follow(ui.owner, channel, &list);
                     // A touch's zap always shows its banner (#285).
-                    let touched = ui.playback.touch_zapped.get_untracked();
+                    let touched = crate::root::player::touch_zapped_untracked(ui.owner);
                     if touched {
-                        ui.playback.touch_zapped.set(false);
+                        crate::root::player::command(
+                            ui.owner,
+                            crate::root::player::PlayerCommand::SetTouchZapped(false),
+                        );
                     }
                     if ui.chrome.mode.get_untracked() == ViewMode::Fullscreen
                         && (crate::wiring::settings::flag(keys::INFO_ON_SWITCH)
@@ -253,19 +262,22 @@ fn run(ui: Ui) {
                     }
                 } else if fullscreen {
                     full(ui);
-                } else if playing_live(ui.playback, channel) {
+                } else if playing_live(ui.owner, channel) {
                     ui.guide
                         .browse_playback
                         .update(|state| state.playing(&target.key, ui.now_ms()));
                 }
             } else if target.surface == Surface::Player {
-                ui.playback.pending_zap.set(None);
+                crate::root::player::command(
+                    ui.owner,
+                    crate::root::player::PlayerCommand::SetPendingZap(None),
+                );
             }
         }
         Some(Effect::Fullscreen) => {
             if let Some(channel) =
                 current(ui).and_then(|t| crate::guide::favorites::channel_of(&t.key))
-                && playing_live(ui.playback, channel)
+                && playing_live(ui.owner, channel)
                 && crate::wiring::runtime_owner::schedule().channel_block(channel)
                     == iptv_core::organization::Block::None
             {
@@ -276,8 +288,9 @@ fn run(ui: Ui) {
     }
     arm(ui);
 }
-fn playing_live(ui: crate::PlaybackUi, channel: usize) -> bool {
-    ui.playing.get_untracked() == Some(channel) && ui.playback.get_untracked() == Playback::Live
+fn playing_live(owner: Owner, channel: usize) -> bool {
+    crate::root::player::playing_untracked(owner) == Some(channel)
+        && crate::root::player::playback_untracked(owner) == Playback::Live
 }
 
 fn full(ui: Ui) {
@@ -329,12 +342,9 @@ pub fn bind(ui: Ui) {
     effect(move || {
         let target = current(ui);
         let p = policy_for(ui, target.as_ref());
-        let playing = ui
-            .playback
-            .playing
-            .get()
+        let playing = crate::root::player::playing(ui.owner)
             .and_then(|c| crate::wiring::runtime_owner::schedule().channel_key(c));
-        let live = ui.playback.playback.get() == Playback::Live;
+        let live = crate::root::player::playback(ui.owner) == Playback::Live;
         untracked(|| {
             ui.guide.browse_playback.update(|b| {
                 b.focus(target, p, ui.now_ms());
@@ -353,11 +363,9 @@ pub(crate) fn pending_channel(ui: Ui) -> Option<usize> {
     if ui.chrome.mode.get() != ViewMode::Fullscreen {
         return None;
     }
-    ui.playback.pending_zap.with(|t| {
-        t.as_ref()
-            .filter(|t| t.surface == Surface::Player)
-            .and_then(|t| crate::guide::favorites::channel_of(&t.key))
-    })
+    crate::root::player::pending_zap(ui.owner)
+        .filter(|t| t.surface == Surface::Player)
+        .and_then(|t| crate::guide::favorites::channel_of(&t.key))
 }
 
 /// Debounced full-screen/list zapping; repeated zaps start from the pending
@@ -376,12 +384,18 @@ pub fn zap_by(ui: Ui, channel: usize, touch: bool) {
         return;
     }
     if let Some(key) = crate::wiring::runtime_owner::schedule().channel_key(channel) {
-        ui.playback.touch_zapped.set(touch);
-        ui.playback.pending_zap.set(Some(Target {
-            key,
-            source: ui.app.library.shown.get_untracked().map(|s| s.0),
-            surface: Surface::Player,
-        }));
+        crate::root::player::command(
+            ui.owner,
+            crate::root::player::PlayerCommand::SetTouchZapped(touch),
+        );
+        crate::root::player::command(
+            ui.owner,
+            crate::root::player::PlayerCommand::SetPendingZap(Some(Target {
+                key,
+                source: ui.app.library.shown.get_untracked().map(|s| s.0),
+                surface: Surface::Player,
+            })),
+        );
         select(ui);
     }
 }

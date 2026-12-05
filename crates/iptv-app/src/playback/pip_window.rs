@@ -184,12 +184,12 @@ pub fn bind_main(ui: Ui) {
     let compacting = Compacting::default();
     crate::wiring::navigation::with_window(|window| compacting.watch(window));
     effect(move || {
-        let compact = crate::playback::pip::in_window(ui.playback);
+        let compact = crate::playback::pip::in_window(ui.owner);
         if was.replace(compact) == compact {
             return;
         }
         untracked(|| {
-            let size = size_for(ui.playback.player.main().size.get());
+            let size = size_for(crate::root::player::player(ui.owner).main().size.get());
             crate::wiring::navigation::with_window(|window| {
                 let mut attributes = window_attributes(compact, None);
                 attributes.title = Some(if compact { TITLE } else { MAIN_TITLE }.to_owned());
@@ -235,7 +235,7 @@ pub(crate) fn chrome(ui: Ui) -> impl IntoElement {
     // player window binds its own, `player_windows.rs`). The key is this
     // binding's: no Back goes on to the window it restores
     // (`pip_control.rs` checks the video is still full screen).
-    if ui.playback.player_surface == 0 {
+    if crate::root::player::surface(ui.owner) == 0 {
         on_key("escape", move |_| {
             crate::playback::pip::exit(ui, Exit::BackToApp);
         });
@@ -300,13 +300,15 @@ fn sound_badge(ui: Ui) -> impl IntoElement {
         .pointer_events(PointerEvents::None)
         .child(when(
             move || {
-                crate::wiring::listen::choice(ui.playback) && crate::wiring::listen::sounding(ui)
+                crate::wiring::listen::choice(ui.owner, ui.playback)
+                    && crate::wiring::listen::sounding(ui)
             },
             move || badge("pip-heard", || tr("Sound on"), Icon::Volume),
         ))
         .child(when(
             move || {
-                crate::wiring::listen::choice(ui.playback) && !crate::wiring::listen::sounding(ui)
+                crate::wiring::listen::choice(ui.owner, ui.playback)
+                    && !crate::wiring::listen::sounding(ui)
             },
             move || badge("pip-muted", || tr("Muted"), Icon::Muted),
         ))
@@ -353,7 +355,7 @@ fn clicked(ui: Ui, hover: Signal<Hover>, drags: Signal<bool>, clicks: u32) {
 /// channel, play/pause and the next channel in the middle, Listen to this at
 /// the bottom right.
 fn controls(ui: Ui) -> impl IntoElement {
-    let paused = move || ui.playback.paused.get();
+    let paused = move || crate::root::player::paused(ui.owner);
     view()
         .absolute()
         .inset_0()
@@ -390,7 +392,10 @@ fn controls(ui: Ui) -> impl IntoElement {
             .right(px(8.0)),
         )
         .child(when(
-            move || crate::wiring::listen::choice(ui.playback) && !crate::wiring::listen::heard(ui),
+            move || {
+                crate::wiring::listen::choice(ui.owner, ui.playback)
+                    && !crate::wiring::listen::heard(ui)
+            },
             move || {
                 button(
                     "pip-listen",
@@ -432,7 +437,10 @@ fn controls(ui: Ui) -> impl IntoElement {
                     48.0,
                     move || {
                         ui.touched();
-                        ui.playback.paused.update(|p| *p = !*p);
+                        crate::root::player::command(
+                            ui.owner,
+                            crate::root::player::PlayerCommand::TogglePaused,
+                        );
                     },
                 ))
                 .child(button(

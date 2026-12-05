@@ -77,7 +77,7 @@ impl ChannelsListPort for LiveChannelsListPort {
         let ch = self.ui.guide.list.with(|l| l.channel(row))?;
         let s = crate::wiring::runtime_owner::schedule();
         let now = self.ui.guide.focus.with(|f| f.now);
-        let playing = if self.ui.playback.facts().playing_channel() == Some(ch) {
+        let playing = if crate::root::player::playing(self.ui.owner) == Some(ch) {
             "  ▶"
         } else {
             ""
@@ -117,7 +117,6 @@ fn store(owner: Owner) -> Option<ChannelsListStore> {
 
 /// Creates a window's [`ChannelsListStore`] with its live port and hooks.
 pub(crate) fn build_channels_list_store(ui: Ui) -> ChannelsListStore {
-    let pb_facts = ui.playback.facts();
     let hooks = ChannelsListHooks {
         is_fullscreen: Rc::new(move || ui.chrome.mode.get() == ViewMode::Fullscreen),
         is_accessibility_hidden: Rc::new(move || {
@@ -126,10 +125,10 @@ pub(crate) fn build_channels_list_store(ui: Ui) -> ChannelsListStore {
         hide_panels: Rc::new(move || {
             crate::root::panels::command(ui.owner, crate::root::panels::PanelCommand::Hide);
         }),
-        pick_from: Rc::new(move || crate::playback::multiview::pick_from(ui.playback)),
-        playing_channel: Rc::new(move || pb_facts.playing_channel_untracked()),
-        is_picking_multiview: Rc::new(move || crate::playback::multiview::picking(ui.playback)),
-        on_list_closed: Rc::new(move || crate::playback::multiview::list_closed(ui.playback)),
+        pick_from: Rc::new(move || crate::playback::multiview::pick_from(ui.owner)),
+        playing_channel: Rc::new(move || crate::root::player::playing_untracked(ui.owner)),
+        is_picking_multiview: Rc::new(move || crate::playback::multiview::picking(ui.owner)),
+        on_list_closed: Rc::new(move || crate::playback::multiview::list_closed(ui.owner)),
         on_multiview_picked: Rc::new(move |channel| {
             crate::playback::multiview::picked(ui, channel)
         }),
@@ -139,7 +138,9 @@ pub(crate) fn build_channels_list_store(ui: Ui) -> ChannelsListStore {
             crate::playback::browse_playback::select(ui);
         }),
         zap: Rc::new(move |by| crate::playback::player_keys::zap(ui, by)),
-        toggle_pause: Rc::new(move || ui.playback.paused.update(|p| *p = !*p)),
+        toggle_pause: Rc::new(move || {
+            crate::root::player::command(ui.owner, crate::root::player::PlayerCommand::TogglePaused)
+        }),
         has_group_options: Rc::new(move |entry| {
             crate::wiring::navigation::has_group_options(ui.owner, entry)
         }),
@@ -147,7 +148,10 @@ pub(crate) fn build_channels_list_store(ui: Ui) -> ChannelsListStore {
             crate::wiring::navigation::open_group_options(ui.owner, entry);
         }),
         open_channel_menu: Rc::new(move |channel| {
-            ui.playback.pending_zap.set(None);
+            crate::root::player::command(
+                ui.owner,
+                crate::root::player::PlayerCommand::SetPendingZap(None),
+            );
             crate::playback::browse_playback::hold(ui);
             crate::wiring::navigation::open_channel_menu(ui.owner, channel);
         }),

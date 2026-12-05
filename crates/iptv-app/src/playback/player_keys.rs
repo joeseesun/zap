@@ -18,6 +18,7 @@ use iptv_nav::{Action, Context, Press, RemoteKey, seek_arrows, seek_key, up_down
 use iptv_presentation::channel_list::ListMode;
 use iptv_presentation::panels::{Control, Pick, QuickAction};
 use iptv_presentation::zap::{ZapOrigin, zap_from_list};
+use nsh_core::prelude::Owner;
 
 use crate::{Playback, Ui, ViewMode};
 
@@ -33,9 +34,9 @@ pub(crate) fn remap(
         return action;
     }
     let replay = matches!(
-        ui.playback.playback.get_untracked(),
+        crate::root::player::playback_untracked(ui.owner),
         Playback::CatchUp { .. }
-    ) || crate::playback::on_demand::active(ui.playback);
+    ) || crate::playback::on_demand::active(ui.owner);
     let action = if replay && ctx == Context::Player {
         seek_key(seek_scheme(), key, action)
     } else {
@@ -50,9 +51,11 @@ pub(crate) fn remap(
 
 /// Whether `key` seeks now (in a replay, under the panels' Player context):
 /// it then has no long press, so holding it repeats the step.
-pub(crate) fn seeks(ui: crate::PlaybackUi, ctx: Context, key: RemoteKey) -> bool {
-    let replay = matches!(ui.playback.get_untracked(), Playback::CatchUp { .. })
-        || crate::playback::on_demand::active(ui);
+pub(crate) fn seeks(owner: Owner, ctx: Context, key: RemoteKey) -> bool {
+    let replay = matches!(
+        crate::root::player::playback_untracked(owner),
+        Playback::CatchUp { .. }
+    ) || crate::playback::on_demand::active(owner);
     replay && ctx == Context::Player && seek_arrows(seek_scheme()).contains(&key)
 }
 
@@ -62,9 +65,11 @@ fn seek_scheme() -> &'static str {
 
 /// Seeking in a replay: whether OK plays and pauses (the arrows seek, as
 /// in a media player) instead of showing the card.
-fn ok_pauses(ui: crate::PlaybackUi) -> bool {
-    let replay = matches!(ui.playback.get_untracked(), Playback::CatchUp { .. })
-        || crate::playback::on_demand::active(ui);
+fn ok_pauses(owner: Owner) -> bool {
+    let replay = matches!(
+        crate::root::player::playback_untracked(owner),
+        Playback::CatchUp { .. }
+    ) || crate::playback::on_demand::active(owner);
     replay && !seek_arrows(seek_scheme()).is_empty()
 }
 
@@ -91,13 +96,13 @@ pub(crate) fn apply(ui: Ui, key: RemoteKey, press: Press, action: Action, repeat
             Pick::Hidden | Pick::Nothing => {}
         },
         // The legacy cards remain available through a custom binding.
-        Action::ShowPanels if crate::playback::player::failed(ui.playback) => {
+        Action::ShowPanels if crate::playback::player::failed(ui.owner) => {
             crate::playback::player::retry(ui)
         }
-        Action::ShowPanels if crate::playback::seek::pending(ui.playback) => {
+        Action::ShowPanels if crate::playback::seek::pending(ui.owner) => {
             crate::playback::seek::commit_now(ui)
         }
-        Action::ShowPanels if ok_pauses(ui.playback) => {
+        Action::ShowPanels if ok_pauses(ui.owner) => {
             crate::playback::player::toggle_pause(ui);
             crate::root::panels::command(ui.owner, crate::root::panels::PanelCommand::ShowInfo);
         }
@@ -106,9 +111,9 @@ pub(crate) fn apply(ui: Ui, key: RemoteKey, press: Press, action: Action, repeat
         }
         Action::ShowControls if !fullscreen => return false,
         Action::ShowControls if nsh_core::prelude::idiom() == nsh_core::platform::Idiom::Tv => {
-            if key == RemoteKey::Ok && crate::playback::player::failed(ui.playback) {
+            if key == RemoteKey::Ok && crate::playback::player::failed(ui.owner) {
                 crate::playback::player::retry(ui);
-            } else if key == RemoteKey::Ok && crate::playback::seek::pending(ui.playback) {
+            } else if key == RemoteKey::Ok && crate::playback::seek::pending(ui.owner) {
                 crate::playback::seek::commit_now(ui);
             } else {
                 crate::playback::play_bar::remote(ui);
@@ -174,7 +179,7 @@ pub(crate) fn stop_playback(ui: Ui) {
     // compact and shows its guide, holding no stream, as whenever its
     // stream ends (`player_windows::player_content`); picking a channel
     // there plays again.
-    let surface = ui.playback.player_surface;
+    let surface = crate::root::player::surface(ui.owner);
     if surface != 0 {
         crate::playback::player::stop_surface(ui, surface);
         return;
@@ -188,7 +193,7 @@ pub(crate) fn stop_playback(ui: Ui) {
         return;
     }
     crate::playback::external_player::stop(ui.cast);
-    crate::playback::interruption::viewer_acted(ui.playback);
+    crate::playback::interruption::viewer_acted(ui.owner);
     log::info!("iptv player: stopped by the viewer");
     stopped(ui);
 }
@@ -207,7 +212,10 @@ pub(crate) fn stopped_for_external(ui: Ui, target: &iptv_core::parental::Target)
 
 fn stop_to_guide(ui: Ui, stop: impl FnOnce(Ui)) {
     crate::playback::multiview::close(ui);
-    ui.playback.playing.set(None);
+    crate::root::player::command(
+        ui.owner,
+        crate::root::player::PlayerCommand::SetPlaying(None),
+    );
     stop(ui);
     ui.chrome
         .mode
@@ -232,11 +240,9 @@ pub(crate) fn zap_target(ui: Ui, step: isize) -> Option<usize> {
     let playing = if ui.chrome.mode.get_untracked() != ViewMode::Fullscreen {
         crate::guide::lists::focused_channel(ui.guide)
     } else {
-        ui.playback
-            .pending_zap
-            .get_untracked()
+        crate::root::player::pending_zap_untracked(ui.owner)
             .and_then(|t| crate::guide::favorites::channel_of(&t.key))
-            .or(ui.playback.playing.get())
+            .or(crate::root::player::playing(ui.owner))
     };
     let from = ZapOrigin::from_channel(
         playing,
@@ -254,7 +260,7 @@ pub fn press_quick(ui: Ui, action: QuickAction) {
     crate::root::panels::command(ui.owner, crate::root::panels::PanelCommand::Touch);
     match action {
         QuickAction::Guide => {
-            if let Some(ch) = ui.playback.playing.get() {
+            if let Some(ch) = crate::root::player::playing(ui.owner) {
                 crate::guide::lists::show_channel(ui, ch);
             }
             ui.chrome
@@ -310,7 +316,7 @@ pub fn press_control(ui: Ui, control: Control) {
         Control::AudioOffset => crate::wiring::navigation::open_chooser(ui.owner, Kind::AudioDelay),
         Control::PictureInPicture => crate::playback::pip::enter(ui),
         Control::Favorite => {
-            if let Some(ch) = ui.playback.playing.get() {
+            if let Some(ch) = crate::root::player::playing(ui.owner) {
                 crate::guide::favorites::toggle(ui, ch);
             }
         }

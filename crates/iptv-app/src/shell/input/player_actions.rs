@@ -4,7 +4,7 @@ use super::{Action, Move, Pane, Press, RemoteKey, Ui, ViewMode};
 pub(super) fn transport(ui: Ui, key: RemoteKey, press: Press, action: Action) -> bool {
     // Transport keys control the owned receiver even while its destination
     // picker or another overlay has focus.
-    if ui.playback.player_surface == 0
+    if crate::root::player::surface(ui.owner) == 0
         && nsh_core::prelude::untracked(|| crate::root::cast::is_remote(ui.owner))
         && action == Action::PlayPause
     {
@@ -12,7 +12,7 @@ pub(super) fn transport(ui: Ui, key: RemoteKey, press: Press, action: Action) ->
         return true;
     }
     if action == Action::Stop
-        && ui.playback.player_surface == 0
+        && crate::root::player::surface(ui.owner) == 0
         && nsh_core::prelude::untracked(|| {
             crate::root::cast::is_remote(ui.owner) || crate::root::cast::is_busy(ui.owner)
         })
@@ -21,7 +21,7 @@ pub(super) fn transport(ui: Ui, key: RemoteKey, press: Press, action: Action) ->
         return true;
     }
     if action == Action::Stop
-        && ui.playback.player_surface == 0
+        && crate::root::player::surface(ui.owner) == 0
         && crate::playback::external_player::is_playing(ui.cast)
     {
         crate::playback::player_keys::stop_playback(ui);
@@ -34,7 +34,7 @@ pub(super) fn auxiliary(ui: Ui, action: Action) -> bool {
     // A player window's guide is its own (Stop, the guide and search work
     // as in the main window; search plays live TV only there). Recording
     // is the main window's.
-    ui.playback.player_surface != 0 && action == Action::Record
+    crate::root::player::surface(ui.owner) != 0 && action == Action::Record
 }
 
 pub(super) fn preview(ui: Ui, key: RemoteKey, press: Press, action: Action, repeat: bool) -> bool {
@@ -49,8 +49,8 @@ pub(super) fn preview(ui: Ui, key: RemoteKey, press: Press, action: Action, repe
             Action::MoveRight => mv(Move::Right),
             Action::Select | Action::ReturnToPlayer => crate::guide::lists::ok(ui),
             Action::ShowMenu | Action::ShowControls
-                if ui.playback.playing.get().is_some()
-                    || crate::playback::on_demand::active(ui.playback) =>
+                if crate::root::player::playing(ui.owner).is_some()
+                    || crate::playback::on_demand::active(ui.owner) =>
             {
                 ui.chrome
                     .mode

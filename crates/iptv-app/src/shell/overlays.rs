@@ -19,7 +19,7 @@ impl Overlay {
         match self {
             Overlay::QuitConfirm => crate::shell::desktop::quit_confirm::is_open(ui.chrome),
             Overlay::Leave => crate::root::chooser::is_open(ui.owner, true),
-            Overlay::KeepPictureMode => crate::playback::rate_match::prompt_open(ui.playback),
+            Overlay::KeepPictureMode => crate::root::rate_match::prompt_open(ui.owner),
             Overlay::StoreStartupFailure => ui.chrome.store_startup_failure.with(Option::is_some),
             Overlay::Parental => crate::stores::window::WindowStores::of(ui.owner)
                 .parental
@@ -75,7 +75,7 @@ impl Overlay {
                     && !crate::root::menu::is_playlist_popup_open(ui.owner)
             }
             Overlay::Search => crate::root::search::is_open(ui.owner),
-            Overlay::ChannelPicker => crate::playback::multiview_picker::is_open(ui.playback),
+            Overlay::ChannelPicker => crate::playback::multiview_picker::is_open(ui.owner),
             Overlay::ChannelList => crate::root::channels_list::is_open(ui.owner),
         }
     }

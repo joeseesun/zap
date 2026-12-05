@@ -22,7 +22,6 @@ fn store(owner: Owner) -> Option<ChooserStore> {
 
 /// Creates a window's [`ChooserStore`] with its live port and hooks.
 pub(crate) fn build_chooser_store(ui: Ui, rt: Rc<Runtime>) -> ChooserStore {
-    let pb_facts = ui.playback.facts();
     let guide_facts = ui.guide.facts();
     let hooks = ChooserHooks {
         picture_size: Rc::new(move |ch| ui.app.picture.with_untracked(|p| p.for_channel(ch))),
@@ -30,19 +29,25 @@ pub(crate) fn build_chooser_store(ui: Ui, rt: Rc<Runtime>) -> ChooserStore {
             Some(size) => ui.app.picture.update(|p| p.set_channel(ch, size)),
             None => ui.app.picture.update(|p| p.apply_to_all(ch)),
         }),
-        stream_key: Rc::new(move || pb_facts.stream_key()),
-        main_stream_key: Rc::new(move || pb_facts.main_stream_key_untracked()),
-        tracks: Rc::new(move || ui.playback.player.main().tracks.get_untracked()),
-        choose_track: Rc::new(move |k, value| {
-            crate::playback::media::choose(ui.playback, k, value)
+        stream_key: Rc::new(move || {
+            crate::root::player::facts(ui.owner).and_then(|f| f.stream_key())
         }),
+        main_stream_key: Rc::new(move || {
+            crate::root::player::facts(ui.owner).and_then(|f| f.main_stream_key_untracked())
+        }),
+        tracks: Rc::new(move || {
+            crate::root::player::try_player(ui.owner)
+                .map(|p| p.main().tracks.get_untracked())
+                .unwrap_or_default()
+        }),
+        choose_track: Rc::new(move |k, value| crate::playback::media::choose(ui.owner, k, value)),
         sleep_minutes: Rc::new(move || crate::root::media::sleep_minutes_untracked(ui.owner)),
         set_sleep: Rc::new(move |minutes| crate::root::media::set_sleep(ui.owner, minutes)),
         audio_delay_ms: Rc::new(move || crate::root::media::delay_ms_untracked(ui.owner)),
         set_audio_delay_ms: Rc::new(move |ms| crate::root::media::set_delay_ms(ui.owner, ms)),
         audible_volume: Rc::new(move || crate::root::media::audible_volume(ui.owner)),
         set_volume: Rc::new(move |v| crate::root::media::set_volume(ui.owner, v)),
-        playing_channel: Rc::new(move || pb_facts.playing_channel_untracked()),
+        playing_channel: Rc::new(move || crate::root::player::playing_untracked(ui.owner)),
         resume_after_cast: Rc::new(move |channel| {
             crate::root::live_tune::cast_end(ui, Some(channel), None);
         }),

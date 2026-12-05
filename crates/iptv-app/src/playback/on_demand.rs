@@ -1,28 +1,35 @@
 //! Native on-demand transport; seeking keeps the same player and stream open.
+use nsh_core::prelude::Owner;
+
 use crate::Ui;
 
-pub fn active(playback: crate::PlaybackUi) -> bool {
-    playback.player.recorded.with(Option::is_some) || playback.player.vod.with(Option::is_some)
+pub fn active(owner: Owner) -> bool {
+    let p = crate::root::player::player(owner);
+    p.recorded.with(Option::is_some) || p.vod.with(Option::is_some)
 }
-pub fn seekable(playback: crate::PlaybackUi) -> bool {
-    let stream = playback.player.main();
+pub fn seekable(owner: Owner) -> bool {
+    let stream = crate::root::player::player(owner).main();
     let published = stream.native_published();
     let seekable = stream.timeline.with(|timeline| timeline.seekable);
-    active(playback) && published && seekable
+    active(owner) && published && seekable
 }
 
 pub fn seek_to(ui: Ui, ms: u64) -> bool {
-    if !active(ui.playback) || !ui.playback.player.main().accepts_native(None) {
+    if !active(ui.owner)
+        || !crate::root::player::player(ui.owner)
+            .main()
+            .accepts_native(None)
+    {
         return false;
     }
-    let stream = ui.playback.player.main();
+    let stream = crate::root::player::player(ui.owner).main();
     let mut command = None;
     stream.timeline.update(|t| command = t.seek_to(ms));
     if let Some(command) = command {
-        crate::playback::interruption::viewer_acted(ui.playback);
+        crate::playback::interruption::viewer_acted(ui.owner);
         if stream.finished.get_untracked() {
             stream.finished.set(false);
-            ui.playback.player.vod.update(|playing| {
+            crate::root::player::player(ui.owner).vod.update(|playing| {
                 if let Some((playing, _)) = playing {
                     playing.ended = false;
                 }
@@ -40,9 +47,7 @@ pub fn seek_to(ui: Ui, ms: u64) -> bool {
     }
 }
 pub fn step(ui: Ui, seconds: i32) -> bool {
-    let position = ui
-        .playback
-        .player
+    let position = crate::root::player::player(ui.owner)
         .main()
         .timeline
         .get_untracked()
@@ -61,8 +66,8 @@ pub fn observe(
     duration_ms: Option<u64>,
     seekable: bool,
 ) {
-    let stream = ui.playback.player.stream(surface);
-    if surface != 0 || !stream.accepts_native(Some(token)) || !active(ui.playback) {
+    let stream = crate::root::player::player(ui.owner).stream(surface);
+    if surface != 0 || !stream.accepts_native(Some(token)) || !active(ui.owner) {
         return;
     }
     let mut accepted = false;
@@ -87,7 +92,13 @@ pub fn observe(
     }
 }
 pub fn flush(ui: Ui, ended: bool) {
-    let stream = ui.playback.player.main();
+    if let Some(player) = crate::root::player::try_player(ui.owner) {
+        flush_player(ui.owner, player, ended);
+    }
+}
+
+pub(crate) fn flush_player(owner: Owner, player: crate::playback::player::Player, ended: bool) {
+    let stream = player.main();
     if !stream.accepts_native(None) {
         return;
     }
@@ -100,24 +111,28 @@ pub fn flush(ui: Ui, ended: bool) {
         stream.resume_ms.set(None);
     }
     let progress = stream.timeline.get_untracked().progress(ended);
-    crate::root::vod::observe(ui, progress.position_ms, progress.duration_ms, ended);
-    if let Some((job, source)) = ui.playback.player.recorded.get_untracked() {
+    crate::root::vod::observe(
+        owner,
+        player,
+        progress.position_ms,
+        progress.duration_ms,
+        ended,
+    );
+    if let Some((job, source)) = player.recorded.get_untracked() {
         // This method queues the write immediately; disposal cannot lose the last point.
         crate::wiring::runtime_owner::runtime().save_recording_progress(job.id, &source, progress);
     }
 }
 
-pub fn title(playback: crate::PlaybackUi) -> Option<String> {
-    playback
-        .player
+pub fn title(owner: Owner) -> Option<String> {
+    crate::root::player::player(owner)
         .recorded
         .with(|r| r.as_ref().map(|(job, _)| job.request.title.clone()))
-        .or_else(|| vod_title(playback))
+        .or_else(|| vod_title(owner))
 }
 
-pub(crate) fn vod_title(playback: crate::PlaybackUi) -> Option<String> {
-    playback
-        .player
+pub(crate) fn vod_title(owner: Owner) -> Option<String> {
+    crate::root::player::player(owner)
         .vod
         .with(|v| v.as_ref().map(|(p, _)| p.title.clone()))
 }

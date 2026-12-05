@@ -20,7 +20,7 @@ fn store(owner: Owner) -> Option<MenuStore> {
 }
 
 /// Creates a window's [`MenuStore`] with its live port, hooks, and reactive sync effects.
-pub(crate) fn build_menu_store(ui: Ui, rt: Rc<Runtime>) -> MenuStore {
+pub(crate) fn build_menu_store(ui: Ui, rt: Rc<Runtime>, surface: usize) -> MenuStore {
     let hooks = MenuHooks {
         clock_text: Rc::new(crate::clock),
         guide_context: Rc::new(move || {
@@ -47,12 +47,12 @@ pub(crate) fn build_menu_store(ui: Ui, rt: Rc<Runtime>) -> MenuStore {
         playback_context: Rc::new(move || {
             (
                 ui.chrome.mode.get_untracked() == ViewMode::Fullscreen,
-                ui.playback.playing.get_untracked(),
+                crate::root::player::playing_untracked(ui.owner),
             )
         }),
         hold_browse_playback: Rc::new(move || crate::playback::browse_playback::hold(ui)),
         can_open_player_window: Rc::new(move |ch| {
-            crate::playback::player_windows::can_open(ui.playback, ch)
+            crate::playback::player_windows::can_open(ui.owner, ui.playback, ch)
         }),
         open_player_window: Rc::new(move |ch| crate::playback::player_windows::open(ui, ch)),
         select_archive: Rc::new(move |list, ch, program, playing_context| {
@@ -167,7 +167,7 @@ pub(crate) fn build_menu_store(ui: Ui, rt: Rc<Runtime>) -> MenuStore {
         }),
     };
     MenuStore::new(
-        ui.playback.player_surface,
+        surface,
         LiveMenuPort::new(rt),
         LiveTaskPort,
         LiveNoticePort,
@@ -176,13 +176,7 @@ pub(crate) fn build_menu_store(ui: Ui, rt: Rc<Runtime>) -> MenuStore {
 }
 
 /// Binds reactive external-state sync for `store` (must run after [`WindowStores::provide`]).
-pub(crate) fn bind(
-    owner: Owner,
-    app: crate::SharedUi,
-    guide: crate::GuideUi,
-    playback: crate::PlaybackUi,
-    store: MenuStore,
-) {
+pub(crate) fn bind(owner: Owner, app: crate::SharedUi, guide: crate::GuideUi, store: MenuStore) {
     effect(move || {
         store.is_menu_open();
         app.guide_data();
@@ -190,8 +184,8 @@ pub(crate) fn bind(
         app.settings.get();
         app.favorites.with(|_| ());
         guide.focus.with(|f| f.now);
-        playback.player_windows.with(|_| ());
-        playback.multiview.with(|_| ());
+        crate::root::player_windows::subscribe(owner);
+        crate::root::multiview::subscribe(owner);
         crate::root::recordings::subscribe(owner);
         untracked(|| {
             store.on_external_changed();

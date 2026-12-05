@@ -49,6 +49,7 @@ use iptv_presentation::capabilities::{Availability, Device, MultiviewOffer};
 use iptv_presentation::multiview::{Key, Limits, Multiview, Outcome};
 use nsh_core::prelude::*;
 
+use crate::root::multiview::{MultiviewCommand, MultiviewStep};
 use crate::{Playback, Ui, ViewMode};
 
 pub use lifecycle::{bind, follow};
@@ -92,7 +93,7 @@ fn account_streams(ui: Ui) -> Option<u32> {
         let chosen = chosen.clamp(1, 20) as u32;
         return Some(reported.map_or(chosen, |reported| reported.min(chosen)));
     }
-    reported.or_else(|| streams_for(ui.playback.playing.get()?))
+    reported.or_else(|| streams_for(crate::root::player::playing(ui.owner)?))
 }
 
 /// The streams at once `channel`'s playlist allows now (#482): Settings'
@@ -123,25 +124,26 @@ pub fn availability(ui: Ui) -> Availability {
     }
     let mut offer = offer(ui);
     if let MultiviewOffer::Disabled(_) = offer
-        && session(ui.playback)
+        && session(ui.owner)
     {
         offer = MultiviewOffer::Tiles(crate::wiring::device::host().decoder_slots());
     }
     iptv_presentation::capabilities::multiview(
         offer,
-        ui.playback.player_surface == 0,
-        ui.playback.playing.get().is_some(),
+        crate::root::player::surface(ui.owner) == 0,
+        crate::root::player::playing(ui.owner).is_some(),
         // Player windows leave multiview the other surfaces (`open`); with
         // every one taken there is no second tile.
-        window_surfaces(ui.playback).len() >= MAX_SURFACES - 1,
+        window_surfaces(ui.owner).len() >= MAX_SURFACES - 1,
     )
 }
 
 /// The surfaces the open player windows hold (their own, playing or not).
-fn window_surfaces(playback: crate::PlaybackUi) -> Vec<usize> {
-    playback
-        .player_windows
-        .with(|w| w.sessions().iter().map(|s| s.surface).collect())
+fn window_surfaces(owner: Owner) -> Vec<usize> {
+    crate::root::player_windows::sessions(owner)
+        .into_iter()
+        .map(|s| s.surface)
+        .collect()
 }
 
 /// The tiles multiview opens with now: a phone's, a tablet's and a TV's
@@ -175,72 +177,52 @@ pub fn set_account_streams(allowed: Option<u32>) {
 }
 
 /// A multiview session exists (its grid shows, or it waits for a detour).
-pub fn session(playback: crate::PlaybackUi) -> bool {
-    playback.multiview.with(Option::is_some)
+pub fn session(owner: Owner) -> bool {
+    crate::root::multiview::session(owner)
 }
 
 /// The grid shows (a session, not on a detour): it owns the keys and taps.
-pub fn is_open(playback: crate::PlaybackUi) -> bool {
-    playback
-        .multiview
-        .with(|m| m.as_ref().is_some_and(|m| m.detour().is_none()))
+pub fn is_open(owner: Owner) -> bool {
+    crate::root::multiview::is_open(owner)
 }
 
 /// A tile plays full screen while the grid waits.
-pub fn detour(playback: crate::PlaybackUi) -> bool {
-    playback
-        .multiview
-        .with(|m| m.as_ref().is_some_and(|m| m.detour().is_some()))
+pub fn detour(owner: Owner) -> bool {
+    crate::root::multiview::detour(owner)
 }
 
 /// The channel list picks for multiview.
-pub fn picking(playback: crate::PlaybackUi) -> bool {
-    playback
-        .multiview
-        .with_untracked(|m| m.as_ref().is_some_and(|m| m.pick().is_some()))
+pub fn picking(owner: Owner) -> bool {
+    crate::root::multiview::picking(owner)
 }
 
 /// Where the channel list starts while picking: the active tile's channel.
-pub fn pick_from(playback: crate::PlaybackUi) -> Option<usize> {
-    playback.multiview.with_untracked(|m| {
-        m.as_ref()
-            .filter(|m| m.pick().is_some())
-            .and_then(|m| m.tiles().get(m.active_index()))
-            .map(|t| t.channel)
-    })
+pub fn pick_from(owner: Owner) -> Option<usize> {
+    crate::root::multiview::pick_from(owner)
 }
 
 /// Whether `surface` is heard: the heard tile's (on a detour surface 0,
 /// the one watched full screen), a desktop player window that took the
 /// sound, or else the full-screen one.
 pub fn audible(ui: Ui, surface: usize) -> bool {
-    if let Some(audible) = ui.playback.player_windows.with(|w| w.audible()) {
-        return ui
-            .playback
-            .player_windows
-            .with(|w| w.on_surface(surface).is_some_and(|s| s.id == audible));
+    if let Some(audible) = crate::root::player_windows::audible(ui.owner) {
+        return crate::root::player_windows::on_surface(ui.owner, surface)
+            .is_some_and(|s| s.id == audible);
     }
-    ui.playback.multiview.with(|m| match m {
+    match crate::root::multiview::audible_surface(ui.owner) {
         None => surface == 0,
-        Some(m) => m.audible_surface() == surface,
-    })
+        Some(heard) => heard == surface,
+    }
 }
 
 /// Surfaces 1–3 exist while a tile plays on them (on a detour too: hidden).
-pub fn mounted(playback: crate::PlaybackUi, surface: usize) -> bool {
-    surface > 0
-        && playback
-            .multiview
-            .with(|m| m.as_ref().is_some_and(|m| m.tile_on(surface).is_some()))
+pub fn mounted(owner: Owner, surface: usize) -> bool {
+    surface > 0 && crate::root::multiview::tile_on(owner, surface).is_some()
 }
 
 /// Tile `index`'s rectangle (px) in the window.
-pub fn tile_rect(playback: crate::PlaybackUi, index: usize) -> Option<(f32, f32, f32, f32)> {
-    let layout = playback.multiview.with(|m| {
-        m.as_ref()
-            .filter(|m| index < m.tiles().len())
-            .map(State::layout)
-    })?;
+pub fn tile_rect(owner: Owner, index: usize) -> Option<(f32, f32, f32, f32)> {
+    let layout = crate::root::multiview::layout_for(owner, index)?;
     let w = crate::kit::viewport::size();
     let (width, height) = (w.width.0, w.height.0);
     let r = layout.rect(index, width / height.max(1.0));
@@ -253,11 +235,9 @@ pub fn tile_rect(playback: crate::PlaybackUi, index: usize) -> Option<(f32, f32,
 }
 
 /// Where `surface` shows while the grid is open; `None` without a tile.
-pub fn surface_rect(playback: crate::PlaybackUi, surface: usize) -> Option<(f32, f32, f32, f32)> {
-    let tile = playback
-        .multiview
-        .with(|m| m.as_ref().and_then(|m| m.tile_on(surface)))?;
-    tile_rect(playback, tile)
+pub fn surface_rect(owner: Owner, surface: usize) -> Option<(f32, f32, f32, f32)> {
+    let tile = crate::root::multiview::tile_on(owner, surface)?;
+    tile_rect(owner, tile)
 }
 
 /// The play bar's or the control row's Multiview: the playing channel
@@ -268,20 +248,23 @@ pub fn open(ui: Ui) {
         crate::kit::toast::notify(crate::wiring::capabilities::reason(reason));
         return;
     }
-    if untracked(|| detour(ui.playback)) {
+    if untracked(|| detour(ui.owner)) {
         resume(ui);
         return;
     }
-    let Some(channel) = ui.playback.playing.get_untracked() else {
+    let Some(channel) = crate::root::player::playing_untracked(ui.owner) else {
         return;
     };
-    if untracked(|| session(ui.playback)) {
+    if untracked(|| session(ui.owner)) {
         return;
     }
-    if ui.playback.playback.get_untracked() != Playback::Live {
+    if crate::root::player::playback_untracked(ui.owner) != Playback::Live {
         ui.play(channel, Playback::Live);
     }
-    ui.playback.paused.set(false);
+    crate::root::player::command(
+        ui.owner,
+        crate::root::player::PlayerCommand::SetPaused(false),
+    );
     crate::root::panels::command(ui.owner, crate::root::panels::PanelCommand::Hide);
     crate::root::channels_list::close(ui.owner);
     let limits = Limits {
@@ -296,17 +279,22 @@ pub fn open(ui: Ui) {
     );
     // Beside the player windows: tiles never take their surfaces, and no
     // window opens while the session lasts (`player_windows::can_open`).
-    let windows = untracked(|| window_surfaces(ui.playback));
-    ui.playback
-        .multiview
-        .set(Some(Multiview::open(channel, limits).beside(windows)));
-    apply(ui, |m, _| m.add());
+    let windows = untracked(|| window_surfaces(ui.owner));
+    crate::root::multiview::command(
+        ui.owner,
+        MultiviewCommand::Open {
+            channel,
+            limits,
+            windows,
+        },
+    );
+    apply_step(ui, MultiviewStep::Add);
 }
 
 /// Ends the session at once (another playlist, stop, sleep): the other
 /// surfaces stop. Surface 0 is the caller's.
 pub fn close(ui: Ui) {
-    if !untracked(|| session(ui.playback)) {
+    if !untracked(|| session(ui.owner)) {
         return;
     }
     log::info!("iptv multiview: closed");
@@ -315,15 +303,11 @@ pub fn close(ui: Ui) {
 
 fn end(ui: Ui) {
     // Only the tiles' surfaces: the player windows' play on.
-    let tiles = ui.playback.multiview.with_untracked(|m| {
-        m.as_ref()
-            .map(|m| m.tiles().iter().map(|t| t.surface).collect::<Vec<_>>())
-            .unwrap_or_default()
-    });
+    let tiles = crate::root::multiview::tile_surfaces_untracked(ui.owner);
     for surface in tiles.into_iter().filter(|s| *s != 0) {
         crate::playback::player::stop_surface(ui, surface);
     }
-    ui.playback.multiview.set(None);
+    crate::root::multiview::command(ui.owner, MultiviewCommand::Clear);
 }
 
 /// The remote while the grid owns it (`input.rs`).
@@ -342,15 +326,12 @@ pub fn key(ui: Ui, action: Action) {
     };
     let area = untracked(crate::kit::viewport::size);
     let aspect = area.width.0 / area.height.0.max(1.0);
-    apply(ui, |m, failed| {
-        m.set_aspect(aspect);
-        m.key(key, failed)
-    });
+    apply_step(ui, MultiviewStep::Key { aspect, key });
 }
 
 /// Back (`lib.rs`): closes a dialog, else leaves to the active tile.
 pub fn back(ui: Ui) -> bool {
-    apply(ui, |m, failed| m.key(Key::Back, failed));
+    apply_step(ui, MultiviewStep::Back);
     true
 }
 
@@ -359,77 +340,57 @@ pub fn back(ui: Ui) -> bool {
 pub fn resume(ui: Ui) -> bool {
     log::info!("iptv multiview: back to the grid");
     crate::root::panels::command(ui.owner, crate::root::panels::PanelCommand::Hide);
-    let paused = ui.playback.paused.get_untracked();
-    ui.playback.paused.set(false);
-    ui.playback.multiview.update(|m| {
-        if let Some(m) = m.as_mut() {
-            if let Some(d) = m.detour() {
-                m.set_paused(d, paused);
-            }
-            m.resume();
-        }
-    });
+    let paused = crate::root::player::paused_untracked(ui.owner);
+    crate::root::player::command(
+        ui.owner,
+        crate::root::player::PlayerCommand::SetPaused(false),
+    );
+    crate::root::multiview::command(ui.owner, MultiviewCommand::Resume { paused });
     true
 }
 
 /// Whether the tile on `surface` is paused (the menu's Pause: that player
 /// alone holds).
 pub fn paused(ui: Ui, surface: usize) -> bool {
-    if let Some(paused) = ui
-        .playback
-        .player_windows
-        .with(|w| w.on_surface(surface).map(|s| s.paused))
+    if let Some(paused) =
+        crate::root::player_windows::on_surface(ui.owner, surface).map(|s| s.paused)
     {
         return paused;
     }
-    ui.playback.multiview.with(|m| {
-        m.as_ref()
-            .and_then(|m| m.tile_on(surface).map(|t| m.tiles()[t].paused))
-            .unwrap_or(false)
-    })
+    crate::root::multiview::tile_paused(ui.owner, surface)
 }
 
 /// Whether the picker can close after choosing this channel for multiview.
 pub fn picked(ui: Ui, channel: usize) -> bool {
-    if !picking(ui.playback) || !crate::playback::player::allow_guide_channel(channel) {
+    if !picking(ui.owner) || !crate::playback::player::allow_guide_channel(channel) {
         return false;
     }
     log::info!("iptv multiview: picked {channel}");
     let schedule = crate::wiring::runtime_owner::schedule();
-    apply(ui, |m, _| {
-        // Counted as the runtime admits the stream, everything else open
-        // (recordings, a cast) included: past it, the warning, nothing added.
-        let replacing = match m.pick() {
-            Some(iptv_presentation::multiview::Pick::Replace(tile)) => {
-                m.tiles().get(tile).map(|t| t.surface)
-            }
-            _ => None,
-        };
-        let owner = crate::wiring::runtime_owner::runtime();
-        let exceeded = schedule
-            .channel_key(channel)
-            .and_then(|key| crate::wiring::data::combined::owner(&owner, &key))
-            .filter(|(source, key)| !owner.live_viewing_fits(replacing, *source, key))
-            .map(|(source, _)| owner.streams_at_once(source));
-        m.picked_with_warning(channel, exceeded)
-    });
+    // Counted as the runtime admits the stream, everything else open
+    // (recordings, a cast) included: past it, the warning, nothing added.
+    let replacing = crate::root::multiview::replacing_surface(ui.owner);
+    let owner = crate::wiring::runtime_owner::runtime();
+    let exceeded = schedule
+        .channel_key(channel)
+        .and_then(|key| crate::wiring::data::combined::owner(&owner, &key))
+        .filter(|(source, key)| !owner.live_viewing_fits(replacing, *source, key))
+        .map(|(source, _)| owner.streams_at_once(source));
+    apply_step(ui, MultiviewStep::Picked { channel, exceeded });
     true
 }
 
 /// The channel list (or the search screen picking for multiview) closed,
 /// with or without a choice.
-pub fn list_closed(playback: crate::PlaybackUi) {
-    if picking(playback) {
-        playback
-            .multiview
-            .update(|m| m.iter_mut().for_each(State::cancel_pick));
-    }
+pub fn list_closed(owner: Owner) {
+    crate::root::multiview::command(owner, MultiviewCommand::CancelPick);
 }
 
 /// Runs a step, starts and stops the surfaces whose channel changed, and
 /// does what the step asks.
-fn apply(ui: Ui, f: impl FnOnce(&mut State, &dyn Fn(usize) -> bool) -> Outcome<usize>) {
-    let failed = move |surface| crate::playback::player::surface_failed(ui.playback, surface);
+fn apply_step(ui: Ui, step: MultiviewStep) {
+    let failed =
+        std::array::from_fn(|surface| crate::playback::player::surface_failed(ui.owner, surface));
     // Read at each step, so a change in the settings applies at the next
     // focus move, also in a session already open.
     // Not offered on a phone: there a stored value is kept, unused.
@@ -437,43 +398,24 @@ fn apply(ui: Ui, f: impl FnOnce(&mut State, &dyn Fn(usize) -> bool) -> Outcome<u
         && iptv_presentation::capabilities::sound_follows_tile(untracked(
             crate::wiring::device::host,
         ));
-    let elsewhere = ui
-        .playback
-        .player_windows
-        .with_untracked(|w| w.audible().is_some());
-    let mut step = None;
-    ui.playback.multiview.update(|m| {
-        if let Some(m) = m.as_mut() {
-            m.set_sound_follows_focus(follows);
-            m.set_sound_elsewhere(elsewhere);
-            let before = m.assignments();
-            let heard = m.audible_surface();
-            let listens = m.listens();
-            let outcome = f(m, &failed);
-            if m.audible_surface() != heard {
-                log::info!("iptv multiview: surface {} heard", m.audible_surface());
-            }
-            step = Some((before, m.assignments(), outcome, m.listens() != listens));
-        }
-    });
-    let Some((before, after, outcome, listened)) = step else {
+    let elsewhere = crate::root::player_windows::audible_untracked(ui.owner).is_some();
+    let Some(result) = crate::root::multiview::step(ui.owner, follows, elsewhere, failed, step)
+    else {
         return;
     };
     // Listen to this on a tile (its menu's, its pointer button): the sound
     // is the tiles' again, not a player window's beside multiview (#459).
-    if listened
-        && ui
-            .playback
-            .player_windows
-            .with_untracked(|w| w.audible().is_some())
-    {
-        ui.playback.player_windows.update(|w| w.listen_to_main());
+    if result.listened && crate::root::player_windows::audible_untracked(ui.owner).is_some() {
+        crate::root::player_windows::command(
+            ui.owner,
+            crate::root::player_windows::WindowCommand::ListenToMain,
+        );
     }
     for surface in 0..MAX_SURFACES {
-        if before[surface] == after[surface] {
+        if result.before[surface] == result.after[surface] {
             continue;
         }
-        match after[surface] {
+        match result.after[surface] {
             Some(channel) => {
                 log::info!("iptv multiview: surface {surface} plays {channel}");
                 crate::playback::player::start_surface(ui, surface, channel);
@@ -484,7 +426,7 @@ fn apply(ui: Ui, f: impl FnOnce(&mut State, &dyn Fn(usize) -> bool) -> Outcome<u
             }
         }
     }
-    match outcome {
+    match result.outcome {
         Outcome::Stay => {}
         Outcome::PickChannel => {
             crate::root::play_bar::hide(ui.owner);
@@ -512,14 +454,17 @@ fn leave(ui: Ui, channel: usize, surface: usize) {
     // The stream surface 0 keeps takes its tile's pause (a call's or
     // unplugged headphones' included: the interruption policy still owns
     // it, as the same stream's pause).
-    let kept = surface == 0 && ui.playback.playing.get_untracked() == Some(channel);
+    let kept = surface == 0 && crate::root::player::playing_untracked(ui.owner) == Some(channel);
     // Set before the session ends, so the pause never lapses between.
     let paused = kept && paused(ui, 0);
-    if kept && paused != ui.playback.paused.get_untracked() {
-        ui.playback.paused.set(paused);
+    if kept && paused != crate::root::player::paused_untracked(ui.owner) {
+        crate::root::player::command(
+            ui.owner,
+            crate::root::player::PlayerCommand::SetPaused(paused),
+        );
     }
     end(ui);
-    if surface != 0 || ui.playback.playing.get_untracked() != Some(channel) {
+    if surface != 0 || crate::root::player::playing_untracked(ui.owner) != Some(channel) {
         crate::guide::lists::show_channel(ui, channel);
         ui.play(channel, Playback::Live);
     }

@@ -4,6 +4,7 @@
 use iptv_core::vod::{Key, Kind, Progress};
 use iptv_presentation::vod::{ImportProblem, SourceVod};
 use iptv_runtime::model::ImportErrorKind;
+use nsh_core::prelude::Owner;
 
 use crate::Ui;
 use crate::kit::overlay::Overlay;
@@ -17,10 +18,14 @@ pub(crate) fn return_from_player(ui: Ui) -> bool {
     let Some(vod) = WindowStores::of(ui.owner).vod else {
         return false;
     };
-    let Some((details, played, saved)) = ui.playback.player.vod.with_untracked(|p| {
-        p.as_ref()
-            .map(|(p, _)| (p.details.clone(), p.key.clone(), p.last_saved_ms.is_some()))
-    }) else {
+    let Some((details, played, saved)) =
+        crate::root::player::player(ui.owner)
+            .vod
+            .with_untracked(|p| {
+                p.as_ref()
+                    .map(|(p, _)| (p.details.clone(), p.key.clone(), p.last_saved_ms.is_some()))
+            })
+    else {
         return false;
     };
     if !vod.returns_to_untracked(&details.item.key) {
@@ -37,7 +42,7 @@ pub(crate) fn return_from_player(ui: Ui) -> bool {
 /// to which library (for the visible back button's label).
 pub(crate) fn returns_to(ui: Ui) -> Option<Kind> {
     let vod = WindowStores::of(ui.owner).vod?;
-    ui.playback.player.vod.with(|p| {
+    crate::root::player::player(ui.owner).vod.with(|p| {
         p.as_ref().and_then(|(p, _)| {
             let item = &p.details.item.key;
             vod.returns_to(item).then_some(item.kind)
@@ -64,11 +69,17 @@ pub(crate) fn where_watched(ui: Ui, series: &Key) -> Watched {
 
 /// Observes on-demand playback progress, persists checkpoints, and hands
 /// episode-end events to [`VodStore`].
-pub(crate) fn observe(ui: Ui, position_ms: u64, duration_ms: Option<u64>, ended: bool) {
+pub(crate) fn observe(
+    owner: Owner,
+    native: crate::playback::player::Player,
+    position_ms: u64,
+    duration_ms: Option<u64>,
+    ended: bool,
+) {
     let mut write = None;
     let mut finished = None;
     let mut series_complete = None;
-    ui.playback.player.vod.update(|value| {
+    native.vod.update(|value| {
         let Some((p, _)) = value else { return };
         let progress =
             Progress::observed(position_ms, duration_ms.or(p.progress.duration_ms), ended);
@@ -133,7 +144,7 @@ pub(crate) fn observe(ui: Ui, position_ms: u64, duration_ms: Option<u64>, ended:
             .details
             .next_episode(&p.key)
             .map(|next| (next.key.clone(), next.season))
-        && let Some(vod) = WindowStores::of(ui.owner).vod
+        && let Some(vod) = WindowStores::of(owner).vod
     {
         vod.on_episode_ended(p.key, p.details, next_key, next_season);
     }

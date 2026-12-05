@@ -2,63 +2,53 @@
 //! on the menu's items, a tap beside the menu, a long press, and the
 //! pointer chrome's toolbar and tile buttons (`multiview_view/chrome.rs`).
 
-use iptv_presentation::multiview::Outcome;
-
-use super::apply;
+use super::apply_step;
+use crate::root::multiview::MultiviewStep;
 use crate::{Ui, ViewMode};
 
 /// A tap (or click) on tile `index`; it also shows the pointer chrome.
 pub fn tap(ui: Ui, index: usize) {
     ui.touched();
     show_chrome(ui);
-    apply(ui, |m, failed| m.tap(index, failed));
+    apply_step(ui, MultiviewStep::Tap(index));
 }
 
 /// A long press on tile `index`: enlarges or reduces it.
 pub fn long_press(ui: Ui, index: usize) {
     ui.touched();
-    apply(ui, |m, _| {
-        m.toggle_enlarge(index);
-        Outcome::Stay
-    });
+    apply_step(ui, MultiviewStep::ToggleEnlarge(index));
 }
 
 /// A tap on item `index` of the open dialog.
 pub fn choose(ui: Ui, index: usize) {
     ui.touched();
-    apply(ui, |m, _| m.choose(index));
+    apply_step(ui, MultiviewStep::Choose(index));
 }
 
 /// The toolbar's Add screen.
 pub fn add(ui: Ui) {
     ui.touched();
-    apply(ui, |m, _| m.add());
+    apply_step(ui, MultiviewStep::Add);
 }
 
 /// The toolbar's Exit multiview: the active tile full screen.
 pub fn exit(ui: Ui) {
     ui.touched();
-    apply(ui, |m, _| m.exit());
+    apply_step(ui, MultiviewStep::Exit);
 }
 
 /// A tile's remove button.
 pub fn remove(ui: Ui, index: usize) {
     ui.touched();
     used_chrome(ui);
-    apply(ui, |m, _| {
-        m.remove_tile(index);
-        Outcome::Stay
-    });
+    apply_step(ui, MultiviewStep::RemoveTile(index));
 }
 
 /// A tile's Listen to this button: its sound plays, the others' not.
 pub fn listen(ui: Ui, index: usize) {
     ui.touched();
     used_chrome(ui);
-    apply(ui, |m, _| {
-        m.listen(index);
-        Outcome::Stay
-    });
+    apply_step(ui, MultiviewStep::Listen(index));
 }
 
 /// A tile's enlarge (or reduce) button.
@@ -74,10 +64,8 @@ pub fn chrome_shows(ui: Ui) -> bool {
         && !ui.keys_shown()
         && crate::root::play_bar::shown(ui.owner)
         && crate::playback::play_bar::pointer_available()
-        && ui.playback.multiview.with(|m| {
-            m.as_ref()
-                .is_some_and(|m| m.detour().is_none() && m.dialog().is_none() && m.pick().is_none())
-        })
+        && crate::root::multiview::state(ui.owner)
+            .is_some_and(|m| m.detour().is_none() && m.dialog().is_none() && m.pick().is_none())
 }
 
 /// A tap on a tile shows the chrome (a tablet has no moving pointer).
@@ -95,13 +83,11 @@ fn used_chrome(ui: Ui) {
 /// A tap beside the tiles while the menu (or the warning) is open: it
 /// closes; `false` with nothing open.
 pub fn dismiss(ui: Ui) -> bool {
-    let open = ui
-        .playback
-        .multiview
-        .with_untracked(|m| m.as_ref().is_some_and(|m| m.dialog().is_some()));
+    let open =
+        crate::root::multiview::state_untracked(ui.owner).is_some_and(|m| m.dialog().is_some());
     if open {
         ui.touched();
-        apply(ui, |m, failed| m.tap(usize::MAX, failed));
+        apply_step(ui, MultiviewStep::Tap(usize::MAX));
     }
     open
 }

@@ -42,8 +42,8 @@ fn warning_label(choice: WarningChoice) -> &'static str {
     }
 }
 
-fn with_state<T>(playback: crate::PlaybackUi, f: impl FnOnce(&State) -> T) -> Option<T> {
-    playback.multiview.with(|m| m.as_ref().map(f))
+fn with_state<T>(owner: Owner, f: impl FnOnce(&State) -> T) -> Option<T> {
+    crate::root::multiview::state(owner).as_ref().map(f)
 }
 
 /// Why no more tiles fit, while none does.
@@ -66,8 +66,7 @@ enum TileStatus {
 
 fn tile_status(ui: Ui, surface: usize) -> TileStatus {
     let now = ui.now_ms();
-    ui.playback
-        .player
+    crate::root::player::player(ui.owner)
         .stream(surface)
         .health
         .with(|h| match h.failure() {
@@ -81,13 +80,13 @@ fn tile_status(ui: Ui, surface: usize) -> TileStatus {
         })
 }
 
-fn dialog_is(playback: crate::PlaybackUi, f: impl Fn(&Dialog) -> bool) -> bool {
-    with_state(playback, |m| m.dialog().is_some_and(&f)).unwrap_or(false)
+fn dialog_is(owner: Owner, f: impl Fn(&Dialog) -> bool) -> bool {
+    with_state(owner, |m| m.dialog().is_some_and(&f)).unwrap_or(false)
 }
 
 pub fn layer(ui: Ui) -> impl IntoElement {
-    let open = move || multiview::is_open(ui.playback);
-    let tiles = move || with_state(ui.playback, |m| m.tiles().len()).unwrap_or(0);
+    let open = move || multiview::is_open(ui.owner);
+    let tiles = move || with_state(ui.owner, |m| m.tiles().len()).unwrap_or(0);
     view()
         .test_id("multiview-ui")
         .accessibility_elements_hidden(move || !open() || ui.any_overlay_open())
@@ -111,11 +110,11 @@ pub fn layer(ui: Ui) -> impl IntoElement {
                 .child(chrome::toolbar(ui))
                 .child(chrome::hint(ui))
                 .child(when(
-                    move || dialog_is(ui.playback, |d| matches!(d, Dialog::Options { .. })),
+                    move || dialog_is(ui.owner, |d| matches!(d, Dialog::Options { .. })),
                     move || menu::panel(ui),
                 ))
                 .child(when(
-                    move || dialog_is(ui.playback, |d| matches!(d, Dialog::Warning { .. })),
+                    move || dialog_is(ui.owner, |d| matches!(d, Dialog::Warning { .. })),
                     move || warning(ui),
                 ))
         }))
@@ -124,24 +123,21 @@ pub fn layer(ui: Ui) -> impl IntoElement {
 /// Tile `index`: its frame, status, channel and pause mark, and its
 /// pointer buttons.
 fn tile(ui: Ui, index: usize) -> impl IntoElement {
-    let rect = move || multiview::tile_rect(ui.playback, index).unwrap_or((0.0, 0.0, 0.0, 0.0));
+    let rect = move || multiview::tile_rect(ui.owner, index).unwrap_or((0.0, 0.0, 0.0, 0.0));
     let surface =
-        move || with_state(ui.playback, |m| m.tiles().get(index).map(|t| t.surface)).flatten();
+        move || with_state(ui.owner, |m| m.tiles().get(index).map(|t| t.surface)).flatten();
     let channel =
-        move || with_state(ui.playback, |m| m.tiles().get(index).map(|t| t.channel)).flatten();
-    let active = move || with_state(ui.playback, |m| m.active_index() == index).unwrap_or(false);
+        move || with_state(ui.owner, |m| m.tiles().get(index).map(|t| t.channel)).flatten();
+    let active = move || with_state(ui.owner, |m| m.active_index() == index).unwrap_or(false);
     let paused = move || {
-        with_state(ui.playback, |m| {
-            m.tiles().get(index).is_some_and(|t| t.paused)
-        })
-        .unwrap_or(false)
+        with_state(ui.owner, |m| m.tiles().get(index).is_some_and(|t| t.paused)).unwrap_or(false)
     };
-    let several = move || with_state(ui.playback, |m| m.tiles().len() > 1).unwrap_or(false);
+    let several = move || with_state(ui.owner, |m| m.tiles().len() > 1).unwrap_or(false);
     // Heard: the session's heard tile, unless a player window beside
     // multiview has the sound (#459).
     let heard = move || {
-        with_state(ui.playback, |m| m.heard_index() == index).unwrap_or(false)
-            && ui.playback.player_windows.with(|w| w.audible().is_none())
+        with_state(ui.owner, |m| m.heard_index() == index).unwrap_or(false)
+            && crate::root::player_windows::audible(ui.owner).is_none()
     };
     let accent = move || ui.app.theme.with(|t| t.accent.main);
     let panel = move || tint(ui.app.theme.with(|t| t.background.panel), PANEL_ALPHA);
@@ -163,7 +159,7 @@ fn tile(ui: Ui, index: usize) -> impl IntoElement {
             ..Default::default()
         })
         .accessibility_elements_hidden(move || {
-            with_state(ui.playback, |state| state.dialog().is_some()).unwrap_or(false)
+            with_state(ui.owner, |state| state.dialog().is_some()).unwrap_or(false)
         })
         .absolute()
         .left(move || px(rect().0))
@@ -296,8 +292,8 @@ fn tile(ui: Ui, index: usize) -> impl IntoElement {
 }
 
 /// The warning's title, message, choices and which is focused.
-fn warning_content(playback: crate::PlaybackUi) -> (String, String, usize) {
-    let content = with_state(playback, |m| match m.dialog() {
+fn warning_content(owner: Owner) -> (String, String, usize) {
+    let content = with_state(owner, |m| match m.dialog() {
         Some(Dialog::Warning { allowed, focus, .. }) => (
             trf(
                 "{count, plural, one {Your account allows # stream at once} \
@@ -315,7 +311,7 @@ fn warning_content(playback: crate::PlaybackUi) -> (String, String, usize) {
 /// The connection warning, centered over a dimmed screen; its choices in
 /// a row.
 fn warning(ui: Ui) -> impl IntoElement {
-    let content = computed(move || warning_content(ui.playback));
+    let content = computed(move || warning_content(ui.owner));
     let panel = move || tint(ui.app.theme.with(|t| t.background.panel), 0xF0);
     let accent = move || ui.app.theme.with(|t| t.accent.main);
     let choice = move |i: usize| {

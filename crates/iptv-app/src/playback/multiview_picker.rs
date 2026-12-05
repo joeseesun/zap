@@ -6,7 +6,6 @@ use crate::guide::lists::entry_name;
 use crate::kit::i18n::{tr, trf};
 
 use iptv_core::guide::Schedule;
-use iptv_guide::combined::CombinedSchedule;
 use iptv_nav::Action;
 use iptv_presentation::channel_picker::{ChannelPicker, Pane};
 use iptv_presentation::lists::{Entry, ListId, VisibleEntries};
@@ -17,81 +16,63 @@ use std::rc::Rc;
 use crate::kit::fonts::CONDENSED;
 use crate::kit::list_rows::{self, Mark, ROW, ROW_TWO};
 use crate::kit::scale::Scale;
+use crate::root::multiview::PickerCommand;
 use crate::{Ui, clock, kit::ui_kit};
 
-/// An independent browser over the shared channel catalog. The portable
-/// schedule owns playlist expansion; replacing this snapshot never changes
-/// the guide's selected category or its persisted expansion preferences.
-#[derive(Clone)]
-pub struct Screen {
-    state: ChannelPicker,
-    catalog: Rc<dyn Schedule>,
-}
-
-impl PartialEq for Screen {
-    fn eq(&self, other: &Self) -> bool {
-        self.state == other.state && Rc::ptr_eq(&self.catalog, &other.catalog)
-    }
-}
-
-fn catalog(playback: crate::PlaybackUi) -> Rc<dyn Schedule> {
-    playback
-        .channel_picker
-        .with(|p| p.as_ref().map(|p| p.catalog.clone()))
-        .unwrap_or_else(crate::schedule)
+fn catalog(owner: Owner) -> Rc<dyn Schedule> {
+    crate::root::multiview::picker_catalog(owner).unwrap_or_else(crate::schedule)
 }
 
 fn visible_entries(ui: Ui) -> VisibleEntries {
-    crate::guide::lists::entries_in(ui.app, &*catalog(ui.playback))
+    crate::guide::lists::entries_in(ui.app, &*catalog(ui.owner))
 }
 
-fn combined(catalog: &dyn Schedule) -> Option<&CombinedSchedule> {
-    catalog.as_any()?.downcast_ref()
+pub fn is_open(owner: Owner) -> bool {
+    crate::root::multiview::picker_is_open(owner)
 }
 
-pub fn is_open(playback: crate::PlaybackUi) -> bool {
-    playback.channel_picker.with(Option::is_some)
-}
-
-fn state<T>(playback: crate::PlaybackUi, f: impl FnOnce(&ChannelPicker) -> T) -> Option<T> {
-    playback
-        .channel_picker
-        .with(|p| p.as_ref().map(|p| f(&p.state)))
+fn state<T>(owner: Owner, f: impl FnOnce(&ChannelPicker) -> T) -> Option<T> {
+    crate::root::multiview::picker_state(owner).as_ref().map(f)
 }
 
 pub fn open(ui: Ui) {
     let catalog = crate::wiring::runtime_owner::schedule();
     let group = ListId::of(ui.guide.list.with_untracked(|l| l.entry()), &*catalog);
     let channel =
-        crate::playback::multiview::pick_from(ui.playback).and_then(|c| catalog.channel_key(c));
-    ui.playback.channel_picker.set(Some(Screen {
-        state: ChannelPicker::open(group, channel),
-        catalog,
-    }));
+        crate::playback::multiview::pick_from(ui.owner).and_then(|c| catalog.channel_key(c));
+    crate::root::multiview::picker_command(
+        ui.owner,
+        PickerCommand::Open {
+            group,
+            channel,
+            catalog,
+        },
+    );
     refresh(ui);
 }
 
-pub fn close(ui: crate::PlaybackUi) {
-    ui.channel_picker.set(None);
-    crate::playback::multiview::list_closed(ui);
+pub fn close(owner: Owner) {
+    crate::root::multiview::picker_command(owner, PickerCommand::Close);
 }
 
-fn update(playback: crate::PlaybackUi, f: impl FnOnce(&mut ChannelPicker)) {
-    playback.channel_picker.update(|p| {
-        if let Some(p) = p {
-            f(&mut p.state);
-        }
-    });
+fn refresh_args(owner: Owner, app: crate::SharedUi) -> (Vec<usize>, Vec<usize>, VisibleEntries) {
+    let catalog = catalog(owner);
+    let favorites = crate::guide::favorites::favorite_channels();
+    let recent = crate::guide::favorites::recent_channels();
+    let entries = crate::guide::lists::entries_in(app, &*catalog);
+    (favorites, recent, entries)
 }
 
 fn refresh(ui: Ui) {
-    let catalog = catalog(ui.playback);
-    let favorites = crate::guide::favorites::favorite_channels();
-    let recent = crate::guide::favorites::recent_channels();
-    let entries = crate::guide::lists::entries_in(ui.app, &*catalog);
-    update(ui.playback, |p| {
-        p.refresh(&*catalog, &favorites, &recent, entries)
-    });
+    let (favorites, recent, entries) = refresh_args(ui.owner, ui.app);
+    crate::root::multiview::picker_command(
+        ui.owner,
+        PickerCommand::Refresh {
+            favorites,
+            recent,
+            entries,
+        },
+    );
 }
 
 /// A new data generation keeps picker-local expansion by source identity.
@@ -99,39 +80,31 @@ fn refresh(ui: Ui) {
 /// still routes playback to its current source and stream.
 fn refresh_catalog(ui: Ui) {
     let current = crate::wiring::runtime_owner::schedule();
-    let previous = catalog(ui.playback);
-    let next: Rc<dyn Schedule> = match (combined(&*current), combined(&*previous)) {
-        (Some(current), Some(previous)) => {
-            Rc::new(current.with_browser_expansion(previous.collapsed_sources()))
-        }
-        _ => current,
-    };
-    ui.playback.channel_picker.update(|p| {
-        if let Some(p) = p {
-            p.catalog = next;
-        }
-    });
+    crate::root::multiview::picker_command(ui.owner, PickerCommand::SwapCatalog(current));
     refresh(ui);
 }
 
 fn type_query(ui: Ui, query: &str) {
-    if state(ui.playback, |p| p.query() == query) == Some(false) {
-        update(ui.playback, |p| p.type_query(query.to_owned()));
-        refresh(ui);
-    }
+    let (favorites, recent, entries) = refresh_args(ui.owner, ui.app);
+    crate::root::multiview::picker_command(
+        ui.owner,
+        PickerCommand::TypeQuery {
+            query: query.to_owned(),
+            favorites,
+            recent,
+            entries,
+        },
+    );
 }
 
 fn choose(ui: Ui, row: usize) {
-    let key = state(ui.playback, |p| {
-        p.channels().get(row).map(|c| c.key.clone())
-    })
-    .flatten();
+    let key = state(ui.owner, |p| p.channels().get(row).map(|c| c.key.clone())).flatten();
     if let Some(channel) =
         key.and_then(|key| crate::wiring::runtime_owner::schedule().find_channel(&key))
     {
-        update(ui.playback, |p| p.focus_row(row));
+        crate::root::multiview::picker_command(ui.owner, PickerCommand::FocusRow(row));
         if crate::playback::multiview::picked(ui, channel) {
-            close(ui.playback);
+            close(ui.owner);
         }
     } else {
         refresh_catalog(ui);
@@ -139,20 +112,7 @@ fn choose(ui: Ui, row: usize) {
 }
 
 fn group(ui: Ui, entry: usize, toggle: bool) {
-    let catalog = catalog(ui.playback);
-    update(ui.playback, |p| p.group(entry, &*catalog));
-    if toggle
-        && let Entry::Group(g) = Entry::at(entry)
-        && let Some(all) = combined(&*catalog)
-        && let Some(collapsed) = all.toggle_playlist(g)
-    {
-        let next = Rc::new(all.with_browser_expansion(collapsed));
-        ui.playback.channel_picker.update(|p| {
-            if let Some(p) = p {
-                p.catalog = next;
-            }
-        });
-    }
+    crate::root::multiview::picker_command(ui.owner, PickerCommand::Group { entry, toggle });
     refresh(ui);
 }
 
@@ -165,63 +125,67 @@ pub fn key(ui: Ui, action: Action) {
                 Action::PageUp => -8,
                 _ => 8,
             };
-            let catalog = catalog(ui.playback);
-            let before = state(ui.playback, |p| p.entry(&*catalog));
-            let entries = crate::guide::lists::entries_in(ui.app, &*catalog);
-            update(ui.playback, |p| p.vertical(by, &*catalog, entries));
-            if state(ui.playback, |p| p.entry(&*catalog)) != before {
-                refresh(ui);
-            }
+            let (favorites, recent, entries) = refresh_args(ui.owner, ui.app);
+            crate::root::multiview::picker_command(
+                ui.owner,
+                PickerCommand::Vertical {
+                    by,
+                    entries,
+                    favorites,
+                    recent,
+                },
+            );
         }
         Action::MoveLeft | Action::MoveRight => {
             let entries = visible_entries(ui);
-            update(ui.playback, |p| {
-                p.horizontal(action == Action::MoveRight, entries)
-            });
+            crate::root::multiview::picker_command(
+                ui.owner,
+                PickerCommand::Horizontal {
+                    right: action == Action::MoveRight,
+                    entries,
+                },
+            );
         }
-        Action::Select => match state(ui.playback, |p| p.pane) {
-            Some(Pane::Search) => update(ui.playback, ChannelPicker::edit),
+        Action::Select => match state(ui.owner, |p| p.pane) {
+            Some(Pane::Search) => {
+                crate::root::multiview::picker_command(ui.owner, PickerCommand::Edit)
+            }
             Some(Pane::Clear) => type_query(ui, ""),
-            Some(Pane::Close) => close(ui.playback),
+            Some(Pane::Close) => close(ui.owner),
             Some(Pane::Channels) => {
-                if let Some(row) = state(ui.playback, ChannelPicker::row).flatten() {
+                if let Some(row) = state(ui.owner, ChannelPicker::row).flatten() {
                     choose(ui, row);
                 }
             }
             Some(Pane::Groups) => {
-                let catalog = catalog(ui.playback);
-                if let Some(entry) = state(ui.playback, |p| p.entry(&*catalog)) {
+                let catalog = catalog(ui.owner);
+                if let Some(entry) = state(ui.owner, |p| p.entry(&*catalog)) {
                     if matches!(Entry::at(entry), Entry::Group(g) if catalog.group_is_playlist(g)) {
                         group(ui, entry, true);
                     } else {
-                        update(ui.playback, ChannelPicker::results);
+                        crate::root::multiview::picker_command(ui.owner, PickerCommand::Results);
                     }
                 }
             }
             None => {}
         },
         Action::Back => {
-            let mut close_picker = false;
-            update(ui.playback, |p| close_picker = p.back());
-            if close_picker {
-                close(ui.playback);
-            } else {
-                refresh(ui);
-            }
+            let (favorites, recent, entries) = refresh_args(ui.owner, ui.app);
+            crate::root::multiview::picker_back(ui.owner, &favorites, &recent, entries);
         }
-        Action::OpenSearch => update(ui.playback, ChannelPicker::edit),
+        Action::OpenSearch => crate::root::multiview::picker_command(ui.owner, PickerCommand::Edit),
         _ => {}
     }
 }
 
-fn focused(playback: crate::PlaybackUi, pane: Pane) -> bool {
-    state(playback, |p| p.pane == pane).unwrap_or(false)
+fn focused(owner: Owner, pane: Pane) -> bool {
+    state(owner, |p| p.pane == pane).unwrap_or(false)
 }
 
 pub fn layer(ui: Ui) -> impl IntoElement {
     effect(move || {
         ui.app.data_version.get();
-        if untracked(|| is_open(ui.playback)) {
+        if untracked(|| is_open(ui.owner)) {
             untracked(|| refresh_catalog(ui));
         }
     });
@@ -230,7 +194,7 @@ pub fn layer(ui: Ui) -> impl IntoElement {
     effect(move || {
         ui.app.list_version.get();
         untracked(|| {
-            if is_open(ui.playback) {
+            if is_open(ui.owner) {
                 refresh(ui);
             }
         });
@@ -241,39 +205,36 @@ pub fn layer(ui: Ui) -> impl IntoElement {
     effect(move || {
         categories.get();
         untracked(|| {
-            if is_open(ui.playback) {
+            if is_open(ui.owner) {
                 refresh(ui);
             }
         });
     });
     effect(move || {
-        let picking = ui
-            .playback
-            .multiview
-            .with(|m| m.as_ref().is_some_and(|m| m.pick().is_some()));
-        if !picking && ui.playback.channel_picker.with_untracked(Option::is_some) {
-            ui.playback.channel_picker.set(None);
+        let picking = crate::root::multiview::picking_tracked(ui.owner);
+        if !picking && crate::root::multiview::picker_is_open_untracked(ui.owner) {
+            crate::root::multiview::picker_command(ui.owner, PickerCommand::CloseOnly);
         }
     });
-    when(move || is_open(ui.playback), move || screen(ui))
+    when(move || is_open(ui.owner), move || screen(ui))
 }
 
 fn screen(ui: Ui) -> impl IntoElement {
     let size = Scale::new();
     let rows = element_ref();
     let groups = element_ref();
-    let row = computed(move || state(ui.playback, ChannelPicker::row).flatten());
+    let row = computed(move || state(ui.owner, ChannelPicker::row).flatten());
     let entry = computed(move || {
         ui.app.data_version.get();
-        state(ui.playback, |p| p.entry(&*catalog(ui.playback))).unwrap_or(0)
+        state(ui.owner, |p| p.entry(&*catalog(ui.owner))).unwrap_or(0)
     });
     // A touch scroll does not move selection. Changing the group or query must
     // reveal it again even when the selected channel still occupies the same
     // row (or a query keeps the exact same results).
     let scroll_target = computed(move || {
         ui.app.data_version.get();
-        let catalog = catalog(ui.playback);
-        state(ui.playback, |p| {
+        let catalog = catalog(ui.owner);
+        state(ui.owner, |p| {
             let row = p.row()?;
             Some((
                 ListId::of(p.entry(&*catalog), &*catalog),
@@ -323,8 +284,8 @@ fn screen(ui: Ui) -> impl IntoElement {
                     view().flex_1().gap(move || size.px(8.0))
                         .child(ui_kit::heading(size, move || {
                             ui.app.data_version.get();
-                            let catalog = catalog(ui.playback);
-                            state(ui.playback, |p| {
+                            let catalog = catalog(ui.owner);
+                            state(ui.owner, |p| {
                                 let name = entry_name(p.entry(&*catalog), &*catalog);
                                 trf(
                                     "{name} · {count, plural, one {# channel} other {# channels}}",
@@ -333,14 +294,14 @@ fn screen(ui: Ui) -> impl IntoElement {
                             }).unwrap_or_default()
                         }))
                         .child(when(
-                            move || state(ui.playback, |p| p.channels().is_empty()).unwrap_or(false),
+                            move || state(ui.owner, |p| p.channels().is_empty()).unwrap_or(false),
                             move || ui_kit::body(size, move || {
-                                let catalog = catalog(ui.playback);
-                                let favorites = state(ui.playback, |p| {
+                                let catalog = catalog(ui.owner);
+                                let favorites = state(ui.owner, |p| {
                                     ListId::of(p.entry(&*catalog), &*catalog) == ListId::Favorites
                                 })
                                 .unwrap_or(false);
-                                if !state(ui.playback, |p| p.query().trim().is_empty()).unwrap_or(true) {
+                                if !state(ui.owner, |p| p.query().trim().is_empty()).unwrap_or(true) {
                                     tr("No matching channels. Clear the search or choose another group.").to_owned()
                                 } else if let Some(text) = favorites
                                     .then(crate::guide::missing_favorites::empty_list_text)
@@ -354,7 +315,7 @@ fn screen(ui: Ui) -> impl IntoElement {
                         ))
                         .child(
                             virtual_list(
-                                move || state(ui.playback, |p| p.channels().len()).unwrap_or(0),
+                                move || state(ui.owner, |p| p.channels().len()).unwrap_or(0),
                                 move |at| channel_row(ui, at, size, row),
                             ).test_id("multiview-picker-channels").element_ref(&rows).estimated_item_size(list_rows::pitch(size, ROW_TWO)).flex_1(),
                         ),
@@ -365,62 +326,61 @@ fn screen(ui: Ui) -> impl IntoElement {
 fn header(ui: Ui, size: Scale) -> impl IntoElement {
     let field = element_ref();
     let editing = computed(move || {
-        state(ui.playback, |p| p.keyboard && p.pane == Pane::Search).unwrap_or(false)
+        state(ui.owner, |p| p.keyboard && p.pane == Pane::Search).unwrap_or(false)
     });
     crate::kit::input::bind_field_focus(field, move || editing.get());
     crate::kit::keyboard::on_dismissed(
         move || editing.get(),
-        move || update(ui.playback, ChannelPicker::keyboard_hidden),
+        move || crate::root::multiview::picker_command(ui.owner, PickerCommand::KeyboardHidden),
     );
     view()
         .flex_row()
         .items_center()
         .gap(move || size.px(12.0))
         .child(ui_kit::title(size, move || {
-            ui.playback.multiview.with(|m| {
-                if m.as_ref().is_some_and(|m| {
-                    matches!(
-                        m.pick(),
-                        Some(iptv_presentation::multiview::Pick::Replace(_))
-                    )
-                }) {
-                    tr("Change channel")
-                } else {
-                    tr("Add screen")
-                }
-            })
+            if crate::root::multiview::pick_is_replace(ui.owner) {
+                tr("Change channel")
+            } else {
+                tr("Add screen")
+            }
         }))
         .child(
             ui_kit::field(size, input())
                 .element_ref(&field)
                 .flex_1()
                 .test_id("multiview-channel-search")
-                .value(move || state(ui.playback, |p| p.query().to_owned()).unwrap_or_default())
+                .value(move || state(ui.owner, |p| p.query().to_owned()).unwrap_or_default())
                 .placeholder(move || tr("Search this group by channel or number"))
                 .auto_capitalize(AutoCapitalize::None)
                 .auto_correct(false)
                 .return_key_type(ReturnKeyType::Search)
-                .bg(move || ui_kit::field_fill(ui, focused(ui.playback, Pane::Search)))
+                .bg(move || ui_kit::field_fill(ui, focused(ui.owner, Pane::Search)))
                 .border(move || size.px(2.0))
-                .border_color(move || ui_kit::field_border(ui, focused(ui.playback, Pane::Search)))
+                .border_color(move || ui_kit::field_border(ui, focused(ui.owner, Pane::Search)))
                 .on_change(move |text: &str| type_query(ui, text))
-                .on_submit(move |_: &str| update(ui.playback, ChannelPicker::results))
-                .on_focus(move || update(ui.playback, ChannelPicker::edit))
-                .on_blur(move || update(ui.playback, ChannelPicker::keyboard_hidden)),
+                .on_submit(move |_: &str| {
+                    crate::root::multiview::picker_command(ui.owner, PickerCommand::Results)
+                })
+                .on_focus(move || {
+                    crate::root::multiview::picker_command(ui.owner, PickerCommand::Edit)
+                })
+                .on_blur(move || {
+                    crate::root::multiview::picker_command(ui.owner, PickerCommand::KeyboardHidden)
+                }),
         )
         .child(ui_kit::button(
             ui,
             size,
             tr("Clear"),
-            move || focused(ui.playback, Pane::Clear),
+            move || focused(ui.owner, Pane::Clear),
             move || type_query(ui, ""),
         ))
         .child(ui_kit::button(
             ui,
             size,
             tr("Close"),
-            move || focused(ui.playback, Pane::Close),
-            move || close(ui.playback),
+            move || focused(ui.owner, Pane::Close),
+            move || close(ui.owner),
         ))
 }
 
@@ -429,17 +389,16 @@ fn group_row(ui: Ui, at: Position, size: Scale, entry: Memo<usize>) -> impl Into
     let selected = move || visible() == Some(entry.get());
     let mark = move || {
         Mark::of(
-            ui.keys_shown() && focused(ui.playback, Pane::Groups) && selected(),
+            ui.keys_shown() && focused(ui.owner, Pane::Groups) && selected(),
             selected(),
         )
     };
     let name = move || {
         visible().map_or_else(String::new, |entry| {
-            crate::guide::lists::browser_entry_name(entry, &*catalog(ui.playback))
+            crate::guide::lists::browser_entry_name(entry, &*catalog(ui.owner))
         })
     };
-    let expanded =
-        move || crate::guide::lists::playlist_expanded(visible()?, &*catalog(ui.playback));
+    let expanded = move || crate::guide::lists::playlist_expanded(visible()?, &*catalog(ui.owner));
     list_rows::row(size, ROW, mark)
         .flex_row()
         .items_center()
@@ -477,12 +436,10 @@ fn group_row(ui: Ui, at: Position, size: Scale, entry: Memo<usize>) -> impl Into
 }
 
 fn channel_row(ui: Ui, at: Position, size: Scale, row: Memo<Option<usize>>) -> impl IntoElement {
-    let channel = move || state(ui.playback, |p| p.channels().get(at.index()).cloned()).flatten();
+    let channel = move || state(ui.owner, |p| p.channels().get(at.index()).cloned()).flatten();
     let mark = move || {
         Mark::of(
-            ui.keys_shown()
-                && focused(ui.playback, Pane::Channels)
-                && row.get() == Some(at.index()),
+            ui.keys_shown() && focused(ui.owner, Pane::Channels) && row.get() == Some(at.index()),
             false,
         )
     };
@@ -505,7 +462,7 @@ fn channel_row(ui: Ui, at: Position, size: Scale, row: Memo<Option<usize>>) -> i
                         return String::new();
                     };
                     let now = ui.guide.focus.with(|f| f.now);
-                    let catalog = catalog(ui.playback);
+                    let catalog = catalog(ui.owner);
                     let program = catalog.program_at(channel.index, now);
                     format!(
                         "{}  {}",

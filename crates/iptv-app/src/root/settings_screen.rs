@@ -80,13 +80,12 @@ pub(crate) fn build_settings_store(ui: Ui, rt: Rc<Runtime>) -> SettingsStore {
             crate::root::playlists::task_open(ui.owner).then(|| crate::root::playlists::hint(ui))
         }),
         reset_watch_history: Rc::new(move || {
-            crate::playback::player::watch_time::reset(ui.playback);
-            ui.playback
-                .player
+            crate::playback::player::watch_time::reset(ui.owner);
+            crate::root::player::player(ui.owner)
                 .history
                 .set(iptv_presentation::playback::ChannelHistory::default());
         }),
-        pacing_so_far: Rc::new(move || crate::playback::pacing::so_far(ui.playback)),
+        pacing_so_far: Rc::new(move || crate::playback::pacing::so_far(ui.owner)),
         format_timestamp: Rc::new(|unix| {
             crate::guide::clock::label(unix, crate::guide::clock::wall_unix())
         }),
@@ -101,7 +100,7 @@ pub(crate) fn build_settings_store(ui: Ui, rt: Rc<Runtime>) -> SettingsStore {
     nsh_core::prelude::effect(move || {
         ui.app.settings.get();
         ui.app.data_version.get();
-        ui.playback.pip.with(|p| p.supported);
+        crate::root::pip::supported(ui.owner);
         nsh_core::prelude::untracked(|| store.on_external_changed());
     });
     nsh_core::prelude::effect(move || {

@@ -9,9 +9,7 @@ pub(super) fn apply(ui: Ui, action: Action) -> bool {
         Some(Overlay::StoreStartupFailure) => {
             crate::shell::startup_view::store_failure_key(ui, action)
         }
-        Some(Overlay::KeepPictureMode) => {
-            crate::playback::rate_match::key(ui.app, ui.playback, action)
-        }
+        Some(Overlay::KeepPictureMode) => crate::root::rate_match::key(ui.owner, action),
         Some(Overlay::Vod) => {
             if let Some(store) = crate::stores::window::WindowStores::of(ui.owner).vod {
                 store.key(action);

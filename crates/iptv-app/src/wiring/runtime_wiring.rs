@@ -157,7 +157,7 @@ pub(crate) fn start(ui: Ui) {
             iptv_runtime::BrowserState {
                 focused_key: crate::wiring::runtime_events::focused_channel(ui.guide)
                     .and_then(|channel| schedule().channel_key(channel)),
-                playing: ui.playback.playing.get_untracked().is_some(),
+                playing: crate::root::player::playing_untracked(ui.owner).is_some(),
             }
         });
     }

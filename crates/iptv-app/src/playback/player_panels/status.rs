@@ -29,15 +29,15 @@ enum Status {
 }
 
 fn status_of(ui: Ui) -> Status {
-    let channel = ui.playback.playing.get();
-    let demand = crate::playback::on_demand::active(ui.playback);
+    let channel = crate::root::player::playing(ui.owner);
+    let demand = crate::playback::on_demand::active(ui.owner);
     if channel.is_none() && !demand {
         return Status::Hidden;
     }
     if ui.chrome.mode.get() == ViewMode::Overlay {
         return Status::Hidden; // the guide covers the video
     }
-    if crate::playback::multiview::is_open(ui.playback) {
+    if crate::playback::multiview::is_open(ui.owner) {
         return Status::Hidden; // each tile shows its own
     }
     let detail_text = |detail: &str| match detail {
@@ -46,10 +46,12 @@ fn status_of(ui: Ui) -> Status {
         "no account" => tr("no account").to_owned(),
         _ => detail.to_owned(),
     };
-    let catch_up = matches!(ui.playback.playback.get(), Playback::CatchUp { .. });
+    let catch_up = matches!(
+        crate::root::player::playback(ui.owner),
+        Playback::CatchUp { .. }
+    );
     let now = ui.now_ms();
-    ui.playback
-        .player
+    crate::root::player::player(ui.owner)
         .main()
         .health
         .with(|h| match (h.phase(), h.failure()) {
@@ -60,7 +62,7 @@ fn status_of(ui: Ui) -> Status {
                     "Can't play {name}",
                     &[(
                         "name",
-                        crate::playback::on_demand::title(ui.playback)
+                        crate::playback::on_demand::title(ui.owner)
                             .unwrap_or_else(|| channel_name(channel.unwrap_or(0)))
                             .as_str()
                             .into(),
@@ -132,7 +134,7 @@ pub fn status(ui: Ui) -> impl IntoElement {
         .child(when(card, move || {
             let failed = move || matches!(status.get(), Status::Failed { .. });
             let full =
-                move || (failed() || crate::playback::on_demand::active(ui.playback)) && !compact();
+                move || (failed() || crate::playback::on_demand::active(ui.owner)) && !compact();
             view()
                 .items_center()
                 .gap(size(10.0))
@@ -144,7 +146,7 @@ pub fn status(ui: Ui) -> impl IntoElement {
                 .child(
                     text(move || match status.get() {
                         Status::Failed { title, .. } => title,
-                        _ if crate::playback::on_demand::active(ui.playback) => {
+                        _ if crate::playback::on_demand::active(ui.owner) => {
                             tr("Playback finished").into()
                         }
                         _ => tr("The program has ended").to_owned(),
@@ -156,7 +158,7 @@ pub fn status(ui: Ui) -> impl IntoElement {
                 .child(
                     text(move || match status.get() {
                         Status::Failed { message, .. } => message,
-                        _ if crate::playback::on_demand::active(ui.playback) => String::new(),
+                        _ if crate::playback::on_demand::active(ui.owner) => String::new(),
                         _ => tr("Next (⏭) returns to live.").to_owned(),
                     })
                     .text_size(move || size(OSD_TEXT))
@@ -172,7 +174,7 @@ pub fn status(ui: Ui) -> impl IntoElement {
                 }))
                 .child(when(full, move || {
                     text(move || {
-                        if crate::playback::on_demand::active(ui.playback) && !failed() {
+                        if crate::playback::on_demand::active(ui.owner) && !failed() {
                             tr("Play again").to_owned()
                         } else if retry_keys() {
                             tr("OK  Try again").to_owned()
@@ -211,7 +213,7 @@ pub fn status(ui: Ui) -> impl IntoElement {
                     })
                     .on_press(move || {
                         ui.touched();
-                        if crate::playback::on_demand::active(ui.playback) && !failed() {
+                        if crate::playback::on_demand::active(ui.owner) && !failed() {
                             crate::playback::player::toggle_pause(ui);
                         } else {
                             crate::playback::player::retry(ui);

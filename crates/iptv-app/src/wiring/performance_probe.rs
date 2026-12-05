@@ -51,14 +51,18 @@ pub(crate) fn bind(ui: Ui) {
         let path = path.clone();
         let _settle = set_timeout(Duration::from_millis(500), move || {
             assert!(
-                ui.playback.playing.get_untracked().is_none(),
+                crate::root::player::playing_untracked(ui.owner).is_none(),
                 "synthetic fixture must start without playback"
             );
             ui.guide.focus.update(|focus| {
                 focus.pane = crate::guide::Pane::Guide;
                 focus.channel = 0;
             });
-            let expected = ui.playback.player.main().token.get_untracked() + 1;
+            let expected = crate::root::player::player(ui.owner)
+                .main()
+                .token
+                .get_untracked()
+                + 1;
             ui.chrome.performance.set(Some(Probe {
                 started: Instant::now(),
                 reads: crate::store_reads(),

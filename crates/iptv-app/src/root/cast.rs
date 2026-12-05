@@ -6,10 +6,10 @@ use iptv_core::cast::{Command, Receiver};
 use iptv_nav::Action;
 use nsh_core::prelude::*;
 
+use crate::Ui;
 use crate::stores::cast::{CastChooserAction, CastHooks, CastStore, PairingAction};
 use crate::stores::window::WindowStores;
 use crate::wiring::navigation::ChooserKind;
-use crate::{PlaybackUi, Ui};
 
 fn store(owner: Owner) -> Option<CastStore> {
     WindowStores::of(owner).cast
@@ -67,12 +67,13 @@ pub(crate) fn local_blocked(owner: Owner) -> bool {
     store(owner).is_some_and(|s| s.local_blocked())
 }
 
-pub(crate) fn paused(owner: Owner, playback: PlaybackUi) -> bool {
-    paused_intent(owner).unwrap_or_else(|| playback.paused.get())
+pub(crate) fn paused(owner: Owner) -> bool {
+    paused_intent(owner).unwrap_or_else(|| crate::root::player::paused(owner))
 }
 
-pub(crate) fn paused_now(owner: Owner, playback: PlaybackUi) -> bool {
-    untracked(|| paused_intent(owner)).unwrap_or_else(|| playback.paused.get_untracked())
+pub(crate) fn paused_now(owner: Owner) -> bool {
+    untracked(|| paused_intent(owner))
+        .unwrap_or_else(|| crate::root::player::paused_untracked(owner))
 }
 
 pub(crate) fn hold_paused(owner: Owner, paused: bool) -> bool {
@@ -159,7 +160,7 @@ pub(crate) fn airplay_picker(ui: Ui, touch: crate::kit::facts::TouchHook) -> Vie
         return view();
     };
     let is_main_non_pip =
-        ui.playback.player_surface == 0 && !crate::playback::pip::in_window(ui.playback);
+        crate::root::player::surface(ui.owner) == 0 && !crate::root::pip::in_window(ui.owner);
     crate::screens::airplay::picker(
         s,
         is_main_non_pip,
@@ -169,12 +170,24 @@ pub(crate) fn airplay_picker(ui: Ui, touch: crate::kit::facts::TouchHook) -> Vie
 }
 
 pub(crate) fn hooks(ui: Ui) -> CastHooks {
-    let facts = ui.playback.facts();
     CastHooks {
-        can_cast_playback: Rc::new(move || facts.can_cast_live()),
-        playing_channel: Rc::new(move || facts.playing_channel()),
-        main_channel_key: Rc::new(move || facts.main_stream_key()),
-        is_paused: Rc::new(move || facts.is_paused()),
+        can_cast_playback: Rc::new(move || {
+            crate::root::player::facts(ui.owner).is_some_and(|facts| {
+                facts.can_cast_live(
+                    crate::root::pip::in_window(ui.owner),
+                    crate::root::multiview::is_open(ui.owner),
+                )
+            })
+        }),
+        playing_channel: Rc::new(move || {
+            crate::root::player::facts(ui.owner).and_then(|f| f.playing_channel())
+        }),
+        main_channel_key: Rc::new(move || {
+            crate::root::player::facts(ui.owner).and_then(|f| f.main_stream_key())
+        }),
+        is_paused: Rc::new(move || {
+            crate::root::player::facts(ui.owner).is_some_and(|f| f.is_paused())
+        }),
         handoff_stop_local: Rc::new(move |target| {
             crate::root::live_tune::cast_stop_local(ui, target);
         }),

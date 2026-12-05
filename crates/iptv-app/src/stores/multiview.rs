@@ -1,0 +1,615 @@
+//! Multiview session and channel-picker store.
+//!
+//! Owns the active multiview session (`Multiview<usize>`) and the independent
+//! channel picker over the shared catalog (`PickerScreen`). Cross-feature
+//! player surface lifecycle, search, and play-bar reactions remain in
+//! `playback::multiview` / `playback::multiview_picker` and `root::multiview`.
+
+use std::rc::Rc;
+
+use iptv_core::guide::Schedule;
+use iptv_core::multiview::MAX_SURFACES;
+use iptv_guide::combined::CombinedSchedule;
+use iptv_presentation::channel_picker::ChannelPicker;
+use iptv_presentation::lists::{Entry, ListId, VisibleEntries};
+use iptv_presentation::multiview::{Key, Layout, Limits, Multiview, Outcome, Pick};
+use nsh_core::prelude::*;
+
+pub(crate) type State = Multiview<usize>;
+
+/// An independent browser over the shared channel catalog. The portable
+/// schedule owns playlist expansion; replacing this snapshot never changes
+/// the guide's selected category or its persisted expansion preferences.
+#[derive(Clone)]
+pub(crate) struct PickerScreen {
+    state: ChannelPicker,
+    catalog: Rc<dyn Schedule>,
+}
+
+impl PartialEq for PickerScreen {
+    fn eq(&self, other: &Self) -> bool {
+        self.state == other.state && Rc::ptr_eq(&self.catalog, &other.catalog)
+    }
+}
+
+/// Typed state transitions for the multiview session.
+pub(crate) enum MultiviewCommand {
+    Open {
+        channel: usize,
+        limits: Limits,
+        windows: Vec<usize>,
+    },
+    Clear,
+    Resume {
+        paused: bool,
+    },
+    CancelPick,
+    DismissHint,
+    SetTilePaused {
+        index: usize,
+        paused: bool,
+    },
+    RollbackSurface {
+        surface: usize,
+        previous: Option<usize>,
+    },
+}
+
+/// Typed step inputs applied to an open multiview session.
+pub(crate) enum MultiviewStep {
+    Key {
+        aspect: f32,
+        key: Key,
+    },
+    Back,
+    Tap(usize),
+    ToggleEnlarge(usize),
+    Choose(usize),
+    Add,
+    Exit,
+    RemoveTile(usize),
+    Listen(usize),
+    Picked {
+        channel: usize,
+        exceeded: Option<u32>,
+    },
+}
+
+/// Diff returned by [`MultiviewStore::step`] so the coordinator can start/stop
+/// surfaces and run the step outcome.
+pub(crate) struct StepResult {
+    pub(crate) before: [Option<usize>; MAX_SURFACES],
+    pub(crate) after: [Option<usize>; MAX_SURFACES],
+    pub(crate) outcome: Outcome<usize>,
+    pub(crate) listened: bool,
+}
+
+/// Diff returned by [`MultiviewStore::retain_surfaces`] after a guide refresh.
+pub(crate) struct RetainResult {
+    pub(crate) moved: Vec<(usize, usize)>,
+    pub(crate) gone: Vec<usize>,
+    pub(crate) any: bool,
+}
+
+/// Typed commands for the multiview channel picker.
+pub(crate) enum PickerCommand {
+    Open {
+        group: ListId,
+        channel: Option<String>,
+        catalog: Rc<dyn Schedule>,
+    },
+    Close,
+    CloseOnly,
+    Refresh {
+        favorites: Vec<usize>,
+        recent: Vec<usize>,
+        entries: VisibleEntries,
+    },
+    SwapCatalog(Rc<dyn Schedule>),
+    TypeQuery {
+        query: String,
+        favorites: Vec<usize>,
+        recent: Vec<usize>,
+        entries: VisibleEntries,
+    },
+    FocusRow(usize),
+    Group {
+        entry: usize,
+        toggle: bool,
+    },
+    Vertical {
+        by: isize,
+        entries: VisibleEntries,
+        favorites: Vec<usize>,
+        recent: Vec<usize>,
+    },
+    Horizontal {
+        right: bool,
+        entries: VisibleEntries,
+    },
+    Edit,
+    Results,
+    KeyboardHidden,
+}
+
+fn combined(catalog: &dyn Schedule) -> Option<&CombinedSchedule> {
+    catalog.as_any()?.downcast_ref()
+}
+
+/// Per-window multiview session and channel-picker state.
+#[derive(Clone, Copy)]
+pub(crate) struct MultiviewStore {
+    session: Signal<Option<State>>,
+    picker: Signal<Option<PickerScreen>>,
+}
+
+impl MultiviewStore {
+    pub(crate) fn new() -> Self {
+        Self {
+            session: signal(None),
+            picker: signal(None),
+        }
+    }
+
+    pub(crate) fn subscribe(&self) {
+        self.session.with(|_| ());
+    }
+
+    pub(crate) fn session(&self) -> bool {
+        self.session.with(Option::is_some)
+    }
+
+    pub(crate) fn try_session(&self) -> bool {
+        self.session.try_get().flatten().is_some()
+    }
+
+    pub(crate) fn is_open(&self) -> bool {
+        self.session
+            .with(|m| m.as_ref().is_some_and(|m| m.detour().is_none()))
+    }
+
+    pub(crate) fn detour(&self) -> bool {
+        self.session
+            .with(|m| m.as_ref().is_some_and(|m| m.detour().is_some()))
+    }
+
+    pub(crate) fn picking(&self) -> bool {
+        self.session
+            .with_untracked(|m| m.as_ref().is_some_and(|m| m.pick().is_some()))
+    }
+
+    pub(crate) fn picking_tracked(&self) -> bool {
+        self.session
+            .with(|m| m.as_ref().is_some_and(|m| m.pick().is_some()))
+    }
+
+    pub(crate) fn pick_from(&self) -> Option<usize> {
+        self.session.with_untracked(|m| {
+            m.as_ref()
+                .filter(|m| m.pick().is_some())
+                .and_then(|m| m.tiles().get(m.active_index()))
+                .map(|t| t.channel)
+        })
+    }
+
+    pub(crate) fn pick_is_replace(&self) -> bool {
+        self.session.with(|m| {
+            m.as_ref()
+                .is_some_and(|m| matches!(m.pick(), Some(Pick::Replace(_))))
+        })
+    }
+
+    pub(crate) fn replacing_surface(&self) -> Option<usize> {
+        self.session.with_untracked(|m| {
+            let m = m.as_ref()?;
+            match m.pick() {
+                Some(Pick::Replace(tile)) => m.tiles().get(tile).map(|t| t.surface),
+                _ => None,
+            }
+        })
+    }
+
+    pub(crate) fn audible_surface(&self) -> Option<usize> {
+        self.session
+            .with(|m| m.as_ref().map(State::audible_surface))
+    }
+
+    pub(crate) fn tile_on(&self, surface: usize) -> Option<usize> {
+        self.session
+            .with(|m| m.as_ref().and_then(|m| m.tile_on(surface)))
+    }
+
+    pub(crate) fn tile_paused(&self, surface: usize) -> bool {
+        self.session.with(|m| {
+            m.as_ref()
+                .and_then(|m| m.tile_on(surface).map(|t| m.tiles()[t].paused))
+                .unwrap_or(false)
+        })
+    }
+
+    pub(crate) fn tile_surfaces_untracked(&self) -> Vec<usize> {
+        self.session.with_untracked(|m| {
+            m.as_ref()
+                .map(|m| m.tiles().iter().map(|t| t.surface).collect())
+                .unwrap_or_default()
+        })
+    }
+
+    pub(crate) fn layout_for(&self, index: usize) -> Option<Layout> {
+        self.session.with(|m| {
+            m.as_ref()
+                .filter(|m| index < m.tiles().len())
+                .map(State::layout)
+        })
+    }
+
+    pub(crate) fn state(&self) -> Option<State> {
+        self.session.get()
+    }
+
+    pub(crate) fn state_untracked(&self) -> Option<State> {
+        self.session.get_untracked()
+    }
+
+    pub(crate) fn command(&self, cmd: MultiviewCommand) {
+        match cmd {
+            MultiviewCommand::Open {
+                channel,
+                limits,
+                windows,
+            } => {
+                self.session
+                    .set(Some(Multiview::open(channel, limits).beside(windows)));
+            }
+            MultiviewCommand::Clear => self.session.set(None),
+            MultiviewCommand::Resume { paused } => {
+                self.session.update(|m| {
+                    if let Some(m) = m.as_mut() {
+                        if let Some(d) = m.detour() {
+                            m.set_paused(d, paused);
+                        }
+                        m.resume();
+                    }
+                });
+            }
+            MultiviewCommand::CancelPick => {
+                if self.picking() {
+                    self.session
+                        .update(|m| m.iter_mut().for_each(State::cancel_pick));
+                }
+            }
+            MultiviewCommand::DismissHint => {
+                if self
+                    .session
+                    .with_untracked(|m| m.as_ref().is_some_and(State::hint))
+                {
+                    self.session
+                        .update(|m| m.iter_mut().for_each(State::dismiss_hint));
+                }
+            }
+            MultiviewCommand::SetTilePaused { index, paused } => {
+                self.session.update(|m| {
+                    if let Some(m) = m.as_mut() {
+                        m.set_paused(index, paused);
+                    }
+                });
+            }
+            MultiviewCommand::RollbackSurface { surface, previous } => {
+                self.session.update(|m| {
+                    if let Some(m) = m {
+                        m.retain(|s, ch| {
+                            if s != surface {
+                                return true;
+                            }
+                            if let Some(old) = previous {
+                                *ch = old;
+                                true
+                            } else {
+                                false
+                            }
+                        });
+                    }
+                });
+            }
+        }
+    }
+
+    pub(crate) fn step(
+        &self,
+        follows: bool,
+        elsewhere: bool,
+        failed: [bool; MAX_SURFACES],
+        step: MultiviewStep,
+    ) -> Option<StepResult> {
+        let mut result = None;
+        let is_failed = |surface: usize| failed.get(surface).copied().unwrap_or(false);
+        self.session.update(|m| {
+            if let Some(m) = m.as_mut() {
+                m.set_sound_follows_focus(follows);
+                m.set_sound_elsewhere(elsewhere);
+                let before = m.assignments();
+                let heard = m.audible_surface();
+                let listens = m.listens();
+                let outcome = match step {
+                    MultiviewStep::Key { aspect, key } => {
+                        m.set_aspect(aspect);
+                        m.key(key, is_failed)
+                    }
+                    MultiviewStep::Back => m.key(Key::Back, is_failed),
+                    MultiviewStep::Tap(index) => m.tap(index, is_failed),
+                    MultiviewStep::ToggleEnlarge(index) => {
+                        m.toggle_enlarge(index);
+                        Outcome::Stay
+                    }
+                    MultiviewStep::Choose(index) => m.choose(index),
+                    MultiviewStep::Add => m.add(),
+                    MultiviewStep::Exit => m.exit(),
+                    MultiviewStep::RemoveTile(index) => {
+                        m.remove_tile(index);
+                        Outcome::Stay
+                    }
+                    MultiviewStep::Listen(index) => {
+                        m.listen(index);
+                        Outcome::Stay
+                    }
+                    MultiviewStep::Picked { channel, exceeded } => {
+                        m.picked_with_warning(channel, exceeded)
+                    }
+                };
+                if m.audible_surface() != heard {
+                    log::info!("iptv multiview: surface {} heard", m.audible_surface());
+                }
+                result = Some(StepResult {
+                    before,
+                    after: m.assignments(),
+                    outcome,
+                    listened: m.listens() != listens,
+                });
+            }
+        });
+        result
+    }
+
+    pub(crate) fn retain_surfaces(&self, resolved: [Option<usize>; MAX_SURFACES]) -> RetainResult {
+        let mut moved = Vec::new();
+        let mut gone = Vec::new();
+        let mut any = true;
+        self.session.update(|m| {
+            if let Some(m) = m.as_mut() {
+                any = m.retain(
+                    |surface, channel| match resolved.get(surface).copied().flatten() {
+                        Some(row) => {
+                            if row != *channel {
+                                *channel = row;
+                                moved.push((surface, row));
+                            }
+                            true
+                        }
+                        None => {
+                            gone.push(surface);
+                            false
+                        }
+                    },
+                );
+            }
+        });
+        if !any {
+            self.session.set(None);
+        }
+        RetainResult { moved, gone, any }
+    }
+
+    pub(crate) fn picker_is_open(&self) -> bool {
+        self.picker.with(Option::is_some)
+    }
+
+    pub(crate) fn picker_is_open_untracked(&self) -> bool {
+        self.picker.with_untracked(Option::is_some)
+    }
+
+    pub(crate) fn picker_catalog(&self) -> Option<Rc<dyn Schedule>> {
+        self.picker.with(|p| p.as_ref().map(|p| p.catalog.clone()))
+    }
+
+    pub(crate) fn picker_state(&self) -> Option<ChannelPicker> {
+        self.picker.with(|p| p.as_ref().map(|p| p.state.clone()))
+    }
+
+    pub(crate) fn picker_command(&self, cmd: PickerCommand) {
+        match cmd {
+            PickerCommand::Open {
+                group,
+                channel,
+                catalog,
+            } => {
+                self.picker.set(Some(PickerScreen {
+                    state: ChannelPicker::open(group, channel),
+                    catalog,
+                }));
+            }
+            PickerCommand::Close => {
+                self.picker.set(None);
+                self.command(MultiviewCommand::CancelPick);
+            }
+            PickerCommand::CloseOnly => {
+                self.picker.set(None);
+            }
+            PickerCommand::Refresh {
+                favorites,
+                recent,
+                entries,
+            } => {
+                self.picker.update(|p| {
+                    if let Some(p) = p {
+                        p.state.refresh(&*p.catalog, &favorites, &recent, entries);
+                    }
+                });
+            }
+            PickerCommand::SwapCatalog(current) => {
+                self.picker.update(|p| {
+                    if let Some(p) = p {
+                        let next: Rc<dyn Schedule> =
+                            match (combined(&*current), combined(&*p.catalog)) {
+                                (Some(current), Some(previous)) => Rc::new(
+                                    current.with_browser_expansion(previous.collapsed_sources()),
+                                ),
+                                _ => current,
+                            };
+                        p.catalog = next;
+                    }
+                });
+            }
+            PickerCommand::TypeQuery {
+                query,
+                favorites,
+                recent,
+                entries,
+            } => {
+                let changed = self
+                    .picker
+                    .with(|p| p.as_ref().is_some_and(|p| p.state.query() != query));
+                if changed {
+                    self.picker.update(|p| {
+                        if let Some(p) = p {
+                            p.state.type_query(query);
+                            p.state.refresh(&*p.catalog, &favorites, &recent, entries);
+                        }
+                    });
+                }
+            }
+            PickerCommand::FocusRow(row) => {
+                self.picker.update(|p| {
+                    if let Some(p) = p {
+                        p.state.focus_row(row);
+                    }
+                });
+            }
+            PickerCommand::Group { entry, toggle } => {
+                self.picker.update(|p| {
+                    if let Some(p) = p {
+                        p.state.group(entry, &*p.catalog);
+                        if toggle
+                            && let Entry::Group(g) = Entry::at(entry)
+                            && let Some(all) = combined(&*p.catalog)
+                            && let Some(collapsed) = all.toggle_playlist(g)
+                        {
+                            p.catalog = Rc::new(all.with_browser_expansion(collapsed));
+                        }
+                    }
+                });
+            }
+            PickerCommand::Vertical {
+                by,
+                entries,
+                favorites,
+                recent,
+            } => {
+                self.picker.update(|p| {
+                    if let Some(p) = p {
+                        let before = p.state.entry(&*p.catalog);
+                        p.state.vertical(by, &*p.catalog, entries);
+                        if p.state.entry(&*p.catalog) != before {
+                            p.state.refresh(&*p.catalog, &favorites, &recent, entries);
+                        }
+                    }
+                });
+            }
+            PickerCommand::Horizontal { right, entries } => {
+                self.picker.update(|p| {
+                    if let Some(p) = p {
+                        p.state.horizontal(right, entries);
+                    }
+                });
+            }
+            PickerCommand::Edit => {
+                self.picker.update(|p| {
+                    if let Some(p) = p {
+                        p.state.edit();
+                    }
+                });
+            }
+            PickerCommand::Results => {
+                self.picker.update(|p| {
+                    if let Some(p) = p {
+                        p.state.results();
+                    }
+                });
+            }
+            PickerCommand::KeyboardHidden => {
+                self.picker.update(|p| {
+                    if let Some(p) = p {
+                        p.state.keyboard_hidden();
+                    }
+                });
+            }
+        }
+    }
+
+    pub(crate) fn picker_back(
+        &self,
+        favorites: &[usize],
+        recent: &[usize],
+        entries: VisibleEntries,
+    ) -> bool {
+        let mut close_picker = false;
+        self.picker.update(|p| {
+            if let Some(p) = p {
+                close_picker = p.state.back();
+                if !close_picker {
+                    p.state.refresh(&*p.catalog, favorites, recent, entries);
+                }
+            }
+        });
+        if close_picker {
+            self.picker_command(PickerCommand::Close);
+        }
+        close_picker
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn open_step_pick_and_close_preserve_session_invariants() {
+        let rt = nsh_core::element::Runtime::default();
+        let _entered = rt.enter();
+        let (owner, ()) = nsh_core::element::create_root(|| {
+            let store = MultiviewStore::new();
+            assert!(!store.session());
+            assert!(!store.is_open());
+
+            store.command(MultiviewCommand::Open {
+                channel: 1,
+                limits: Limits {
+                    decoders: 4,
+                    connections: Some(4),
+                },
+                windows: vec![],
+            });
+            assert!(store.session());
+            assert!(store.is_open());
+            assert_eq!(store.audible_surface(), Some(0));
+
+            let step = store
+                .step(false, false, [false; MAX_SURFACES], MultiviewStep::Add)
+                .expect("open session accepts Add");
+            assert_eq!(step.outcome, Outcome::PickChannel);
+            assert!(store.picking());
+            assert_eq!(store.pick_from(), Some(1));
+
+            store.command(MultiviewCommand::CancelPick);
+            assert!(!store.picking());
+
+            let retained = store.retain_surfaces([Some(3), None, None, None]);
+            assert!(retained.any);
+            assert_eq!(retained.moved, vec![(0, 3)]);
+            assert!(retained.gone.is_empty());
+
+            store.command(MultiviewCommand::Clear);
+            assert!(!store.session());
+        });
+        owner.dispose();
+    }
+}
