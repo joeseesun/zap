@@ -185,7 +185,7 @@ pub(crate) fn cast_set_paused(ui: nsh_core::prelude::Owner, paused: bool, local_
     }
 }
 
-/// Ends remote cast playback on surface 0 and optionally returns to local live playback.
+/// Ends the cast before returning to a channel if one was requested.
 pub(crate) fn cast_end(
     ui: nsh_core::prelude::Owner,
     return_channel: Option<usize>,
@@ -199,17 +199,26 @@ pub(crate) fn cast_end(
     }
     crate::root::player::command(ui, crate::root::player::PlayerCommand::SetPlaying(None));
     if let Some(channel) = return_channel {
-        #[cfg(feature = "test-support")]
-        let _prep_hint = iptv_runtime::Runtime::source_preparation_hint(0, "cast_return");
-        tune(ui, channel, Playback::Live);
-        if let Some(old_paused) = restore_paused
-            && crate::root::player::playing_untracked(ui) == Some(channel)
-        {
-            crate::root::player::command(
-                ui,
-                crate::root::player::PlayerCommand::SetPaused(old_paused),
-            );
-        }
+        cast_return(ui, channel, restore_paused);
+    }
+}
+
+/// Returns to local live playback and restores pause if the tune succeeds.
+pub(crate) fn cast_return(
+    ui: nsh_core::prelude::Owner,
+    channel: usize,
+    restore_paused: Option<bool>,
+) {
+    #[cfg(feature = "test-support")]
+    let _prep_hint = iptv_runtime::Runtime::source_preparation_hint(0, "cast_return");
+    tune(ui, channel, Playback::Live);
+    if let Some(old_paused) = restore_paused
+        && crate::root::player::playing_untracked(ui) == Some(channel)
+    {
+        crate::root::player::command(
+            ui,
+            crate::root::player::PlayerCommand::SetPaused(old_paused),
+        );
     }
 }
 

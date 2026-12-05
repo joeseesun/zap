@@ -284,7 +284,7 @@ fn open_cast(app: &mut Headless) {
     step(app.play_bar_option("Cast to TV"));
 }
 
-fn select_generated_tv(home: crate::isolated::Home, fake: &FakeCast) -> personalization::Fixture {
+fn start_generated_tv(home: crate::isolated::Home, fake: &FakeCast) -> personalization::Fixture {
     iptv_app::install_test_cast_port(Arc::new(fake.clone()));
     let mut settings = Settings::new();
     settings
@@ -297,6 +297,12 @@ fn select_generated_tv(home: crate::isolated::Home, fake: &FakeCast) -> personal
     let mut fixture = personalization::start(home, settings, false);
     let app = &mut fixture.app;
     browse_fixture::choose_fullscreen(app);
+    fixture
+}
+
+fn select_generated_tv(home: crate::isolated::Home, fake: &FakeCast) -> personalization::Fixture {
+    let mut fixture = start_generated_tv(home, fake);
+    let app = &mut fixture.app;
     open_cast(app);
     let suffix = if fake.extra_airplay && !fake.airplay {
         "id:chooser-items >> text:Generated TV · Chromecast"
@@ -667,6 +673,7 @@ fn remote_controls_and_play_here_recover_one_connection_after_disconnect() {
 #[test]
 fn play_here_restores_local_playback_and_reports_unconfirmed_stop() {
     let Some(home) = isolated!() else { return };
+    take_handoff_writes();
     let fake = FakeCast {
         stop_unconfirmed: true,
         ..Default::default()
@@ -674,12 +681,25 @@ fn play_here_restores_local_playback_and_reports_unconfirmed_stop() {
     let mut fixture = select_generated_tv(home, &fake);
     let app = &mut fixture.app;
     open_cast(app);
+    take_handoff_writes();
     step(app.press("id:chooser-items >> text:This device"));
     step(app.wait_for("text:Could not confirm that the TV stopped playback."));
     step(
         app.wait_outside("local playback resumes", Duration::from_secs(10), || {
             iptv_app::player_has_source(0)
         }),
+    );
+    let writes = take_handoff_writes();
+    assert!(
+        matches!(
+            writes.as_slice(),
+            [
+                CastHandoffWrite::ClearPlaying,
+                CastHandoffWrite::LookupChannel,
+                CastHandoffWrite::ReturnAfterControl(_)
+            ]
+        ),
+        "{writes:?}"
     );
     assert_eq!(
         *fake.events.lock().unwrap(),
@@ -846,11 +866,27 @@ fn no_receiver_request_keeps_local_playback() {
 #[test]
 fn a_late_receiver_refusal_restores_local_playback() {
     let Some(home) = isolated!() else { return };
+    take_handoff_writes();
     let fake = FakeCast {
         allow_error: Some(Error::Refused),
         ..Default::default()
     };
-    let mut fixture = select_generated_tv(home, &fake);
+    let mut fixture = start_generated_tv(home, &fake);
+    ready_controls(&mut fixture.app);
+    step(fixture.app.press("id:play-bar-play-pause"));
+    show_controls(&mut fixture.app);
+    assert_eq!(
+        fixture
+            .app
+            .screen()
+            .accessibility_state("id:play-bar-play-pause")
+            .unwrap()
+            .pressed,
+        Some(nsh_core::Checked::False),
+        "the viewer started the handoff paused"
+    );
+    open_cast(&mut fixture.app);
+    pick_generated_tv(&mut fixture.app, false);
     step(
         fixture
             .app
@@ -864,6 +900,39 @@ fn a_late_receiver_refusal_restores_local_playback() {
             }),
     );
     assert_eq!(*fake.events.lock().unwrap(), ["load", "allow"]);
+    show_controls_afresh(&mut fixture.app);
+    assert_eq!(
+        fixture
+            .app
+            .screen()
+            .accessibility_state("id:play-bar-play-pause")
+            .unwrap()
+            .pressed,
+        Some(nsh_core::Checked::False),
+        "the reopened local player preserves the viewer's pause"
+    );
+    let writes = take_handoff_writes();
+    let handoff = writes
+        .iter()
+        .position(|write| *write == CastHandoffWrite::PauseForLoad)
+        .expect("the local pause starts the handoff");
+    assert!(
+        matches!(
+            &writes[handoff..],
+            [
+                CastHandoffWrite::PauseForLoad,
+                CastHandoffWrite::StopLocal,
+                CastHandoffWrite::PlaybackPaused(true),
+                CastHandoffWrite::RestorePauseAfterFailure(true),
+                CastHandoffWrite::LookupChannel,
+                CastHandoffWrite::ClearPlaying,
+                CastHandoffWrite::PlaybackPaused(true),
+                CastHandoffWrite::ReturnAfterFailure(_),
+                ..,
+            ]
+        ),
+        "{writes:?}"
+    );
 }
 
 #[test]

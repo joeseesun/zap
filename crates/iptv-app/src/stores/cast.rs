@@ -168,6 +168,8 @@ pub(crate) struct CastHooks {
     pub(crate) handoff_remote_channel: Rc<dyn Fn(Option<usize>)>,
     pub(crate) handoff_set_paused: Rc<dyn Fn(bool, bool)>,
     pub(crate) handoff_end: Rc<dyn Fn(Option<usize>, Option<bool>)>,
+    pub(crate) handoff_clear_playing: Rc<dyn Fn()>,
+    pub(crate) handoff_return: Rc<dyn Fn(usize, Option<bool>)>,
     pub(crate) live_target: Rc<dyn Fn(usize) -> Option<iptv_core::parental::Target>>,
     pub(crate) is_cast_chooser_open: Rc<dyn Fn() -> bool>,
     pub(crate) chooser: Rc<dyn Fn(CastChooserAction)>,
@@ -983,7 +985,7 @@ impl CastStore {
                             Err(Error::ProviderStopUnconfirmed) => {
                                 if store.owner.is_live() {
                                     store.state.update(|state| state.remote = false);
-                                    (hooks.handoff_end)(None, None);
+                                    (hooks.handoff_clear_playing)();
                                 }
                                 return Err(Error::ProviderStopUnconfirmed);
                             }
@@ -1113,20 +1115,24 @@ impl CastStore {
 
                 if retired && (store.pending_stop_current() || e == Error::ProviderStopUnconfirmed)
                 {
-                    (hooks.handoff_end)(None, None);
+                    (hooks.handoff_clear_playing)();
                 } else if current() || returning_local {
+                    (hooks.handoff_set_paused)(old_paused, false);
+                    #[cfg(feature = "test-support")]
+                    record_handoff_write(CastHandoffWrite::RestorePauseAfterFailure(old_paused));
                     if retired
                         && let Some(ch) = previous.as_deref().and_then(|key| port.find_channel(key))
                     {
-                        (hooks.handoff_end)(Some(ch), Some(old_paused));
+                        (hooks.handoff_clear_playing)();
+                        (hooks.handoff_return)(ch, Some(old_paused));
+                        #[cfg(feature = "test-support")]
+                        record_handoff_write(CastHandoffWrite::ReturnAfterFailure(ch));
                         if transferred
                             && untracked(|| (hooks.playing_channel)()) == Some(ch)
                             && (hooks.live_target)(ch).as_ref() == Some(&target)
                         {
                             transferred = false;
                         }
-                    } else {
-                        (hooks.handoff_set_paused)(old_paused, false);
                     }
                 }
                 if e == Error::ProviderStopUnconfirmed {
@@ -1166,7 +1172,7 @@ impl CastStore {
                             state.remote = false;
                             state.provider_stop_unconfirmed = unconfirmed;
                         });
-                        (hooks.handoff_end)(None, None);
+                        (hooks.handoff_clear_playing)();
                         if let Err(error) = ended {
                             notices.notify(StoreNotice::CastError(error));
                         }
@@ -1248,15 +1254,16 @@ impl CastStore {
                         state.provider_stop_unconfirmed |=
                             result == Err(Error::ProviderStopUnconfirmed);
                     });
-                    let return_ch = if resume_local
+                    (hooks.handoff_clear_playing)();
+                    if resume_local
                         && result != Err(Error::ProviderStopUnconfirmed)
                         && !store.pending_stop_current()
+                        && let Some(ch) = port.find_channel(&key)
                     {
-                        port.find_channel(&key)
-                    } else {
-                        None
-                    };
-                    (hooks.handoff_end)(return_ch, None);
+                        (hooks.handoff_return)(ch, None);
+                        #[cfg(feature = "test-support")]
+                        record_handoff_write(CastHandoffWrite::ReturnAfterControl(ch));
+                    }
                 }
                 _ if command != Command::Stop && !store.remote.get_untracked() => {
                     if untracked(|| (hooks.playing_channel)()).is_none()

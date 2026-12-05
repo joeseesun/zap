@@ -208,6 +208,12 @@ pub(crate) fn hooks(ui: nsh_core::prelude::Owner) -> CastHooks {
         handoff_end: Rc::new(move |return_channel, restore_paused| {
             crate::root::live_tune::cast_end(ui, return_channel, restore_paused);
         }),
+        handoff_clear_playing: Rc::new(move || {
+            crate::root::player::command(ui, crate::root::player::PlayerCommand::SetPlaying(None));
+        }),
+        handoff_return: Rc::new(move |channel, restore_paused| {
+            crate::root::live_tune::cast_return(ui, channel, restore_paused);
+        }),
         live_target: Rc::new(move |channel| crate::root::live_tune::live_target(ui, channel)),
         is_cast_chooser_open: Rc::new(move || {
             crate::root::chooser::open_kind_untracked(ui) == Some(ChooserKind::Cast)
