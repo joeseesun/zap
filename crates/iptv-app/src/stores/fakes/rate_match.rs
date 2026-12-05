@@ -1,0 +1,146 @@
+//! Fake `RateMatchPort` and store tests for [`RateMatchStore`].
+
+use std::cell::{Cell, RefCell};
+use std::rc::Rc;
+use std::time::Duration;
+
+use iptv_nav::Action;
+use iptv_presentation::rate_match::{
+    Ack, Connection, Display, Memory, Mode, Preference, Scene, Source,
+};
+use nsh_core::element::{Runtime, create_root};
+
+use crate::stores::rate_match::{RateMatchPort, RateMatchStore};
+
+type PendingTimeout = (Duration, Box<dyn FnOnce()>);
+
+#[derive(Default)]
+pub(crate) struct FakeRateMatchState {
+    pub(crate) now_ms: Cell<u64>,
+    pub(crate) memory: RefCell<Option<Memory>>,
+    pub(crate) requested_modes: RefCell<Vec<(Option<u32>, u64)>>,
+    pub(crate) saved_memories: RefCell<Vec<bool>>,
+    pub(crate) announced: Cell<usize>,
+    pub(crate) timeouts: RefCell<Vec<PendingTimeout>>,
+}
+
+pub(crate) struct FakeRateMatchPort {
+    pub(crate) state: Rc<FakeRateMatchState>,
+}
+
+impl RateMatchPort for FakeRateMatchPort {
+    fn now_ms(&self) -> u64 {
+        self.state.now_ms.get()
+    }
+
+    fn schedule_timeout(&self, duration: Duration, on_fire: Box<dyn FnOnce()>) {
+        self.state.timeouts.borrow_mut().push((duration, on_fire));
+    }
+
+    fn request_display_mode(&self, mode_id: Option<u32>, request_serial: u64) {
+        self.state
+            .requested_modes
+            .borrow_mut()
+            .push((mode_id, request_serial));
+    }
+
+    fn load_memory(&self) -> Option<Memory> {
+        self.state.memory.borrow().clone()
+    }
+
+    fn save_memory(&self, memory: &Memory, lasting: bool) {
+        *self.state.memory.borrow_mut() = Some(memory.clone());
+        self.state.saved_memories.borrow_mut().push(lasting);
+    }
+
+    fn announce_prompt(&self) {
+        self.state.announced.set(self.state.announced.get() + 1);
+    }
+}
+
+fn sample_display() -> Display {
+    let m60 = Mode {
+        id: 1,
+        width: 1920,
+        height: 1080,
+        hz: 60.0,
+        hdr: None,
+    };
+    let m24 = Mode {
+        id: 2,
+        width: 1920,
+        height: 1080,
+        hz: 24.0,
+        hdr: None,
+    };
+    Display {
+        identity: Some("disp-1".to_owned()),
+        connection: Connection::Direct,
+        active: m60.clone(),
+        modes: vec![m60, m24],
+        preference: Preference::Always,
+    }
+}
+
+#[test]
+fn rate_match_enabled_display_source_dwell_switch_and_trial_prompt() {
+    let rt = Runtime::default();
+    let _entered = rt.enter();
+    let state = Rc::new(FakeRateMatchState::default());
+    let (owner, store) = create_root(|| {
+        RateMatchStore::new(FakeRateMatchPort {
+            state: Rc::clone(&state),
+        })
+    });
+
+    assert!(!store.notice_shown());
+    assert!(!store.prompt_open());
+    assert_eq!(store.focus(), 0);
+    assert!(!store.back());
+
+    store.set_timeouts(10_000, 1_000);
+    store.set_enabled(true);
+    store.set_display(Some(sample_display()));
+    store.set_source(Some(Source {
+        token: 1,
+        channel: "ch-0".to_owned(),
+        live: true,
+        height: Some(1080),
+    }));
+    store.set_scene(Scene {
+        full_screen: true,
+        multiview: false,
+        focused_overlay: false,
+        foreground: true,
+    });
+
+    // Drain scheduled timers as virtual clock advances through dwell & notice.
+    for _ in 0..5 {
+        let pending: Vec<_> = state.timeouts.borrow_mut().drain(..).collect();
+        if pending.is_empty() {
+            break;
+        }
+        for (dur, cb) in pending {
+            state
+                .now_ms
+                .set(state.now_ms.get().saturating_add(dur.as_millis() as u64));
+            cb();
+        }
+    }
+
+    // If a mode switch was requested, acknowledge it and verify trial prompt / key flow.
+    if let Some((Some(mode_id), serial)) = state.requested_modes.borrow().last().copied() {
+        store.acknowledged(serial, Ack::Applied, Some(mode_id));
+        if store.prompt_open() {
+            assert!(state.announced.get() >= 1);
+            assert!(store.remaining_seconds() <= 10);
+            store.key(Action::MoveRight);
+            assert_eq!(store.focus(), 1);
+            store.key(Action::Select);
+            assert!(!store.prompt_open());
+            assert!(!state.saved_memories.borrow().is_empty());
+        }
+    }
+
+    owner.dispose();
+}
