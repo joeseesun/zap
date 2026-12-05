@@ -1,18 +1,48 @@
 //! In-memory ports shared by store tests and page fixtures.
 
 #[cfg(test)]
+pub(crate) mod backup;
+#[cfg(test)]
 pub(crate) mod cast;
 #[cfg(test)]
 pub(crate) mod chooser;
+#[cfg(test)]
+pub(crate) mod custom_groups;
+#[cfg(test)]
+pub(crate) mod epg_sources;
+#[cfg(test)]
+pub(crate) mod favorites_editor;
 pub(crate) mod guide_assign;
+#[cfg(test)]
+pub(crate) mod guide_inspect;
+#[cfg(test)]
+pub(crate) mod guide_repair;
+#[cfg(test)]
+pub(crate) mod media;
 #[cfg(test)]
 pub(crate) mod menu;
 #[cfg(test)]
 mod menu_rows_tests;
 #[cfg(test)]
+pub(crate) mod organization;
+#[cfg(test)]
+pub(crate) mod panels;
+#[cfg(test)]
+pub(crate) mod parental;
+#[cfg(test)]
 pub(crate) mod picker;
 #[cfg(test)]
+pub(crate) mod play_bar;
+#[cfg(test)]
 mod playback_controllers_tests;
+#[cfg(test)]
+pub(crate) mod playlists;
+#[cfg(test)]
+pub(crate) mod rate_match;
+#[cfg(test)]
+pub(crate) mod recordings;
+#[cfg(test)]
+pub(crate) mod remote_editor;
 #[cfg(test)]
 pub(crate) mod search;
 pub(crate) mod settings;
@@ -21,6 +51,8 @@ pub(crate) mod updates;
 pub(crate) mod vod;
 #[cfg(test)]
 mod window_tests;
+#[cfg(test)]
+pub(crate) mod wizard;
 
 #[cfg(test)]
 use crate::stores::ports::{BoxFuture, TaskPort};
