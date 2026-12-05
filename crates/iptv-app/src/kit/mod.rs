@@ -15,6 +15,7 @@ pub(crate) mod mode;
 pub(crate) mod organization_words;
 pub(crate) mod overlay;
 pub(crate) mod playlists_words;
+pub(crate) mod remote_keys;
 pub(crate) mod reorder_drag;
 pub(crate) mod scale;
 pub(crate) mod setup_view;

@@ -88,7 +88,12 @@ fn capture(ui: Ui) -> Option<Capture> {
         .parental
         .and_then(|store| store.prompt())
         .map(Capture::Pin)
-        .or_else(|| crate::shell::remote_editor::capturing(ui.screens).then_some(Capture::Editor))
+        .or_else(|| {
+            crate::stores::window::WindowStores::of(ui.owner)
+                .remote_editor
+                .is_some_and(|store| store.capturing())
+                .then_some(Capture::Editor)
+        })
 }
 
 /// What owns input, finer than the keymap's [`Context`]: the info card and
@@ -144,7 +149,7 @@ fn surface(ui: &Ui) -> Surface {
 impl Nav {
     fn new() -> Self {
         Nav {
-            keymap: crate::shell::remote_editor::keymap(),
+            keymap: crate::shell::keymap::keymap(),
             presses: HeldPresses::default(),
             raw: RawKeys::default(),
             consumed: signal(Vec::new()),
@@ -376,7 +381,7 @@ pub(crate) fn bind(ui: Ui) -> InputScope {
         let context = context(&ui);
         let overlay = ui.top_overlay();
         ui.app.settings.get();
-        let keymap = crate::shell::remote_editor::keymap();
+        let keymap = crate::shell::keymap::keymap();
         KEYS.iter()
             .map(|&(_, key)| key)
             .chain((0..DIGITS.len() as u8).map(RemoteKey::Digit))
@@ -596,8 +601,10 @@ fn key_event(
                     {
                         store.remote(key);
                     }
-                } else {
-                    crate::shell::remote_editor::capture(ui.screens, key);
+                } else if let Some(store) =
+                    crate::stores::window::WindowStores::of(ui.owner).remote_editor
+                {
+                    store.capture(key);
                 }
             }
         }
@@ -628,10 +635,10 @@ fn key_event(
     let (decision, deadline) = {
         let mut nav = nav.borrow_mut();
         if phase == Phase::Down {
-            nav.keymap = crate::shell::remote_editor::keymap();
+            nav.keymap = crate::shell::keymap::keymap();
             if key == RemoteKey::Ok
                 && matches!(here.1, InputOwner::SettingsPlaylist(_))
-                && !crate::shell::remote_editor::overridden(ctx, key)
+                && !crate::shell::keymap::overridden(ctx, key)
             {
                 nav.keymap.set_override(iptv_nav::Binding {
                     context: Some(ctx),
@@ -651,7 +658,7 @@ fn key_event(
         // A seek key in a replay has no long press: held, it repeats.
         let has_long = long_press()
             && nav.keymap.has_long(ctx, key)
-            && (crate::shell::remote_editor::overridden(ctx, key)
+            && (crate::shell::keymap::overridden(ctx, key)
                 || !crate::playback::player_keys::seeks(ui.playback, ctx, key));
         let decision = nav
             .presses
@@ -810,7 +817,7 @@ fn resolve(
                 }
                 Some(direction)
             });
-            let action = if crate::shell::remote_editor::overridden(ctx, key) {
+            let action = if crate::shell::keymap::overridden(ctx, key) {
                 action
             } else {
                 crate::playback::player_keys::remap(&ui, ctx, key, action)

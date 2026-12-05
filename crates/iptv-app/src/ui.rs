@@ -240,8 +240,6 @@ pub(crate) struct ScreensUi {
     pub(crate) description_scroll: ui_kit::FocusScroll,
     /// The open chooser over the video (picture size, sleep timer).
     pub chooser: Signal<Option<chooser::Open>>,
-    /// The favorites editor, when open.
-    pub remote_editor: Signal<Option<iptv_nav::remap::Editor>>,
     pub settings_screen: Signal<Option<iptv_presentation::settings::screen::Screen>>,
 }
 
@@ -383,7 +381,6 @@ impl Ui {
                 description: signal(None),
                 description_scroll: ui_kit::FocusScroll::new(),
                 chooser: signal(None),
-                remote_editor: signal(None),
                 settings_screen: signal(None),
             },
             chrome: ChromeUi {

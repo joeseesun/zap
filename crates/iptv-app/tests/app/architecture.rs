@@ -14,7 +14,6 @@ const SCREENS_UI_FIELDS: &[&str] = &[
     "description",
     "description_scroll",
     "menu",
-    "remote_editor",
     "settings_screen",
 ];
 const PLAYBACK_UI_FIELDS: usize = 24;
@@ -1009,12 +1008,12 @@ const UI_PARAMETER_LIMITS: &[(&str, usize)] = &[
     ("crate", 0),
     ("guide", 55),
     ("host", 0),
-    ("kit", 15),
+    ("kit", 13),
     ("library_ui", 0),
     ("playback", 263),
     ("root", 28),
     ("screens", 42),
-    ("shell", 112),
+    ("shell", 104),
     ("stores", 0),
     ("wiring", 14),
 ];
@@ -2591,6 +2590,7 @@ const ROOT_FILE_LIMITS: &[(&str, usize, usize)] = &[
     ("root/organization.rs", 22, 3),
     ("root/playlists.rs", 7, 3),
     ("root/recordings.rs", 19, 1),
+    ("root/remote_editor.rs", 2, 0),
     ("root/search.rs", 11, 1),
     ("root/updates.rs", 8, 1),
     ("root/vod.rs", 5, 4),
@@ -2684,6 +2684,12 @@ const CONVERTED_STORES: &[ConvertedStore] = &[
             "screens/recordings_view/style.rs",
         ],
         port_files: &["shell/ports/recordings.rs"],
+    },
+    ConvertedStore {
+        name: "remote_editor",
+        store_files: &["stores/remote_editor.rs"],
+        page_files: &["shell/remote_editor.rs"],
+        port_files: &["shell/ports/remote_editor.rs"],
     },
     ConvertedStore {
         name: "search",
@@ -3630,6 +3636,57 @@ const STORE_ROOT_OPERATION_EDGES: &[(&str, &str)] = &[
         "stores::favorites_editor::FavoritesEditorStore",
     ),
     ("wiring/runtime_events.rs", "root::favorites_editor::close"),
+    (
+        "root/remote_editor.rs",
+        "stores::remote_editor::RemoteEditorStore",
+    ),
+    ("root/remote_editor.rs", "stores::window::WindowStores"),
+    (
+        "root/remote_editor.rs",
+        "stores::window::WindowStores.remote_editor",
+    ),
+    (
+        "shell/app.rs",
+        "root::remote_editor::build_remote_editor_store",
+    ),
+    ("shell/app.rs", "stores::remote_editor::RemoteEditorStore"),
+    (
+        "shell/back.rs",
+        "stores::window::WindowStores.remote_editor",
+    ),
+    (
+        "shell/input.rs",
+        "stores::window::WindowStores.remote_editor",
+    ),
+    (
+        "shell/input/modal_actions.rs",
+        "stores::window::WindowStores.remote_editor",
+    ),
+    (
+        "shell/overlays.rs",
+        "stores::window::WindowStores.remote_editor",
+    ),
+    (
+        "shell/ports/remote_editor.rs",
+        "stores::remote_editor::RemoteEditorPort",
+    ),
+    (
+        "shell/remote_editor.rs",
+        "stores::remote_editor::RemoteEditorStore",
+    ),
+    (
+        "shell/remote_editor.rs",
+        "stores::remote_editor::RemoteSnapshot",
+    ),
+    (
+        "shell/remote_editor.rs",
+        "stores::remote_editor::RemoteStatus",
+    ),
+    (
+        "stores/window.rs",
+        "stores::remote_editor::RemoteEditorStore",
+    ),
+    ("wiring/navigation.rs", "root::remote_editor::open"),
 ];
 
 /// Trend-only shrink-only per-tree counts: shipped `.set(` / `.update(` /
@@ -3644,7 +3701,7 @@ const EXTERNAL_SIGNAL_WRITE_LIMITS: &[(&str, usize)] = &[
     ("playback", 161),
     ("root", 9),
     ("screens", 8),
-    ("shell", 92),
+    ("shell", 88),
     ("stores", 0),
     ("wiring", 32),
 ];
@@ -3656,7 +3713,7 @@ const VIEW_RUNTIME_SETTINGS_REF_LIMITS: &[(&str, usize)] = &[
     ("library_ui", 0),
     ("playback", 52),
     ("screens", 29),
-    ("shell", 87),
+    ("shell", 83),
 ];
 
 /// Resolve both `crate::...` and relative `super::...` paths to crate-rooted

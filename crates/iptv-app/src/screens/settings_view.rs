@@ -21,7 +21,6 @@ use crate::wiring::settings_wiring::refresh;
 
 mod diagnostics;
 mod editors;
-pub(crate) mod remote_keys;
 pub(crate) mod updates;
 mod view;
 mod words;
@@ -451,7 +450,7 @@ fn run(ui: Ui, key: &'static str) {
                 notify(tr("No playlist on screen"));
             }
         }
-        "remote.customize" => crate::wiring::navigation::open_remote_editor(ui.screens),
+        "remote.customize" => crate::wiring::navigation::open_remote_editor(ui.owner),
         // The playlists screen, over the settings screen.
         "playlists.manage" => crate::wiring::navigation::manage_playlists(ui.owner),
         "playlists.show_all" => {

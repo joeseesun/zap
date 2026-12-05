@@ -52,7 +52,9 @@ impl Overlay {
             Overlay::CustomGroups => crate::stores::window::WindowStores::of(ui.owner)
                 .custom_groups
                 .is_some_and(|store| store.is_open()),
-            Overlay::RemoteEditor => crate::shell::remote_editor::is_open(ui.screens),
+            Overlay::RemoteEditor => WindowStores::of(ui.owner)
+                .remote_editor
+                .is_some_and(|store| store.is_open()),
             Overlay::Playlists => WindowStores::of(ui.owner)
                 .playlists
                 .is_some_and(|store| store.is_open()),

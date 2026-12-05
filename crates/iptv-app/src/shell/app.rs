@@ -518,6 +518,20 @@ fn ready_app(input: Stored<Option<input::InputScope>>) -> impl IntoElement {
     });
     let favorites_editor =
         crate::root::favorites_editor::build_favorites_editor_store(ui, Rc::clone(&rt));
+    let remote_editor = crate::root::remote_editor::build_remote_editor_store(Rc::clone(&rt));
+    effect(move || {
+        ui.app.settings.get();
+        untracked(|| remote_editor.on_settings_changed());
+    });
+    let remote_keys = computed(crate::shell::input::keys_now);
+    effect(move || {
+        remote_keys.with(|_| ());
+        untracked(|| {
+            if remote_editor.is_open() {
+                remote_editor.close();
+            }
+        });
+    });
     WindowStores {
         backup: Some(backup),
         cast: Some(cast),
@@ -531,6 +545,7 @@ fn ready_app(input: Stored<Option<input::InputScope>>) -> impl IntoElement {
         parental: Some(parental),
         playlists: Some(playlists),
         recordings: Some(recordings),
+        remote_editor: Some(remote_editor),
         search: Some(search),
         updates: Some(updates),
         vod: Some(vod),
@@ -653,6 +668,7 @@ fn ready_app(input: Stored<Option<input::InputScope>>) -> impl IntoElement {
                 parental,
                 playlists,
                 recordings,
+                remote_editor,
                 search,
                 updates,
                 vod,
@@ -752,6 +768,7 @@ fn install_secondary_window_stores(
         parental: Some(local_parental),
         playlists: None,
         recordings: None,
+        remote_editor: None,
         search: Some(local_search),
         updates: None,
         vod: None,
@@ -814,6 +831,7 @@ struct MainStores {
     parental: ParentalStore,
     playlists: PlaylistsStore,
     recordings: crate::stores::recordings::RecordingsStore,
+    remote_editor: crate::stores::remote_editor::RemoteEditorStore,
     search: crate::stores::search::SearchStore,
     updates: crate::stores::updates::UpdatesStore,
     vod: VodStore,
@@ -834,6 +852,7 @@ fn ui_layers(ui: Ui, stores: MainStores, touch: TouchHook) -> View {
         parental,
         playlists,
         recordings,
+        remote_editor,
         search,
         updates,
         vod,
@@ -910,7 +929,12 @@ fn ui_layers(ui: Ui, stores: MainStores, touch: TouchHook) -> View {
             touch,
             move || Overlay::Playlists.accessibility_covered(ui),
         ))
-        .child(remote_editor::layer(ui))
+        .child(remote_editor::layer(
+            remote_editor,
+            ui.kit(),
+            touch,
+            move || Overlay::RemoteEditor.accessibility_covered(ui),
+        ))
         .child(custom_groups::layer(
             custom_groups,
             ui.kit(),

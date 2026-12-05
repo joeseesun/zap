@@ -13,6 +13,7 @@ pub(crate) mod live_tune;
 pub(crate) mod organization;
 pub(crate) mod playlists;
 pub(crate) mod recordings;
+pub(crate) mod remote_editor;
 pub(crate) mod search;
 pub(crate) mod updates;
 pub(crate) mod vod;

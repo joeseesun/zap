@@ -70,6 +70,7 @@ pub(crate) fn reorder_playlists(ui: Ui) {
 }
 
 // Shell dispatch entry points exposed to feature trees without naming `shell/`.
+pub(crate) use crate::root::remote_editor::open as open_remote_editor;
 pub(crate) use crate::shell::app::guide_layer;
 pub(crate) use crate::shell::app::{guide_chrome_pointer_events, pointer_moved, toggle_panels};
 pub(crate) use crate::shell::back::ask_before_leaving;
@@ -85,6 +86,7 @@ pub(crate) use crate::shell::desktop::{
 pub(crate) use crate::shell::input::{
     bind as bind_input, context as input_context, window as input_window,
 };
+pub(crate) use crate::shell::keymap::media_toggle_override;
 #[cfg(feature = "test-support")]
 pub(crate) use crate::shell::menu_view::perform as perform_menu;
 pub(crate) use crate::shell::menu_view::{
@@ -93,5 +95,4 @@ pub(crate) use crate::shell::menu_view::{
     open_channel as open_channel_menu, open_empty_group_settings, open_group_options,
     open_playlist_options, open_playlist_order, open_timeline_context,
 };
-pub(crate) use crate::shell::remote_editor::{media_toggle_override, open as open_remote_editor};
 pub(crate) use crate::shell::startup_view::set_restore_available;

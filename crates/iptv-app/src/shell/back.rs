@@ -6,9 +6,7 @@ use crate::guide::{Pane, lists};
 use crate::kit::{mode, overlay::Overlay};
 use crate::playback::{browse_playback, external_player, multiview, multiview_picker, play_bar};
 use crate::screens::{channels_view, settings_view};
-use crate::shell::{
-    chooser, desktop, exit_confirmation, input, menu_view, remote_editor, startup_view,
-};
+use crate::shell::{chooser, desktop, exit_confirmation, input, menu_view, startup_view};
 use crate::{Ui, ViewMode};
 
 /// How the host leaves the app after the viewer confirmed it, where it
@@ -204,7 +202,11 @@ pub(crate) fn go_back(ui: Ui) -> bool {
                     .guide_inspect
                     .is_some_and(|store| store.back())
             }
-            _ if top == Some(Overlay::RemoteEditor) => remote_editor::back(ui.screens),
+            _ if top == Some(Overlay::RemoteEditor) => {
+                crate::stores::window::WindowStores::of(ui.owner)
+                    .remote_editor
+                    .is_some_and(|store| store.back())
+            }
             _ if top == Some(Overlay::Organization) => {
                 crate::stores::window::WindowStores::of(ui.owner)
                     .organization
