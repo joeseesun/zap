@@ -214,7 +214,7 @@ fn dispatch(ui: Ui, item: MenuItem, selection: Selection) {
             );
         }
         MenuItem::RemoveMissingFavorites => {
-            crate::guide::missing_favorites::confirm_removal(ui.screens);
+            crate::guide::missing_favorites::confirm_removal(ui.owner);
         }
         MenuItem::DismissMissingFavorites => crate::guide::missing_favorites::dismiss(ui.app),
         MenuItem::ReorderChannels => {

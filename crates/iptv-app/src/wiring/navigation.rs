@@ -70,15 +70,35 @@ pub(crate) fn reorder_playlists(ui: Ui) {
 }
 
 // Shell dispatch entry points exposed to feature trees without naming `shell/`.
+pub(crate) use crate::root::chooser::{
+    close as close_chooser, open as open_chooser, open_more as open_more_chooser,
+    open_remove_missing,
+};
 pub(crate) use crate::root::remote_editor::open as open_remote_editor;
 pub(crate) use crate::shell::app::guide_layer;
 pub(crate) use crate::shell::app::{guide_chrome_pointer_events, pointer_moved, toggle_panels};
 pub(crate) use crate::shell::back::ask_before_leaving;
-pub(crate) use crate::shell::chooser::{
-    Kind as ChooserKind, close as close_chooser, layer as chooser_layer, open as open_chooser,
-    open_more as open_more_chooser, open_remove_missing, picture_identity, picture_name,
-    show_receivers as show_cast_receivers,
-};
+pub(crate) use crate::shell::chooser::layer as chooser_layer;
+pub(crate) use iptv_presentation::chooser::Kind as ChooserKind;
+
+/// Stable source-scoped identity; on-demand content uses the global size.
+pub(crate) fn picture_identity(ui: crate::PlaybackUi, surface: usize) -> Option<String> {
+    if surface == 0 && crate::playback::on_demand::active(ui) {
+        return None;
+    }
+    let key = ui.player.stream(surface).key.get()?;
+    let schedule = crate::wiring::runtime_owner::schedule();
+    let channel = schedule.find_channel(&key)?;
+    let identity =
+        crate::wiring::runtime_owner::runtime().search_channel_identity(&*schedule, channel)?;
+    Some(serde_json::json!([identity.source, identity.incarnation(), identity.content]).to_string())
+}
+
+/// The current picture size's name (the control row shows it).
+pub(crate) fn picture_name(app: crate::SharedUi, playback: crate::PlaybackUi) -> &'static str {
+    let ch = picture_identity(playback, playback.player_surface);
+    crate::kit::i18n::picture_label(app.picture.with(|p| p.for_channel(ch.as_deref())))
+}
 pub(crate) use crate::shell::desktop::{
     close_after_shutdown, focus_main, keep_reachable as keep_window_reachable, main_hidden,
     pointer_entered, pointer_forget, show_main, with_window,

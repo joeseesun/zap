@@ -17,7 +17,7 @@ use crate::playback::{
     browse_playback, external_player, media, multiview, multiview_picker, player, player_panels,
     touch_zap,
 };
-use crate::shell::{chooser, desktop, startup_view};
+use crate::shell::{desktop, startup_view};
 use crate::theme::{self, Theme};
 #[cfg(feature = "test-support")]
 use crate::wiring::performance_probe;
@@ -238,8 +238,6 @@ pub(crate) struct ScreensUi {
     /// The program description popover, if open.
     pub description: Signal<Option<Origin>>,
     pub(crate) description_scroll: ui_kit::FocusScroll,
-    /// The open chooser over the video (picture size, sleep timer).
-    pub chooser: Signal<Option<chooser::Open>>,
     pub settings_screen: Signal<Option<iptv_presentation::settings::screen::Screen>>,
 }
 
@@ -380,7 +378,6 @@ impl Ui {
                 menu: signal(None),
                 description: signal(None),
                 description_scroll: ui_kit::FocusScroll::new(),
-                chooser: signal(None),
                 settings_screen: signal(None),
             },
             chrome: ChromeUi {

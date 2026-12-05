@@ -6,7 +6,7 @@ use crate::guide::{Pane, lists};
 use crate::kit::{mode, overlay::Overlay};
 use crate::playback::{browse_playback, external_player, multiview, multiview_picker, play_bar};
 use crate::screens::{channels_view, settings_view};
-use crate::shell::{chooser, desktop, exit_confirmation, input, menu_view, startup_view};
+use crate::shell::{desktop, exit_confirmation, input, menu_view, startup_view};
 use crate::{Ui, ViewMode};
 
 /// How the host leaves the app after the viewer confirmed it, where it
@@ -31,7 +31,7 @@ fn asks_before_leaving() -> bool {
 /// Where Back would leave the app: the prompt instead, where the host asks
 /// first ([`confirm_leaving`]); `false` (leave) elsewhere.
 pub(crate) fn ask_before_leaving(ui: Ui) -> bool {
-    asks_before_leaving() && chooser::ask_to_leave(ui)
+    asks_before_leaving() && crate::root::chooser::ask_to_leave(ui.owner)
 }
 
 /// Yes in the prompt [`confirm_leaving`] asked for: the host leaves.
@@ -52,7 +52,7 @@ pub(crate) fn bind_back(ui: Ui) {
             || play_bar::shows(ui);
         let menu = ui.screens.menu.with(Option::is_some)
             || ui.screens.description.with(Option::is_some)
-            || ui.screens.chooser.with(Option::is_some)
+            || crate::root::chooser::is_any_open(ui.owner)
             || crate::stores::window::WindowStores::of(ui.owner)
                 .favorites_editor
                 .is_some_and(|store| store.is_open())
@@ -132,7 +132,7 @@ pub(crate) fn go_back(ui: Ui) -> bool {
             || play_bar::shows(ui);
         let menu = ui.screens.menu.with(Option::is_some)
             || ui.screens.description.with(Option::is_some)
-            || ui.screens.chooser.with(Option::is_some)
+            || crate::root::chooser::is_any_open(ui.owner)
             || crate::stores::window::WindowStores::of(ui.owner)
                 .favorites_editor
                 .is_some_and(|store| store.is_open());
@@ -143,7 +143,7 @@ pub(crate) fn go_back(ui: Ui) -> bool {
         ) {
             _ if top == Some(Overlay::QuitConfirm) => desktop::quit_confirm::back(ui.chrome),
             _ if top == Some(Overlay::Leave) => {
-                chooser::close(ui);
+                crate::root::chooser::close(ui.owner);
                 true
             }
             _ if top == Some(Overlay::KeepPictureMode) => {
@@ -237,7 +237,7 @@ pub(crate) fn go_back(ui: Ui) -> bool {
                 true
             }
             _ if top == Some(Overlay::Chooser) => {
-                chooser::close(ui);
+                crate::root::chooser::close(ui.owner);
                 true
             }
             _ if matches!(

@@ -18,7 +18,7 @@ impl Overlay {
     pub(crate) fn is_open(self, ui: Ui) -> bool {
         match self {
             Overlay::QuitConfirm => crate::shell::desktop::quit_confirm::is_open(ui.chrome),
-            Overlay::Leave => crate::shell::chooser::is_open(ui.screens, true),
+            Overlay::Leave => crate::root::chooser::is_open(ui.owner, true),
             Overlay::KeepPictureMode => crate::playback::rate_match::prompt_open(ui.playback),
             Overlay::StoreStartupFailure => ui.chrome.store_startup_failure.with(Option::is_some),
             Overlay::Parental => crate::stores::window::WindowStores::of(ui.owner)
@@ -67,7 +67,7 @@ impl Overlay {
             Overlay::FavoritesEditor => WindowStores::of(ui.owner)
                 .favorites_editor
                 .is_some_and(|store| store.is_open()),
-            Overlay::Chooser => crate::shell::chooser::is_open(ui.screens, false),
+            Overlay::Chooser => crate::root::chooser::is_open(ui.owner, false),
             Overlay::Description => ui.screens.description.with(Option::is_some),
             Overlay::PlaylistMenu => crate::shell::menu_view::playlist_popup_open(ui.screens),
             Overlay::Menu => {

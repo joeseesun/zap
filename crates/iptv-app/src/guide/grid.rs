@@ -283,7 +283,7 @@ pub fn guide(ui: Ui, rows: ElementRef) -> impl IntoElement {
                                     move || tr("Review"),
                                     || false,
                                     move || {
-                                        crate::guide::missing_favorites::confirm_removal(ui.screens)
+                                        crate::guide::missing_favorites::confirm_removal(ui.owner)
                                     },
                                 )
                                 .test_id("missing-favorites-review"),
@@ -367,7 +367,7 @@ fn empty_state(ui: Ui, size: Scale) -> impl IntoElement {
                     size,
                     move || tr("Remove missing favorites…"),
                     move || ui.guide.focus.with(|f| f.pane == Pane::Guide),
-                    move || crate::guide::missing_favorites::confirm_removal(ui.screens),
+                    move || crate::guide::missing_favorites::confirm_removal(ui.owner),
                 )
                 .test_id("missing-favorites-remove")
             },

@@ -8,7 +8,7 @@ use nsh_core::prelude::*;
 
 use crate::stores::cast::{CastChooserAction, CastHooks, CastStore, PairingAction};
 use crate::stores::window::WindowStores;
-use crate::wiring::navigation::{ChooserKind, close_chooser, open_chooser, show_cast_receivers};
+use crate::wiring::navigation::ChooserKind;
 use crate::{Playback, PlaybackUi, Ui};
 
 fn store(owner: Owner) -> Option<CastStore> {
@@ -199,37 +199,25 @@ pub(crate) fn hooks(ui: Ui) -> CastHooks {
             crate::playback::player::stop_for_handoff(ui, target);
         }),
         is_cast_chooser_open: Rc::new(move || {
-            ui.screens.chooser.with_untracked(|open| {
-                open.as_ref()
-                    .is_some_and(|open| open.kind == ChooserKind::Cast)
-            })
+            crate::root::chooser::open_kind_untracked(ui.owner) == Some(ChooserKind::Cast)
         }),
         chooser: Rc::new(move |action| match action {
-            CastChooserAction::ShowReceivers(receivers) => show_cast_receivers(ui, receivers),
-            CastChooserAction::OpenAirPlay => open_chooser(ui, ChooserKind::AirPlay),
-            CastChooserAction::OpenCastEnded => open_chooser(ui, ChooserKind::CastEnded),
+            CastChooserAction::ShowReceivers(receivers) => {
+                crate::root::chooser::show_receivers(ui.owner, receivers);
+            }
+            CastChooserAction::OpenAirPlay => {
+                crate::root::chooser::open(ui.owner, ChooserKind::AirPlay);
+            }
+            CastChooserAction::OpenCastEnded => {
+                crate::root::chooser::open(ui.owner, ChooserKind::CastEnded);
+            }
             CastChooserAction::CloseIfCastOrAirPlay => {
-                if ui.screens.chooser.with_untracked(|open| {
-                    open.as_ref().is_some_and(|open| {
-                        matches!(open.kind, ChooserKind::AirPlay | ChooserKind::Cast)
-                    })
-                }) {
-                    close_chooser(ui);
-                }
+                crate::root::chooser::close_if_cast_or_airplay(ui.owner);
             }
             CastChooserAction::CloseIfCastOrEnded => {
-                if ui.screens.chooser.with_untracked(|open| {
-                    open.as_ref().is_some_and(|open| {
-                        matches!(
-                            open.kind,
-                            ChooserKind::Cast | ChooserKind::AirPlay | ChooserKind::CastEnded
-                        )
-                    })
-                }) {
-                    close_chooser(ui);
-                }
+                crate::root::chooser::close_if_cast_or_ended(ui.owner);
             }
-            CastChooserAction::Close => close_chooser(ui),
+            CastChooserAction::Close => crate::root::chooser::close(ui.owner),
         }),
     }
 }

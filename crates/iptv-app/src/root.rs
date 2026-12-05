@@ -7,6 +7,7 @@
 
 pub(crate) mod backup;
 pub(crate) mod cast;
+pub(crate) mod chooser;
 pub(crate) mod epg_sources;
 pub(crate) mod favorites_editor;
 pub(crate) mod live_tune;

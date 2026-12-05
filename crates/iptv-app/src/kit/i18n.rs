@@ -132,6 +132,21 @@ pub(crate) fn group_label(name: iptv_core::guide::GroupName) -> String {
     iptv_presentation::listings::group_text(name, language())
 }
 
+/// Localized label for a player picture size option.
+pub(crate) fn picture_label(size: iptv_presentation::player_options::PictureSize) -> &'static str {
+    use iptv_presentation::player_options::PictureSize;
+    match size {
+        PictureSize::Normal => tr("Normal"),
+        PictureSize::Full => tr("Stretch to fill"),
+        PictureSize::Zoom => tr("Zoom"),
+        PictureSize::CinemaZoom => tr("Zoom wide films"),
+        PictureSize::Reduced => tr("Smaller"),
+        PictureSize::Ratio4x3 => "4:3",
+        PictureSize::Ratio16x9 => "16:9",
+        PictureSize::Ratio235 => "2.35:1",
+    }
+}
+
 /// Marks `source` as a catalog message that is translated where it is
 /// shown, not here: the text of an error or of a notice that travels as
 /// data. Returns it unchanged.

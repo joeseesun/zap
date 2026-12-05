@@ -3,6 +3,7 @@
 
 pub(crate) mod backup;
 pub(crate) mod cast;
+pub(crate) mod chooser;
 pub(crate) mod custom_groups;
 pub(crate) mod epg_sources;
 pub(crate) mod favorites_editor;

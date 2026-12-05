@@ -99,21 +99,16 @@ pub(super) fn apply(ui: Ui, action: Action) -> bool {
 }
 
 fn chooser(ui: Ui, action: Action, leave: bool) {
+    let Some(store) = crate::stores::window::WindowStores::of(ui.owner).chooser else {
+        return;
+    };
     match action {
-        Action::MoveUp => crate::shell::chooser::move_focus(ui.screens, -1),
-        Action::MoveDown => crate::shell::chooser::move_focus(ui.screens, 1),
-        Action::MoveLeft if leave => crate::shell::chooser::focus_leave(ui.screens, false),
-        Action::MoveRight if leave => crate::shell::chooser::focus_leave(ui.screens, true),
-        Action::Select => {
-            if let Some(i) = ui
-                .screens
-                .chooser
-                .with(|c| c.as_ref().map(|c| c.list.focus))
-            {
-                crate::shell::chooser::pick(ui, i);
-            }
-        }
-        Action::Back | Action::ShowMenu => crate::shell::chooser::close(ui),
+        Action::MoveUp => store.move_focus(-1),
+        Action::MoveDown => store.move_focus(1),
+        Action::MoveLeft if leave => store.focus_leave(false),
+        Action::MoveRight if leave => store.focus_leave(true),
+        Action::Select => store.pick_focused(),
+        Action::Back | Action::ShowMenu => store.close(),
         _ => {}
     }
 }

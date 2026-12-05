@@ -9,6 +9,7 @@ use nsh_core::prelude::{Owner, provide_context, use_context};
 
 use crate::stores::backup::BackupStore;
 use crate::stores::cast::CastStore;
+use crate::stores::chooser::ChooserStore;
 use crate::stores::custom_groups::CustomGroupsStore;
 use crate::stores::epg_sources::EpgSourcesStore;
 use crate::stores::favorites_editor::FavoritesEditorStore;
@@ -30,6 +31,7 @@ use crate::stores::wizard::WizardStore;
 pub(crate) struct WindowStores {
     pub(crate) backup: Option<BackupStore>,
     pub(crate) cast: Option<CastStore>,
+    pub(crate) chooser: Option<ChooserStore>,
     pub(crate) custom_groups: Option<CustomGroupsStore>,
     pub(crate) epg_sources: Option<EpgSourcesStore>,
     pub(crate) favorites_editor: Option<FavoritesEditorStore>,
@@ -45,6 +47,15 @@ pub(crate) struct WindowStores {
     pub(crate) updates: Option<UpdatesStore>,
     pub(crate) vod: Option<VodStore>,
     pub(crate) wizard: Option<WizardStore>,
+}
+
+/// Feature stores installed for each secondary player window.
+#[derive(Clone, Copy)]
+pub(crate) struct SecondaryStores {
+    pub(crate) chooser: ChooserStore,
+    pub(crate) organization: OrganizationStore,
+    pub(crate) parental: ParentalStore,
+    pub(crate) search: SearchStore,
 }
 
 impl WindowStores {

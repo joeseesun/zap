@@ -118,7 +118,7 @@ pub(crate) fn apply(ui: Ui, key: RemoteKey, press: Press, action: Action, repeat
         Action::ShowControls => ui.update_panels(|p, now| p.show_controls(now)),
         Action::ShowInfo if fullscreen => ui.update_panels(|p, now| p.show_info(now)),
         Action::ShowHistory => crate::wiring::navigation::open_chooser(
-            ui,
+            ui.owner,
             crate::wiring::navigation::ChooserKind::History,
         ),
         Action::PlayPause => play_pause(ui, key, press),
@@ -253,7 +253,7 @@ pub fn press_quick(ui: Ui, action: QuickAction) {
                 .apply(crate::kit::mode::Action::ReturnToBrowse);
         }
         QuickAction::History => crate::wiring::navigation::open_chooser(
-            ui,
+            ui.owner,
             crate::wiring::navigation::ChooserKind::History,
         ),
         QuickAction::Channels => crate::screens::channels_view::open(ui, ListMode::Overlay),
@@ -285,16 +285,18 @@ pub fn press_control(ui: Ui, control: Control) {
         Control::Search => crate::root::search::open(ui.owner),
         Control::Multiview => crate::playback::multiview::open(ui),
         Control::ChannelList => crate::screens::channels_view::open(ui, ListMode::Overlay),
-        Control::Scaling => crate::wiring::navigation::open_chooser(ui, Kind::Picture),
-        Control::SleepTimer => crate::wiring::navigation::open_chooser(ui, Kind::Sleep),
+        Control::Scaling => crate::wiring::navigation::open_chooser(ui.owner, Kind::Picture),
+        Control::SleepTimer => crate::wiring::navigation::open_chooser(ui.owner, Kind::Sleep),
         Control::VideoTracks => {
-            crate::wiring::navigation::open_chooser(ui, Kind::Track(Track::Video))
+            crate::wiring::navigation::open_chooser(ui.owner, Kind::Track(Track::Video))
         }
         Control::AudioTracks => {
-            crate::wiring::navigation::open_chooser(ui, Kind::Track(Track::Audio))
+            crate::wiring::navigation::open_chooser(ui.owner, Kind::Track(Track::Audio))
         }
-        Control::Captions => crate::wiring::navigation::open_chooser(ui, Kind::Track(Track::Text)),
-        Control::AudioOffset => crate::wiring::navigation::open_chooser(ui, Kind::AudioDelay),
+        Control::Captions => {
+            crate::wiring::navigation::open_chooser(ui.owner, Kind::Track(Track::Text))
+        }
+        Control::AudioOffset => crate::wiring::navigation::open_chooser(ui.owner, Kind::AudioDelay),
         Control::PictureInPicture => crate::playback::pip::enter(ui),
         Control::Favorite => {
             if let Some(ch) = ui.playback.playing.get() {
