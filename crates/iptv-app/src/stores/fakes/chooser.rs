@@ -1,7 +1,7 @@
 use std::rc::Rc;
 
 use iptv_core::cast::Receiver;
-use iptv_presentation::{i18n, player_options::PictureSize};
+use iptv_presentation::i18n;
 use iptv_runtime::model::SourceId;
 
 use crate::stores::{
@@ -25,10 +25,6 @@ impl ChooserPort for FakeChooserPort {
             .iter()
             .find(|item| item.key == key)
             .map(|item| item.channel)
-    }
-
-    fn channel_identity_json(&self, _key: &str) -> Option<String> {
-        None
     }
 
     fn history_entries(
@@ -61,26 +57,12 @@ impl ChooserPort for FakeChooserPort {
 /// Defaults for window callbacks. Tests can replace the callbacks they exercise.
 pub(crate) fn hooks() -> ChooserHooks {
     ChooserHooks {
-        picture_size: Rc::new(|_| PictureSize::default()),
-        set_picture_size: Rc::new(|_, _| {}),
-        stream_key: Rc::new(|| None),
         main_stream_key: Rc::new(|| None),
-        tracks: Rc::new(Default::default),
-        choose_track: Rc::new(|_, _| {}),
-        sleep_minutes: Rc::new(|| None),
-        set_sleep: Rc::new(|_| {}),
-        audio_delay_ms: Rc::new(|| 0),
-        set_audio_delay_ms: Rc::new(|_| {}),
-        audible_volume: Rc::new(|| 50),
-        set_volume: Rc::new(|_| {}),
         playing_channel: Rc::new(|| None),
         resume_after_cast: Rc::new(|_| {}),
         play_recent: Rc::new(|_| {}),
         guide_now: Rc::new(|| 0),
         channel_number: Rc::new(|_| 0),
-        play_bar_label: Rc::new(|_| ""),
-        play_bar_activate: Rc::new(|_, _| {}),
-        play_bar_overflow: Rc::new(|_| Vec::new()),
         cast_state: Rc::new(|_| false),
         cast_action: Rc::new(|_| {}),
         touch_zap: Rc::new(|| {}),

@@ -15,6 +15,7 @@ pub(crate) mod menu;
 pub(crate) mod organization;
 pub(crate) mod panels;
 pub(crate) mod parental;
+pub(crate) mod picker;
 pub(crate) mod play_bar;
 pub(crate) mod playlists;
 pub(crate) mod rate_match;

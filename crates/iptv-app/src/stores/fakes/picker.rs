@@ -1,0 +1,50 @@
+//! Local playback inputs for the real chooser picker.
+
+use std::{rc::Rc, time::Duration};
+
+use nsh_core::prelude::Owner;
+
+use crate::playback::{picker::Picker, player::Stream};
+use crate::stores::{
+    media::{MediaHooks, MediaPort, MediaStore},
+    player::PicturePickerPort,
+};
+
+struct FakeClock;
+
+impl MediaPort for FakeClock {
+    fn now_ms(&self) -> u64 {
+        0
+    }
+
+    fn schedule_timeout(&self, _: Duration, _: Box<dyn FnOnce()>) {}
+}
+
+struct FakeIdentity;
+
+impl PicturePickerPort for FakeIdentity {
+    fn channel_identity_json(&self, key: &str) -> Option<String> {
+        Some(format!("picture:{key}"))
+    }
+}
+
+pub(crate) fn fixture(parent: Option<(Owner, usize)>) -> (Picker, MediaStore, Stream) {
+    let (store, player) = match parent {
+        Some((parent, surface)) => {
+            crate::root::player::build_secondary_player_store(parent, surface)
+        }
+        None => crate::root::player::build_player_store(),
+    };
+    let media = MediaStore::new(
+        FakeClock,
+        MediaHooks {
+            cast_volume: Rc::new(|_| false),
+            other_window_audible: Rc::new(|| false),
+            listen_to_main: Rc::new(|| {}),
+            stop_playback: Rc::new(|| {}),
+        },
+    );
+    let stream = player.main();
+    let picker = Picker::new(stream, store.facts(), media, Rc::new(FakeIdentity));
+    (picker, media, stream)
+}

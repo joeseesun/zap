@@ -61,30 +61,18 @@ chooser	guide	open_remove_missing::keys	stay	read-fact	prior-independent-audit		
 chooser	guide	open_remove_missing::labels	stay	read-fact	prior-independent-audit		Keep the independent supplied input and its current tracking.
 chooser	live_tune	cast_return	stay	command	source-traced	root/chooser.rs:59; root/live_tune.rs:186–199	Preserve the entry point and order restored by #641.
 chooser	live_tune	play_recent	stay	command	prior-independent-audit		Retain this named dependency on the current owner pending consumer review.
-chooser	media	audible_volume	B1	moved-to-owner	prior-independent-audit		Playback owns this picker input or action and returns the generic session presentation.
-chooser	media	delay_ms_untracked	B1	moved-to-owner	prior-independent-audit		Playback owns this picker input or action and returns the generic session presentation.
-chooser	media	set_delay_ms	B1	moved-to-owner	prior-independent-audit		Playback owns this picker input or action and returns the generic session presentation.
-chooser	media	set_sleep	B1	moved-to-owner	prior-independent-audit		Playback owns this picker input or action and returns the generic session presentation.
-chooser	media	set_volume	B1	moved-to-owner	prior-independent-audit		Playback owns this picker input or action and returns the generic session presentation.
-chooser	media	sleep_minutes_untracked	B1	moved-to-owner	prior-independent-audit		Playback owns this picker input or action and returns the generic session presentation.
 chooser	panels	touch_zap_touched	stay	command	prior-independent-audit		Retain this named dependency on the current owner pending consumer review.
-chooser	play_bar	activate	B1	moved-to-owner	prior-independent-audit		Playback owns this picker input or action and returns the generic session presentation.
 chooser	play_bar	estimated_height	stay	read-fact	prior-independent-audit		Keep the independent supplied input and its current tracking.
-chooser	play_bar	label	B1	moved-to-owner	prior-independent-audit		Playback owns this picker input or action and returns the generic session presentation.
-chooser	play_bar	open_more::window	B1	read-fact	prior-independent-audit		Keep the original window in the hosted picker session at zero net credit.
-chooser	play_bar	overflow	B1	moved-to-owner	prior-independent-audit		Playback owns this picker input or action and returns the generic session presentation.
 chooser	play_bar	shows	stay	read-fact	prior-independent-audit		Keep the independent supplied input and its current tracking.
-chooser	playback	Stream::tracks	B1	moved-to-owner	prior-independent-audit		Playback owns this picker input or action and returns the generic session presentation.
-chooser	playback	media::choose	B1	moved-to-owner	prior-independent-audit		Playback owns this picker input or action and returns the generic session presentation.
+chooser	playback	PresentedHooks::entries	stay	reaction	source-traced	playback/picker.rs:246–251; stores/chooser.rs:423–425,690–704	Playback supplies the tracked rows and their round-trip selection tokens.
+chooser	playback	PresentedHooks::initial_focus	stay	read-fact	source-traced	playback/picker.rs:252; stores/chooser.rs:430–434	Playback supplies focus once when opening the session.
+chooser	playback	PresentedHooks::pick	stay	command	source-traced	playback/picker.rs:254; stores/chooser.rs:562–570,574–616	Playback interprets and dispatches the chosen token after the session closes.
+chooser	playback	PresentedHooks::title	stay	read-fact	source-traced	playback/picker.rs:253; stores/chooser.rs:334–347	Playback supplies the live localized picker title.
 chooser	player	PlaybackFacts::main_stream_key_untracked	stay	read-fact	prior-independent-audit		Keep the independent supplied input and its current tracking.
-chooser	player	PlaybackFacts::stream_key	B1	moved-to-owner	prior-independent-audit		Playback owns this picker input or action and returns the generic session presentation.
 chooser	player	playing_untracked	stay	read-fact	prior-independent-audit		Keep the independent supplied input and its current tracking.
 chooser	runtime	schedule	stay	command	prior-independent-audit		Retain this named dependency on the current owner pending consumer review.
-chooser	shared	apply::SharedCommand::ApplyPictureToAll	B1	command	prior-independent-audit		Transfer the picture operation to playback at zero net credit.
-chooser	shared	apply::SharedCommand::SetChannelPicture	B1	command	prior-independent-audit		Transfer the picture operation to playback at zero net credit.
 chooser	shared	data_version	stay	reaction	prior-independent-audit		Keep the owner subscription and the action it wakes.
 chooser	shared	list_version	stay	reaction	prior-independent-audit		Keep the owner subscription and the action it wakes.
-chooser	shared	picture_for_channel_untracked	B1	read-fact	prior-independent-audit		Transfer the picture operation to playback at zero net credit.
 chooser	shell	Overlay::Chooser.accessibility_hidden	stay	read-fact	prior-independent-audit		Keep the independent supplied input and its current tracking.
 chooser	shell	Overlay::Leave.accessibility_hidden	stay	read-fact	prior-independent-audit		Keep the independent supplied input and its current tracking.
 chrome	panels	channel_number_active	stay	reaction	source-anchor	root/panels.rs:325; root/chrome.rs:18–31	Keep the existing reaction and its tracked/untracked boundary.
@@ -458,7 +446,6 @@ play_bar	cast	is_remote	stay	read-fact	source-anchor	root/play_bar.rs:100	Keep t
 play_bar	cast	paused	stay	read-fact	source-anchor	root/play_bar.rs:94	Keep the foreign value, with the current tracked or untracked access.
 play_bar	cast	paused_intent	stay	read-fact	source-anchor	root/play_bar.rs:92	Keep the foreign value, with the current tracked or untracked access.
 play_bar	cast	picker_open	stay	read-fact	source-anchor	root/play_bar.rs:95	Keep the foreign value, with the current tracked or untracked access.
-play_bar	chooser	activate::target_window	stay	moved-to-owner	traced	root/play_bar.rs:503–517	Retain outside the approved B1 picker move. The origin window handle must live in the hosted More session and travel back with its selection. B1 tracks this transfer without deletion credit.
 play_bar	chooser	open_kind	stay	command	source-anchor	root/play_bar.rs:102	Keep the named request so its owning feature performs the action.
 play_bar	chrome	back_controls	stay	read-fact	source-anchor	root/play_bar.rs:44	Keep the foreign value, with the current tracked or untracked access.
 play_bar	chrome	keys_shown	stay	read-fact	source-anchor	root/play_bar.rs:45	Keep the foreign value, with the current tracked or untracked access.
@@ -482,12 +469,14 @@ play_bar	playback	PlayBarHooks::shows	stay	read-fact	source-anchor	root/play_bar
 play_bar	playback	Player::recorded	stay	read-fact	source-anchor	root/play_bar.rs:59	Keep the foreign value, with the current tracked or untracked access.
 play_bar	playback	Stream::format	stay	read-fact	source-anchor	root/play_bar.rs:140	Keep the foreign value, with the current tracked or untracked access.
 play_bar	playback	Stream::size	stay	read-fact	wiring-range	root/play_bar.rs:37–180	Keep the foreign value, with the current tracked or untracked access.
+play_bar	playback	activate::target_window	stay	read-fact	source-traced	root/play_bar.rs:500–510; playback/picker.rs:215,236–240	Move the origin WindowRef into the More session. Zero credit for the two previous argument routes.
 play_bar	playback	browse_playback::pending_channel	stay	read-fact	source-anchor	root/play_bar.rs:129	Keep the foreign value, with the current tracked or untracked access.
 play_bar	playback	multiview::detour	stay	read-fact	source-anchor	root/play_bar.rs:56	Keep the foreign value, with the current tracked or untracked access.
 play_bar	playback	multiview::offer	stay	read-fact	source-anchor	root/play_bar.rs:111	Keep the foreign value, with the current tracked or untracked access.
 play_bar	playback	on_demand::active	stay	read-fact	source-anchor	root/play_bar.rs:125	Keep the foreign value, with the current tracked or untracked access.
 play_bar	playback	on_demand::seekable	stay	read-fact	source-anchor	root/play_bar.rs:126	Keep the foreign value, with the current tracked or untracked access.
 play_bar	playback	on_demand::title	stay	read-fact	source-anchor	root/play_bar.rs:127	Keep the foreign value, with the current tracked or untracked access.
+play_bar	playback	picker::is_for	stay	read-fact	source-traced	root/play_bar.rs:99–105,490–495; playback/picker.rs:70–74	Playback evaluates which hosted chooser the play bar is toggling.
 play_bar	playback	seek::elapsed	stay	read-fact	source-anchor	root/play_bar.rs:142	Keep the foreign value, with the current tracked or untracked access.
 play_bar	playback	seek::span	stay	read-fact	source-anchor	root/play_bar.rs:143	Keep the foreign value, with the current tracked or untracked access.
 play_bar	playback	seek::to	stay	read-fact	source-anchor	root/play_bar.rs:145	Keep the foreign value, with the current tracked or untracked access.
@@ -518,6 +507,7 @@ playback	channels_list	state	C	command	proposal		Pass the required store or fact
 playback	chooser	close	C	command	proposal		Pass the required store or fact into the controller and retain the underlying operation.
 playback	chooser	close_silent	C	command	proposal		Pass the required store or fact into the controller and retain the underlying operation.
 playback	chooser	open	C	command	proposal		Pass the required store or fact into the controller and retain the underlying operation.
+playback	chooser	open_presented	stay	command	source-traced	playback/picker.rs:172–179,243; wiring/navigation.rs:73; root/chooser.rs:77–81	Replace the old open_more route with the neutral hosted entry in playback. Eight reverse operations remain distinct.
 playback	chrome	apply::ChromeCommand::ApplyMode	C	command	proposal		Pass the required store or fact into the controller and retain the underlying operation.
 playback	chrome	apply::ChromeCommand::PointerDown	C	command	proposal		Pass the required store or fact into the controller and retain the underlying operation.
 playback	chrome	apply::ChromeCommand::SetInput	C	command	proposal		Pass the required store or fact into the controller and retain the underlying operation.
@@ -643,11 +633,14 @@ playback	pip	size_for	C	command	proposal		Pass the required store or fact into t
 playback	pip	supported	C	command	proposal		Pass the required store or fact into the controller and retain the underlying operation.
 playback	pip	ui_shown	C	command	proposal		Pass the required store or fact into the controller and retain the underlying operation.
 playback	pip	window_attributes	C	command	proposal		Pass the required store or fact into the controller and retain the underlying operation.
+playback	play_bar	activate	stay	root-workflow	source-traced	playback/picker.rs:240; root/play_bar.rs:457–588	The selected More control and its originating window use the existing activation workflow.
 playback	play_bar	bind	C	root-workflow	proposal		Pass the required store or fact into the controller and retain the underlying operation.
 playback	play_bar	estimated_height	C	command	proposal		Pass the required store or fact into the controller and retain the underlying operation.
 playback	play_bar	hide	C	command	proposal		Pass the required store or fact into the controller and retain the underlying operation.
 playback	play_bar	hover	C	command	proposal		Pass the required store or fact into the controller and retain the underlying operation.
+playback	play_bar	label	stay	root-workflow	source-traced	playback/picker.rs:239; root/play_bar.rs:448–455	The More row label retains its tracked playback reads.
 playback	play_bar	layer	C	command	proposal		Pass the required store or fact into the controller and retain the underlying operation.
+playback	play_bar	overflow	stay	read-fact	source-traced	playback/picker.rs:218–230; root/play_bar.rs:444–446	The open More session runs the existing play bar layout for the measured width.
 playback	play_bar	pointer_available	C	command	proposal		Pass the required store or fact into the controller and retain the underlying operation.
 playback	play_bar	remote	C	command	proposal		Pass the required store or fact into the controller and retain the underlying operation.
 playback	play_bar	shown	C	command	proposal		Pass the required store or fact into the controller and retain the underlying operation.
@@ -707,7 +700,9 @@ playback	search	open	C	command	proposal		Pass the required store or fact into th
 playback	search	open_to_pick	C	command	proposal		Pass the required store or fact into the controller and retain the underlying operation.
 playback	search	picking	C	command	proposal		Pass the required store or fact into the controller and retain the underlying operation.
 playback	shared	account_streams	C	command	proposal		Pass the required store or fact into the controller and retain the underlying operation.
+playback	shared	apply::SharedCommand::ApplyPictureToAll	stay	command	source-traced	playback/picker.rs:143–153	Transfer the picture command from chooser to playback at zero net credit.
 playback	shared	apply::SharedCommand::BumpListVersion	C	command	proposal		Pass the required store or fact into the controller and retain the underlying operation.
+playback	shared	apply::SharedCommand::SetChannelPicture	stay	command	source-traced	playback/picker.rs:143–149	Transfer the picture command from chooser to playback at zero net credit.
 playback	shared	data_version	C	command	proposal		Pass the required store or fact into the controller and retain the underlying operation.
 playback	shared	guide_data	C	command	proposal		Pass the required store or fact into the controller and retain the underlying operation.
 playback	shared	library_catalog_shown	C	command	proposal		Pass the required store or fact into the controller and retain the underlying operation.
@@ -715,6 +710,7 @@ playback	shared	library_shown	C	command	proposal		Pass the required store or fac
 playback	shared	library_shown_untracked	C	read-fact	proposal		Pass the required store or fact into the controller and retain the underlying operation.
 playback	shared	list_version	C	command	proposal		Pass the required store or fact into the controller and retain the underlying operation.
 playback	shared	now_ms	C	reaction	proposal		Pass the required store or fact into the controller and retain the underlying operation.
+playback	shared	picture_for_channel_untracked	stay	read-fact	source-traced	playback/picker.rs:138–141	Transfer the untracked, channel-specific picture read to playback at zero net credit.
 playback	shared	settings_version	C	command	proposal		Pass the required store or fact into the controller and retain the underlying operation.
 playback	shell	Overlay::Chooser.accessibility_hidden	C	command	proposal		Pass the required store or fact into the controller and retain the underlying operation.
 playback	shell	Overlay::Description.accessibility_covered	C	command	proposal		Pass the required store or fact into the controller and retain the underlying operation.
@@ -908,7 +904,6 @@ shell	chooser	is_open	stay	read-fact	proposal		Keep the independent supplied inp
 shell	chooser	move_focus	stay	command	proposal		Retain this named dependency on the current owner pending consumer review.
 shell	chooser	open	stay	command	proposal		Keep the named action on the owner that carries it out.
 shell	chooser	pick_focused	stay	command	proposal		Keep the named action on the owner that carries it out.
-shell	chooser	sync_tracks	stay	command	proposal		Retain this named dependency on the current owner pending consumer review.
 shell	chrome	apply::ChromeCommand::ApplyMode	stay	command	proposal		Keep the named action on the owner that carries it out.
 shell	chrome	apply::ChromeCommand::BackGuardLongBack	stay	command	proposal		Keep the named action on the owner that carries it out.
 shell	chrome	apply::ChromeCommand::BackGuardPressed	stay	command	proposal		Keep the named action on the owner that carries it out.
@@ -1102,7 +1097,6 @@ shell	play_bar	tapped	stay	command	proposal		Retain this named dependency on the
 shell	play_bar	used	stay	command	proposal		Retain this named dependency on the current owner pending consumer review.
 shell	playback	Player::recorded	stay	read-fact	proposal		Keep the existing owner projection and its tracking behavior.
 shell	playback	Player::vod	stay	read-fact	proposal		Keep the existing owner projection and its tracking behavior.
-shell	playback	Stream::tracks	stay	read-fact	proposal		Keep the existing owner projection and its tracking behavior.
 shell	playback	browse_playback::activity	stay	command	proposal		Retain this named dependency on the current owner pending consumer review.
 shell	playback	browse_playback::bind	stay	command	proposal		Retain this named dependency on the current owner pending consumer review.
 shell	playback	browse_playback::hold	stay	command	proposal		Retain this named dependency on the current owner pending consumer review.
@@ -1117,6 +1111,7 @@ shell	playback	multiview::mounted	stay	command	proposal		Retain this named depen
 shell	playback	multiview::resume	stay	command	proposal		Retain this named dependency on the current owner pending consumer review.
 shell	playback	on_demand::active	stay	command	proposal		Retain this named dependency on the current owner pending consumer review.
 shell	playback	on_demand::flush	stay	command	proposal		Retain this named dependency on the current owner pending consumer review.
+shell	playback	picker::Picker::new	stay	root-workflow	source-traced	shell/app.rs:532–537,822–827; playback/picker.rs:87–100	Both windows bind their own stream, facts, and media to the playback picker.
 shell	playback	pip::beside_app	stay	command	proposal		Retain this named dependency on the current owner pending consumer review.
 shell	playback	pip::bind	stay	command	proposal		Retain this named dependency on the current owner pending consumer review.
 shell	playback	pip::exit	stay	command	proposal		Retain this named dependency on the current owner pending consumer review.

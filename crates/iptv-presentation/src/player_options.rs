@@ -169,6 +169,17 @@ impl Chooser {
         *self = Self::new(after.len(), focus);
     }
 
+    /// Replaces a choice list, keeping the focused identity if it is still present.
+    pub fn replace_choices<T: PartialEq>(&mut self, before: &[T], after: &[T], selected: usize) {
+        let focus = before
+            .get(self.focus)
+            .and_then(|focused| after.iter().position(|entry| entry == focused));
+        *self = Self::new(after.len(), selected);
+        if let Some(focus) = focus {
+            self.focus = focus;
+        }
+    }
+
     pub fn move_focus(&mut self, step: isize) {
         let last = self.len.saturating_sub(1) as isize;
         self.focus = (self.focus as isize + step).clamp(0, last) as usize;
@@ -186,6 +197,17 @@ mod tests {
         assert_eq!((chooser.focus, chooser.len), (0, 2));
         chooser.replace_actions(&["Record", "Display"], &["Display"]);
         assert_eq!((chooser.focus, chooser.len), (0, 1));
+    }
+
+    #[test]
+    fn choice_focus_follows_its_row_then_returns_to_the_current_choice() {
+        let mut chooser = Chooser::new(3, 0);
+        chooser.move_focus(2);
+        chooser.replace_choices(&["off", "de", "en"], &["en", "off", "audio"], 1);
+        assert_eq!((chooser.focus, chooser.selected), (0, 1));
+        chooser.move_focus(2);
+        chooser.replace_choices(&["en", "off", "audio"], &["en", "off"], 1);
+        assert_eq!((chooser.focus, chooser.selected), (1, 1));
     }
 
     #[test]

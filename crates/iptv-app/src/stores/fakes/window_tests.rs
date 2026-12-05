@@ -9,14 +9,17 @@ use iptv_presentation::{
     chooser::Kind,
     lists::{ALL, ListId},
     menu::{MenuItem, Origin},
+    panels::Control as PanelControl,
+    play_bar::Control as BarControl,
     search::SearchAction,
 };
 use iptv_providers::model::SourceKind;
 use nsh_core::element::{Root, Runtime, create_root};
 use nsh_core::prelude::*;
 
-use super::{NoTasks, chooser, menu, search};
+use super::{NoTasks, chooser, menu, picker, search};
 use crate::{
+    playback::picker::Picker,
     root,
     stores::{
         chooser::ChooserStore,
@@ -139,18 +142,54 @@ fn secondary_menu_shares_playlist_visibility_without_sharing_its_overlay() {
     let (main, ()) = create_root(|| {
         let main = Owner::current();
         let stores = window_stores(0, registry.clone(), menus.clone(), searches.clone());
+        let main_chooser = stores.chooser.unwrap();
         stores.provide();
-        root::chooser::open(main, Kind::Volume);
-        assert_eq!(root::chooser::open_kind(main), Some(Kind::Volume));
+        let (main_picker, main_media, _) = picker::fixture(None);
+        provide_context(main_picker);
+        main_media.set_volume(50);
+        Picker::of(main).unwrap().open(BarControl::Volume);
+        assert_eq!(
+            root::chooser::open_kind(main),
+            Some(Kind::Presented("playback-volume"))
+        );
 
         let (secondary, ()) = create_root(|| {
             let secondary = Owner::current();
+            assert!(
+                use_context::<Picker>().is_some(),
+                "the parent picker is in the owner chain"
+            );
+            assert!(Picker::of(secondary).is_none());
             let stores = window_stores(1, registry, menus, searches);
+            let secondary_chooser = stores.chooser.unwrap();
             stores.provide();
+            let (secondary_picker, secondary_media, _) = picker::fixture(Some((main, 1)));
+            assert!(
+                Picker::of(secondary).is_none(),
+                "construction cannot resolve the main picker"
+            );
+            provide_context(secondary_picker);
             assert_eq!(root::chooser::open_kind(secondary), None);
-            root::chooser::open(secondary, Kind::Sleep);
-            assert_eq!(root::chooser::open_kind(secondary), Some(Kind::Sleep));
-            assert_eq!(root::chooser::open_kind(main), Some(Kind::Volume));
+            Picker::of(secondary)
+                .unwrap()
+                .open_panel(PanelControl::SleepTimer);
+            assert_eq!(
+                root::chooser::open_kind(secondary),
+                Some(Kind::Presented("playback-sleep"))
+            );
+            assert_eq!(
+                root::chooser::open_kind(main),
+                Some(Kind::Presented("playback-volume"))
+            );
+            secondary_chooser.pick(2);
+            assert_eq!(secondary_media.sleep_minutes_untracked(), Some(30));
+            assert_eq!(main_media.sleep_minutes_untracked(), None);
+            assert_eq!(main_media.volume_level(), 50);
+            assert_eq!(secondary_chooser.open_kind(), None);
+            let secondary_volume = secondary_media.volume_level();
+            main_chooser.pick(7);
+            assert_eq!(main_media.volume_level(), 70);
+            assert_eq!(secondary_media.volume_level(), secondary_volume);
 
             let item = MenuItem::TogglePlaylist(SourceId(1));
             let check = |owner| {
@@ -234,8 +273,8 @@ fn assert_missing_window_entry_points(owner: Owner) {
     };
     let id = SourceId(1);
 
-    root::chooser::open(owner, Kind::Volume);
-    root::chooser::open_more(owner, Vec::new(), None);
+    assert!(Picker::of(owner).is_none());
+    crate::playback::picker::open_more(owner, Vec::new(), None);
     root::chooser::open_remove_missing(owner, String::new(), Vec::new(), Vec::new());
     root::chooser::show_receivers(owner, Vec::new());
     root::chooser::close_if_cast_or_airplay(owner);
@@ -298,23 +337,40 @@ fn window_entry_points_discard_calls_after_the_owner_is_disposed() {
         let searches = search::FakeSearchPort::default();
         let registry = SearchRegistry::new();
         window_stores(0, registry.clone(), menus.clone(), searches.clone()).provide();
-        root::chooser::open(main, Kind::Volume);
+        let (main_picker, main_media, _) = picker::fixture(None);
+        provide_context(main_picker);
+        main_media.set_volume(50);
+        Picker::of(main).unwrap().open(BarControl::Volume);
         assert!(root::menu::open_group_options(main, ALL));
         root::search::open(main);
 
         let (secondary, ()) = create_root(|| {
             let secondary = Owner::current();
             window_stores(1, registry, menus, searches).provide();
-            root::chooser::open(secondary, Kind::Sleep);
+            assert!(Picker::of(secondary).is_none());
+            let (secondary_picker, _, _) = picker::fixture(Some((main, 1)));
+            provide_context(secondary_picker);
+            Picker::of(secondary)
+                .unwrap()
+                .open_panel(PanelControl::SleepTimer);
             root::search::open_to_pick(secondary);
-            assert_eq!(root::chooser::open_kind(secondary), Some(Kind::Sleep));
+            assert_eq!(
+                root::chooser::open_kind(secondary),
+                Some(Kind::Presented("playback-sleep"))
+            );
             assert!(root::search::picking(secondary));
         });
         secondary.dispose();
         assert_missing_window_entry_points(secondary);
         assert_missing_main_only_features(secondary);
         assert_missing_playback_facts(secondary);
-        assert_eq!(root::chooser::open_kind(main), Some(Kind::Volume));
+        assert_eq!(
+            root::chooser::open_kind(main),
+            Some(Kind::Presented("playback-volume"))
+        );
+        assert!(Picker::of(main).is_some());
+        assert_eq!(main_media.volume_level(), 50);
+        assert_eq!(main_media.sleep_minutes_untracked(), None);
         assert!(root::menu::is_menu_open(main));
         assert!(root::search::is_open(main));
         assert!(!root::search::picking(main));

@@ -13,7 +13,6 @@
 //! Up/Down still zap. In a replay the `catchup.seek_keys` seek instead
 //! (held: faster, `seek.rs`), the card showing its seek bar.
 
-use iptv_core::tracks::Kind as Track;
 use iptv_nav::{Action, Context, Press, RemoteKey, seek_arrows, seek_key, up_down_key};
 use iptv_presentation::channel_list::ListMode;
 use iptv_presentation::panels::{Control, Pick, QuickAction};
@@ -291,7 +290,6 @@ pub fn press_quick(ui: nsh_core::prelude::Owner, action: QuickAction) {
 
 /// OK (or a tap) on a control-strip button.
 pub fn press_control(ui: nsh_core::prelude::Owner, control: Control) {
-    use crate::wiring::navigation::ChooserKind as Kind;
     crate::root::panels::command(ui, crate::root::panels::PanelCommand::Touch);
     if !crate::root::panels::enabled(ui, control) {
         log::info!("iptv control {control:?} not available");
@@ -311,16 +309,16 @@ pub fn press_control(ui: nsh_core::prelude::Owner, control: Control) {
         Control::Search => crate::root::search::open(ui),
         Control::Multiview => crate::playback::multiview::open(ui),
         Control::ChannelList => crate::root::channels_list::open(ui, ListMode::Overlay),
-        Control::Scaling => crate::wiring::navigation::open_chooser(ui, Kind::Picture),
-        Control::SleepTimer => crate::wiring::navigation::open_chooser(ui, Kind::Sleep),
-        Control::VideoTracks => {
-            crate::wiring::navigation::open_chooser(ui, Kind::Track(Track::Video))
+        Control::Scaling
+        | Control::SleepTimer
+        | Control::VideoTracks
+        | Control::AudioTracks
+        | Control::Captions
+        | Control::AudioOffset => {
+            if let Some(picker) = crate::playback::picker::Picker::of(ui) {
+                picker.open_panel(control);
+            }
         }
-        Control::AudioTracks => {
-            crate::wiring::navigation::open_chooser(ui, Kind::Track(Track::Audio))
-        }
-        Control::Captions => crate::wiring::navigation::open_chooser(ui, Kind::Track(Track::Text)),
-        Control::AudioOffset => crate::wiring::navigation::open_chooser(ui, Kind::AudioDelay),
         Control::PictureInPicture => crate::playback::pip::enter(ui),
         Control::Favorite => {
             if let Some(ch) = crate::root::player::playing(ui) {

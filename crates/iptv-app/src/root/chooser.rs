@@ -4,15 +4,13 @@ use std::rc::Rc;
 
 use iptv_core::cast::Receiver;
 use iptv_presentation::chooser::Kind;
-use iptv_presentation::play_bar::Control;
 use iptv_runtime::Runtime;
 use iptv_runtime::model::SourceId;
-use nsh_core::element::desktop::WindowRef;
 use nsh_core::prelude::*;
 
 use crate::shell::ports::LiveTaskPort;
 use crate::shell::ports::chooser::LiveChooserPort;
-use crate::stores::chooser::{CastAction, CastQuery, ChooserHooks, ChooserStore};
+use crate::stores::chooser::{CastAction, CastQuery, ChooserHooks, ChooserStore, PresentedHooks};
 use crate::stores::window::WindowStores;
 
 fn store(owner: Owner) -> Option<ChooserStore> {
@@ -22,38 +20,9 @@ fn store(owner: Owner) -> Option<ChooserStore> {
 /// Creates a window's [`ChooserStore`] with its live port and hooks.
 pub(crate) fn build_chooser_store(ui: nsh_core::prelude::Owner, rt: Rc<Runtime>) -> ChooserStore {
     let hooks = ChooserHooks {
-        picture_size: Rc::new(move |ch| crate::root::shared::picture_for_channel_untracked(ui, ch)),
-        set_picture_size: Rc::new(move |ch, size| match size {
-            Some(size) => crate::root::shared::apply(
-                ui,
-                crate::root::shared::SharedCommand::SetChannelPicture {
-                    channel: ch.map(str::to_owned),
-                    size,
-                },
-            ),
-            None => crate::root::shared::apply(
-                ui,
-                crate::root::shared::SharedCommand::ApplyPictureToAll {
-                    channel: ch.map(str::to_owned),
-                },
-            ),
-        }),
-        stream_key: Rc::new(move || crate::root::player::facts(ui).and_then(|f| f.stream_key())),
         main_stream_key: Rc::new(move || {
             crate::root::player::facts(ui).and_then(|f| f.main_stream_key_untracked())
         }),
-        tracks: Rc::new(move || {
-            crate::root::player::try_player(ui)
-                .map(|p| p.main().tracks.get_untracked())
-                .unwrap_or_default()
-        }),
-        choose_track: Rc::new(move |k, value| crate::playback::media::choose(ui, k, value)),
-        sleep_minutes: Rc::new(move || crate::root::media::sleep_minutes_untracked(ui)),
-        set_sleep: Rc::new(move |minutes| crate::root::media::set_sleep(ui, minutes)),
-        audio_delay_ms: Rc::new(move || crate::root::media::delay_ms_untracked(ui)),
-        set_audio_delay_ms: Rc::new(move |ms| crate::root::media::set_delay_ms(ui, ms)),
-        audible_volume: Rc::new(move || crate::root::media::audible_volume(ui)),
-        set_volume: Rc::new(move |v| crate::root::media::set_volume(ui, v)),
         playing_channel: Rc::new(move || crate::root::player::playing_untracked(ui)),
         resume_after_cast: Rc::new(move |channel| {
             crate::root::live_tune::cast_return(ui, channel, None);
@@ -64,11 +33,6 @@ pub(crate) fn build_chooser_store(ui: nsh_core::prelude::Owner, rt: Rc<Runtime>)
             let schedule = crate::wiring::runtime_owner::schedule();
             crate::root::guide::facts(ui).map_or(0, |f| f.channel_number(ch, &*schedule))
         }),
-        play_bar_label: Rc::new(move |control| crate::root::play_bar::label(ui, control)),
-        play_bar_activate: Rc::new(move |control, window| {
-            crate::root::play_bar::activate(ui, control, window);
-        }),
-        play_bar_overflow: Rc::new(move |width| crate::root::play_bar::overflow(ui, width)),
         cast_state: Rc::new(move |query| match query {
             CastQuery::IsBusy => crate::root::cast::is_busy(ui),
             CastQuery::DestinationSelected(value) => {
@@ -110,9 +74,9 @@ pub(crate) fn open(owner: Owner, kind: Kind) {
     }
 }
 
-pub(crate) fn open_more(owner: Owner, controls: Vec<Control>, window: Option<WindowRef>) {
+pub(crate) fn open_presented(owner: Owner, key: &'static str, hooks: PresentedHooks) {
     if let Some(s) = store(owner) {
-        s.open_more(controls, window);
+        s.open_presented(key, hooks);
     }
 }
 

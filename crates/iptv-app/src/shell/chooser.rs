@@ -31,15 +31,7 @@ pub(crate) fn layer(
     let open = move || store.is_open(leave);
     let width = signal(None);
     if !leave {
-        let more_open = computed(move || store.open_kind() == Some(Kind::More));
-        effect(move || {
-            if !more_open.get() {
-                return;
-            }
-            if let Some(width) = width.get() {
-                store.sync_more(width);
-            }
-        });
+        store.bind_presented(width);
     }
     let count = move || store.count(leave);
     let size = Scale::new();
@@ -114,6 +106,8 @@ fn row(store: ChooserStore, kit: Kit, touch: TouchHook, size: Scale, at: Positio
     // Cells are recycled while a long list scrolls: read `at` where used,
     // once per binding (a second read panics when the row goes mid-flush).
     let entry = move || store.row(at.index());
+    let pick = signal(None);
+    effect(move || pick.set(store.presented_pick(at.index())));
     let mark = move || {
         Mark::of(
             kit.keys_shown() && entry().is_some_and(|r| r.focused),
@@ -144,7 +138,7 @@ fn row(store: ChooserStore, kit: Kit, touch: TouchHook, size: Scale, at: Positio
         })
         .on_press(move || {
             let index = at.index();
-            store.press_row(index, move || touch.notify());
+            store.press_row(index, pick.get_untracked(), move || touch.notify());
         })
         .child(
             list_rows::name(size, move || {

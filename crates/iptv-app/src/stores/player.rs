@@ -18,6 +18,11 @@ use crate::Playback;
 #[cfg(feature = "test-support")]
 use crate::cast_handoff_trace::{CastHandoffWrite, record_handoff_write};
 
+/// Runtime data used when saving a window's picture choice.
+pub(crate) trait PicturePickerPort {
+    fn channel_identity_json(&self, key: &str) -> Option<String>;
+}
+
 /// Read-only projection of one window's playback state.
 #[derive(Clone, Copy)]
 pub(crate) struct PlaybackFacts {
