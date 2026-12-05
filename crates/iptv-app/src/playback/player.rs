@@ -103,7 +103,7 @@ impl Ui {
                 if selection == ProgramSelection::Upcoming {
                     crate::root::recordings::remember(self.owner, origin);
                 }
-                self.screens.description.set(Some(origin));
+                crate::root::menu::open_description(self.owner, origin);
             }
         }
     }

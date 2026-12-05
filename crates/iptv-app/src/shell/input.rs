@@ -437,7 +437,7 @@ pub(crate) fn bind(ui: Ui) -> InputScope {
                 ui.chrome.input.set(Input::Keys);
                 crate::guide::lists::settle(ui);
                 let entry = ui.guide.focus.with_untracked(|f| f.group);
-                crate::shell::menu_view::open_group_options(ui, entry);
+                crate::root::menu::open_group_options(ui.owner, entry);
             } else {
                 apply(ui, RemoteKey::Menu, Press::Short, Action::ShowMenu, false);
             }
@@ -784,10 +784,7 @@ fn resolve(
                         crate::shell::overlays::Overlay::Leave
                             | crate::shell::overlays::Overlay::KeepPictureMode
                     )
-                ) || ui.screens.menu.with(|menu| {
-                    menu.as_ref()
-                        .is_some_and(|menu| menu.group_offset.is_some())
-                }))
+                ) || crate::root::menu::has_horizontal_stepper(ui.owner))
             {
                 match key {
                     RemoteKey::Left => return Some((key, press, Action::MoveLeft)),

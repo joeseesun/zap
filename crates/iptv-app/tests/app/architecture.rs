@@ -9,7 +9,7 @@ const UI_TOP_LEVEL_FIELDS: usize = 7;
 /// Shrink-only sorted field list for `ScreensUi` and field count for `PlaybackUi`
 /// in `ui.rs`. New features belong in their own store rather than growing these
 /// handles; listing `ScreensUi` fields lets parallel lanes delete different lines.
-const SCREENS_UI_FIELDS: &[&str] = &["description", "description_scroll", "menu"];
+const SCREENS_UI_FIELDS: &[&str] = &[];
 const PLAYBACK_UI_FIELDS: usize = 24;
 
 const ALL_TREES: &[&str] = &[
@@ -70,6 +70,9 @@ fn struct_fields(source: &str, header: &str) -> BTreeSet<String> {
     let (_, definition) = source
         .split_once(header)
         .unwrap_or_else(|| panic!("missing `{header}`"));
+    if definition.trim_start().starts_with('}') {
+        return BTreeSet::new();
+    }
     let (body, _) = definition
         .split_once("\n}")
         .unwrap_or_else(|| panic!("unterminated `{header}`"));
@@ -989,12 +992,12 @@ const UI_PARAMETER_LIMITS: &[(&str, usize)] = &[
     ("crate", 0),
     ("guide", 55),
     ("host", 0),
-    ("kit", 8),
+    ("kit", 7),
     ("library_ui", 0),
     ("playback", 263),
-    ("root", 33),
+    ("root", 34),
     ("screens", 13),
-    ("shell", 90),
+    ("shell", 55),
     ("stores", 0),
     ("wiring", 14),
 ];
@@ -2285,7 +2288,9 @@ const KNOWN_NEED_OWNERS: &[&str] = &[
     "cast",
     "custom_groups",
     "epg_sources",
+    "favorites_editor",
     "guide",
+    "guide_assign",
     "guide_inspect",
     "guide_repair",
     "organization",
@@ -2430,6 +2435,58 @@ const CONVERTED_STORE_NEEDS: &[(&str, &str, &str)] = &[
         "GuideRepairHooks::protected_settings",
         "parental",
     ),
+    // MenuStore (35)
+    ("menu", "MenuHooks::allow_guide_channel", "playback"),
+    ("menu", "MenuHooks::can_open_player_window", "playback"),
+    ("menu", "MenuHooks::clock_text", "guide"),
+    ("menu", "MenuHooks::guide_contains_channel", "guide"),
+    ("menu", "MenuHooks::guide_context", "guide"),
+    ("menu", "MenuHooks::guide_offset", "playback"),
+    ("menu", "MenuHooks::guide_tap", "guide"),
+    ("menu", "MenuHooks::hold_browse_playback", "playback"),
+    ("menu", "MenuHooks::is_favorite", "shared"),
+    ("menu", "MenuHooks::live_target", "root::live_tune"),
+    ("menu", "MenuHooks::missing_favorites_banner", "guide"),
+    ("menu", "MenuHooks::missing_favorites_confirm", "guide"),
+    ("menu", "MenuHooks::missing_favorites_dismiss", "guide"),
+    ("menu", "MenuHooks::now_minute", "guide"),
+    ("menu", "MenuHooks::open_custom_group_copy", "custom_groups"),
+    (
+        "menu",
+        "MenuHooks::open_custom_group_create",
+        "custom_groups",
+    ),
+    (
+        "menu",
+        "MenuHooks::open_favorites_editor",
+        "favorites_editor",
+    ),
+    ("menu", "MenuHooks::open_guide_assign", "guide_assign"),
+    ("menu", "MenuHooks::open_player_window", "playback"),
+    (
+        "menu",
+        "MenuHooks::open_playlist_guide_actions",
+        "playlists",
+    ),
+    ("menu", "MenuHooks::open_search", "search"),
+    ("menu", "MenuHooks::open_settings", "settings"),
+    ("menu", "MenuHooks::organization_action", "organization"),
+    ("menu", "MenuHooks::parental_block", "parental"),
+    ("menu", "MenuHooks::parental_manage", "parental"),
+    ("menu", "MenuHooks::playback_context", "playback"),
+    ("menu", "MenuHooks::program_description", "guide"),
+    ("menu", "MenuHooks::recording_action", "recordings"),
+    ("menu", "MenuHooks::recording_channel_action", "recordings"),
+    (
+        "menu",
+        "MenuHooks::recording_details_can_record",
+        "recordings",
+    ),
+    ("menu", "MenuHooks::save_playlist_sort", "settings"),
+    ("menu", "MenuHooks::select_archive", "playback"),
+    ("menu", "MenuHooks::set_playlist_visibility", "settings"),
+    ("menu", "MenuHooks::settings_guarded", "parental"),
+    ("menu", "MenuHooks::shown_source", "shared"),
     // OrganizationStore (10)
     ("organization", "OrganizationHooks::entry_name", "guide"),
     (
@@ -2629,6 +2686,7 @@ const ROOT_FILE_LIMITS: &[(&str, usize, usize)] = &[
     ("root/epg_sources.rs", 1, 1),
     ("root/favorites_editor.rs", 2, 2),
     ("root/live_tune.rs", 12, 5),
+    ("root/menu.rs", 28, 1),
     ("root/organization.rs", 22, 3),
     ("root/playlists.rs", 7, 3),
     ("root/recordings.rs", 19, 1),
@@ -2698,6 +2756,12 @@ const CONVERTED_STORES: &[ConvertedStore] = &[
         store_files: &["stores/guide_repair.rs"],
         page_files: &["library_ui/guide_repair_view.rs"],
         port_files: &["shell/ports/guide_repair.rs"],
+    },
+    ConvertedStore {
+        name: "menu",
+        store_files: &["stores/menu.rs"],
+        page_files: &["shell/menu_view.rs"],
+        port_files: &["shell/ports/menu.rs"],
     },
     ConvertedStore {
         name: "organization",
@@ -2987,21 +3051,6 @@ const STORE_ROOT_OPERATION_EDGES: &[(&str, &str)] = &[
         "shell/input/modal_actions.rs",
         "stores::window::WindowStores.vod",
     ),
-    ("shell/menu_view.rs", "root::live_tune::live_target"),
-    ("shell/menu_view/actions.rs", "root::live_tune::live_target"),
-    ("shell/menu_view/actions.rs", "stores::window::WindowStores"),
-    (
-        "shell/menu_view/actions.rs",
-        "stores::window::WindowStores.custom_groups",
-    ),
-    (
-        "shell/menu_view/actions.rs",
-        "stores::window::WindowStores.guide_assign",
-    ),
-    (
-        "shell/menu_view/actions.rs",
-        "stores::window::WindowStores.parental",
-    ),
     ("shell/overlays.rs", "stores::window::WindowStores"),
     ("shell/overlays.rs", "stores::window::WindowStores.backup"),
     (
@@ -3234,7 +3283,6 @@ const STORE_ROOT_OPERATION_EDGES: &[(&str, &str)] = &[
         "shell/input/modal_actions.rs",
         "stores::window::WindowStores.playlists",
     ),
-    ("shell/menu_view.rs", "root::playlists::open_only"),
     (
         "shell/overlays.rs",
         "stores::window::WindowStores.playlists",
@@ -3365,7 +3413,6 @@ const STORE_ROOT_OPERATION_EDGES: &[(&str, &str)] = &[
     ("shell/back.rs", "root::search::apply"),
     ("shell/input/guide_actions.rs", "root::search::open"),
     ("shell/input/modal_actions.rs", "root::search::key"),
-    ("shell/menu_view/actions.rs", "root::search::open"),
     ("shell/overlays.rs", "root::search::is_open"),
     ("shell/ports/search.rs", "stores::ports::BoxFuture"),
     ("shell/ports/search.rs", "stores::search::SearchPort"),
@@ -3425,28 +3472,7 @@ const STORE_ROOT_OPERATION_EDGES: &[(&str, &str)] = &[
     ("shell/input/guide_actions.rs", "root::recordings::current"),
     (
         "shell/input/modal_actions.rs",
-        "root::recordings::record_details",
-    ),
-    (
-        "shell/input/modal_actions.rs",
         "stores::window::WindowStores.recordings",
-    ),
-    (
-        "shell/menu_view.rs",
-        "root::recordings::channel_menu_action",
-    ),
-    ("shell/menu_view.rs", "root::recordings::details_can_record"),
-    ("shell/menu_view.rs", "root::recordings::invalidate_context"),
-    ("shell/menu_view.rs", "root::recordings::record_details"),
-    ("shell/menu_view.rs", "root::recordings::remember"),
-    ("shell/menu_view.rs", "root::recordings::subscribe"),
-    (
-        "shell/menu_view/actions.rs",
-        "root::recordings::perform_channel_action",
-    ),
-    (
-        "shell/menu_view/actions.rs",
-        "root::recordings::record_origin",
     ),
     (
         "shell/overlays.rs",
@@ -3536,36 +3562,6 @@ const STORE_ROOT_OPERATION_EDGES: &[(&str, &str)] = &[
         "shell/input/modal_actions.rs",
         "stores::window::WindowStores.organization",
     ),
-    ("shell/menu_view.rs", "root::organization::open_mode"),
-    ("shell/menu_view/actions.rs", "root::organization::open"),
-    (
-        "shell/menu_view/actions.rs",
-        "root::organization::open_context_reorder",
-    ),
-    (
-        "shell/menu_view/actions.rs",
-        "root::organization::open_group_reorder",
-    ),
-    (
-        "shell/menu_view/actions.rs",
-        "root::organization::open_mode",
-    ),
-    (
-        "shell/menu_view/actions.rs",
-        "root::organization::open_playlist_reorder",
-    ),
-    (
-        "shell/menu_view/actions.rs",
-        "root::organization::open_sort",
-    ),
-    (
-        "shell/menu_view/actions.rs",
-        "root::organization::rename_group",
-    ),
-    (
-        "shell/menu_view/actions.rs",
-        "root::organization::set_block",
-    ),
     (
         "shell/overlays.rs",
         "stores::window::WindowStores.organization",
@@ -3624,10 +3620,6 @@ const STORE_ROOT_OPERATION_EDGES: &[(&str, &str)] = &[
     ),
     (
         "shell/input/modal_actions.rs",
-        "stores::window::WindowStores.favorites_editor",
-    ),
-    (
-        "shell/menu_view/actions.rs",
         "stores::window::WindowStores.favorites_editor",
     ),
     (
@@ -3825,19 +3817,6 @@ const STORE_ROOT_OPERATION_EDGES: &[(&str, &str)] = &[
     ("shell/desktop.rs", "root::settings_screen::open"),
     ("shell/input.rs", "root::settings_screen::focused_playlist"),
     ("shell/input/modal_actions.rs", "root::settings_screen::key"),
-    (
-        "shell/menu_view/actions.rs",
-        "root::settings_screen::notify_setting_error",
-    ),
-    ("shell/menu_view/actions.rs", "root::settings_screen::open"),
-    (
-        "shell/menu_view/actions.rs",
-        "root::settings_screen::save_setting",
-    ),
-    (
-        "shell/menu_view/actions.rs",
-        "root::settings_screen::set_playlist_visibility",
-    ),
     ("shell/overlays.rs", "root::settings_screen::is_open"),
     ("shell/ports/settings.rs", "stores::ports::BoxFuture"),
     (
@@ -3856,6 +3835,132 @@ const STORE_ROOT_OPERATION_EDGES: &[(&str, &str)] = &[
     ),
     ("wiring/settings_offer.rs", "root::backup::offered"),
     ("wiring/settings_offer.rs", "root::backup::pickers"),
+    // MenuStore + menu_view
+    ("playback/play_bar.rs", "root::menu::is_description_open"),
+    (
+        "playback/play_bar.rs",
+        "root::menu::is_description_open_untracked",
+    ),
+    ("playback/play_bar.rs", "root::menu::open_description"),
+    ("playback/player.rs", "root::menu::open_description"),
+    ("playback/player_windows.rs", "root::menu::close_silent"),
+    ("playback/touch_zap.rs", "root::menu::close_description"),
+    (
+        "playback/touch_zap.rs",
+        "root::menu::is_description_open_untracked",
+    ),
+    ("root/menu.rs", "root::live_tune::live_target"),
+    ("root/menu.rs", "root::organization::open"),
+    ("root/menu.rs", "root::organization::open_context_reorder"),
+    ("root/menu.rs", "root::organization::open_group_reorder"),
+    ("root/menu.rs", "root::organization::open_mode"),
+    ("root/menu.rs", "root::organization::open_playlist_reorder"),
+    ("root/menu.rs", "root::organization::open_sort"),
+    ("root/menu.rs", "root::organization::rename_group"),
+    ("root/menu.rs", "root::organization::set_block"),
+    ("root/menu.rs", "root::playlists::open_only"),
+    ("root/menu.rs", "root::recordings::channel_menu_action"),
+    ("root/menu.rs", "root::recordings::details_can_record"),
+    ("root/menu.rs", "root::recordings::perform_channel_action"),
+    ("root/menu.rs", "root::recordings::record_details"),
+    ("root/menu.rs", "root::recordings::record_origin"),
+    ("root/menu.rs", "root::recordings::remember"),
+    ("root/menu.rs", "root::recordings::subscribe"),
+    ("root/menu.rs", "root::search::open"),
+    (
+        "root/menu.rs",
+        "root::settings_screen::notify_setting_error",
+    ),
+    ("root/menu.rs", "root::settings_screen::open"),
+    ("root/menu.rs", "root::settings_screen::save_setting"),
+    (
+        "root/menu.rs",
+        "root::settings_screen::set_playlist_visibility",
+    ),
+    ("root/menu.rs", "stores::menu::MenuHooks"),
+    ("root/menu.rs", "stores::menu::MenuOrgAction"),
+    ("root/menu.rs", "stores::menu::MenuRecordingAction"),
+    ("root/menu.rs", "stores::menu::MenuStore"),
+    ("root/menu.rs", "stores::window::WindowStores"),
+    ("root/menu.rs", "stores::window::WindowStores.custom_groups"),
+    (
+        "root/menu.rs",
+        "stores::window::WindowStores.favorites_editor",
+    ),
+    ("root/menu.rs", "stores::window::WindowStores.guide_assign"),
+    ("root/menu.rs", "stores::window::WindowStores.menu"),
+    ("root/menu.rs", "stores::window::WindowStores.parental"),
+    ("root/recordings.rs", "root::menu::close_description"),
+    ("root/search.rs", "root::menu::open_description"),
+    ("shell/app.rs", "root::menu::bind"),
+    ("shell/app.rs", "root::menu::build_menu_store"),
+    ("shell/app.rs", "stores::menu::MenuStore"),
+    ("shell/back.rs", "root::menu::back"),
+    ("shell/back.rs", "root::menu::is_description_open"),
+    ("shell/back.rs", "root::menu::is_menu_open"),
+    ("shell/input.rs", "root::menu::has_horizontal_stepper"),
+    ("shell/input.rs", "root::menu::open_group_options"),
+    ("shell/input/guide_actions.rs", "root::menu::open"),
+    (
+        "shell/input/guide_actions.rs",
+        "root::menu::open_empty_group_settings",
+    ),
+    (
+        "shell/input/guide_actions.rs",
+        "root::menu::open_group_options",
+    ),
+    (
+        "shell/input/guide_actions.rs",
+        "root::menu::open_timeline_context",
+    ),
+    (
+        "shell/input/modal_actions.rs",
+        "root::menu::key_description",
+    ),
+    ("shell/input/modal_actions.rs", "root::menu::key_menu"),
+    ("shell/menu_view.rs", "stores::menu::MenuPanelView"),
+    ("shell/menu_view.rs", "stores::menu::MenuStore"),
+    ("shell/overlays.rs", "root::menu::is_description_open"),
+    ("shell/overlays.rs", "root::menu::is_menu_open"),
+    ("shell/overlays.rs", "root::menu::is_playlist_popup_open"),
+    ("shell/ports/menu.rs", "stores::menu::MenuPort"),
+    ("shell/ports/menu.rs", "stores::ports::BoxFuture"),
+    ("stores/menu.rs", "stores::ports::BoxFuture"),
+    ("stores/menu.rs", "stores::ports::NoticePort"),
+    ("stores/menu.rs", "stores::ports::StoreNotice"),
+    ("stores/menu.rs", "stores::ports::TaskPort"),
+    ("stores/window.rs", "stores::menu::MenuStore"),
+    ("wiring/navigation.rs", "root::menu::close"),
+    (
+        "wiring/navigation.rs",
+        "root::menu::empty_group_settings_available",
+    ),
+    ("wiring/navigation.rs", "root::menu::has_group_options"),
+    (
+        "wiring/navigation.rs",
+        "root::menu::offer_external_player_reset",
+    ),
+    ("wiring/navigation.rs", "root::menu::open"),
+    ("wiring/navigation.rs", "root::menu::open_at"),
+    ("wiring/navigation.rs", "root::menu::open_channel"),
+    (
+        "wiring/navigation.rs",
+        "root::menu::open_empty_group_settings",
+    ),
+    ("wiring/navigation.rs", "root::menu::open_group_options"),
+    ("wiring/navigation.rs", "root::menu::open_playlist_options"),
+    ("wiring/navigation.rs", "root::menu::open_playlist_order"),
+    ("wiring/navigation.rs", "root::menu::open_timeline_context"),
+    ("wiring/navigation.rs", "root::menu::perform"),
+    ("wiring/runtime_events.rs", "root::menu::catalog_changed"),
+    (
+        "wiring/runtime_events.rs",
+        "root::menu::invalidate_shifted_context",
+    ),
+    (
+        "wiring/runtime_events.rs",
+        "root::recordings::invalidate_context",
+    ),
 ];
 
 /// Trend-only shrink-only per-tree counts: shipped `.set(` / `.update(` /
@@ -3867,12 +3972,12 @@ const EXTERNAL_SIGNAL_WRITE_LIMITS: &[(&str, usize)] = &[
     ("host", 0),
     ("kit", 0),
     ("library_ui", 0),
-    ("playback", 160),
-    ("root", 16),
+    ("playback", 156),
+    ("root", 14),
     ("screens", 8),
-    ("shell", 72),
+    ("shell", 45),
     ("stores", 0),
-    ("wiring", 32),
+    ("wiring", 31),
 ];
 
 /// Trend-only shrink-only per-tree counts: shipped runtime and settings
@@ -3882,7 +3987,7 @@ const VIEW_RUNTIME_SETTINGS_REF_LIMITS: &[(&str, usize)] = &[
     ("library_ui", 0),
     ("playback", 52),
     ("screens", 7),
-    ("shell", 83),
+    ("shell", 39),
 ];
 
 /// Resolve both `crate::...` and relative `super::...` paths to crate-rooted

@@ -6,7 +6,7 @@ use crate::guide::{Pane, lists};
 use crate::kit::{mode, overlay::Overlay};
 use crate::playback::{browse_playback, external_player, multiview, multiview_picker, play_bar};
 use crate::screens::channels_view;
-use crate::shell::{desktop, exit_confirmation, input, menu_view, startup_view};
+use crate::shell::{desktop, exit_confirmation, input, startup_view};
 use crate::{Ui, ViewMode};
 
 /// How the host leaves the app after the viewer confirmed it, where it
@@ -50,8 +50,8 @@ pub(crate) fn bind_back(ui: Ui) {
         let panels = ui.playback.panels.with(|p| p.shown)
             != iptv_presentation::panels::Shown::Hidden
             || play_bar::shows(ui);
-        let menu = ui.screens.menu.with(Option::is_some)
-            || ui.screens.description.with(Option::is_some)
+        let menu = crate::root::menu::is_menu_open(ui.owner)
+            || crate::root::menu::is_description_open(ui.owner)
             || crate::root::chooser::is_any_open(ui.owner)
             || crate::stores::window::WindowStores::of(ui.owner)
                 .favorites_editor
@@ -130,8 +130,8 @@ pub(crate) fn go_back(ui: Ui) -> bool {
         let panels = ui.playback.panels.with(|p| p.shown)
             != iptv_presentation::panels::Shown::Hidden
             || play_bar::shows(ui);
-        let menu = ui.screens.menu.with(Option::is_some)
-            || ui.screens.description.with(Option::is_some)
+        let menu = crate::root::menu::is_menu_open(ui.owner)
+            || crate::root::menu::is_description_open(ui.owner)
             || crate::root::chooser::is_any_open(ui.owner)
             || crate::stores::window::WindowStores::of(ui.owner)
                 .favorites_editor
@@ -245,7 +245,7 @@ pub(crate) fn go_back(ui: Ui) -> bool {
                 Some(Overlay::Menu | Overlay::PlaylistMenu | Overlay::Description)
             ) =>
             {
-                menu_view::back(ui);
+                crate::root::menu::back(ui.owner);
                 true
             }
             _ if top == Some(Overlay::Search) => {

@@ -11,6 +11,7 @@ pub(crate) mod chooser;
 pub(crate) mod epg_sources;
 pub(crate) mod favorites_editor;
 pub(crate) mod live_tune;
+pub(crate) mod menu;
 pub(crate) mod organization;
 pub(crate) mod playlists;
 pub(crate) mod recordings;

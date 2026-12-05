@@ -5,7 +5,7 @@ mod library;
 pub(crate) mod pages;
 pub(crate) mod stored;
 pub use iptv_runtime::data::combined;
-pub use iptv_runtime::data::{Activity, Playlist, organization_changed, refresh, toggle_playlist};
+pub use iptv_runtime::data::{Activity, Playlist, refresh, toggle_playlist};
 pub use library::Library;
 use std::path::PathBuf;
 

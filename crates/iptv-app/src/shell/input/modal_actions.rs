@@ -114,50 +114,9 @@ fn chooser(ui: Ui, action: Action, leave: bool) {
 }
 
 fn description(ui: Ui, action: Action) {
-    // Select and Record press the details' Record button, which only a
-    // program on now shows (`recordings_view::record_details`).
-    if matches!(action, Action::Select | Action::Record)
-        && let Some(origin) = ui.screens.description.get_untracked()
-    {
-        crate::root::recordings::record_details(ui.owner, origin);
-        return;
-    }
-    // Back (or Menu) closes program details.
-    match action {
-        Action::MoveUp => crate::shell::menu_view::scroll_description(ui.screens, -1.0),
-        Action::MoveDown => crate::shell::menu_view::scroll_description(ui.screens, 1.0),
-        Action::Back => crate::shell::menu_view::back(ui),
-        Action::ShowMenu => crate::shell::menu_view::close(ui),
-        _ => {}
-    }
+    crate::root::menu::key_description(ui.owner, action);
 }
 
 fn menu(ui: Ui, action: Action) {
-    match action {
-        Action::MoveUp => ui
-            .screens
-            .menu
-            .update(|m| m.as_mut().into_iter().for_each(|m| m.move_focus(-1))),
-        Action::MoveDown => ui
-            .screens
-            .menu
-            .update(|m| m.as_mut().into_iter().for_each(|m| m.move_focus(1))),
-        Action::MoveLeft | Action::MoveRight => ui.screens.menu.update(|menu| {
-            if let Some(menu) = menu {
-                menu.step_group_offset(if action == Action::MoveLeft { -1 } else { 1 });
-            }
-        }),
-        Action::Select => {
-            if let Some(item) = ui
-                .screens
-                .menu
-                .with(|m| m.as_ref().and_then(|m| m.focused()))
-            {
-                crate::shell::menu_view::perform(ui, item);
-            }
-        }
-        Action::Back => crate::shell::menu_view::back(ui),
-        Action::ShowMenu => crate::shell::menu_view::close(ui),
-        _ => {}
-    }
+    crate::root::menu::key_menu(ui.owner, action);
 }

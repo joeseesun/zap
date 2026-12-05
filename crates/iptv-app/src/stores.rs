@@ -13,6 +13,7 @@ pub(crate) mod favorites_editor;
 pub(crate) mod guide_assign;
 pub(crate) mod guide_inspect;
 pub(crate) mod guide_repair;
+pub(crate) mod menu;
 pub(crate) mod organization;
 pub(crate) mod parental;
 pub(crate) mod playlists;

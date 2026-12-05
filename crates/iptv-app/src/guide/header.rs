@@ -241,7 +241,7 @@ fn details(ui: Ui, program: Memo<Focused>, size: Scale) -> impl IntoElement {
             ui.touched();
             // The program on screen, not a groups column step still owed.
             crate::guide::lists::forgo_preview(ui.guide);
-            crate::wiring::navigation::open_menu(ui);
+            crate::wiring::navigation::open_menu(ui.owner);
         }
     };
     view()

@@ -321,7 +321,8 @@ pub fn guide(ui: Ui, rows: ElementRef) -> impl IntoElement {
 /// Over an empty list: what it would hold and how to fill it.
 fn empty_state(ui: Ui, size: Scale) -> impl IntoElement {
     let empty = move || ui.guide.list.with(|l| l.is_empty());
-    let settings = computed(move || crate::wiring::navigation::empty_group_settings_available(ui));
+    let settings =
+        computed(move || crate::wiring::navigation::empty_group_settings_available(ui.owner));
     let remove_missing =
         computed(move || crate::guide::missing_favorites::empty_offers_removal(ui.app, ui.guide));
     let message = move || {
@@ -381,7 +382,7 @@ fn empty_state(ui: Ui, size: Scale) -> impl IntoElement {
                     move || tr("Group settings"),
                     move || ui.guide.focus.with(|f| f.pane == Pane::Guide),
                     move || {
-                        crate::wiring::navigation::open_empty_group_settings(ui);
+                        crate::wiring::navigation::open_empty_group_settings(ui.owner);
                     },
                 )
             },

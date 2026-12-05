@@ -1,0 +1,360 @@
+//! Root wiring for [`MenuStore`].
+
+use std::rc::Rc;
+
+use iptv_core::guide::Schedule;
+use iptv_presentation::lists::ListId;
+use iptv_presentation::menu::Origin;
+use iptv_runtime::Runtime;
+use iptv_runtime::model::SourceId;
+use nsh_core::prelude::*;
+
+use crate::shell::ports::menu::LiveMenuPort;
+use crate::shell::ports::{LiveNoticePort, LiveTaskPort};
+use crate::stores::menu::{MenuHooks, MenuOrgAction, MenuRecordingAction, MenuStore};
+use crate::stores::window::WindowStores;
+use crate::{Ui, ViewMode};
+
+fn store(owner: Owner) -> Option<MenuStore> {
+    WindowStores::of(owner).menu
+}
+
+/// Creates a window's [`MenuStore`] with its live port, hooks, and reactive sync effects.
+pub(crate) fn build_menu_store(ui: Ui, rt: Rc<Runtime>) -> MenuStore {
+    let hooks = MenuHooks {
+        clock_text: Rc::new(crate::clock),
+        guide_context: Rc::new(move || {
+            let (now, cursor) = ui.guide.focus.with(|f| (f.now, f.cursor));
+            let (entry, empty) = ui.guide.list.with(|l| (l.entry(), l.is_empty()));
+            let focused = crate::guide::lists::focused_channel(ui.guide);
+            (now, cursor, entry, empty, focused)
+        }),
+        guide_tap: Rc::new(move |ch, minute| crate::guide::lists::tap(ui, ch, minute)),
+        guide_contains_channel: Rc::new(move |ch| ui.guide.list.with(|l| l.row_of(ch)).is_some()),
+        now_minute: Rc::new(crate::guide::clock::now_minute),
+        program_description: Rc::new(crate::guide::header::program_description),
+        guide_offset: Rc::new(crate::playback::player::guide_offset),
+        allow_guide_channel: Rc::new(crate::playback::player::allow_guide_channel),
+        missing_favorites_banner: Rc::new(move || {
+            crate::guide::missing_favorites::banner_shown(ui.app, ui.guide, ui.screens)
+        }),
+        missing_favorites_confirm: Rc::new(move || {
+            crate::guide::missing_favorites::confirm_removal(ui.owner);
+        }),
+        missing_favorites_dismiss: Rc::new(move || {
+            crate::guide::missing_favorites::dismiss(ui.app);
+        }),
+        playback_context: Rc::new(move || {
+            (
+                ui.chrome.mode.get_untracked() == ViewMode::Fullscreen,
+                ui.playback.playing.get_untracked(),
+            )
+        }),
+        hold_browse_playback: Rc::new(move || crate::playback::browse_playback::hold(ui)),
+        can_open_player_window: Rc::new(move |ch| {
+            crate::playback::player_windows::can_open(ui.playback, ch)
+        }),
+        open_player_window: Rc::new(move |ch| crate::playback::player_windows::open(ui, ch)),
+        select_archive: Rc::new(move |list, ch, program, playing_context| {
+            crate::playback::archive_playback::select(ui, list, ch, program, playing_context);
+        }),
+        live_target: Rc::new(move |ch| crate::root::live_tune::live_target(ui.app, ch)),
+        shown_source: Rc::new(move || ui.app.library.shown.get_untracked()),
+        is_favorite: Rc::new(move |ch| ui.app.favorites.with(|f| f.contains(&ch))),
+        recording_channel_action: Rc::new(move |origin| {
+            crate::root::recordings::channel_menu_action(ui.owner, origin)
+        }),
+        recording_details_can_record: Rc::new(move |origin, now| {
+            crate::root::recordings::details_can_record(ui.owner, origin, now)
+        }),
+        recording_action: Rc::new(move |action| match action {
+            MenuRecordingAction::Remember(origin) => {
+                crate::root::recordings::remember(ui.owner, origin);
+                true
+            }
+            MenuRecordingAction::RecordOrigin(origin) => {
+                crate::root::recordings::record_origin(ui.owner, origin);
+                true
+            }
+            MenuRecordingAction::RecordDetails(origin) => {
+                crate::root::recordings::record_details(ui.owner, origin);
+                true
+            }
+            MenuRecordingAction::PerformChannel(origin, item) => {
+                crate::root::recordings::perform_channel_action(ui.owner, origin, item)
+            }
+        }),
+        parental_block: Rc::new(move |target| {
+            if let Some(p) = WindowStores::of(ui.owner).parental {
+                p.block(target, true);
+            }
+        }),
+        parental_manage: Rc::new(move || {
+            if let Some(p) = WindowStores::of(ui.owner).parental {
+                p.manage();
+            }
+        }),
+        settings_guarded: Rc::new(move |done| {
+            crate::wiring::navigation::settings_guarded(ui.owner, done);
+        }),
+        open_settings: Rc::new(move || crate::root::settings_screen::open(ui.owner)),
+        save_playlist_sort: Rc::new(move |value| {
+            if let Err(error) = crate::root::settings_screen::save_setting(
+                ui.owner,
+                iptv_settings::keys::PLAYLIST_SORT.as_str(),
+                iptv_settings::Value::Enum(value.to_owned()),
+            ) {
+                crate::root::settings_screen::notify_setting_error(ui.owner, error);
+            }
+        }),
+        set_playlist_visibility: Rc::new(move |id, enabled| {
+            crate::root::settings_screen::set_playlist_visibility(ui.owner, id, enabled);
+        }),
+        open_playlist_guide_actions: Rc::new(move |id| {
+            crate::root::playlists::open_only(
+                ui.owner,
+                id,
+                iptv_presentation::library::playlists::Only::GuideActions,
+            );
+        }),
+        open_search: Rc::new(move || crate::root::search::open(ui.owner)),
+        open_favorites_editor: Rc::new(move |list, ch| {
+            if let Some(fe) = WindowStores::of(ui.owner).favorites_editor {
+                fe.open(list, ch);
+            }
+        }),
+        open_guide_assign: Rc::new(move |ch| {
+            if let Some(ga) = WindowStores::of(ui.owner).guide_assign {
+                ga.open(ch);
+            }
+        }),
+        open_custom_group_create: Rc::new(move |source| {
+            if let Some(cg) = WindowStores::of(ui.owner).custom_groups {
+                cg.open(source);
+            }
+        }),
+        open_custom_group_copy: Rc::new(move |source, channels| {
+            if let Some(cg) = WindowStores::of(ui.owner).custom_groups {
+                cg.open_copy(source, channels);
+            }
+        }),
+        organization_action: Rc::new(move |action| match action {
+            MenuOrgAction::SetBlock {
+                source,
+                kind,
+                id,
+                blocked,
+            } => crate::root::organization::set_block(ui.owner, source, kind, id, blocked),
+            MenuOrgAction::OpenContextReorder { scope, focus, list } => {
+                crate::root::organization::open_context_reorder(ui.owner, scope, focus, list);
+            }
+            MenuOrgAction::OpenMode {
+                source,
+                kind,
+                focus,
+                mode,
+            } => crate::root::organization::open_mode(ui.owner, source, kind, focus, mode),
+            MenuOrgAction::OpenSort { source, kind, list } => {
+                crate::root::organization::open_sort(ui.owner, source, kind, list);
+            }
+            MenuOrgAction::OpenGroupReorder {
+                source,
+                focus,
+                list,
+            } => crate::root::organization::open_group_reorder(ui.owner, source, focus, list),
+            MenuOrgAction::OpenGroups { source, focus } => {
+                crate::root::organization::open(
+                    ui.owner,
+                    source,
+                    iptv_library::OrganizationScope::Groups,
+                    focus,
+                );
+            }
+            MenuOrgAction::RenameGroup { source, id } => {
+                crate::root::organization::rename_group(ui.owner, source, id);
+            }
+            MenuOrgAction::OpenPlaylistReorder(preferred) => {
+                crate::root::organization::open_playlist_reorder(ui.owner, preferred);
+            }
+        }),
+    };
+    MenuStore::new(
+        ui.playback.player_surface,
+        LiveMenuPort::new(rt),
+        LiveTaskPort,
+        LiveNoticePort,
+        hooks,
+    )
+}
+
+/// Binds reactive external-state sync for `store` (must run after [`WindowStores::provide`]).
+pub(crate) fn bind(
+    owner: Owner,
+    app: crate::SharedUi,
+    guide: crate::GuideUi,
+    playback: crate::PlaybackUi,
+    store: MenuStore,
+) {
+    effect(move || {
+        store.is_menu_open();
+        app.guide_data();
+        app.library.version.get();
+        app.settings.get();
+        app.favorites.with(|_| ());
+        guide.focus.with(|f| f.now);
+        playback.player_windows.with(|_| ());
+        playback.multiview.with(|_| ());
+        crate::root::recordings::subscribe(owner);
+        untracked(|| {
+            store.on_external_changed();
+            store.sync_rows();
+        });
+    });
+}
+
+pub(crate) fn is_menu_open(owner: Owner) -> bool {
+    store(owner).is_some_and(|s| s.is_menu_open())
+}
+
+pub(crate) fn is_playlist_popup_open(owner: Owner) -> bool {
+    store(owner).is_some_and(|s| s.is_playlist_popup_open())
+}
+
+pub(crate) fn is_description_open(owner: Owner) -> bool {
+    store(owner).is_some_and(|s| s.is_description_open())
+}
+
+pub(crate) fn is_description_open_untracked(owner: Owner) -> bool {
+    store(owner).is_some_and(|s| s.is_description_open_untracked())
+}
+
+pub(crate) fn has_horizontal_stepper(owner: Owner) -> bool {
+    store(owner).is_some_and(|s| s.has_horizontal_stepper())
+}
+
+pub(crate) fn open_description(owner: Owner, origin: Origin) {
+    if let Some(s) = store(owner) {
+        s.open_description(origin);
+    }
+}
+
+pub(crate) fn close_description(owner: Owner) {
+    if let Some(s) = store(owner) {
+        s.close_description();
+    }
+}
+
+pub(crate) fn has_group_options(owner: Owner, entry: usize) -> bool {
+    store(owner).is_some_and(|s| s.has_group_options(entry))
+}
+
+pub(crate) fn open(owner: Owner) {
+    if let Some(s) = store(owner) {
+        s.open();
+    }
+}
+
+pub(crate) fn open_channel(owner: Owner, channel: usize) {
+    if let Some(s) = store(owner) {
+        s.open_channel(channel);
+    }
+}
+
+pub(crate) fn open_at(owner: Owner, channel: usize) {
+    if let Some(s) = store(owner) {
+        s.open_at(channel);
+    }
+}
+
+pub(crate) fn open_timeline_context(owner: Owner) {
+    if let Some(s) = store(owner) {
+        s.open_timeline_context();
+    }
+}
+
+pub(crate) fn open_group_options(owner: Owner, entry: usize) -> bool {
+    store(owner).is_some_and(|s| s.open_group_options(entry))
+}
+
+pub(crate) fn open_playlist_options(owner: Owner, id: SourceId) {
+    crate::root::playlists::open_only(
+        owner,
+        id,
+        iptv_presentation::library::playlists::Only::Actions {
+            manual_order: crate::wiring::settings::playlists_by_hand(),
+        },
+    );
+}
+
+pub(crate) fn open_playlist_order(owner: Owner, id: SourceId) {
+    if let Some(s) = store(owner) {
+        s.open_playlist_order(id);
+    }
+}
+
+pub(crate) fn empty_group_settings_available(owner: Owner) -> bool {
+    store(owner).is_some_and(|s| s.empty_group_settings_available())
+}
+
+pub(crate) fn open_empty_group_settings(owner: Owner) -> bool {
+    store(owner).is_some_and(|s| s.open_empty_group_settings())
+}
+
+pub(crate) fn offer_external_player_reset(owner: Owner, list: ListId) {
+    if let Some(s) = store(owner) {
+        s.offer_external_player_reset(list);
+    }
+}
+
+pub(crate) fn back(owner: Owner) {
+    if let Some(s) = store(owner) {
+        s.back();
+    }
+}
+
+pub(crate) fn close(owner: Owner) {
+    if let Some(s) = store(owner) {
+        s.close();
+    }
+}
+
+pub(crate) fn close_silent(owner: Owner) {
+    if let Some(s) = store(owner) {
+        s.close_silent();
+    }
+}
+
+pub(crate) fn catalog_changed(owner: Owner) {
+    if let Some(s) = store(owner) {
+        s.catalog_changed();
+    }
+}
+
+pub(crate) fn invalidate_shifted_context(
+    owner: Owner,
+    before: Rc<dyn Schedule>,
+    after: Rc<dyn Schedule>,
+) {
+    if let Some(s) = store(owner) {
+        s.invalidate_shifted_context(before, after);
+    }
+}
+
+pub(crate) fn key_description(owner: Owner, action: iptv_nav::Action) {
+    if let Some(s) = store(owner) {
+        s.key_description(action);
+    }
+}
+
+pub(crate) fn key_menu(owner: Owner, action: iptv_nav::Action) {
+    if let Some(s) = store(owner) {
+        s.key_menu(action);
+    }
+}
+
+#[cfg(feature = "test-support")]
+pub(crate) fn perform(owner: Owner, item: iptv_presentation::menu::MenuItem) {
+    if let Some(s) = store(owner) {
+        s.perform(item);
+    }
+}

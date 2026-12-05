@@ -476,7 +476,7 @@ fn ready_app(input: Stored<Option<input::InputScope>>) -> impl IntoElement {
                 }
             }),
             open_playlist_order: std::rc::Rc::new(move |id| {
-                crate::wiring::navigation::open_playlist_order(ui.screens, id);
+                crate::wiring::navigation::open_playlist_order(ui.owner, id);
             }),
             return_to_browse: std::rc::Rc::new(move || {
                 if ui.chrome.mode.get_untracked() == ViewMode::Fullscreen {
@@ -527,6 +527,7 @@ fn ready_app(input: Stored<Option<input::InputScope>>) -> impl IntoElement {
     });
     let remote_editor = crate::root::remote_editor::build_remote_editor_store(Rc::clone(&rt));
     let settings_store = crate::root::settings_screen::build_settings_store(ui, Rc::clone(&rt));
+    let menu = crate::root::menu::build_menu_store(ui, Rc::clone(&rt));
     effect(move || {
         ui.app.settings.get();
         untracked(|| remote_editor.on_settings_changed());
@@ -550,6 +551,7 @@ fn ready_app(input: Stored<Option<input::InputScope>>) -> impl IntoElement {
         guide_assign: Some(guide_assign),
         guide_inspect: Some(guide_inspect),
         guide_repair: Some(guide_repair),
+        menu: Some(menu),
         organization: Some(organization),
         parental: Some(parental),
         playlists: Some(playlists),
@@ -562,6 +564,7 @@ fn ready_app(input: Stored<Option<input::InputScope>>) -> impl IntoElement {
         wizard: Some(wizard),
     }
     .provide();
+    crate::root::menu::bind(ui.owner, ui.app, ui.guide, ui.playback, menu);
     LiveTuneEpoch::new().provide();
     let touch = TouchHook::new(move || ui.touched());
     settings_wiring::bind(ui);
@@ -675,6 +678,7 @@ fn ready_app(input: Stored<Option<input::InputScope>>) -> impl IntoElement {
                 guide_assign,
                 guide_inspect,
                 guide_repair,
+                menu,
                 organization,
                 parental,
                 playlists,
@@ -763,7 +767,8 @@ fn install_secondary_window_stores(
         LiveKeyboardPort,
         crate::root::search::hooks(local),
     );
-    let local_chooser = crate::root::chooser::build_chooser_store(local, rt);
+    let local_chooser = crate::root::chooser::build_chooser_store(local, Rc::clone(&rt));
+    let local_menu = crate::root::menu::build_menu_store(local, rt);
     effect(move || {
         let live = local.playback.player.main().tracks.get();
         untracked(|| local_chooser.sync_tracks(live));
@@ -778,6 +783,7 @@ fn install_secondary_window_stores(
         guide_assign: None,
         guide_inspect: None,
         guide_repair: None,
+        menu: Some(local_menu),
         organization: Some(local_organization),
         parental: Some(local_parental),
         playlists: None,
@@ -790,6 +796,13 @@ fn install_secondary_window_stores(
         wizard: None,
     }
     .provide();
+    crate::root::menu::bind(
+        local.owner,
+        local.app,
+        local.guide,
+        local.playback,
+        local_menu,
+    );
     LiveTuneEpoch::new().provide();
     effect(move || {
         if local.chrome.mode.get() != ViewMode::Fullscreen {
@@ -802,6 +815,7 @@ fn install_secondary_window_stores(
     });
     crate::stores::window::SecondaryStores {
         chooser: local_chooser,
+        menu: local_menu,
         organization: local_organization,
         parental: local_parental,
         search: local_search,
@@ -848,6 +862,7 @@ struct MainStores {
     guide_assign: GuideAssignStore,
     guide_inspect: GuideInspectStore,
     guide_repair: GuideRepairStore,
+    menu: crate::stores::menu::MenuStore,
     organization: OrganizationStore,
     parental: ParentalStore,
     playlists: PlaylistsStore,
@@ -871,6 +886,7 @@ fn ui_layers(ui: Ui, stores: MainStores, touch: TouchHook) -> View {
         guide_assign,
         guide_inspect,
         guide_repair,
+        menu,
         organization,
         parental,
         playlists,
@@ -917,7 +933,21 @@ fn ui_layers(ui: Ui, stores: MainStores, touch: TouchHook) -> View {
         .child(search_view::layer(search, ui.kit(), touch, move || {
             Overlay::Search.accessibility_covered(ui)
         }))
-        .child(menu_view::layer(ui))
+        .child(menu_view::layer(
+            menu,
+            ui.kit(),
+            touch,
+            move || Overlay::Menu.accessibility_hidden(ui),
+            move || Overlay::Description.accessibility_covered(ui),
+            move || Overlay::Description.accessibility_hidden(ui),
+            move || {
+                if play_bar::shows(ui) {
+                    play_bar::height(ui.playback) + 8.0
+                } else {
+                    40.0
+                }
+            },
+        ))
         .child(chooser::layer(
             chooser,
             ui.kit(),
@@ -945,7 +975,21 @@ fn ui_layers(ui: Ui, stores: MainStores, touch: TouchHook) -> View {
         .child(settings_view::layer(settings, ui.kit(), touch, move || {
             crate::root::settings_screen::accessibility_covered(ui)
         }))
-        .child(menu_view::playlist_layer(ui))
+        .child(menu_view::playlist_layer(
+            menu,
+            ui.kit(),
+            touch,
+            move || Overlay::PlaylistMenu.accessibility_hidden(ui),
+            move || Overlay::PlaylistMenu.accessibility_covered(ui),
+            move || Overlay::Description.accessibility_hidden(ui),
+            move || {
+                if play_bar::shows(ui) {
+                    play_bar::height(ui.playback) + 8.0
+                } else {
+                    40.0
+                }
+            },
+        ))
         .child(vod_view::layer(vod, ui.kit(), touch, move || {
             Overlay::Vod.accessibility_covered(ui)
         }))

@@ -147,17 +147,6 @@ pub(crate) fn playlist_checkbox_kit(
         )
 }
 
-/// The checkbox used by playlist visibility rows.
-pub(crate) fn playlist_checkbox(
-    ui: Ui,
-    size: Scale,
-    shown: impl Fn() -> bool + Copy + 'static,
-    checked: impl Fn() -> bool + Copy + 'static,
-    mark: impl Fn() -> Mark + Copy + 'static,
-) -> View {
-    playlist_checkbox_kit(ui.kit(), size, shown, checked, mark)
-}
-
 const WHITE: u32 = 0xFFFFFF;
 /// A button's fill at rest.
 const BUTTON_ALPHA: u8 = RESTING_ALPHA * 2;

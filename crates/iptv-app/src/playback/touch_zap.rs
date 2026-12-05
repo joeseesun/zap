@@ -147,8 +147,8 @@ pub(crate) fn zap(ui: Ui, direction: Direction) {
     if crate::root::chooser::is_any_open_untracked(ui.owner) {
         crate::wiring::navigation::close_chooser(ui.owner);
     }
-    if ui.screens.description.with_untracked(Option::is_some) {
-        ui.screens.description.set(None);
+    if crate::root::menu::is_description_open_untracked(ui.owner) {
+        crate::root::menu::close_description(ui.owner);
     }
     crate::playback::browse_playback::zap_by(ui, to, true);
     if untracked(|| crate::playback::play_bar::shows(ui)) {

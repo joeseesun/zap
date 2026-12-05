@@ -209,7 +209,7 @@ pub(crate) fn select(
                 .apply(crate::kit::mode::Action::EnterFullscreen);
             ui.show_playing();
             if let Some(list) = missing_handler {
-                crate::playback::external_player::missing_handler(ui.screens, list);
+                crate::playback::external_player::missing_handler(ui.owner, list);
             }
         }
     };

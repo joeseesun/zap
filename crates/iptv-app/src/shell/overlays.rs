@@ -68,11 +68,11 @@ impl Overlay {
                 .favorites_editor
                 .is_some_and(|store| store.is_open()),
             Overlay::Chooser => crate::root::chooser::is_open(ui.owner, false),
-            Overlay::Description => ui.screens.description.with(Option::is_some),
-            Overlay::PlaylistMenu => crate::shell::menu_view::playlist_popup_open(ui.screens),
+            Overlay::Description => crate::root::menu::is_description_open(ui.owner),
+            Overlay::PlaylistMenu => crate::root::menu::is_playlist_popup_open(ui.owner),
             Overlay::Menu => {
-                ui.screens.menu.with(Option::is_some)
-                    && !crate::shell::menu_view::playlist_popup_open(ui.screens)
+                crate::root::menu::is_menu_open(ui.owner)
+                    && !crate::root::menu::is_playlist_popup_open(ui.owner)
             }
             Overlay::Search => crate::root::search::is_open(ui.owner),
             Overlay::ChannelPicker => crate::playback::multiview_picker::is_open(ui.playback),

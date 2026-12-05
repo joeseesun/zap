@@ -22,13 +22,13 @@ pub fn bind(ui: Ui) {
             .ok()
             .and_then(|key| schedule.find_channel(&key))
         {
-            crate::wiring::navigation::open_menu_at(ui, channel);
+            crate::wiring::navigation::open_menu_at(ui.owner, channel);
         }
         println!("DEMO: channel context menu offers Open in new window");
     });
     let _open = set_timeout(Duration::from_secs(9), move || {
         crate::wiring::navigation::perform_menu(
-            ui,
+            ui.owner,
             iptv_presentation::menu::MenuItem::WatchInNewWindow,
         );
         println!("DEMO: channel two plays in a new window; main playback unchanged");
@@ -42,12 +42,12 @@ pub fn bind(ui: Ui) {
             .ok()
             .and_then(|key| schedule.find_channel(&key))
         {
-            crate::wiring::navigation::open_menu_at(ui, channel);
+            crate::wiring::navigation::open_menu_at(ui.owner, channel);
         }
     });
     let _next = set_timeout(Duration::from_secs(18), move || {
         crate::wiring::navigation::perform_menu(
-            ui,
+            ui.owner,
             iptv_presentation::menu::MenuItem::WatchInNewWindow,
         );
         println!("DEMO: two independent windows and the original guide/player in one process");

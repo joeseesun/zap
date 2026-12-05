@@ -227,8 +227,7 @@ fn follow_lists(local: Ui) {
                 let kept = crate::guide::lists::keep_in(local, previous);
                 crate::guide::lists::restore(local, kept, next);
                 // These open presentations also contain catalog row indices.
-                local.screens.menu.set(None);
-                local.screens.description.set(None);
+                crate::root::menu::close_silent(local.owner);
                 crate::root::chooser::close_silent(local.owner);
             } else {
                 crate::guide::lists::favorites_changed(local);
@@ -558,6 +557,7 @@ fn player_content(
     let local_touch = crate::kit::facts::TouchHook::new(move || local.touched());
     let crate::stores::window::SecondaryStores {
         chooser: local_chooser,
+        menu: local_menu,
         organization: local_organization,
         parental: local_parental,
         search: local_search,
@@ -860,7 +860,25 @@ fn player_content(
                         local_touch,
                         move || crate::kit::overlay::Overlay::Search.accessibility_covered(local),
                     ))
-                    .child(crate::wiring::navigation::menu_layer(local))
+                    .child(crate::wiring::navigation::menu_layer(
+                        local_menu,
+                        local.kit(),
+                        local_touch,
+                        move || crate::kit::overlay::Overlay::Menu.accessibility_hidden(local),
+                        move || {
+                            crate::kit::overlay::Overlay::Description.accessibility_covered(local)
+                        },
+                        move || {
+                            crate::kit::overlay::Overlay::Description.accessibility_hidden(local)
+                        },
+                        move || {
+                            if crate::playback::play_bar::shows(local) {
+                                crate::playback::play_bar::height(local.playback) + 8.0
+                            } else {
+                                40.0
+                            }
+                        },
+                    ))
                     .child(crate::library_ui::organization_view::layer(
                         local_organization,
                         local.kit(),

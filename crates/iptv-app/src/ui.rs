@@ -5,7 +5,6 @@ use std::collections::BTreeSet;
 use std::rc::Rc;
 
 use iptv_presentation::lists::ChannelList;
-use iptv_presentation::menu::{Menu, Origin};
 use iptv_presentation::panels::Panels;
 use iptv_presentation::player_options::{PictureSettings, SleepTimer};
 use nsh_core::prelude::*;
@@ -232,13 +231,7 @@ impl PlaybackUi {
 }
 
 #[derive(Clone, Copy)]
-pub(crate) struct ScreensUi {
-    /// The open context menu, if any.
-    pub menu: Signal<Option<Menu>>,
-    /// The program description popover, if open.
-    pub description: Signal<Option<Origin>>,
-    pub(crate) description_scroll: ui_kit::FocusScroll,
-}
+pub(crate) struct ScreensUi {}
 
 #[derive(Clone, Copy)]
 pub(crate) struct ChromeUi {
@@ -373,11 +366,7 @@ impl Ui {
                 pip: signal(Default::default()),
                 rate_match: crate::playback::rate_match::RateMatch::new(),
             },
-            screens: ScreensUi {
-                menu: signal(None),
-                description: signal(None),
-                description_scroll: ui_kit::FocusScroll::new(),
-            },
+            screens: ScreensUi {},
             chrome: ChromeUi {
                 // Until a press reports its pointer: a finger on phones and
                 // tablets, the mouse on desktops.

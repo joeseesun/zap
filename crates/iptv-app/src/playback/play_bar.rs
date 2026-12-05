@@ -109,7 +109,8 @@ pub fn shows(ui: Ui) -> bool {
         // A chooser needs usable list rows on a short landscape screen.
         // The held bar returns with its original focus when the popup closes.
         && (crate::kit::viewport::size().height.0 - safe_area().top.0 - safe_area().bottom.0 >= 400.0
-            || !(crate::root::chooser::is_any_open(ui.owner) || ui.screens.description.with(Option::is_some)))
+            || !(crate::root::chooser::is_any_open(ui.owner)
+                || crate::root::menu::is_description_open(ui.owner)))
 }
 
 /// Leaving full screen or a key (off a TV) hides the bar; it stays while
@@ -143,7 +144,7 @@ pub fn bind(ui: Ui) {
     });
     let popup = computed(move || {
         crate::root::chooser::is_any_open(ui.owner)
-            || ui.screens.description.with(Option::is_some)
+            || crate::root::menu::is_description_open(ui.owner)
             || crate::root::cast::picker_open(ui.owner)
     });
     effect(move || {
@@ -812,8 +813,8 @@ pub(crate) fn activate(
             | Control::Search
             | Control::Volume
     ) {
-        if ui.screens.description.with_untracked(Option::is_some) {
-            crate::wiring::navigation::close_menu(ui);
+        if crate::root::menu::is_description_open_untracked(ui.owner) {
+            crate::wiring::navigation::close_menu(ui.owner);
             if control == Control::Details {
                 return;
             }
@@ -1189,8 +1190,11 @@ fn details(ui: Ui) {
             program_start: p.start,
         },
     );
-    ui.screens.description.set(Some(Origin {
-        channel,
-        program_start: p.start,
-    }));
+    crate::root::menu::open_description(
+        ui.owner,
+        Origin {
+            channel,
+            program_start: p.start,
+        },
+    );
 }

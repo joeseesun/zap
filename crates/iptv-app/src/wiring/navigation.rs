@@ -98,6 +98,14 @@ pub(crate) fn picture_name(app: crate::SharedUi, playback: crate::PlaybackUi) ->
     let ch = picture_identity(playback, playback.player_surface);
     crate::kit::i18n::picture_label(app.picture.with(|p| p.for_channel(ch.as_deref())))
 }
+#[cfg(feature = "test-support")]
+pub(crate) use crate::root::menu::perform as perform_menu;
+pub(crate) use crate::root::menu::{
+    close as close_menu, empty_group_settings_available, has_group_options,
+    offer_external_player_reset, open as open_menu, open_at as open_menu_at,
+    open_channel as open_channel_menu, open_empty_group_settings, open_group_options,
+    open_playlist_options, open_playlist_order, open_timeline_context,
+};
 pub(crate) use crate::shell::desktop::{
     close_after_shutdown, focus_main, keep_reachable as keep_window_reachable, main_hidden,
     pointer_entered, pointer_forget, show_main, with_window,
@@ -106,12 +114,5 @@ pub(crate) use crate::shell::input::{
     bind as bind_input, context as input_context, window as input_window,
 };
 pub(crate) use crate::shell::keymap::media_toggle_override;
-#[cfg(feature = "test-support")]
-pub(crate) use crate::shell::menu_view::perform as perform_menu;
-pub(crate) use crate::shell::menu_view::{
-    close as close_menu, empty_group_settings_available, has_group_options, layer as menu_layer,
-    offer_external_player_reset, open as open_menu, open_at as open_menu_at,
-    open_channel as open_channel_menu, open_empty_group_settings, open_group_options,
-    open_playlist_options, open_playlist_order, open_timeline_context,
-};
+pub(crate) use crate::shell::menu_view::layer as menu_layer;
 pub(crate) use crate::shell::startup_view::set_restore_available;
