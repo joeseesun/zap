@@ -148,7 +148,17 @@ jobs:
           IPTV_REQUIRE_LINTERS: ${{ matrix.part == 'core' && '1' || '0' }}
           IPTV_CI_HARNESSES: ${{ matrix.part == 'app' && format('{0}/patina-harnesses.json', runner.temp) || '' }}
           IPTV_CI_FAILURE_SUMMARY: ${{ runner.temp }}/patina-failure-summary.json
-          IPTV_RS_TEST_JOBS: ${{ inputs.app-test-jobs || '6' }}
+          # Hosted macos-15 (3 CPUs, 7 GiB), master 28e0a8c4. Threads and jobs matched.
+          # Jobs  Run ID       Step (s)  Fail/retry  Slowest (s)  Peak RSS (GiB)
+          #   6   47575124993     767.6      0/0         110.6         3.61
+          #   6   47575137594     818.2      0/0         113.5         3.63
+          #   9   47575129498     666.3      0/0         117.9         3.63
+          #   9   47575131804     620.2      0/0         116.4         3.66
+          #  12   47575127269     579.8      0/0         118.8         3.62
+          #  12   47575134862     616.9      0/0         117.3         3.64
+          # Follow-up after the manual-clock rollout: repeat 6, 9 and 12 twice each.
+          # Removing idle waits from about 281 scenarios increases CPU use per second.
+          IPTV_RS_TEST_JOBS: ${{ inputs.app-test-jobs || (matrix.os == 'macos-15' && '12') || '6' }}
           IPTV_CI_TEST_THREADS: ${{ matrix.os == 'ubuntu-24.04' && inputs.app-test-jobs || '' }}
       # The appcast interop test fetches the pinned Sparkle archive and checks
       # both signatures with its sign_update, never skipping it here.

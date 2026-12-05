@@ -37,7 +37,8 @@ APP_HARNESSES = ("app", "native_player")
 # 3 of the harness's 6 scenario processes (IPTV_RS_TEST_JOBS) at once. The
 # scenarios mostly wait on the app, not the CPU: on an M5 the suite took 672 s
 # at 3 threads and 369 s at 6, using about 300 CPU-seconds either way.
-MACOS_APP_TEST_THREADS = 6
+# Keep the hosted macOS scenario cap in ci.yml in sync with this thread count.
+MACOS_APP_TEST_THREADS = 12
 # Measured on master and PRs (2026-11-24): core 10.0-14.1 min, app 9.6-10.3 min.
 # The four lints below average about 40 s on the core part.
 APP_STACK_LINTS = ("runtime-wasm", "app-wasm", "web-adapters-wasm", "tizen-nsh-wasm")
