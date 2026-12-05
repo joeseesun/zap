@@ -1,5 +1,6 @@
 //! Window entry points against live, absent, and disposed store owners.
 
+use std::cell::Cell;
 use std::rc::Rc;
 use std::task::{Context, Waker};
 
@@ -152,7 +153,7 @@ fn secondary_fixture(
         search,
         shared,
     }))
-    .provide();
+    .provide(owner);
     (chooser, media)
 }
 
@@ -219,12 +220,22 @@ fn a_secondary_cannot_resolve_the_main_store_set() {
             let (secondary, ()) = create_root(|| {
                 let secondary = Owner::current();
                 assert!(matches!(WindowSet::of(secondary), Some(WindowSet::Main(_))));
-                secondary_fixture(
+                let observed = Rc::new(Cell::new(false));
+                let during_construction = Rc::clone(&observed);
+                crate::shell::app::install_secondary_for_window_test(
+                    secondary,
                     main,
-                    SearchRegistry::new(),
-                    menu::FakeMenuPort::new(Vec::new()),
-                    search::FakeSearchPort::default(),
+                    move |owner| {
+                        assert_eq!(owner, secondary);
+                        assert!(WindowSet::of(owner).is_none());
+                        assert!(owner.run(WindowSet::lookup).chooser().is_none());
+                        assert!(owner.run(WindowSet::lookup).picker().is_none());
+                        assert!(Picker::of(owner).is_none());
+                        assert_missing_main_only_features(owner);
+                        during_construction.set(true);
+                    },
                 );
+                assert!(observed.get(), "the production installer ran the probe");
                 assert!(matches!(
                     WindowSet::of(secondary),
                     Some(WindowSet::Secondary(_))
@@ -242,6 +253,7 @@ fn a_secondary_cannot_resolve_the_main_store_set() {
                         .is_none()
                 );
                 assert!(Picker::of(secondary).is_some());
+                assert_missing_main_only_features(secondary);
             });
             secondary.dispose();
             assert!(WindowSet::of(secondary).is_none());
@@ -479,6 +491,7 @@ fn window_entry_points_discard_calls_after_the_owner_is_disposed() {
         secondary.dispose();
         assert_missing_window_entry_points(secondary);
         assert_missing_main_only_features(secondary);
+        assert_missing_organization_and_parental_stores(secondary);
         assert_missing_playback_facts(secondary);
         assert_eq!(
             root::chooser::open_kind(main),
@@ -504,6 +517,7 @@ fn w_absent_window_stores_keep_entry_point_fallbacks() {
         assert_missing_window_entry_points(window);
 
         assert_missing_main_only_features(window);
+        assert_missing_organization_and_parental_stores(window);
         assert_missing_playback_facts(window);
         for overlay in crate::shell::overlays::Overlay::ALL {
             assert!(!overlay.is_open(window), "{overlay:?} requires its store");
@@ -618,21 +632,9 @@ fn assert_missing_main_only_features(window: Owner) {
     root::playlists::open(window);
     root::playlists::choose_for_management(window);
     root::playlists::close(window);
-    root::parental::protected_settings(
-        window,
-        Box::new(|| {
-            panic!("an absent parental store cannot grant the settings request");
-        }),
-    );
     root::vod::open(window, iptv_core::vod::Kind::Movie);
     root::vod::open_shelf(window, iptv_core::vod::Shelf::ContinueWatching);
 
-    crate::wiring::navigation::request_if(
-        window,
-        iptv_core::parental::Target::settings(),
-        || panic!("an absent parental store cannot check the request"),
-        || panic!("an absent parental store cannot grant the request"),
-    );
     root::remote_editor::open(window);
     root::epg_sources::open(window, SourceId(1));
     root::wizard::open_add(window);
@@ -647,6 +649,25 @@ fn assert_missing_main_only_features(window: Owner) {
     assert!(!root::updates::overlay_open(window));
     assert!(!root::updates::notice_open(window));
 
+    root::rate_match::back_from_prompt(window);
+    assert!(!root::rate_match::prompt_open(window));
+    assert!(!root::rate_match::back(window));
+}
+
+fn assert_missing_organization_and_parental_stores(window: Owner) {
+    root::parental::protected_settings(
+        window,
+        Box::new(|| {
+            panic!("an absent parental store cannot grant the settings request");
+        }),
+    );
+    crate::wiring::navigation::request_if(
+        window,
+        iptv_core::parental::Target::settings(),
+        || panic!("an absent parental store cannot check the request"),
+        || panic!("an absent parental store cannot grant the request"),
+    );
+
     root::organization::open(
         window,
         SourceId(1),
@@ -656,10 +677,6 @@ fn assert_missing_main_only_features(window: Owner) {
     root::organization::open_playlist_reorder(window, Some(SourceId(1)));
     assert!(!root::organization::is_open(window));
     assert!(!root::organization::guide_order_open(window));
-
-    root::rate_match::back_from_prompt(window);
-    assert!(!root::rate_match::prompt_open(window));
-    assert!(!root::rate_match::back(window));
 }
 
 fn assert_missing_playback_facts(window: Owner) {

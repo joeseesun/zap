@@ -183,7 +183,7 @@ pub(crate) fn build_menu_store(
     )
 }
 
-/// Binds reactive external-state sync for `store` (must run after [`WindowStores::provide`]).
+/// Binds reactive external-state sync for `store` after [`WindowSet::provide`].
 pub(crate) fn bind(owner: Owner, store: MenuStore) {
     effect(move || {
         store.is_menu_open();

@@ -154,7 +154,6 @@ pub(crate) fn pointer_down(owner: Owner, e: &nsh_core::TouchEvent) {
     }
 }
 
-/// Switches to Pointer mode without the side effects of a press.
 /// A foreground UI surface color: clear in guide/full-screen modes, tinted
 /// in overlay mode according to `appearance.ui_transparency`.
 pub(crate) fn surface(owner: Owner, rgb_hex: u32) -> Rgba {

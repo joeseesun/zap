@@ -98,9 +98,9 @@ impl WindowSet {
         owner.run(|| provide_context(WindowLookup::Installing));
     }
 
-    /// Installs a complete set on the current window root.
-    pub(crate) fn provide(self) {
-        provide_context(WindowLookup::Ready(self));
+    /// Installs a complete set on the given window root.
+    pub(crate) fn provide(self, owner: Owner) {
+        owner.run(|| provide_context(WindowLookup::Ready(self)));
     }
 
     /// Resolves a live, fully constructed window.
