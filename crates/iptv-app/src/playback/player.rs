@@ -1926,6 +1926,10 @@ mod admitted_start_tests {
         pending_zap: bool,
         browse_deadline: Option<u64>,
         touch_zapped: bool,
+        resumes_after_interruption: bool,
+        vod: bool,
+        recorded: bool,
+        resume_ms: Option<u64>,
     }
 
     #[derive(Clone, Default)]
@@ -1934,6 +1938,8 @@ mod admitted_start_tests {
     pub(super) fn observe(owner: Owner, phase: StartPhase) {
         if let Some(StartObservations(observations)) = owner.run(use_context) {
             use crate::root::player;
+            let store = WindowStores::of(owner).player.unwrap();
+            let native_player = player::try_player(owner).unwrap();
             observations.borrow_mut().push(StartState {
                 phase,
                 seek: player::seek_target_untracked(owner),
@@ -1943,13 +1949,26 @@ mod admitted_start_tests {
                 pending_zap: player::pending_zap_untracked(owner).is_some(),
                 browse_deadline: crate::root::guide::browse_deadline_untracked(owner),
                 touch_zapped: player::touch_zapped_untracked(owner),
+                resumes_after_interruption: store.resumes_after_interruption(),
+                vod: native_player.vod.with_untracked(Option::is_some),
+                recorded: native_player.recorded.with_untracked(Option::is_some),
+                resume_ms: native_player.main().resume_ms.get_untracked(),
             });
         }
     }
 
     #[test]
     fn cast_return_retires_the_old_session_and_resets_browsing_before_publishing() {
+        for from_vod in [true, false] {
+            assert_cast_return_order(from_vod);
+        }
+    }
+
+    fn assert_cast_return_order(from_vod: bool) {
+        use iptv_core::interruption::Interruption;
+        use iptv_core::playback::SourceOwnership;
         use iptv_presentation::browse_playback::{Policy, Surface, Target};
+        use iptv_presentation::interruption::Response;
         use iptv_presentation::lists::{ALL, ChannelList};
 
         let ns = Runtime::default();
@@ -1962,7 +1981,7 @@ mod admitted_start_tests {
             offset: 0,
         };
         let (ui, ()) = create_root(|| {
-            let (player, _) = crate::root::player::build_player_store();
+            let (player, native_player) = crate::root::player::build_player_store();
             let guide = GuideStore::new(
                 Rc::new(ChannelList::new(ALL, vec![0, 1])),
                 GuideHooks::default(),
@@ -1978,6 +1997,29 @@ mod admitted_start_tests {
             player.command(PlayerCommand::SetPaused(true));
             player.command(PlayerCommand::SetSeekTarget(Some(5)));
             player.command(PlayerCommand::SetPlayback(old_kind));
+            let source = PlaySource::new("https://example.test/on-demand.ts");
+            if from_vod {
+                native_player.vod.set(Some((generated_vod(), source)));
+            } else {
+                native_player
+                    .recorded
+                    .set(Some((generated_recording(), source)));
+            }
+            let stream = native_player.main();
+            let mut session = 0;
+            stream
+                .health
+                .update(|health| session = health.start(false, 0));
+            stream.publication.update(|publication| {
+                publication.publish(session, 1, SourceOwnership::NativeProvider);
+            });
+            stream.resume_ms.set(Some(41));
+            stream.finished.set(true);
+            assert_eq!(
+                player.report_interruption(Interruption::FocusLossTransient, 1, true),
+                Some(Response::Pause)
+            );
+            assert!(player.resumes_after_interruption());
             let target = Target {
                 key: "test-channel".to_owned(),
                 source: None,
@@ -2012,6 +2054,16 @@ mod admitted_start_tests {
             pending_zap: true,
             browse_deadline: Some(50),
             touch_zapped: true,
+            resumes_after_interruption: false,
+            vod: from_vod,
+            recorded: !from_vod,
+            resume_ms: Some(41),
+        };
+        let cleared_playback = |phase| StartState {
+            vod: false,
+            recorded: false,
+            resume_ms: None,
+            ..old_playback(phase)
         };
         let new_playback = |phase| StartState {
             phase,
@@ -2022,6 +2074,10 @@ mod admitted_start_tests {
             pending_zap: false,
             browse_deadline: None,
             touch_zapped: true,
+            resumes_after_interruption: false,
+            vod: false,
+            recorded: false,
+            resume_ms: None,
         };
         assert_eq!(
             &*observed.0.borrow(),
@@ -2031,22 +2087,82 @@ mod admitted_start_tests {
                     ..old_playback(ViewerActed)
                 },
                 old_playback(SeekCancelled),
-                old_playback(OnDemandFlushed),
-                old_playback(OnDemandCleared),
-                old_playback(RecordingClosed),
+                StartState {
+                    resume_ms: None,
+                    ..old_playback(OnDemandFlushed)
+                },
+                cleared_playback(OnDemandCleared),
+                cleared_playback(RecordingClosed),
                 StartState {
                     pending_zap: false,
-                    ..old_playback(PendingZapCleared)
+                    ..cleared_playback(PendingZapCleared)
                 },
                 StartState {
                     pending_zap: false,
                     browse_deadline: None,
-                    ..old_playback(BrowseReset)
+                    ..cleared_playback(BrowseReset)
                 },
                 new_playback(ChannelPublished),
                 new_playback(PlayerStarted),
             ],
+            "from VOD: {from_vod}",
         );
         ui.dispose();
+    }
+
+    fn generated_vod() -> iptv_core::vod::Playing {
+        use iptv_core::vod::{Card, Details, Key, Kind, Playing, Progress};
+
+        let key = Key {
+            source: 1,
+            kind: Kind::Movie,
+            id: "generated-movie".into(),
+        };
+        Playing {
+            key: key.clone(),
+            parent: None,
+            title: "Generated movie".into(),
+            progress: Progress::default(),
+            details: Details {
+                incarnation: "generated-source".into(),
+                item: Card {
+                    key,
+                    name: "Generated movie".into(),
+                    source_name: "Generated playlist".into(),
+                    categories: Vec::new(),
+                    poster: None,
+                    plot: None,
+                    year: None,
+                    rating_x10: None,
+                    duration_secs: None,
+                    progress: Progress::default(),
+                },
+                episodes: Vec::new(),
+                resume_episode: None,
+            },
+            last_saved_ms: None,
+            ended: false,
+        }
+    }
+
+    fn generated_recording() -> iptv_core::recording::Job {
+        use iptv_core::recording::{Job, JobId, Request, Status};
+
+        Job {
+            id: JobId(1),
+            source_current: true,
+            series_start: None,
+            request: Request {
+                source: 1,
+                channel: "generated-channel".into(),
+                channel_name: "Generated channel".into(),
+                title: "Generated recording".into(),
+                start: 100,
+                end: 200,
+            },
+            status: Status::Completed,
+            bytes: 1,
+            message: String::new(),
+        }
     }
 }

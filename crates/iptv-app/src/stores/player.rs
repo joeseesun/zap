@@ -299,6 +299,12 @@ impl PlayerStore {
 
 #[cfg(test)]
 mod tests {
+    impl super::PlayerStore {
+        pub(crate) fn resumes_after_interruption(self) -> bool {
+            self.interruptions.with_untracked(|state| state.resumes())
+        }
+    }
+
     use super::*;
 
     #[test]
