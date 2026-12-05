@@ -140,17 +140,26 @@ fn secondary_menu_shares_playlist_visibility_without_sharing_its_overlay() {
         let main = Owner::current();
         let stores = window_stores(0, registry.clone(), menus.clone(), searches.clone());
         stores.provide();
-        root::chooser::open(main, Kind::Volume);
-        assert_eq!(root::chooser::open_kind(main), Some(Kind::Volume));
+        super::chooser::open(main, "fixture-main");
+        assert_eq!(
+            root::chooser::open_kind(main),
+            Some(Kind::Presented("fixture-main"))
+        );
 
         let (secondary, ()) = create_root(|| {
             let secondary = Owner::current();
             let stores = window_stores(1, registry, menus, searches);
             stores.provide();
             assert_eq!(root::chooser::open_kind(secondary), None);
-            root::chooser::open(secondary, Kind::Sleep);
-            assert_eq!(root::chooser::open_kind(secondary), Some(Kind::Sleep));
-            assert_eq!(root::chooser::open_kind(main), Some(Kind::Volume));
+            super::chooser::open(secondary, "fixture-secondary");
+            assert_eq!(
+                root::chooser::open_kind(secondary),
+                Some(Kind::Presented("fixture-secondary"))
+            );
+            assert_eq!(
+                root::chooser::open_kind(main),
+                Some(Kind::Presented("fixture-main"))
+            );
 
             let item = MenuItem::TogglePlaylist(SourceId(1));
             let check = |owner| {
@@ -234,8 +243,8 @@ fn assert_missing_window_entry_points(owner: Owner) {
     };
     let id = SourceId(1);
 
-    root::chooser::open(owner, Kind::Volume);
-    root::chooser::open_more(owner, Vec::new(), None);
+    super::chooser::open(owner, "fixture-main");
+    crate::playback::picker::open_more(owner, Vec::new(), None);
     root::chooser::open_remove_missing(owner, String::new(), Vec::new(), Vec::new());
     root::chooser::show_receivers(owner, Vec::new());
     root::chooser::close_if_cast_or_airplay(owner);
@@ -298,23 +307,29 @@ fn window_entry_points_discard_calls_after_the_owner_is_disposed() {
         let searches = search::FakeSearchPort::default();
         let registry = SearchRegistry::new();
         window_stores(0, registry.clone(), menus.clone(), searches.clone()).provide();
-        root::chooser::open(main, Kind::Volume);
+        super::chooser::open(main, "fixture-main");
         assert!(root::menu::open_group_options(main, ALL));
         root::search::open(main);
 
         let (secondary, ()) = create_root(|| {
             let secondary = Owner::current();
             window_stores(1, registry, menus, searches).provide();
-            root::chooser::open(secondary, Kind::Sleep);
+            super::chooser::open(secondary, "fixture-secondary");
             root::search::open_to_pick(secondary);
-            assert_eq!(root::chooser::open_kind(secondary), Some(Kind::Sleep));
+            assert_eq!(
+                root::chooser::open_kind(secondary),
+                Some(Kind::Presented("fixture-secondary"))
+            );
             assert!(root::search::picking(secondary));
         });
         secondary.dispose();
         assert_missing_window_entry_points(secondary);
         assert_missing_main_only_features(secondary);
         assert_missing_playback_facts(secondary);
-        assert_eq!(root::chooser::open_kind(main), Some(Kind::Volume));
+        assert_eq!(
+            root::chooser::open_kind(main),
+            Some(Kind::Presented("fixture-main"))
+        );
         assert!(root::menu::is_menu_open(main));
         assert!(root::search::is_open(main));
         assert!(!root::search::picking(main));

@@ -33,16 +33,6 @@ impl ChooserPort for LiveChooserPort {
         self.runtime.schedule().find_channel(key)
     }
 
-    fn channel_identity_json(&self, key: &str) -> Option<String> {
-        let schedule = self.runtime.schedule();
-        let channel = schedule.find_channel(key)?;
-        let identity = self.runtime.search_channel_identity(&*schedule, channel)?;
-        Some(
-            serde_json::json!([identity.source, identity.incarnation(), identity.content])
-                .to_string(),
-        )
-    }
-
     fn history_entries(
         &self,
         playing: Option<usize>,

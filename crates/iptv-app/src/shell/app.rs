@@ -529,10 +529,12 @@ fn ready_app(input: Stored<Option<input::InputScope>>) -> impl IntoElement {
     let rate_match = crate::root::rate_match::build_rate_match_store(ui, shared.epoch());
     let channels_list = crate::root::channels_list::build_channels_list_store(ui);
     let chooser = crate::root::chooser::build_chooser_store(ui, Rc::clone(&rt));
-    effect(move || {
-        let live = main_player.main().tracks.get();
-        untracked(|| chooser.sync_tracks(live));
-    });
+    provide_context(crate::playback::picker::Picker::new(
+        main_player.main(),
+        player_store.facts(),
+        media,
+        Rc::new(crate::shell::ports::picker::LivePickerPort(Rc::clone(&rt))),
+    ));
     let remote_editor = crate::root::remote_editor::build_remote_editor_store(Rc::clone(&rt));
     let settings_store = crate::root::settings_screen::build_settings_store(ui, Rc::clone(&rt));
     let menu = crate::root::menu::build_menu_store(ui, Rc::clone(&rt), player_store.surface());
@@ -817,11 +819,13 @@ fn install_secondary_window_stores(
         .unwrap_or_else(crate::root::player_windows::build_player_windows_store);
     let local_channels_list = crate::root::channels_list::build_channels_list_store(local);
     let local_chooser = crate::root::chooser::build_chooser_store(local, Rc::clone(&rt));
+    provide_context(crate::playback::picker::Picker::new(
+        local_native_player.main(),
+        local_player.facts(),
+        local_media,
+        Rc::new(crate::shell::ports::picker::LivePickerPort(Rc::clone(&rt))),
+    ));
     let local_menu = crate::root::menu::build_menu_store(local, rt, local_player.surface());
-    effect(move || {
-        let live = local_native_player.main().tracks.get();
-        untracked(|| local_chooser.sync_tracks(live));
-    });
     WindowStores {
         backup: None,
         cast: None,

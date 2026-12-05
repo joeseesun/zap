@@ -34,16 +34,13 @@ pub(crate) fn reset(owner: Owner, surface: usize) {
 
 /// The viewer picked `value` (a track id, `auto` or `off`) for `kind` of
 /// the full-screen player.
-pub(crate) fn choose(owner: Owner, kind: Kind, value: String) {
+pub(crate) fn choose(stream: super::player::Stream, kind: Kind, value: String) {
     log::info!("iptv tracks: {kind:?} → {value}");
-    crate::root::player::player(owner)
-        .main()
-        .choice
-        .update(|c| match kind {
-            Kind::Video => c.video = value,
-            Kind::Audio => c.audio = value,
-            Kind::Text => c.text = value,
-        });
+    stream.choice.update(|c| match kind {
+        Kind::Video => c.video = value,
+        Kind::Audio => c.audio = value,
+        Kind::Text => c.text = value,
+    });
 }
 
 /// The host's `tracks` event from `surface`.

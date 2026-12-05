@@ -62,10 +62,12 @@ pub(crate) fn delay_ms(owner: Owner) -> i32 {
     store(owner).map_or(0, MediaStore::delay_ms)
 }
 
+#[cfg(test)]
 pub(crate) fn delay_ms_untracked(owner: Owner) -> i32 {
     store(owner).map_or(0, MediaStore::delay_ms_untracked)
 }
 
+#[cfg(test)]
 pub(crate) fn set_delay_ms(owner: Owner, ms: i32) {
     if let Some(s) = store(owner) {
         s.set_delay_ms(ms);
@@ -96,14 +98,11 @@ pub(crate) fn set_volume(owner: Owner, level: i32) {
     }
 }
 
-pub(crate) fn sleep_minutes_untracked(owner: Owner) -> Option<u32> {
-    store(owner).and_then(MediaStore::sleep_minutes_untracked)
-}
-
 pub(crate) fn sleep_remaining_minutes(owner: Owner) -> Option<u64> {
     store(owner).and_then(MediaStore::sleep_remaining_minutes)
 }
 
+#[cfg(test)]
 pub(crate) fn set_sleep(owner: Owner, minutes: Option<u32>) {
     if let Some(s) = store(owner) {
         s.set_sleep(minutes);

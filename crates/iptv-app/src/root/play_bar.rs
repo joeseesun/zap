@@ -2,7 +2,6 @@
 
 use std::rc::Rc;
 
-use iptv_core::tracks::Kind as Track;
 use iptv_nav::{Action, RemoteKey};
 use iptv_presentation::capabilities::{MultiviewOffer, RecordNow};
 use iptv_presentation::channel_list::ListMode;
@@ -99,8 +98,10 @@ pub(crate) fn build_play_bar_store(owner: Owner, epoch: Instant) -> PlayBarStore
                 cast_airplay_in_use: Rc::new(move || crate::root::cast::airplay_in_use(owner)),
                 cast_is_remote: Rc::new(move || crate::root::cast::is_remote(owner)),
                 chooser_is_more: Rc::new(move || {
-                    crate::root::chooser::open_kind(owner)
-                        == Some(crate::wiring::navigation::ChooserKind::More)
+                    crate::playback::picker::is_for(
+                        Control::More,
+                        crate::root::chooser::open_kind(owner),
+                    )
                 }),
                 chooser_is_cast: Rc::new(move || {
                     crate::root::chooser::open_kind(owner)
@@ -466,9 +467,7 @@ pub(crate) fn activate(owner: Owner, control: Control, target_window: Option<Win
         return;
     }
     log::info!("iptv play bar: {}", control_label(control));
-    use crate::wiring::navigation::{
-        ChooserKind as Kind, close_chooser, open_chooser, open_more_chooser,
-    };
+    use crate::wiring::navigation::close_chooser;
     if matches!(
         control,
         Control::More
@@ -490,19 +489,16 @@ pub(crate) fn activate(owner: Owner, control: Control, target_window: Option<Win
         }
         if let Some(kind) = crate::root::chooser::open_kind_untracked(owner) {
             close_chooser(owner);
-            if matches!(
-                (control, kind),
-                (Control::More, Kind::More)
-                    | (Control::Picture, Kind::Picture)
-                    | (Control::Tracks, Kind::Track(_))
-            ) {
+            if matches!(control, Control::More | Control::Picture | Control::Tracks)
+                && crate::playback::picker::is_for(control, Some(kind))
+            {
                 return;
             }
         }
     }
     match control {
         Control::Mute => crate::root::media::toggle_mute(owner),
-        Control::More => open_more_chooser(
+        Control::More => crate::playback::picker::open_more(
             owner,
             coord
                 .layout()
@@ -513,7 +509,6 @@ pub(crate) fn activate(owner: Owner, control: Control, target_window: Option<Win
             target_window,
         ),
         Control::Listen => crate::wiring::listen::listen(owner),
-        Control::Volume => open_chooser(owner, Kind::Volume),
         Control::PreviousChannel => crate::root::panels::touch_zap_zap(
             owner,
             iptv_presentation::touch_zap::Direction::Previous,
@@ -539,9 +534,12 @@ pub(crate) fn activate(owner: Owner, control: Control, target_window: Option<Win
                 crate::guide::favorites::toggle(owner, ch);
             }
         }
-        Control::Tracks => open_chooser(owner, Kind::Track(Track::Text)),
+        Control::Tracks | Control::Volume | Control::Picture => {
+            if let Some(picker) = crate::playback::picker::Picker::of(owner) {
+                picker.open(control);
+            }
+        }
         Control::Details => coord.details(),
-        Control::Picture => open_chooser(owner, Kind::Picture),
         Control::Channels => {
             crate::root::channels_list::open(owner, ListMode::Overlay);
             hide(owner);
