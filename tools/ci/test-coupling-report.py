@@ -89,6 +89,7 @@ class CouplingReportTests(unittest.TestCase):
         base = self.commit("base source and lists")
         app_source.write_text("// head\n", encoding="utf-8")
         self.rows("converted-store-needs", "a\tnew\tb\n")
+        self.rows("root-caller-ledger", "reviewed in head\n")
         head = self.commit("head source and lists")
         app_source.write_text("// dirty\n", encoding="utf-8")
 
@@ -100,14 +101,22 @@ class CouplingReportTests(unittest.TestCase):
             self.assertEqual(data, output)
             source = tree / "crates/iptv-app/src/lib.rs"
             needs = data / "converted-store-needs.tsv"
-            seen.append((source.read_text(encoding="utf-8"), needs.read_text(encoding="utf-8")))
+            ledger = tree / REPORT.DATA / "root-caller-ledger.tsv"
+            seen.append((
+                source.read_text(encoding="utf-8"),
+                needs.read_text(encoding="utf-8"),
+                ledger.read_text(encoding="utf-8") if ledger.exists() else None,
+            ))
 
         with tempfile.TemporaryDirectory() as temporary, patch.object(REPORT.subprocess, "run", side_effect=scan):
             for ref, side in ((base, "base"), (head, "head")):
                 output = Path(temporary) / side
                 REPORT.scan_revision(ref, output)
                 self.assertEqual((output / "revision.txt").read_text(encoding="utf-8").strip(), ref)
-        self.assertEqual(seen, [("// base\n", "a\told\tb\n"), ("// head\n", "a\tnew\tb\n")])
+        self.assertEqual(seen, [
+            ("// base\n", "a\told\tb\n", None),
+            ("// head\n", "a\tnew\tb\n", "reviewed in head\n"),
+        ])
 
     def test_head_scenario_timings_use_existing_host_artifacts(self):
         self.rows("ignored", "not a timing")
@@ -137,6 +146,21 @@ class CouplingReportTests(unittest.TestCase):
         self.assertIn("Owners inherited from round one labels", report)
         self.assertIn("| opening | catalog | 2 |", report)
         self.assertIn("| Total | 300 |", report)
+        self.assertIn("| forwarder | 1 |", report)
+        self.assertNotIn("M5 root caller evidence", report)
+
+        self.rows("root-functions", (
+            "root/player.rs\tpause\tentry-point\tMay run after window close.\n"
+            "root/player.rs\tresume\tfeature-operation\t-\n"
+        ))
+        reviewed = []
+        REPORT.crossing_tables(reviewed, None, head)
+        report = "\n".join(reviewed)
+        self.assertIn("| entry-point | 1 |", report)
+        self.assertIn("| feature-operation | 1 |", report)
+        self.assertIn("| root/player.rs | pause | entry-point | May run after window close. |", report)
+        self.assertNotIn("| root/player.rs | resume |", report)
+
         base = {("guide", "player", "playing"): "method", ("guide", "player", "old"): "method"}
         REPORT.crossing_changes(out, head, base)
         report = "\n".join(out)

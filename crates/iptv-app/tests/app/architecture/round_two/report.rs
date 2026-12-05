@@ -6,7 +6,7 @@ use std::path::Path;
 
 use super::super::files::{app_sources_at, expand_owned_files, file_name, shipped, sources};
 use super::measure;
-use super::scan::Scan;
+use super::scan::{RootEntryEvidence, Scan};
 use super::source::Source;
 
 pub(crate) fn write_report(root: &Path, round_one: &Path, output: &Path) -> std::io::Result<()> {
@@ -14,6 +14,14 @@ pub(crate) fn write_report(root: &Path, round_one: &Path, output: &Path) -> std:
     let (app_root, files) = app_sources_at(&app_crate);
     let stores = fs::read_to_string(round_one.join("converted-stores.tsv"))?;
     let needs = fs::read_to_string(round_one.join("converted-store-needs.tsv"))?;
+    // Use the source revision's audit, which older merge bases do not have.
+    let ledger = app_crate.join("tests/app/architecture-data/root-caller-ledger.tsv");
+    let ledger = match fs::read_to_string(ledger) {
+        Ok(ledger) => ledger,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => String::new(),
+        Err(error) => return Err(error),
+    };
+    let root_entries = root_entry_evidence(&ledger);
     let owned = owners(&app_root, &stores);
     let labels = needs
         .lines()
@@ -53,7 +61,7 @@ pub(crate) fn write_report(root: &Path, round_one: &Path, output: &Path) -> std:
         ("playback-to-chooser", scan.playback_chooser_rows()),
         ("crossing-owner-evidence", crossings.owner_evidence_rows()),
         ("crossing-return-slots", crossings.return_rows()),
-        ("root-functions", scan.root_rows()),
+        ("root-functions", scan.root_rows(&root_entries)),
         ("screen-references", measure::screen_rows(&scan)),
         ("runtime-ports", measure::port_rows(&app)),
         ("runtime-state-accesses", measure::runtime_rows(&runtime)),
@@ -71,6 +79,33 @@ pub(crate) fn write_report(root: &Path, round_one: &Path, output: &Path) -> std:
         fs::write(output.join(format!("{name}.tsv")), body)?;
     }
     Ok(())
+}
+
+pub(super) fn root_entry_evidence(ledger: &str) -> RootEntryEvidence<'_> {
+    let mut entries = RootEntryEvidence::new();
+    let mut lines = ledger.lines();
+    if let Some(header) = lines.next() {
+        let [file, operation, regime, action, callers, reason] = columns(header);
+        assert_eq!(
+            [file, operation, regime, action, reason],
+            ["file", "operation", "window regime", "action", "reason"]
+        );
+        assert!(callers.starts_with("production callers at "));
+    }
+    for line in lines {
+        let [file, operation, regime, action, _, reason] = columns(line);
+        if regime == "both or lifecycle" && action == "restore one production entry" {
+            assert!(
+                file.starts_with("root/") && !operation.is_empty() && !reason.is_empty(),
+                "invalid root entry evidence: {line}"
+            );
+            assert!(
+                entries.insert((file, operation), reason).is_none(),
+                "duplicate root entry evidence: {file} {operation}"
+            );
+        }
+    }
+    entries
 }
 
 fn columns<const N: usize>(line: &str) -> [&str; N] {

@@ -824,10 +824,39 @@ fn store_and_root_edges(source: &str, raw_source: &str, file: &str) -> BTreeSet<
         edges.insert((file.to_owned(), format!("{area}::{module}::{op}")));
     }
     // Keep per-store edges when a caller uses a typed window projection.
-    for call in rust_tokens(raw_source).windows(7) {
-        let ["WindowSet", "::", "lookup", ")", ".", field, "("] = call else {
+    let tokens = rust_tokens(raw_source);
+    for call in tokens.windows(7) {
+        if let ["WindowSet", "::", "lookup", ")", ".", field, "("] = call
+            && !matches!(*field, "main" | "both")
+        {
+            edges.insert((
+                file.to_owned(),
+                format!("stores::window::WindowSet.{field}"),
+            ));
+        }
+    }
+    for call in tokens.windows(13) {
+        let [
+            "WindowSet",
+            "::",
+            "lookup",
+            ")",
+            ".",
+            "main" | "both",
+            "(",
+            "|",
+            binding,
+            "|",
+            value,
+            ".",
+            field,
+        ] = call
+        else {
             continue;
         };
+        if binding != value {
+            continue;
+        }
         edges.insert((
             file.to_owned(),
             format!("stores::window::WindowSet.{field}"),
@@ -1538,7 +1567,7 @@ fn converted_store_detectors_catch_each_escape_hatch() {
         store_and_root_edges(
             "use crate::root::playback::tune; crate::stores::vod::load::<u32>();",
             "const URL: &str = \"https://example.test/\"; \
-             let _ = owner.run(crate::stores::window::WindowSet::lookup).parental();",
+             let _ = owner.run(crate::stores::window::WindowSet::lookup).both(|main| main.parental, |secondary| secondary.parental);",
             "screens/vod_view.rs"
         ),
         BTreeSet::from([
@@ -1570,7 +1599,7 @@ fn converted_store_detectors_catch_each_escape_hatch() {
     ));
     assert!(names_window_set("use crate::stores::window::WindowSet;"));
     assert!(names_window_set(
-        "let s = owner.run(WindowSet::lookup).parental();"
+        "let s = owner.run(WindowSet::lookup).both(|main| main.parental, |secondary| secondary.parental);"
     ));
     assert!(names_window_set("fn take(s: WindowSet) {}"));
     // Check (8): store_public_functions counts pub / pub(...) functions with qualifiers

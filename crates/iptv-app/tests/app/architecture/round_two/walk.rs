@@ -375,7 +375,20 @@ impl<'a> Walk<'a> {
                     return Some(receiver);
                 }
                 match receiver {
-                    Value::Window => self.index.named_value(self.index.window.get(&method)?),
+                    Value::Window => {
+                        let field = if matches!(method.as_str(), "main" | "both") {
+                            let Expr::Closure(projection) = call.args.first()? else {
+                                return None;
+                            };
+                            let Expr::Field(field) = projection.body.as_ref() else {
+                                return None;
+                            };
+                            member_name(&field.member)
+                        } else {
+                            method
+                        };
+                        self.index.named_value(self.index.window.get(&field)?)
+                    }
                     Value::Store(owner) => self.index.store_returns.get(&(owner, method)).cloned(),
                     Value::Facts(ty) => self.index.facts_returns.get(&(ty, method)).cloned(),
                     _ => None,
@@ -847,9 +860,13 @@ impl<'a> Walk<'a> {
     }
 
     fn note_absent(&mut self, expr: &Expr, fallback: &str) {
-        if let Some(Value::Store(owner)) = self.infer(expr) {
-            self.observations.absent.push((owner, fallback.to_owned()));
-        }
+        let owner = match self.infer(expr) {
+            Some(Value::Store(owner)) => owner,
+            // A whole-window assertion is an invariant, not a store fallback.
+            Some(Value::Window) if fallback == "panic" => "window-set".to_owned(),
+            _ => return,
+        };
+        self.observations.absent.push((owner, fallback.to_owned()));
     }
 }
 

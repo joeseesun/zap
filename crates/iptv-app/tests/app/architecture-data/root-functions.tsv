@@ -1,347 +1,437 @@
-root/backup.rs	offered	builder-or-workflow
-root/backup.rs	pickers	builder-or-workflow
-root/cast.rs	airplay_overlay	builder-or-workflow
-root/cast.rs	airplay_picker	builder-or-workflow
-root/cast.rs	airplay_ports	builder-or-workflow
-root/cast.rs	close_pairing	entry-point
-root/cast.rs	hold_paused	feature-operation
-root/cast.rs	hooks	builder-or-workflow
-root/cast.rs	is_busy	entry-point
-root/cast.rs	is_remote	entry-point
-root/cast.rs	local_blocked	feature-operation
-root/cast.rs	pairing_key	entry-point
-root/cast.rs	pairing_open	entry-point
-root/cast.rs	paused	builder-or-workflow
-root/cast.rs	paused_now	builder-or-workflow
-root/cast.rs	set_paused	feature-operation
-root/cast.rs	stop	feature-operation
-root/channels_list.rs	back	entry-point
-root/channels_list.rs	build_channels_list_store	builder-or-workflow
-root/channels_list.rs	close	feature-operation
-root/channels_list.rs	follow	feature-operation
-root/channels_list.rs	is_open	entry-point
-root/channels_list.rs	is_open_untracked	feature-operation
-root/channels_list.rs	key	entry-point
-root/channels_list.rs	open	feature-operation
-root/channels_list.rs	set_state	feature-operation
-root/channels_list.rs	state	feature-operation
-root/channels_list.rs	state_untracked	feature-operation
-root/chooser.rs	build_chooser_store	builder-or-workflow
-root/chooser.rs	close	entry-point
-root/chooser.rs	close_silent	feature-operation
-root/chooser.rs	is_any_open	entry-point
-root/chooser.rs	is_open	entry-point
-root/chooser.rs	open	entry-point
-root/chooser.rs	open_presented	feature-operation
-root/chooser.rs	open_remove_missing	feature-operation
-root/chrome.rs	apply	entry-point
-root/chrome.rs	back_guard_armed	entry-point
-root/chrome.rs	back_guard_armed_reactive	entry-point
-root/chrome.rs	build_chrome_store	builder-or-workflow
-root/chrome.rs	expire_back_guard	entry-point
-root/chrome.rs	has_store_startup_failure	entry-point
-root/chrome.rs	input	entry-point
-root/chrome.rs	is_alive	entry-point
-root/chrome.rs	keys_shown	feature-operation
-root/chrome.rs	kit	builder-or-workflow
-root/chrome.rs	mode	entry-point
-root/chrome.rs	mode_untracked	entry-point
-root/chrome.rs	pointer_down	feature-operation
-root/chrome.rs	surface	forwarder
-root/chrome.rs	take_back_guard	entry-point
-root/chrome.rs	touched	builder-or-workflow
-root/epg_sources.rs	open	feature-operation
-root/external_player.rs	activate	feature-operation
-root/external_player.rs	active	feature-operation
-root/external_player.rs	build_external_player_store	builder-or-workflow
-root/external_player.rs	clear_active	feature-operation
-root/external_player.rs	clear_pending	feature-operation
-root/external_player.rs	is_active	feature-operation
-root/external_player.rs	is_playing	feature-operation
-root/external_player.rs	mark_pending	feature-operation
-root/external_player.rs	pending_target	feature-operation
-root/external_player.rs	request_untracked	feature-operation
-root/external_player.rs	supersede	feature-operation
-root/favorites_editor.rs	build_favorites_editor_store	builder-or-workflow
-root/favorites_editor.rs	close	feature-operation
-root/guide.rs	autoplay_held	feature-operation
-root/guide.rs	browse_deadline_untracked	feature-operation
-root/guide.rs	browse_playback_untracked	feature-operation
-root/guide.rs	browse_tick	feature-operation
-root/guide.rs	build_guide_store	builder-or-workflow
-root/guide.rs	build_secondary_guide_store	builder-or-workflow
-root/guide.rs	bump_preview_wait	feature-operation
-root/guide.rs	channel_logo	builder-or-workflow
-root/guide.rs	command	entry-point
-root/guide.rs	default_row	feature-operation
-root/guide.rs	facts	builder-or-workflow
-root/guide.rs	focus	builder-or-workflow
-root/guide.rs	focus_channel	feature-operation
-root/guide.rs	focus_channel_untracked	feature-operation
-root/guide.rs	focus_now	feature-operation
-root/guide.rs	focus_now_untracked	feature-operation
-root/guide.rs	focus_pane	entry-point
-root/guide.rs	focus_preview	feature-operation
-root/guide.rs	focus_untracked	builder-or-workflow
-root/guide.rs	guide_header_now	forwarder
-root/guide.rs	list_channel	feature-operation
-root/guide.rs	list_channel_untracked	feature-operation
-root/guide.rs	list_entry	feature-operation
-root/guide.rs	list_entry_untracked	feature-operation
-root/guide.rs	list_len	feature-operation
-root/guide.rs	list_rc	builder-or-workflow
-root/guide.rs	list_rc_untracked	builder-or-workflow
-root/guide.rs	pan_anchor	feature-operation
-root/guide.rs	pan_anchor_untracked	feature-operation
-root/guide.rs	preview_rect	forwarder
-root/guide.rs	preview_wait_matches	feature-operation
-root/guide.rs	show_channel_logos	builder-or-workflow
-root/guide.rs	step_focus	feature-operation
-root/guide.rs	visible_rows_untracked	feature-operation
-root/live_tune.rs	LiveTuneEpoch::advance	builder-or-workflow
-root/live_tune.rs	LiveTuneEpoch::is_current	builder-or-workflow
-root/live_tune.rs	LiveTuneEpoch::new	builder-or-workflow
-root/live_tune.rs	LiveTuneEpoch::of	builder-or-workflow
-root/live_tune.rs	LiveTuneEpoch::provide	builder-or-workflow
-root/live_tune.rs	admit_and_reserve_for_play	builder-or-workflow
-root/live_tune.rs	admitted	builder-or-workflow
-root/live_tune.rs	bind	feature-operation
-root/live_tune.rs	cast_return	builder-or-workflow
-root/live_tune.rs	cast_set_paused	builder-or-workflow
-root/live_tune.rs	cast_stop_local	builder-or-workflow
-root/live_tune.rs	enforce	builder-or-workflow
-root/live_tune.rs	live_target	builder-or-workflow
-root/live_tune.rs	play_recent	builder-or-workflow
-root/live_tune.rs	try_reserve_viewing	feature-operation
-root/live_tune.rs	tune	feature-operation
-root/live_tune.rs	tune_with_grant	builder-or-workflow
-root/live_tune.rs	watch_focused	builder-or-workflow
-root/media.rs	audible_volume	builder-or-workflow
-root/media.rs	build_media_store	builder-or-workflow
-root/media.rs	delay_ms	builder-or-workflow
-root/media.rs	is_local_muted	builder-or-workflow
-root/media.rs	is_muted	feature-operation
-root/media.rs	sleep_remaining_minutes	builder-or-workflow
-root/media.rs	step_volume	entry-point
-root/media.rs	toggle_mute	entry-point
-root/media.rs	unmute_if_muted	feature-operation
-root/media.rs	volume_level	builder-or-workflow
-root/menu.rs	back	entry-point
-root/menu.rs	bind	builder-or-workflow
-root/menu.rs	build_menu_store	builder-or-workflow
-root/menu.rs	catalog_changed	feature-operation
-root/menu.rs	close	feature-operation
-root/menu.rs	close_silent	feature-operation
-root/menu.rs	has_horizontal_stepper	entry-point
-root/menu.rs	invalidate_shifted_context	feature-operation
-root/menu.rs	is_description_open	entry-point
-root/menu.rs	is_menu_open	entry-point
-root/menu.rs	is_playlist_popup_open	entry-point
-root/menu.rs	key_description	entry-point
-root/menu.rs	key_menu	entry-point
-root/menu.rs	offer_external_player_reset	feature-operation
-root/menu.rs	open	entry-point
-root/menu.rs	open_at	feature-operation
-root/menu.rs	open_empty_group_settings	entry-point
-root/menu.rs	open_group_options	entry-point
-root/menu.rs	open_timeline_context	entry-point
-root/multiview.rs	audible_surface	feature-operation
-root/multiview.rs	bind_picker	builder-or-workflow
-root/multiview.rs	build_multiview_store	builder-or-workflow
-root/multiview.rs	command	feature-operation
-root/multiview.rs	detour	feature-operation
-root/multiview.rs	is_open	feature-operation
-root/multiview.rs	layout_for	feature-operation
-root/multiview.rs	open_picker	builder-or-workflow
-root/multiview.rs	pick_from	feature-operation
-root/multiview.rs	picker_command	feature-operation
-root/multiview.rs	picker_is_open	entry-point
-root/multiview.rs	picker_key	builder-or-workflow
-root/multiview.rs	picking	feature-operation
-root/multiview.rs	replacing_surface	feature-operation
-root/multiview.rs	retain_surfaces	feature-operation
-root/multiview.rs	session	feature-operation
-root/multiview.rs	state	feature-operation
-root/multiview.rs	state_untracked	feature-operation
-root/multiview.rs	step	feature-operation
-root/multiview.rs	tile_on	feature-operation
-root/multiview.rs	tile_paused	feature-operation
-root/multiview.rs	tile_surfaces_untracked	feature-operation
-root/organization.rs	drag_callbacks	builder-or-workflow
-root/organization.rs	guide_order_accessible	builder-or-workflow
-root/organization.rs	guide_order_open	feature-operation
-root/organization.rs	hooks	builder-or-workflow
-root/organization.rs	inline_layout	builder-or-workflow
-root/organization.rs	open_playlist_reorder	feature-operation
-root/panels.rs	backspace_digit	entry-point
-root/panels.rs	bind_offered	builder-or-workflow
-root/panels.rs	build_panels_store	builder-or-workflow
-root/panels.rs	captures_input	entry-point
-root/panels.rs	channel_number_active	entry-point
-root/panels.rs	channel_number_digits	entry-point
-root/panels.rs	command	entry-point
-root/panels.rs	enabled	builder-or-workflow
-root/panels.rs	expire_channel_number	builder-or-workflow
-root/panels.rs	push_digit	entry-point
-root/panels.rs	select	feature-operation
-root/panels.rs	show_playing	builder-or-workflow
-root/panels.rs	shown	entry-point
-root/panels.rs	shown_untracked	entry-point
-root/panels.rs	snapshot_untracked	entry-point
-root/panels.rs	take_channel_number	builder-or-workflow
-root/panels.rs	touch_zap_act	forwarder
-root/panels.rs	touch_zap_changes_channel	builder-or-workflow
-root/panels.rs	touch_zap_live	builder-or-workflow
-root/panels.rs	touch_zap_touched	builder-or-workflow
-root/panels.rs	touch_zap_zap	builder-or-workflow
-root/parental.rs	protected_settings	feature-operation
-root/parental.rs	request	feature-operation
-root/parental.rs	request_if	feature-operation
-root/pip.rs	active	feature-operation
-root/pip.rs	apply_report	feature-operation
-root/pip.rs	beside_app	feature-operation
-root/pip.rs	build_pip_store	builder-or-workflow
-root/pip.rs	can_enter	feature-operation
-root/pip.rs	configure_desktop	feature-operation
-root/pip.rs	configure_unsupported	feature-operation
-root/pip.rs	disabled_reason_untracked	feature-operation
-root/pip.rs	in_window	feature-operation
-root/pip.rs	in_window_untracked	feature-operation
-root/pip.rs	offered_in_strip	builder-or-workflow
-root/pip.rs	prop	feature-operation
-root/pip.rs	request	feature-operation
-root/pip.rs	supported	feature-operation
-root/pip.rs	ui_shown	feature-operation
-root/play_bar.rs	activate	builder-or-workflow
-root/play_bar.rs	bind	builder-or-workflow
-root/play_bar.rs	build_play_bar_store	builder-or-workflow
-root/play_bar.rs	captures	feature-operation
-root/play_bar.rs	height	feature-operation
-root/play_bar.rs	hide	entry-point
-root/play_bar.rs	holding_untracked	entry-point
-root/play_bar.rs	hover	feature-operation
-root/play_bar.rs	keep_until	builder-or-workflow
-root/play_bar.rs	key	builder-or-workflow
-root/play_bar.rs	label	builder-or-workflow
-root/play_bar.rs	overflow	feature-operation
-root/play_bar.rs	pointer_moved	feature-operation
-root/play_bar.rs	release_hold	builder-or-workflow
-root/play_bar.rs	remote	feature-operation
-root/play_bar.rs	shown	feature-operation
-root/play_bar.rs	shows	builder-or-workflow
-root/play_bar.rs	tapped	builder-or-workflow
-root/play_bar.rs	used	feature-operation
-root/player.rs	backdrop_clear	builder-or-workflow
-root/player.rs	build_player_store	builder-or-workflow
-root/player.rs	build_secondary_player_store	builder-or-workflow
-root/player.rs	command	entry-point
-root/player.rs	facts	builder-or-workflow
-root/player.rs	layout_rect	builder-or-workflow
-root/player.rs	paused	feature-operation
-root/player.rs	paused_untracked	feature-operation
-root/player.rs	pending_zap	feature-operation
-root/player.rs	pending_zap_untracked	feature-operation
-root/player.rs	playback	feature-operation
-root/player.rs	playback_untracked	feature-operation
-root/player.rs	player	builder-or-workflow
-root/player.rs	playing	feature-operation
-root/player.rs	playing_untracked	feature-operation
-root/player.rs	report_interruption	feature-operation
-root/player.rs	seek_target	feature-operation
-root/player.rs	seek_target_untracked	feature-operation
-root/player.rs	set_surface_channel	feature-operation
-root/player.rs	surface	feature-operation
-root/player.rs	synthetic_url	feature-operation
-root/player.rs	touch_zapped_untracked	feature-operation
-root/player.rs	try_player	builder-or-workflow
-root/player_windows.rs	admit_auxiliary	feature-operation
-root/player_windows.rs	any_open	feature-operation
-root/player_windows.rs	audible	feature-operation
-root/player_windows.rs	audible_untracked	feature-operation
-root/player_windows.rs	build_player_windows_store	builder-or-workflow
-root/player_windows.rs	command	feature-operation
-root/player_windows.rs	is_audible	feature-operation
-root/player_windows.rs	is_playing_channel	feature-operation
-root/player_windows.rs	is_playing_channel_untracked	feature-operation
-root/player_windows.rs	is_surface_sounding	feature-operation
-root/player_windows.rs	on_surface	feature-operation
-root/player_windows.rs	on_surface_untracked	feature-operation
-root/player_windows.rs	session_count	feature-operation
-root/player_windows.rs	sessions	feature-operation
-root/player_windows.rs	sessions_untracked	feature-operation
-root/playlists.rs	choose_for_management	feature-operation
-root/playlists.rs	close	feature-operation
-root/playlists.rs	hint	builder-or-workflow
-root/playlists.rs	open	feature-operation
-root/playlists.rs	summary	builder-or-workflow
-root/rate_match.rs	back	entry-point
-root/rate_match.rs	back_from_prompt	entry-point
-root/rate_match.rs	bind	builder-or-workflow
-root/rate_match.rs	build_rate_match_store	builder-or-workflow
-root/rate_match.rs	key	entry-point
-root/rate_match.rs	pacing	forwarder
-root/rate_match.rs	prompt_open	entry-point
-root/recordings.rs	bind	feature-operation
-root/recordings.rs	current	entry-point
-root/recordings.rs	hooks	builder-or-workflow
-root/recordings.rs	invalidate_context	feature-operation
-root/recordings.rs	library_offered	feature-operation
-root/recordings.rs	on_startup_recovered	feature-operation
-root/recordings.rs	open	entry-point
-root/remote_editor.rs	build_remote_editor_store	builder-or-workflow
-root/search.rs	apply	entry-point
-root/search.rs	close	feature-operation
-root/search.rs	hooks	builder-or-workflow
-root/search.rs	is_open	entry-point
-root/search.rs	key	entry-point
-root/search.rs	load_saved_history	feature-operation
-root/search.rs	open	entry-point
-root/search.rs	open_to_pick	feature-operation
-root/search.rs	picking	feature-operation
-root/search.rs	refresh_saved_history	feature-operation
-root/settings_screen.rs	back	entry-point
-root/settings_screen.rs	build_settings_store	builder-or-workflow
-root/settings_screen.rs	is_open	entry-point
-root/settings_screen.rs	key	entry-point
-root/settings_screen.rs	open	feature-operation
-root/settings_screen.rs	save_failed	feature-operation
-root/shared.rs	account_streams	feature-operation
-root/shared.rs	any_vod	feature-operation
-root/shared.rs	any_vod_untracked	feature-operation
-root/shared.rs	apply	feature-operation
-root/shared.rs	build_shared_store	builder-or-workflow
-root/shared.rs	data_version	feature-operation
-root/shared.rs	guide_data	feature-operation
-root/shared.rs	has_vod	feature-operation
-root/shared.rs	has_vod_untracked	feature-operation
-root/shared.rs	library_catalog_shown	feature-operation
-root/shared.rs	library_catalog_shown_untracked	feature-operation
-root/shared.rs	library_shown	feature-operation
-root/shared.rs	library_shown_untracked	feature-operation
-root/shared.rs	library_version	feature-operation
-root/shared.rs	list_version	feature-operation
-root/shared.rs	now_ms	entry-point
-root/shared.rs	picture_for_channel	feature-operation
-root/shared.rs	picture_for_channel_untracked	feature-operation
-root/shared.rs	settings_facts	builder-or-workflow
-root/shared.rs	settings_version	entry-point
-root/shared.rs	share_from	builder-or-workflow
-root/shared.rs	theme_facts	builder-or-workflow
-root/shared.rs	with_favorites	builder-or-workflow
-root/updates.rs	back	entry-point
-root/updates.rs	dismiss_notice	entry-point
-root/updates.rs	hooks	builder-or-workflow
-root/updates.rs	key	entry-point
-root/updates.rs	notice_key	entry-point
-root/updates.rs	notice_open	entry-point
-root/updates.rs	overlay_open	entry-point
-root/vod.rs	observe	builder-or-workflow
-root/vod.rs	open	feature-operation
-root/vod.rs	open_shelf	feature-operation
-root/vod.rs	return_from_player	builder-or-workflow
-root/vod.rs	returns_to	builder-or-workflow
-root/vod.rs	source_vods	builder-or-workflow
-root/vod.rs	where_watched	builder-or-workflow
-root/wizard.rs	is_open_untracked	feature-operation
-root/wizard.rs	open_add	feature-operation
-root/wizard.rs	open_first_run	feature-operation
+root/backup.rs	export	entry-point	Main Settings::run requests a PIN and retains this callback before exporting.
+root/backup.rs	offered	builder-or-workflow	-
+root/backup.rs	pickers	builder-or-workflow	-
+root/backup.rs	probe_pickers	entry-point	Main Settings::open can resume through a parental callback; probe hands off to host document work.
+root/backup.rs	request_restore	entry-point	Main Settings::run may resume after the PIN; restore also begins host work.
+root/cast.rs	airplay_beside_cast	entry-point	Both windows build and bind the play bar, and closed windows can deliver late events.
+root/cast.rs	airplay_in_use	entry-point	Both windows build and bind the play bar, and closed windows can deliver late events.
+root/cast.rs	airplay_offered	entry-point	Both windows build and bind the play bar, and closed windows can deliver late events.
+root/cast.rs	airplay_overlay	builder-or-workflow	-
+root/cast.rs	airplay_picker	builder-or-workflow	-
+root/cast.rs	airplay_ports	builder-or-workflow	-
+root/cast.rs	available	entry-point	Both windows build and bind the play bar, and closed windows can deliver late events.
+root/cast.rs	bump_airplay_menu	entry-point	Both windows build and bind the play bar, and closed windows can deliver late events.
+root/cast.rs	change	entry-point	The root workflow is invoked with a live or retired window Owner. Retain its centrally defined absence answer.
+root/cast.rs	close_pairing	entry-point	-
+root/cast.rs	destination_selected	entry-point	The root workflow is invoked with a live or retired window Owner. Retain its centrally defined absence answer.
+root/cast.rs	hold_paused	feature-operation	-
+root/cast.rs	hooks	builder-or-workflow	-
+root/cast.rs	is_busy	entry-point	-
+root/cast.rs	is_remote	entry-point	-
+root/cast.rs	local_blocked	feature-operation	-
+root/cast.rs	open	entry-point	Both windows build and bind the play bar, and closed windows can deliver late events.
+root/cast.rs	pairing_key	entry-point	-
+root/cast.rs	pairing_open	entry-point	-
+root/cast.rs	paused	builder-or-workflow	-
+root/cast.rs	paused_intent	entry-point	Both windows build and bind the play bar, and closed windows can deliver late events.
+root/cast.rs	paused_now	builder-or-workflow	-
+root/cast.rs	picker_open	entry-point	Both windows build and bind the play bar, and closed windows can deliver late events.
+root/cast.rs	play_here	entry-point	The root workflow is invoked with a live or retired window Owner. Retain its centrally defined absence answer.
+root/cast.rs	select	entry-point	The root workflow is invoked with a live or retired window Owner. Retain its centrally defined absence answer.
+root/cast.rs	select_airplay	entry-point	Both windows build and bind the play bar, and closed windows can deliver late events.
+root/cast.rs	set_paused	feature-operation	-
+root/cast.rs	show_airplay_setup	entry-point	Settings::apply_effect retains save_and_notify across the PIN gate; save_and_notify calls this hook.
+root/cast.rs	stop	feature-operation	-
+root/cast.rs	supports	entry-point	Both windows build and bind the play bar, and closed windows can deliver late events.
+root/cast.rs	volume	entry-point	The root workflow is invoked with a live or retired window Owner. Retain its centrally defined absence answer.
+root/channels_list.rs	back	entry-point	-
+root/channels_list.rs	build_channels_list_store	builder-or-workflow	-
+root/channels_list.rs	close	feature-operation	-
+root/channels_list.rs	follow	feature-operation	-
+root/channels_list.rs	is_open	entry-point	-
+root/channels_list.rs	is_open_untracked	feature-operation	-
+root/channels_list.rs	key	entry-point	-
+root/channels_list.rs	open	feature-operation	-
+root/channels_list.rs	pane	entry-point	Input surface routing accepts either window and sees absent startup/closed owners.
+root/channels_list.rs	preview_rect	entry-point	Player geometry is shared; #641 requires the scale read to remain lazy on an absent store or non-previewing pane.
+root/channels_list.rs	set_state	feature-operation	-
+root/channels_list.rs	state	feature-operation	-
+root/channels_list.rs	state_untracked	feature-operation	-
+root/chooser.rs	Picker::of	builder-or-workflow	-
+root/chooser.rs	build_chooser_store	builder-or-workflow	-
+root/chooser.rs	close	entry-point	-
+root/chooser.rs	close_if_cast_or_airplay	entry-point	The cast callback chain can run during a handoff/retirement. Keep the production entry and its old answer.
+root/chooser.rs	close_if_cast_or_ended	entry-point	The cast callback chain can run during a handoff/retirement. Keep the production entry and its old answer.
+root/chooser.rs	close_silent	feature-operation	-
+root/chooser.rs	is_any_open	entry-point	-
+root/chooser.rs	is_any_open_untracked	entry-point	Both windows build panels; an absent or closed window needs its original answer.
+root/chooser.rs	is_open	entry-point	-
+root/chooser.rs	open	entry-point	-
+root/chooser.rs	open_kind	entry-point	Both windows build and bind the play bar, and closed windows can deliver late events.
+root/chooser.rs	open_kind_untracked	entry-point	Both windows build and bind the play bar, and closed windows can deliver late events.
+root/chooser.rs	open_presented	feature-operation	-
+root/chooser.rs	open_remove_missing	feature-operation	-
+root/chooser.rs	show_receivers	entry-point	The cast callback chain can run during a handoff/retirement. Keep the production entry and its old answer.
+root/chrome.rs	apply	entry-point	-
+root/chrome.rs	back_controls	entry-point	Both windows build and bind the play bar, and closed windows can deliver late events.
+root/chrome.rs	back_guard_armed	entry-point	-
+root/chrome.rs	back_guard_armed_reactive	entry-point	-
+root/chrome.rs	build_chrome_store	builder-or-workflow	-
+root/chrome.rs	exit_deadline	entry-point	The root workflow is invoked with a live or retired window Owner. Retain its centrally defined absence answer.
+root/chrome.rs	exit_deadline_untracked	entry-point	The shell forwards window lifecycle events and must tolerate absent or closed owners.
+root/chrome.rs	expire_back_guard	entry-point	-
+root/chrome.rs	has_store_startup_failure	entry-point	-
+root/chrome.rs	input	entry-point	-
+root/chrome.rs	input_untracked	entry-point	Pointer move reads window-local key/pointer state and already has a captured-surface liveness guard from #641.
+root/chrome.rs	is_alive	entry-point	-
+root/chrome.rs	keys_shown	feature-operation	-
+root/chrome.rs	kit	builder-or-workflow	-
+root/chrome.rs	mode	entry-point	-
+root/chrome.rs	mode_untracked	entry-point	-
+root/chrome.rs	pointer_down	feature-operation	-
+root/chrome.rs	quit_confirm	entry-point	The top-overlay scan asks QuitConfirm for both windows. Its key route is also Owner-based.
+root/chrome.rs	quit_confirm_untracked	entry-point	The top-overlay scan asks QuitConfirm for both windows. Its key route is also Owner-based.
+root/chrome.rs	stats	entry-point	Both windows install guide hooks; guide and layout evaluation use the originating Owner.
+root/chrome.rs	store_failure_scroll	entry-point	Store-failure key routing is a lifecycle path and can run without a complete ready window.
+root/chrome.rs	store_startup_failure	entry-point	Startup recovery paints UI only when failure state exists; the state is unavailable before ready and after close.
+root/chrome.rs	store_startup_failure_untracked	entry-point	The recovery page, picker availability, host work reply and recovery change/effect share one absent answer.
+root/chrome.rs	surface	forwarder	-
+root/chrome.rs	take_back_guard	entry-point	-
+root/chrome.rs	touched	builder-or-workflow	-
+root/epg_sources.rs	open	feature-operation	-
+root/external_player.rs	activate	feature-operation	-
+root/external_player.rs	active	feature-operation	-
+root/external_player.rs	build_external_player_store	builder-or-workflow	-
+root/external_player.rs	clear_active	feature-operation	-
+root/external_player.rs	clear_pending	feature-operation	-
+root/external_player.rs	is_active	feature-operation	-
+root/external_player.rs	is_playing	feature-operation	-
+root/external_player.rs	mark_pending	feature-operation	-
+root/external_player.rs	pending_target	feature-operation	-
+root/external_player.rs	request_untracked	feature-operation	-
+root/external_player.rs	supersede	feature-operation	-
+root/favorites_editor.rs	build_favorites_editor_store	builder-or-workflow	-
+root/favorites_editor.rs	close	feature-operation	-
+root/guide.rs	autoplay_held	feature-operation	-
+root/guide.rs	browse_deadline_untracked	feature-operation	-
+root/guide.rs	browse_playback_untracked	feature-operation	-
+root/guide.rs	browse_tick	feature-operation	-
+root/guide.rs	build_guide_store	builder-or-workflow	-
+root/guide.rs	build_secondary_guide_store	builder-or-workflow	-
+root/guide.rs	bump_preview_wait	feature-operation	-
+root/guide.rs	channel_logo	builder-or-workflow	-
+root/guide.rs	command	entry-point	-
+root/guide.rs	default_row	feature-operation	-
+root/guide.rs	facts	builder-or-workflow	-
+root/guide.rs	focus	builder-or-workflow	-
+root/guide.rs	focus_channel	feature-operation	-
+root/guide.rs	focus_channel_untracked	feature-operation	-
+root/guide.rs	focus_now	feature-operation	-
+root/guide.rs	focus_now_untracked	feature-operation	-
+root/guide.rs	focus_pane	entry-point	-
+root/guide.rs	focus_preview	feature-operation	-
+root/guide.rs	focus_untracked	builder-or-workflow	-
+root/guide.rs	groups_width	entry-point	Organization is mounted for both windows and its edits/settings hooks can outlive a surface callback.
+root/guide.rs	header_now	forwarder	-
+root/guide.rs	list_channel	feature-operation	-
+root/guide.rs	list_channel_untracked	feature-operation	-
+root/guide.rs	list_entry	feature-operation	-
+root/guide.rs	list_entry_untracked	feature-operation	-
+root/guide.rs	list_len	feature-operation	-
+root/guide.rs	list_rc	builder-or-workflow	-
+root/guide.rs	list_rc_untracked	builder-or-workflow	-
+root/guide.rs	pan_anchor	feature-operation	-
+root/guide.rs	pan_anchor_untracked	feature-operation	-
+root/guide.rs	preview_rect	forwarder	-
+root/guide.rs	preview_wait_matches	feature-operation	-
+root/guide.rs	rail_width	entry-point	Organization is mounted for both windows and its edits/settings hooks can outlive a surface callback.
+root/guide.rs	show_channel_logos	builder-or-workflow	-
+root/guide.rs	step_focus	feature-operation	-
+root/guide.rs	visible_rows	entry-point	The input scope and dispatch handles are used by both windows, and pre-ready and retired scopes may be absent.
+root/guide.rs	visible_rows_untracked	feature-operation	-
+root/live_tune.rs	LiveTuneEpoch::advance	builder-or-workflow	-
+root/live_tune.rs	LiveTuneEpoch::is_current	builder-or-workflow	-
+root/live_tune.rs	LiveTuneEpoch::new	builder-or-workflow	-
+root/live_tune.rs	LiveTuneEpoch::of	builder-or-workflow	-
+root/live_tune.rs	LiveTuneEpoch::provide	builder-or-workflow	-
+root/live_tune.rs	admit_and_reserve_for_play	builder-or-workflow	-
+root/live_tune.rs	admitted	builder-or-workflow	-
+root/live_tune.rs	bind	feature-operation	-
+root/live_tune.rs	cast_return	builder-or-workflow	-
+root/live_tune.rs	cast_set_paused	builder-or-workflow	-
+root/live_tune.rs	cast_stop_local	builder-or-workflow	-
+root/live_tune.rs	enforce	builder-or-workflow	-
+root/live_tune.rs	live_target	builder-or-workflow	-
+root/live_tune.rs	play_recent	builder-or-workflow	-
+root/live_tune.rs	try_reserve_viewing	feature-operation	-
+root/live_tune.rs	tune	feature-operation	-
+root/live_tune.rs	tune_with_grant	builder-or-workflow	-
+root/live_tune.rs	watch_focused	builder-or-workflow	-
+root/media.rs	audible_volume	builder-or-workflow	-
+root/media.rs	build_media_store	builder-or-workflow	-
+root/media.rs	delay_ms	builder-or-workflow	-
+root/media.rs	is_local_muted	builder-or-workflow	-
+root/media.rs	is_muted	feature-operation	-
+root/media.rs	set_volume	entry-point	Both windows build and bind the play bar, and closed windows can deliver late events.
+root/media.rs	sleep_remaining_minutes	builder-or-workflow	-
+root/media.rs	step_volume	entry-point	-
+root/media.rs	toggle_mute	entry-point	-
+root/media.rs	unmute_if_muted	feature-operation	-
+root/media.rs	volume_level	builder-or-workflow	-
+root/menu.rs	back	entry-point	-
+root/menu.rs	bind	builder-or-workflow	-
+root/menu.rs	build_menu_store	builder-or-workflow	-
+root/menu.rs	catalog_changed	feature-operation	-
+root/menu.rs	close	feature-operation	-
+root/menu.rs	close_description	entry-point	Both windows build panels; an absent or closed window needs its original answer.
+root/menu.rs	close_silent	feature-operation	-
+root/menu.rs	empty_group_settings_available	entry-point	Both windows install guide hooks; guide and layout evaluation use the originating Owner.
+root/menu.rs	has_group_options	entry-point	Main and secondary both build the channel-list hooks.
+root/menu.rs	has_horizontal_stepper	entry-point	-
+root/menu.rs	invalidate_shifted_context	feature-operation	-
+root/menu.rs	is_description_open	entry-point	-
+root/menu.rs	is_description_open_untracked	entry-point	Both windows build and bind the play bar, and closed windows can deliver late events.
+root/menu.rs	is_menu_open	entry-point	-
+root/menu.rs	is_playlist_popup_open	entry-point	-
+root/menu.rs	key_description	entry-point	-
+root/menu.rs	key_menu	entry-point	-
+root/menu.rs	offer_external_player_reset	feature-operation	-
+root/menu.rs	open	entry-point	-
+root/menu.rs	open_at	feature-operation	-
+root/menu.rs	open_channel	entry-point	Main and secondary both build the channel-list hooks.
+root/menu.rs	open_description	entry-point	Both windows build and bind the play bar, and closed windows can deliver late events.
+root/menu.rs	open_empty_group_settings	entry-point	-
+root/menu.rs	open_group_options	entry-point	-
+root/menu.rs	open_playlist_options	entry-point	A Main-owned Settings hook may resume after an asynchronous PIN/host step.
+root/menu.rs	open_playlist_order	entry-point	Main PlaylistStore hook retains an owner; the existing absence/close pin explicitly calls this operation.
+root/menu.rs	open_timeline_context	entry-point	-
+root/multiview.rs	audible_surface	feature-operation	-
+root/multiview.rs	bind_picker	builder-or-workflow	-
+root/multiview.rs	build_multiview_store	builder-or-workflow	-
+root/multiview.rs	command	feature-operation	-
+root/multiview.rs	detour	feature-operation	-
+root/multiview.rs	is_open	feature-operation	-
+root/multiview.rs	layout_for	feature-operation	-
+root/multiview.rs	open_picker	builder-or-workflow	-
+root/multiview.rs	pick_from	feature-operation	-
+root/multiview.rs	picker_command	feature-operation	-
+root/multiview.rs	picker_is_open	entry-point	-
+root/multiview.rs	picker_key	builder-or-workflow	-
+root/multiview.rs	picking	feature-operation	-
+root/multiview.rs	replacing_surface	feature-operation	-
+root/multiview.rs	retain_surfaces	feature-operation	-
+root/multiview.rs	session	feature-operation	-
+root/multiview.rs	state	feature-operation	-
+root/multiview.rs	state_untracked	feature-operation	-
+root/multiview.rs	step	feature-operation	-
+root/multiview.rs	subscribe	entry-point	Both windows bind menu effects and hooks with their own Owner. The production entry must handle an absent or closed store.
+root/multiview.rs	tile_on	feature-operation	-
+root/multiview.rs	tile_paused	feature-operation	-
+root/multiview.rs	tile_surfaces_untracked	feature-operation	-
+root/organization.rs	draft_playlist	entry-point	Both windows install guide hooks; guide and layout evaluation use the originating Owner.
+root/organization.rs	drag_callbacks	builder-or-workflow	-
+root/organization.rs	group_column_order_open	entry-point	Shared guide layout and root-shell projection code must handle both windows or absence.
+root/organization.rs	guide_order	entry-point	Both windows install guide hooks; guide and layout evaluation use the originating Owner.
+root/organization.rs	guide_order_accessible	builder-or-workflow	-
+root/organization.rs	guide_order_focus	entry-point	Both windows install guide hooks; guide and layout evaluation use the originating Owner.
+root/organization.rs	guide_order_keys	entry-point	Both windows install guide hooks; guide and layout evaluation use the originating Owner.
+root/organization.rs	guide_order_open	feature-operation	-
+root/organization.rs	guide_order_scope	entry-point	Both windows install guide hooks; guide and layout evaluation use the originating Owner.
+root/organization.rs	hooks	builder-or-workflow	-
+root/organization.rs	inline_layout	builder-or-workflow	-
+root/organization.rs	inline_order_open	entry-point	Both windows install guide hooks; guide and layout evaluation use the originating Owner.
+root/organization.rs	invalidate_changed_guide_order	entry-point	Both windows install guide hooks; guide and layout evaluation use the originating Owner.
+root/organization.rs	is_open	entry-point	Shared guide layout and root-shell projection code must handle both windows or absence.
+root/organization.rs	open	entry-point	Both windows bind menu effects and hooks with their own Owner. The production entry must handle an absent or closed store.
+root/organization.rs	open_context_reorder	entry-point	Both windows bind menu effects and hooks with their own Owner. The production entry must handle an absent or closed store.
+root/organization.rs	open_group_reorder	entry-point	Both windows bind menu effects and hooks with their own Owner. The production entry must handle an absent or closed store.
+root/organization.rs	open_mode	entry-point	Both windows bind menu effects and hooks with their own Owner. The production entry must handle an absent or closed store.
+root/organization.rs	open_playlist_reorder	feature-operation	-
+root/organization.rs	open_sort	entry-point	Both windows bind menu effects and hooks with their own Owner. The production entry must handle an absent or closed store.
+root/organization.rs	rename_group	entry-point	Both windows bind menu effects and hooks with their own Owner. The production entry must handle an absent or closed store.
+root/organization.rs	set_block	entry-point	Both windows bind menu effects and hooks with their own Owner. The production entry must handle an absent or closed store.
+root/panels.rs	backspace_digit	entry-point	-
+root/panels.rs	bind_offered	builder-or-workflow	-
+root/panels.rs	build_panels_store	builder-or-workflow	-
+root/panels.rs	captures_input	entry-point	-
+root/panels.rs	channel_number_active	entry-point	-
+root/panels.rs	channel_number_digits	entry-point	-
+root/panels.rs	command	entry-point	-
+root/panels.rs	enabled	builder-or-workflow	-
+root/panels.rs	expire_channel_number	builder-or-workflow	-
+root/panels.rs	push_digit	entry-point	-
+root/panels.rs	select	feature-operation	-
+root/panels.rs	show_playing	builder-or-workflow	-
+root/panels.rs	shown	entry-point	-
+root/panels.rs	shown_untracked	entry-point	-
+root/panels.rs	snapshot_untracked	entry-point	-
+root/panels.rs	take_channel_number	builder-or-workflow	-
+root/panels.rs	touch_zap_act	forwarder	-
+root/panels.rs	touch_zap_changes_channel	builder-or-workflow	-
+root/panels.rs	touch_zap_live	builder-or-workflow	-
+root/panels.rs	touch_zap_touched	builder-or-workflow	-
+root/panels.rs	touch_zap_zap	builder-or-workflow	-
+root/parental.rs	protected_settings	feature-operation	-
+root/parental.rs	request	feature-operation	-
+root/parental.rs	request_if	feature-operation	-
+root/pip.rs	active	feature-operation	-
+root/pip.rs	apply_report	feature-operation	-
+root/pip.rs	beside_app	feature-operation	-
+root/pip.rs	build_pip_store	builder-or-workflow	-
+root/pip.rs	can_enter	feature-operation	-
+root/pip.rs	configure_desktop	feature-operation	-
+root/pip.rs	configure_unsupported	feature-operation	-
+root/pip.rs	disabled_reason	entry-point	Both windows build panels; an absent or closed window needs its original answer.
+root/pip.rs	disabled_reason_untracked	feature-operation	-
+root/pip.rs	in_window	feature-operation	-
+root/pip.rs	in_window_untracked	feature-operation	-
+root/pip.rs	offered_in_strip	builder-or-workflow	-
+root/pip.rs	prop	feature-operation	-
+root/pip.rs	request	feature-operation	-
+root/pip.rs	supported	feature-operation	-
+root/pip.rs	ui_shown	feature-operation	-
+root/play_bar.rs	activate	builder-or-workflow	-
+root/play_bar.rs	bind	builder-or-workflow	-
+root/play_bar.rs	build_play_bar_store	builder-or-workflow	-
+root/play_bar.rs	captures	feature-operation	-
+root/play_bar.rs	height	feature-operation	-
+root/play_bar.rs	hide	entry-point	-
+root/play_bar.rs	holding_untracked	entry-point	-
+root/play_bar.rs	hover	feature-operation	-
+root/play_bar.rs	keep_until	builder-or-workflow	-
+root/play_bar.rs	key	builder-or-workflow	-
+root/play_bar.rs	label	builder-or-workflow	-
+root/play_bar.rs	overflow	feature-operation	-
+root/play_bar.rs	pointer_moved	feature-operation	-
+root/play_bar.rs	release_hold	builder-or-workflow	-
+root/play_bar.rs	remote	feature-operation	-
+root/play_bar.rs	shown	feature-operation	-
+root/play_bar.rs	shows	builder-or-workflow	-
+root/play_bar.rs	tapped	builder-or-workflow	-
+root/play_bar.rs	used	feature-operation	-
+root/player.rs	backdrop_clear	builder-or-workflow	-
+root/player.rs	build_player_store	builder-or-workflow	-
+root/player.rs	build_secondary_player_store	builder-or-workflow	-
+root/player.rs	command	entry-point	-
+root/player.rs	facts	builder-or-workflow	-
+root/player.rs	layout_rect	builder-or-workflow	-
+root/player.rs	paused	feature-operation	-
+root/player.rs	paused_untracked	feature-operation	-
+root/player.rs	pending_zap	feature-operation	-
+root/player.rs	pending_zap_untracked	feature-operation	-
+root/player.rs	playback	feature-operation	-
+root/player.rs	playback_untracked	feature-operation	-
+root/player.rs	player	builder-or-workflow	-
+root/player.rs	playing	feature-operation	-
+root/player.rs	playing_untracked	feature-operation	-
+root/player.rs	report_interruption	feature-operation	-
+root/player.rs	seek_target	feature-operation	-
+root/player.rs	seek_target_untracked	feature-operation	-
+root/player.rs	set_surface_channel	feature-operation	-
+root/player.rs	surface	feature-operation	-
+root/player.rs	synthetic_url	feature-operation	-
+root/player.rs	touch_zapped_untracked	feature-operation	-
+root/player.rs	try_player	builder-or-workflow	-
+root/player_windows.rs	admit_auxiliary	feature-operation	-
+root/player_windows.rs	any_open	feature-operation	-
+root/player_windows.rs	audible	feature-operation	-
+root/player_windows.rs	audible_untracked	feature-operation	-
+root/player_windows.rs	build_player_windows_store	builder-or-workflow	-
+root/player_windows.rs	command	feature-operation	-
+root/player_windows.rs	is_audible	feature-operation	-
+root/player_windows.rs	is_playing_channel	feature-operation	-
+root/player_windows.rs	is_playing_channel_untracked	feature-operation	-
+root/player_windows.rs	is_surface_sounding	feature-operation	-
+root/player_windows.rs	on_surface	feature-operation	-
+root/player_windows.rs	on_surface_untracked	feature-operation	-
+root/player_windows.rs	session_count	feature-operation	-
+root/player_windows.rs	sessions	feature-operation	-
+root/player_windows.rs	sessions_untracked	feature-operation	-
+root/player_windows.rs	subscribe	entry-point	Both windows bind menu effects and hooks with their own Owner. The production entry must handle an absent or closed store.
+root/playlists.rs	choose_for_management	feature-operation	-
+root/playlists.rs	close	feature-operation	-
+root/playlists.rs	hint	builder-or-workflow	-
+root/playlists.rs	open	feature-operation	-
+root/playlists.rs	open_only	entry-point	Both windows bind menu effects and hooks with their own Owner. The production entry must handle an absent or closed store.
+root/playlists.rs	summary	builder-or-workflow	-
+root/rate_match.rs	back	entry-point	-
+root/rate_match.rs	back_from_prompt	entry-point	-
+root/rate_match.rs	bind	builder-or-workflow	-
+root/rate_match.rs	build_rate_match_store	builder-or-workflow	-
+root/rate_match.rs	key	entry-point	-
+root/rate_match.rs	pacing	forwarder	-
+root/rate_match.rs	prompt_open	entry-point	-
+root/recordings.rs	available	entry-point	Both windows build panels; an absent or closed window needs its original answer.
+root/recordings.rs	badge	entry-point	Both windows install guide hooks; guide and layout evaluation use the originating Owner.
+root/recordings.rs	bind	feature-operation	-
+root/recordings.rs	channel_menu_action	entry-point	Both MenuStores build this hook and secondary windows have no recorder UI/store.
+root/recordings.rs	current	entry-point	-
+root/recordings.rs	details_can_record	entry-point	Both windows bind menu effects and hooks with their own Owner. The production entry must handle an absent or closed store.
+root/recordings.rs	hooks	builder-or-workflow	-
+root/recordings.rs	invalidate_context	feature-operation	-
+root/recordings.rs	is_busy_or_starting	entry-point	Both windows build panels; an absent or closed window needs its original answer.
+root/recordings.rs	library_offered	feature-operation	-
+root/recordings.rs	on_startup_recovered	feature-operation	-
+root/recordings.rs	open	entry-point	-
+root/recordings.rs	perform_channel_action	entry-point	Both windows bind menu effects and hooks with their own Owner. The production entry must handle an absent or closed store.
+root/recordings.rs	record_details	entry-point	Both windows bind menu effects and hooks with their own Owner. The production entry must handle an absent or closed store.
+root/recordings.rs	record_origin	entry-point	Both windows bind menu effects and hooks with their own Owner. The production entry must handle an absent or closed store.
+root/recordings.rs	recording_active	entry-point	Both windows build and bind the play bar, and closed windows can deliver late events.
+root/recordings.rs	remember	entry-point	Both windows build and bind the play bar, and closed windows can deliver late events.
+root/recordings.rs	subscribe	entry-point	Both windows bind menu effects and hooks with their own Owner. The production entry must handle an absent or closed store.
+root/recordings.rs	toggle_current	entry-point	Both windows build and bind the play bar, and closed windows can deliver late events.
+root/remote_editor.rs	build_remote_editor_store	builder-or-workflow	-
+root/remote_editor.rs	open	entry-point	Settings::run may resume from a delayed PIN callback before calling open.
+root/search.rs	apply	entry-point	-
+root/search.rs	clear_history	entry-point	Settings::run may resume through the PIN gate, even though the caller is a Main-only SettingsStore.
+root/search.rs	close	feature-operation	-
+root/search.rs	hooks	builder-or-workflow	-
+root/search.rs	is_open	entry-point	-
+root/search.rs	key	entry-point	-
+root/search.rs	load_saved_history	feature-operation	-
+root/search.rs	open	entry-point	-
+root/search.rs	open_to_pick	feature-operation	-
+root/search.rs	picking	feature-operation	-
+root/search.rs	refresh_saved_history	feature-operation	-
+root/settings_screen.rs	back	entry-point	-
+root/settings_screen.rs	build_settings_store	builder-or-workflow	-
+root/settings_screen.rs	close	entry-point	Both-window organization hooks and the main wizard callback use this; the wizard can complete asynchronously.
+root/settings_screen.rs	focused_playlist	entry-point	The input scope and dispatch handles are used by both windows, and pre-ready and retired scopes may be absent.
+root/settings_screen.rs	is_open	entry-point	-
+root/settings_screen.rs	key	entry-point	-
+root/settings_screen.rs	open	feature-operation	-
+root/settings_screen.rs	save_failed	feature-operation	-
+root/shared.rs	account_streams	feature-operation	-
+root/shared.rs	any_vod	feature-operation	-
+root/shared.rs	any_vod_untracked	feature-operation	-
+root/shared.rs	apply	feature-operation	-
+root/shared.rs	build_shared_store	builder-or-workflow	-
+root/shared.rs	data_version	feature-operation	-
+root/shared.rs	favorites	entry-point	Both windows build search hooks with distinct local owners.
+root/shared.rs	favorites_contains	entry-point	Both windows build and bind the play bar, and closed windows can deliver late events.
+root/shared.rs	guide_data	feature-operation	-
+root/shared.rs	guide_pages	entry-point	Both windows install guide hooks; guide and layout evaluation use the originating Owner.
+root/shared.rs	has_vod	feature-operation	-
+root/shared.rs	has_vod_untracked	feature-operation	-
+root/shared.rs	library_catalog_shown	feature-operation	-
+root/shared.rs	library_catalog_shown_untracked	feature-operation	-
+root/shared.rs	library_shown	feature-operation	-
+root/shared.rs	library_shown_untracked	feature-operation	-
+root/shared.rs	library_version	feature-operation	-
+root/shared.rs	list_version	feature-operation	-
+root/shared.rs	now_ms	entry-point	-
+root/shared.rs	picture_for_channel	feature-operation	-
+root/shared.rs	picture_for_channel_untracked	feature-operation	-
+root/shared.rs	settings_facts	builder-or-workflow	-
+root/shared.rs	settings_version	entry-point	-
+root/shared.rs	share_from	builder-or-workflow	-
+root/shared.rs	theme_facts	builder-or-workflow	-
+root/shared.rs	with_favorites	builder-or-workflow	-
+root/updates.rs	back	entry-point	-
+root/updates.rs	dismiss_notice	entry-point	-
+root/updates.rs	hooks	builder-or-workflow	-
+root/updates.rs	key	entry-point	-
+root/updates.rs	notice_key	entry-point	-
+root/updates.rs	notice_open	entry-point	-
+root/updates.rs	open	entry-point	Settings::run may resume through the PIN gate before opening updates.
+root/updates.rs	overlay_open	entry-point	-
+root/vod.rs	observe	builder-or-workflow	-
+root/vod.rs	open	feature-operation	-
+root/vod.rs	open_shelf	feature-operation	-
+root/vod.rs	return_from_player	builder-or-workflow	-
+root/vod.rs	returns_to	builder-or-workflow	-
+root/vod.rs	source_vods	builder-or-workflow	-
+root/vod.rs	where_watched	builder-or-workflow	-
+root/wizard.rs	is_open_untracked	feature-operation	-
+root/wizard.rs	open_add	feature-operation	-
+root/wizard.rs	open_first_run	feature-operation	-
