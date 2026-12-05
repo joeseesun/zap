@@ -580,21 +580,24 @@ impl ChooserStore {
         if !self.owner.is_live() {
             return;
         }
-        if let Some(pick) = presented {
-            if !self.is_current_pick(&pick) {
-                return;
-            }
-            if pick.touch_zap {
-                (self.hooks().touch_zap)();
-            } else {
-                notify_touch();
-            }
-            if self.owner.is_live() {
-                self.owner.run(|| self.choose_presented(pick));
-            }
-        } else if !matches!(self.open_kind_untracked(), Some(Kind::Presented(_))) {
+        let stale = presented
+            .as_ref()
+            .is_some_and(|pick| !self.is_current_pick(pick));
+        let pick = presented
+            .filter(|_| !stale)
+            .or_else(|| untracked(|| self.presented_pick(index)));
+        if pick.as_ref().is_some_and(|pick| pick.touch_zap) {
+            (self.hooks().touch_zap)();
+        } else {
             notify_touch();
-            self.owner.run(move || self.pick(index));
+        }
+        // A press from a replaced session is still a touch, but its action
+        // cannot act on the new session.
+        if !stale && self.owner.is_live() {
+            self.owner.run(|| match pick {
+                Some(pick) => self.choose_presented(pick),
+                None => self.pick(index),
+            });
         }
     }
 
