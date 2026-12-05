@@ -27,7 +27,9 @@ pub fn follow(ui: nsh_core::prelude::Owner) -> bool {
         let row = schedule.find_channel(&key)?;
         (schedule.channel_block(row) == iptv_core::organization::Block::None).then_some(row)
     });
-    let retained = crate::root::multiview::retain_surfaces(ui, resolved);
+    let Some(retained) = crate::root::multiview::retain_surfaces(ui, resolved) else {
+        return false;
+    };
     for (surface, row) in retained.moved {
         if surface == 0 {
             crate::root::player::command(

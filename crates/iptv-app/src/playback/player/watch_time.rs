@@ -103,7 +103,7 @@ pub(crate) fn reset(owner: Owner) {
 }
 
 pub(crate) fn observe(ui: nsh_core::prelude::Owner, surface: usize, position_ms: u64) {
-    if surface == 0 && crate::root::player::surface(ui) == 0 {
+    if surface == 0 && crate::root::player::surface(ui) == Some(0) {
         crate::root::player::player(ui).watching.with(|watching| {
             if let Some(session) = watching
                 && session.token == crate::root::player::player(ui).main().token.get_untracked()

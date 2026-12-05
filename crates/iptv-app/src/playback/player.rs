@@ -59,8 +59,11 @@ pub fn play(owner: Owner, channel: usize, playback: Playback) {
 
 /// Starts an already-admitted channel on a secondary player window's surface.
 pub(crate) fn start_secondary_admitted(owner: Owner, channel: usize) {
+    let Some(surface) = crate::root::player::surface(owner) else {
+        return;
+    };
     crate::root::player::command(owner, crate::root::player::PlayerCommand::CancelPendingZap);
-    if start_surface_admitted(owner, crate::root::player::surface(owner), channel) {
+    if start_surface_admitted(owner, surface, channel) {
         // Accepted: the viewer's playback now (`interruption.rs`).
         crate::root::player::command(
             owner,
@@ -71,20 +74,23 @@ pub(crate) fn start_secondary_admitted(owner: Owner, channel: usize) {
 
 /// Starts an already-admitted channel on the main player surface.
 pub(crate) fn start_main_admitted(owner: Owner, channel: usize, playback: Playback) {
-    use crate::root::player::{PlayerCommand, command, player};
+    use crate::root::player::{PlayerCommand, command};
     #[cfg(test)]
     use admitted_start_tests::{StartPhase, observe};
 
+    let Some(player) = crate::root::player::try_player(owner) else {
+        return;
+    };
     crate::playback::interruption::viewer_acted(owner);
     #[cfg(test)]
     observe(owner, StartPhase::ViewerActed);
     seek::cancel(owner);
     #[cfg(test)]
     observe(owner, StartPhase::SeekCancelled);
-    crate::playback::on_demand::flush(owner, false);
+    crate::playback::on_demand::flush(owner, player, false);
     #[cfg(test)]
     observe(owner, StartPhase::OnDemandFlushed);
-    player(owner).clear_on_demand();
+    player.clear_on_demand();
     #[cfg(test)]
     observe(owner, StartPhase::OnDemandCleared);
     runtime().close_recording_playback();
@@ -433,6 +439,9 @@ pub fn start(ui: &nsh_core::prelude::Owner, channel: usize) {
 /// An explicit Play or Pause is idempotent on every host. The play bar uses
 /// toggle_pause; dedicated media keys use this same local/remote dispatch.
 pub(crate) fn set_paused(ui: nsh_core::prelude::Owner, paused: bool) {
+    let Some(player) = crate::root::player::try_player(ui) else {
+        return;
+    };
     crate::playback::interruption::viewer_acted(ui);
     if crate::root::cast::hold_paused(ui, paused) {
         return;
@@ -441,28 +450,25 @@ pub(crate) fn set_paused(ui: nsh_core::prelude::Owner, paused: bool) {
         crate::root::cast::set_paused(ui, paused);
     } else if !paused
         && crate::playback::on_demand::active(ui)
-        && crate::root::player::player(ui)
-            .main()
-            .finished
-            .get_untracked()
-        && crate::root::player::player(ui).main().accepts_native(None)
+        && player.main().finished.get_untracked()
+        && player.main().accepts_native(None)
     {
         crate::root::player::command(ui, crate::root::player::PlayerCommand::SetPaused(false));
         retry_surface(ui, 0);
     } else if crate::root::player::paused_untracked(ui) != paused {
         crate::root::player::command(ui, crate::root::player::PlayerCommand::SetPaused(paused));
-        crate::playback::on_demand::flush(ui, false);
+        crate::playback::on_demand::flush(ui, player, false);
     }
 }
 
 pub fn toggle_pause(ui: nsh_core::prelude::Owner) {
+    let Some(player) = crate::root::player::try_player(ui) else {
+        return;
+    };
     let replay = !untracked(|| crate::root::cast::is_remote(ui))
         && crate::playback::on_demand::active(ui)
-        && crate::root::player::player(ui)
-            .main()
-            .finished
-            .get_untracked()
-        && crate::root::player::player(ui).main().accepts_native(None);
+        && player.main().finished.get_untracked()
+        && player.main().accepts_native(None);
     set_paused(ui, !replay && !crate::root::cast::paused_now(ui));
 }
 
@@ -600,7 +606,7 @@ fn stop_current(ui: nsh_core::prelude::Owner, handoff: Option<&iptv_core::parent
     native_player.early.set(None);
     crate::root::player::command(ui, crate::root::player::PlayerCommand::CancelPendingZap);
     crate::root::guide::command(ui, crate::root::guide::GuideCommand::ResetBrowsePlayback);
-    crate::playback::on_demand::flush(ui, false);
+    crate::playback::on_demand::flush(ui, native_player, false);
     if let Some(target) = handoff {
         crate::wiring::runtime_owner::runtime().parental_content_transferred(target);
     } else {
@@ -617,31 +623,32 @@ pub fn play_recording(
     job: iptv_core::recording::Job,
     source: PlaySource,
 ) {
+    let Some(native_player) = crate::root::player::try_player(ui) else {
+        return;
+    };
     if crate::root::cast::local_blocked(ui) {
         return;
     }
     crate::playback::seek::cancel(ui);
-    crate::playback::on_demand::flush(ui, false);
-    crate::root::player::player(ui).vod.set(None);
+    crate::playback::on_demand::flush(ui, native_player, false);
+    native_player.vod.set(None);
     crate::playback::multiview::close(ui);
     cancel_resolve(0);
     crate::root::player::command(ui, crate::root::player::PlayerCommand::CancelPendingZap);
     crate::root::guide::command(ui, crate::root::guide::GuideCommand::ResetBrowsePlayback);
-    crate::root::player::player(ui).resume.set(false);
-    crate::root::player::player(ui).early.set(None);
+    native_player.resume.set(false);
+    native_player.early.set(None);
     crate::root::player::command(ui, crate::root::player::PlayerCommand::SetPlaying(None));
-    crate::root::player::player(ui).main().key.set(None);
+    native_player.main().key.set(None);
     crate::root::player::command(
         ui,
         crate::root::player::PlayerCommand::SetPlayback(Playback::Live),
     );
-    crate::root::player::player(ui)
-        .recorded
-        .set(Some((job, source.clone())));
+    native_player.recorded.set(Some((job, source.clone())));
     crate::root::player::command(ui, crate::root::player::PlayerCommand::SetPaused(false));
     crate::wiring::runtime_owner::runtime().release_viewing(0);
     let mut session = 0;
-    crate::root::player::player(ui)
+    native_player
         .main()
         .health
         .update(|h| session = h.start(false, crate::root::shared::now_ms(ui)));
@@ -661,42 +668,40 @@ pub fn play_vod(
     source: PlaySource,
     full_screen: bool,
 ) {
+    let Some(native_player) = crate::root::player::try_player(ui) else {
+        return;
+    };
     if crate::root::cast::local_blocked(ui) {
         return;
     }
     crate::playback::interruption::viewer_acted(ui);
     crate::playback::seek::cancel(ui);
-    crate::playback::on_demand::flush(ui, false);
+    crate::playback::on_demand::flush(ui, native_player, false);
     let resume = playing.progress.resume_ms();
     crate::playback::multiview::close(ui);
     cancel_resolve(0);
     crate::wiring::runtime_owner::runtime().close_recording_playback();
     crate::root::player::command(ui, crate::root::player::PlayerCommand::CancelPendingZap);
     crate::root::guide::command(ui, crate::root::guide::GuideCommand::ResetBrowsePlayback);
-    crate::root::player::player(ui).resume.set(false);
-    crate::root::player::player(ui).early.set(None);
+    native_player.resume.set(false);
+    native_player.early.set(None);
     crate::root::player::command(ui, crate::root::player::PlayerCommand::SetPlaying(None));
-    crate::root::player::player(ui).main().key.set(None);
+    native_player.main().key.set(None);
     crate::root::player::command(
         ui,
         crate::root::player::PlayerCommand::SetPlayback(Playback::Live),
     );
-    crate::root::player::player(ui).recorded.set(None);
-    crate::root::player::player(ui)
-        .vod
-        .set(Some((playing, source.clone())));
+    native_player.recorded.set(None);
+    native_player.vod.set(Some((playing, source.clone())));
     crate::root::player::command(ui, crate::root::player::PlayerCommand::SetPaused(false));
     let mut session = 0;
-    crate::root::player::player(ui)
+    native_player
         .main()
         .health
         .update(|h| session = h.start(false, crate::root::shared::now_ms(ui)));
     load(ui, 0, session, source);
     if resume > 0 {
-        crate::root::player::player(ui)
-            .main()
-            .resume_ms
-            .set(Some(resume));
+        native_player.main().resume_ms.set(Some(resume));
     }
     if full_screen {
         crate::root::chrome::apply(
@@ -1559,7 +1564,7 @@ pub fn source_changed(ui: nsh_core::prelude::Owner) {
 /// checks pause while paused (full screen's pause, or a multiview tile's).
 pub fn bind(ui: nsh_core::prelude::Owner) {
     let player = crate::root::player::player(ui);
-    cleanup(move || crate::playback::on_demand::flush_player(ui, player, false));
+    cleanup(move || crate::playback::on_demand::flush(ui, player, false));
     effect(move || {
         crate::root::shared::data_version(ui);
         // Out of the effect: following the row writes signals.
@@ -1576,11 +1581,11 @@ pub fn bind(ui: nsh_core::prelude::Owner) {
         let now = crate::root::shared::now_ms(ui);
         untracked(|| {
             if paused || away {
-                crate::playback::on_demand::flush(ui, false);
+                crate::playback::on_demand::flush(ui, player, false);
             }
             for (surface, tile_paused) in tiles_paused.into_iter().enumerate() {
                 let held = away || (surface == 0 && paused) || tile_paused;
-                crate::root::player::player(ui)
+                player
                     .stream(surface)
                     .health
                     .update(|h| h.set_paused(held, now));
@@ -1803,6 +1808,27 @@ mod pending_archive_regressions {
             assert_eq!(stream.health.with_untracked(Health::session), session);
         });
         parent.dispose();
+    }
+
+    #[test]
+    fn retired_window_transport_cannot_route_to_the_main_player() {
+        let rt = nsh_core::element::Runtime::default();
+        let _entered = rt.enter();
+        let (window, ()) = nsh_core::element::create_root(|| {
+            let (player, _) = crate::root::player::build_player_store();
+            crate::stores::window::WindowStores {
+                player: Some(player),
+                ..Default::default()
+            }
+            .provide();
+        });
+        assert_eq!(crate::root::player::surface(window), Some(0));
+        window.dispose();
+        assert_eq!(crate::root::player::surface(window), None);
+        start_secondary_admitted(window, 3);
+        play(window, 3, Playback::Live);
+        crate::playback::player_keys::stop_playback(window);
+        retry(window);
     }
 
     #[test]

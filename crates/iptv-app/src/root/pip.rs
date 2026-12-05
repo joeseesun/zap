@@ -69,8 +69,8 @@ pub(crate) fn supported(owner: Owner) -> bool {
     store(owner).is_some_and(PipStore::supported)
 }
 
-pub(crate) fn offered_in_strip(owner: Owner) -> bool {
-    store(owner).is_some_and(PipStore::offered_in_strip)
+pub(crate) fn offered_in_strip(owner: Owner) -> Option<bool> {
+    store(owner).map(PipStore::offered_in_strip)
 }
 
 pub(crate) fn can_enter(owner: Owner, playing: bool) -> bool {
@@ -115,4 +115,29 @@ pub(crate) fn apply_report(
     active: bool,
 ) -> Option<(Change, bool)> {
     store(owner).and_then(|s| s.apply_report(supported, tv, active))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn pip_strip_distinguishes_an_unreported_window_from_a_missing_store() {
+        let rt = nsh_core::element::Runtime::default();
+        let _entered = rt.enter();
+        let (window, ()) = nsh_core::element::create_root(|| {
+            let owner = Owner::current();
+            let pip = build_pip_store(owner, true);
+            WindowStores {
+                pip: Some(pip),
+                ..Default::default()
+            }
+            .provide();
+            assert_eq!(offered_in_strip(owner), Some(true));
+            configure_unsupported(owner);
+            assert_eq!(offered_in_strip(owner), Some(false));
+        });
+        window.dispose();
+        assert_eq!(offered_in_strip(window), None);
+    }
 }

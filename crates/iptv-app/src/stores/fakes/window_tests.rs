@@ -545,7 +545,7 @@ fn assert_missing_playback_facts(window: Owner) {
 
     root::pip::configure_unsupported(window);
     assert!(!root::pip::supported(window));
-    assert!(!root::pip::offered_in_strip(window));
+    assert_eq!(root::pip::offered_in_strip(window), None);
     assert!(!root::pip::active(window));
     assert!(!root::pip::beside_app(window, true));
     assert!(!root::pip::in_window(window));
@@ -557,7 +557,7 @@ fn assert_missing_playback_facts(window: Owner) {
     assert!(!root::play_bar::shown(window));
     assert!(!root::play_bar::holding_untracked(window));
 
-    assert_eq!(root::player::surface(window), 0);
+    assert_eq!(root::player::surface(window), None);
     assert!(matches!(
         root::player::playback(window),
         crate::Playback::Live

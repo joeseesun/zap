@@ -161,7 +161,8 @@ pub(crate) fn airplay_picker(
     let Some(s) = store(ui) else {
         return view();
     };
-    let is_main_non_pip = crate::root::player::surface(ui) == 0 && !crate::root::pip::in_window(ui);
+    let is_main_non_pip =
+        crate::root::player::surface(ui) == Some(0) && !crate::root::pip::in_window(ui);
     crate::screens::airplay::picker(
         s,
         is_main_non_pip,

@@ -144,11 +144,17 @@ pub(crate) fn build_panels_store(epoch: Instant) -> PanelsStore {
 /// Binds the offered-controls sync effect once [`WindowStores`] is provided.
 pub(crate) fn bind_offered(owner: Owner) {
     effect(move || {
+        let Some(panels) = store(owner) else {
+            return;
+        };
+        let Some(surface) = crate::root::player::surface(owner) else {
+            return;
+        };
         let device = crate::wiring::device::current();
-        let main = crate::root::player::surface(owner) == 0;
-        let shown: Vec<Control> = CONTROLS
-            .into_iter()
-            .filter(|&control| match control {
+        let main = surface == 0;
+        let mut shown = Vec::new();
+        for control in CONTROLS {
+            let offered = match control {
                 Control::Record => {
                     main && (crate::wiring::capabilities::record_now().offered()
                         || crate::root::recordings::recording_active(owner))
@@ -160,13 +166,19 @@ pub(crate) fn bind_offered(owner: Owner) {
                 Control::Multiview => {
                     main && crate::playback::multiview::offer_on(owner, device).shown()
                 }
-                Control::PictureInPicture => crate::root::pip::offered_in_strip(owner),
+                Control::PictureInPicture => {
+                    let Some(offered) = crate::root::pip::offered_in_strip(owner) else {
+                        return;
+                    };
+                    offered
+                }
                 _ => true,
-            })
-            .collect();
-        if let Some(s) = store(owner) {
-            s.offer_controls(&shown);
+            };
+            if offered {
+                shown.push(control);
+            }
         }
+        panels.offer_controls(&shown);
     });
 }
 
@@ -179,7 +191,7 @@ pub(crate) fn enabled(owner: Owner, control: Control) -> bool {
     match control {
         Control::Multiview => crate::playback::multiview::availability(owner).available(),
         Control::Record => {
-            crate::root::player::surface(owner) == 0
+            crate::root::player::surface(owner) == Some(0)
                 && crate::root::player::playback(owner) == crate::Playback::Live
                 && !crate::root::recordings::is_busy_or_starting(owner)
                 && (crate::root::recordings::recording_active(owner)
@@ -188,10 +200,10 @@ pub(crate) fn enabled(owner: Owner, control: Control) -> bool {
                             .is_some_and(|ch| crate::root::recordings::available(owner, ch))))
         }
         Control::Recordings => {
-            crate::root::player::surface(owner) == 0
+            crate::root::player::surface(owner) == Some(0)
                 && crate::wiring::capabilities::recordings_library(owner)
         }
-        Control::Search => crate::root::player::surface(owner) == 0,
+        Control::Search => crate::root::player::surface(owner) == Some(0),
         Control::ChannelList | Control::Favorite | Control::Scaling | Control::SleepTimer => true,
         Control::VideoTracks => choice(Track::Video),
         Control::AudioTracks => choice(Track::Audio),

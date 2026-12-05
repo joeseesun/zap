@@ -119,7 +119,7 @@ pub fn availability(ui: nsh_core::prelude::Owner) -> Availability {
     }
     iptv_presentation::capabilities::multiview(
         offer,
-        crate::root::player::surface(ui) == 0,
+        crate::root::player::surface(ui) == Some(0),
         crate::root::player::playing(ui).is_some(),
         // Player windows leave multiview the other surfaces (`open`); with
         // every one taken there is no second tile.

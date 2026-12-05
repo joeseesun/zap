@@ -28,7 +28,7 @@ fn multiview_open(owner: Owner) -> bool {
 }
 
 pub fn can_open(owner: Owner, channel: usize) -> bool {
-    if crate::root::player::surface(owner) != 0
+    if crate::root::player::surface(owner) != Some(0)
         || !crate::host::PLAYER_POPUPS
         || multiview_open(owner)
     {
@@ -109,6 +109,9 @@ pub fn open_window_from_focused(owner: Owner) {
 /// window on its own guide, focused on the channel this window plays (else
 /// the one its guide focuses), playing nothing until the viewer picks one.
 pub fn open_window(owner: Owner) {
+    let Some(surface) = crate::root::player::surface(owner) else {
+        return;
+    };
     // A compact window takes only the transport keys and Back: its shortcut
     // and the macOS menu open nothing from it.
     if untracked(|| crate::playback::pip::in_window(owner)) {
@@ -141,7 +144,7 @@ pub fn open_window(owner: Owner) {
     let Some(key) = channel.and_then(|ch| schedule.channel_key(ch)) else {
         return;
     };
-    opening_from(crate::root::player::surface(owner));
+    opening_from(surface);
     crate::root::player_windows::command(
         owner,
         crate::root::player_windows::WindowCommand::OpenIdle(key),
@@ -158,7 +161,7 @@ pub fn open(ui: nsh_core::prelude::Owner, channel: usize) {
     if crate::root::player_windows::is_playing_channel_untracked(ui, &key) {
         return;
     }
-    opening_from(crate::root::player::surface(ui));
+    opening_from(0);
     crate::root::player_windows::admit_auxiliary(ui, key, |surface| {
         crate::playback::player::start_surface(ui, surface, channel)
     });
@@ -236,7 +239,10 @@ pub fn any_open(owner: Owner) -> bool {
 /// runtime counts them (`live_stream_fits`), so a refusal is said here
 /// rather than met as a provider error the player retries.
 pub fn stream_fits(owner: Owner, channel: usize) -> bool {
-    untracked(|| live_stream_fits(Some(crate::root::player::surface(owner)), channel))
+    untracked(|| {
+        crate::root::player::surface(owner)
+            .is_some_and(|surface| live_stream_fits(Some(surface), channel))
+    })
 }
 
 /// The session of the player window on `surface`, if one is open.

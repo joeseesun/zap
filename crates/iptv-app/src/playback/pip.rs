@@ -164,18 +164,20 @@ pub fn enter(ui: nsh_core::prelude::Owner) {
 /// or closed (its playback stops; the main window comes back on its
 /// guide). False when the window is not compact.
 pub fn exit(ui: nsh_core::prelude::Owner, how: Exit) -> bool {
+    let Some(surface) = crate::root::player::surface(ui) else {
+        return false;
+    };
     if !crate::root::pip::in_window_untracked(ui) {
         return false;
     }
     log::info!("iptv pip: {how:?}");
-    if crate::root::player::surface(ui) != 0 {
+    if surface != 0 {
         // Auxiliary PiP is a presentation of its own player window. It
         // never returns to, focuses or stops the main player's surface.
         // Its close closes that window as it is: nothing is restored on a
         // window going away.
         if how == Exit::Close
-            && let Some(id) =
-                crate::playback::player_windows::session_on(ui, crate::root::player::surface(ui))
+            && let Some(id) = crate::playback::player_windows::session_on(ui, surface)
         {
             crate::playback::player_windows::close(ui, id);
         } else {

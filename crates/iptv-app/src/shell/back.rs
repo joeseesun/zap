@@ -253,7 +253,7 @@ pub(crate) fn go_back(ui: nsh_core::prelude::Owner) -> bool {
             }
             // The operating system's full screen is restored first; the
             // next Back leaves the video for where it was chosen.
-            _ if crate::root::player::surface(ui) == 0 && desktop::fullscreen() => {
+            _ if crate::root::player::surface(ui) == Some(0) && desktop::fullscreen() => {
                 desktop::set_fullscreen(false);
                 true
             }

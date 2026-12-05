@@ -518,7 +518,10 @@ fn key_event(
     source: Option<SourceTime>,
 ) {
     // A key in a window: what it says shows in that window's notice line.
-    crate::kit::toast::set_active(crate::root::player::surface(ui));
+    let Some(window_surface) = crate::root::player::surface(ui) else {
+        return;
+    };
+    crate::kit::toast::set_active(window_surface);
     // A compact window (any window's picture in picture) takes only the
     // transport keys, and Back (Escape on a keyboard), which brings it back
     // as it was.

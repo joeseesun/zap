@@ -64,6 +64,9 @@ impl LiveTuneEpoch {
 /// channel already playing goes full screen). An available replay plays
 /// from the archive. Other listings open their details.
 pub(crate) fn watch_focused(ui: nsh_core::prelude::Owner) {
+    let Some(surface) = crate::root::player::surface(ui) else {
+        return;
+    };
     let view = crate::guide::lists::view(ui);
     let focus = crate::root::guide::focus(ui);
     let (row, program, now) = (focus.channel, focus.program(&view), focus.now);
@@ -81,8 +84,7 @@ pub(crate) fn watch_focused(ui: nsh_core::prelude::Owner) {
         live,
     );
     // A player window plays live only: a past program shows its details.
-    if crate::root::player::surface(ui) != 0 && selection == crate::guide::ProgramSelection::Replay
-    {
+    if surface != 0 && selection == crate::guide::ProgramSelection::Replay {
         selection = crate::guide::ProgramSelection::Unavailable;
     }
     match selection {
@@ -134,6 +136,9 @@ pub(crate) fn tune_with_grant(
     playback: Playback,
     grant: Option<VerifiedGrant>,
 ) {
+    let Some(surface) = crate::root::player::surface(ui) else {
+        return;
+    };
     if nsh_core::prelude::untracked(|| crate::root::cast::is_busy(ui)) {
         crate::kit::toast::notify(crate::kit::i18n::tr(
             "Wait for the current cast request to finish.",
@@ -147,22 +152,13 @@ pub(crate) fn tune_with_grant(
     if !crate::playback::player::allow_guide_channel(channel) {
         return;
     }
-    if !admit_and_reserve_for_play(
-        ui,
-        crate::root::player::surface(ui),
-        channel,
-        playback,
-        grant,
-    ) {
+    if !admit_and_reserve_for_play(ui, surface, channel, playback, grant) {
         return;
     }
-    if crate::root::player::surface(ui) == 0
-        && playback == Playback::Live
-        && crate::root::cast::change(ui, channel)
-    {
+    if surface == 0 && playback == Playback::Live && crate::root::cast::change(ui, channel) {
         return;
     }
-    if crate::root::player::surface(ui) != 0 {
+    if surface != 0 {
         crate::playback::player::start_secondary_admitted(ui, channel);
         return;
     }
@@ -288,7 +284,7 @@ pub(crate) fn admit_and_reserve_for_play(
     // Secondary player windows check their stream budget before consuming any
     // VerifiedGrant so a capacity-full secondary window never unlocks content.
     if surface != 0
-        && crate::root::player::surface(ui) == surface
+        && crate::root::player::surface(ui) == Some(surface)
         && !crate::playback::player_windows::stream_fits(ui, channel)
     {
         crate::kit::toast::notify_on(
@@ -380,7 +376,10 @@ fn prompt_for_tune(
                 let Some(channel) = resolved else {
                     return;
                 };
-                if surface == crate::root::player::surface(ui) {
+                let Some(window_surface) = crate::root::player::surface(ui) else {
+                    return;
+                };
+                if surface == window_surface {
                     tune_with_grant(ui, channel, playback, grant);
                 } else {
                     crate::playback::player::start_surface_with_grant(ui, surface, channel, grant);

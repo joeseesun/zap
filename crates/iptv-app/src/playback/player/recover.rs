@@ -169,11 +169,15 @@ pub(super) fn watch_stall(ui: nsh_core::prelude::Owner, surface: usize) {
 
 /// The host's `state` event from `surface`.
 pub fn on_state(ui: nsh_core::prelude::Owner, surface: usize, state: PlayerState) {
+    let Some(player) = crate::root::player::try_player(ui) else {
+        return;
+    };
+    let stream = player.stream(surface);
     if surface == 0 && state == PlayerState::Ended {
-        crate::root::player::player(ui).main().finished.set(true);
-        crate::playback::on_demand::flush(ui, true);
+        stream.finished.set(true);
+        crate::playback::on_demand::flush(ui, player, true);
     }
-    let health = crate::root::player::player(ui).stream(surface).health;
+    let health = stream.health;
     let now = crate::root::shared::now_ms(ui);
     let before = health.with_untracked(|h| h.stall_deadline());
     let mut retry = None;
@@ -218,7 +222,9 @@ pub fn surface_failed(owner: Owner, surface: usize) -> bool {
 
 /// The viewer's "Try again": at once, with the backoff reset.
 pub fn retry(ui: nsh_core::prelude::Owner) {
-    retry_surface(ui, crate::root::player::surface(ui));
+    if let Some(surface) = crate::root::player::surface(ui) {
+        retry_surface(ui, surface);
+    }
 }
 
 /// "Try again" on `surface`.

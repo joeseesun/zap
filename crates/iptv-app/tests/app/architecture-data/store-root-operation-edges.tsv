@@ -836,7 +836,6 @@ root/recordings.rs	root::guide::focus_untracked
 root/recordings.rs	root::menu::close_description
 root/recordings.rs	root::play_bar::tapped
 root/recordings.rs	root::player::playback
-root/recordings.rs	root::player::player
 root/recordings.rs	root::player::playing
 root/recordings.rs	root::player::surface
 root/recordings.rs	stores::recordings::RecordingsHooks

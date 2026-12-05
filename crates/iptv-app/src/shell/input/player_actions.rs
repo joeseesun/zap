@@ -6,7 +6,7 @@ use super::{Action, Move, Pane, Press, RemoteKey, ViewMode};
 pub(super) fn transport(ui: Owner, key: RemoteKey, press: Press, action: Action) -> bool {
     // Transport keys control the owned receiver even while its destination
     // picker or another overlay has focus.
-    if crate::root::player::surface(ui) == 0
+    if crate::root::player::surface(ui) == Some(0)
         && nsh_core::prelude::untracked(|| crate::root::cast::is_remote(ui))
         && action == Action::PlayPause
     {
@@ -14,7 +14,7 @@ pub(super) fn transport(ui: Owner, key: RemoteKey, press: Press, action: Action)
         return true;
     }
     if action == Action::Stop
-        && crate::root::player::surface(ui) == 0
+        && crate::root::player::surface(ui) == Some(0)
         && nsh_core::prelude::untracked(|| {
             crate::root::cast::is_remote(ui) || crate::root::cast::is_busy(ui)
         })
@@ -23,7 +23,7 @@ pub(super) fn transport(ui: Owner, key: RemoteKey, press: Press, action: Action)
         return true;
     }
     if action == Action::Stop
-        && crate::root::player::surface(ui) == 0
+        && crate::root::player::surface(ui) == Some(0)
         && crate::playback::external_player::is_playing(ui)
     {
         crate::playback::player_keys::stop_playback(ui);
@@ -36,7 +36,7 @@ pub(super) fn auxiliary(ui: Owner, action: Action) -> bool {
     // A player window's guide is its own (Stop, the guide and search work
     // as in the main window; search plays live TV only there). Recording
     // is the main window's.
-    crate::root::player::surface(ui) != 0 && action == Action::Record
+    crate::root::player::surface(ui).is_some_and(|surface| surface != 0) && action == Action::Record
 }
 
 pub(super) fn preview(

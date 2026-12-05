@@ -13,17 +13,20 @@ pub fn seekable(owner: Owner) -> bool {
 }
 
 pub fn seek_to(ui: nsh_core::prelude::Owner, ms: u64) -> bool {
-    if !active(ui) || !crate::root::player::player(ui).main().accepts_native(None) {
+    let Some(native_player) = crate::root::player::try_player(ui) else {
+        return false;
+    };
+    let stream = native_player.main();
+    if !active(ui) || !stream.accepts_native(None) {
         return false;
     }
-    let stream = crate::root::player::player(ui).main();
     let mut command = None;
     stream.timeline.update(|t| command = t.seek_to(ms));
     if let Some(command) = command {
         crate::playback::interruption::viewer_acted(ui);
         if stream.finished.get_untracked() {
             stream.finished.set(false);
-            crate::root::player::player(ui).vod.update(|playing| {
+            native_player.vod.update(|playing| {
                 if let Some((playing, _)) = playing {
                     playing.ended = false;
                 }
@@ -34,7 +37,7 @@ pub fn seek_to(ui: nsh_core::prelude::Owner, ms: u64) -> bool {
             id: command.id,
             ms: command.ms,
         }));
-        flush(ui, false);
+        flush(ui, native_player, false);
         true
     } else {
         false
@@ -60,7 +63,10 @@ pub fn observe(
     duration_ms: Option<u64>,
     seekable: bool,
 ) {
-    let stream = crate::root::player::player(ui).stream(surface);
+    let Some(player) = crate::root::player::try_player(ui) else {
+        return;
+    };
+    let stream = player.stream(surface);
     if surface != 0 || !stream.accepts_native(Some(token)) || !active(ui) {
         return;
     }
@@ -82,16 +88,10 @@ pub fn observe(
     }
     // A source which has not yet accepted its restored position must not erase it.
     if stream.resume_ms.get_untracked().is_none() {
-        flush(ui, false);
+        flush(ui, player, false);
     }
 }
-pub fn flush(ui: nsh_core::prelude::Owner, ended: bool) {
-    if let Some(player) = crate::root::player::try_player(ui) {
-        flush_player(ui, player, ended);
-    }
-}
-
-pub(crate) fn flush_player(owner: Owner, player: crate::playback::player::Player, ended: bool) {
+pub(crate) fn flush(owner: Owner, player: crate::playback::player::Player, ended: bool) {
     let stream = player.main();
     if !stream.accepts_native(None) {
         return;
