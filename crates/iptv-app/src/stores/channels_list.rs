@@ -23,7 +23,6 @@ pub(crate) struct ChannelRowFact {
     pub(crate) heading: String,
     pub(crate) detail: String,
     pub(crate) channel_name: String,
-    pub(crate) logo: String,
 }
 
 /// Renderable data for the focused channel's program shown under the video preview.
@@ -49,6 +48,7 @@ pub(crate) trait ChannelsListPort {
     fn current_entry(&self) -> usize;
     fn current_list_untracked(&self) -> Rc<Rows>;
     fn channel_row(&self, row: usize) -> Option<ChannelRowFact>;
+    fn channel_logo(&self, row: usize) -> String;
     fn preview_info(&self, row: usize) -> Option<PreviewInfoFact>;
 }
 
@@ -158,6 +158,10 @@ impl ChannelsListStore {
 
     pub(crate) fn channel_row(self, row: usize) -> Option<ChannelRowFact> {
         self.port().channel_row(row)
+    }
+
+    pub(crate) fn channel_logo(self, row: usize) -> String {
+        self.port().channel_logo(row)
     }
 
     pub(crate) fn preview_info(self) -> Option<PreviewInfoFact> {
@@ -496,6 +500,9 @@ mod tests {
         }
         fn channel_row(&self, _row: usize) -> Option<ChannelRowFact> {
             None
+        }
+        fn channel_logo(&self, _row: usize) -> String {
+            String::new()
         }
         fn preview_info(&self, _row: usize) -> Option<PreviewInfoFact> {
             None

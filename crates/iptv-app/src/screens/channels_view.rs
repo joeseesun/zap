@@ -315,8 +315,6 @@ fn channel_row(
     size: Scale,
 ) -> impl IntoElement {
     let entry = computed(move || store.channel_row(at.index()));
-    let logo =
-        computed(move || entry.with(|e| e.as_ref().map_or_else(String::new, |e| e.logo.clone())));
     let focus = move || focus.get().filter(|f| f.0 == at.index());
     let focused = move || kit.keys_shown() && focus().is_some_and(|f| f.1);
     let resting = move || focus().is_some_and(|f| !f.1);
@@ -345,14 +343,16 @@ fn channel_row(
         .child(when(
             move || store.is_open() && store.show_channel_logos(),
             move || {
-                image(crate::kit::content_image::source(move || logo.get()))
-                    .test_id("player-channel-logo")
-                    .accessibility_elements_hidden(true)
-                    .w(move || size.px(40.0))
-                    .h(move || size.px(36.0))
-                    .mr(move || size.px(8.0))
-                    .flex_shrink_0()
-                    .object_fit(ResizeMode::Contain)
+                image(crate::kit::content_image::source(move || {
+                    store.channel_logo(at.index())
+                }))
+                .test_id("player-channel-logo")
+                .accessibility_elements_hidden(true)
+                .w(move || size.px(40.0))
+                .h(move || size.px(36.0))
+                .mr(move || size.px(8.0))
+                .flex_shrink_0()
+                .object_fit(ResizeMode::Contain)
             },
         ))
         .child(
