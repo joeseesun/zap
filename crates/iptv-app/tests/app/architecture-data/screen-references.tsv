@@ -104,7 +104,7 @@ Overlay::Search	shell/app.rs	1
 Overlay::Search	shell/back.rs	1
 Overlay::Search	shell/input/modal_actions.rs	3
 Overlay::Search	shell/overlays.rs	2
-Overlay::Settings	root/settings_screen.rs	1
+Overlay::Settings	shell/app.rs	1
 Overlay::Settings	shell/back.rs	1
 Overlay::Settings	shell/input.rs	1
 Overlay::Settings	shell/input/modal_actions.rs	3
