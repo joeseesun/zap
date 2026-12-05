@@ -1,4 +1,5 @@
 use super::*;
+use crate::host::updates as host;
 use host::until_cancelled;
 use nsh_core::element::create_root;
 
@@ -253,12 +254,18 @@ host::native_update_tests! {
         let application = Rc::new(crate::wiring::runtime_owner::new_runtime(
             directory.path().to_owned(),
         ));
-        let ui = crate::wiring::runtime_owner::with_runtime(application.clone(), || {
-            let ui = Ui::new(
+        let store = crate::wiring::runtime_owner::with_runtime(application.clone(), || {
+            let ui = crate::Ui::new(
                 crate::SharedUi::new(),
                 crate::playback::player::Player::new(),
             );
-            update_ui(ui.screens).ready.set(true);
+            let store = UpdatesStore::new(
+                crate::shell::ports::updates::LiveUpdatesPort::new(Rc::clone(&application)),
+                crate::shell::ports::LiveTaskPort,
+                crate::shell::ports::LiveNoticePort,
+                crate::root::updates::hooks(ui),
+            );
+            store.ready.set(true);
             let release = |version: &str| ReleaseCheck {
                 installed_version: "1.0.0".into(),
                 status: ReleaseStatus::UpdateAvailable,
@@ -281,10 +288,17 @@ host::native_update_tests! {
 
             // An accepted installation holds its displayed release stable across
             // manual, startup and timer checks until its guard completes.
-            update_ui(ui.screens).install_busy.set(true);
-            let installation = InstallOperation::new(ui);
+            store.install_busy.set(true);
+            let installation = InstallOperation {
+                owner: store.owner,
+                busy: store.install_busy,
+                panel_open: store.dialog_open,
+                focus: store.focus,
+                pending_dismissed: store.pending_dismissed,
+                revision: store.revision,
+            };
             for trigger in [Trigger::Manual, Trigger::Startup, Trigger::Automatic] {
-                check(ui, trigger);
+                store.check(trigger);
                 let state = application.app_update_snapshot();
                 assert!(!state.checking, "a competing release check was not started");
                 assert_eq!(state.cached.unwrap().release.version, "2.0.0");
@@ -296,13 +310,13 @@ host::native_update_tests! {
             let token = application
                 .begin_app_update_check(3, Trigger::Manual, Frequency::Never)
                 .unwrap();
-            download(ui);
-            manual_download(ui);
-            update_ui(ui.screens).focus.set(1);
-            key(ui, Action::Select);
-            update_ui(ui.screens).focus.set(5);
-            key(ui, Action::Select);
-            assert!(!update_ui(ui.screens).install_busy.get_untracked());
+            store.download();
+            store.manual_download();
+            store.focus.set(1);
+            store.key(Action::Select);
+            store.focus.set(5);
+            store.key(Action::Select);
+            assert!(!store.install_busy.get_untracked());
             assert!(application.app_update_snapshot().checking);
             assert!(application.finish_app_update_check(token, 4, Ok(release("3.0.0"))));
             assert_eq!(
@@ -315,13 +329,15 @@ host::native_update_tests! {
                 "3.0.0"
             );
             assert!(!application.has_pending_app_update());
-            ui
+            store
         });
         cleanup(move || drop(directory));
         view()
             .child(text("No overlapping update operations"))
             .child(text("Open verified fixture route").on_press(move || {
-                crate::wiring::runtime_owner::with_runtime(application.clone(), || manual_download(ui));
+                crate::wiring::runtime_owner::with_runtime(application.clone(), || {
+                    store.manual_download()
+                });
             }))
     }
 
@@ -354,11 +370,17 @@ host::native_update_tests! {
             directory.path().to_owned(),
         ));
         crate::wiring::runtime_owner::with_runtime(application.clone(), || {
-            let ui = Ui::new(
+            let ui = crate::Ui::new(
                 crate::SharedUi::new(),
                 crate::playback::player::Player::new(),
             );
-            update_ui(ui.screens).ready.set(true);
+            let store = UpdatesStore::new(
+                crate::shell::ports::updates::LiveUpdatesPort::new(Rc::clone(&application)),
+                crate::shell::ports::LiveTaskPort,
+                crate::shell::ports::LiveNoticePort,
+                crate::root::updates::hooks(ui),
+            );
+            store.ready.set(true);
             let check = ReleaseCheck {
                 installed_version: "1.0.0".into(),
                 status: ReleaseStatus::UpdateAvailable,
@@ -382,28 +404,28 @@ host::native_update_tests! {
 
             // Pressing Yes while a check or install is in progress must not
             // dismiss or consume the pending notice.
-            update_ui(ui.screens).install_busy.set(true);
-            assert!(!accept_notice_unlocked(ui.screens, true));
+            store.install_busy.set(true);
+            assert!(!store.accept_notice_unlocked(true));
             assert!(application.app_update_snapshot().notice.is_some());
-            assert!(!update_ui(ui.screens).pending_dismissed.get_untracked());
-            assert!(!Prompts(ui).is_open());
-            update_ui(ui.screens).install_busy.set(false);
+            assert!(!store.pending_dismissed.get_untracked());
+            assert!(!StorePrompts(store).is_open());
+            store.install_busy.set(false);
 
             let held = application
                 .begin_app_update_check(3, Trigger::Manual, Frequency::OnLaunch)
                 .unwrap();
-            assert!(!accept_notice_unlocked(ui.screens, false));
+            assert!(!store.accept_notice_unlocked(false));
             assert!(application.app_update_snapshot().notice.is_some());
-            assert!(!update_ui(ui.screens).pending_dismissed.get_untracked());
+            assert!(!store.pending_dismissed.get_untracked());
             assert!(application.finish_app_update_check(held, 4, Err(CheckError::Network)));
 
             // Once unblocked, accepting on an automatic-install platform opens
             // the update panel so `Prompts::is_open()` authorizes native handoff
             // and surfaces download progress and cancellation.
-            assert!(accept_notice_unlocked(ui.screens, true));
+            assert!(store.accept_notice_unlocked(true));
             assert!(application.app_update_snapshot().notice.is_none());
-            assert!(update_ui(ui.screens).pending_dismissed.get_untracked());
-            assert!(Prompts(ui).is_open());
+            assert!(store.pending_dismissed.get_untracked());
+            assert!(StorePrompts(store).is_open());
         });
         cleanup(move || drop(directory));
         view().child(text("Notice handoff verified"))

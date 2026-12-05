@@ -5,6 +5,7 @@
 //! projections to its view.
 
 pub(crate) mod backup;
+pub(crate) mod cast;
 pub(crate) mod custom_groups;
 pub(crate) mod epg_sources;
 pub(crate) mod guide_assign;
@@ -14,6 +15,9 @@ pub(crate) mod organization;
 pub(crate) mod parental;
 pub(crate) mod playlists;
 pub(crate) mod ports;
+pub(crate) mod recordings;
+pub(crate) mod search;
+pub(crate) mod updates;
 pub(crate) mod vod;
 pub(crate) mod window;
 pub(crate) mod wizard;

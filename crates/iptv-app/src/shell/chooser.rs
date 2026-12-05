@@ -274,7 +274,7 @@ fn entries(ui: Ui, kind: Kind) -> (Vec<String>, Vec<String>, usize) {
                 .collect(),
             0,
         ),
-        Kind::AirPlay if ui.cast.busy.get_untracked() => {
+        Kind::AirPlay if untracked(|| crate::root::cast::is_busy(ui.owner)) => {
             (vec![tr("Cancel").to_owned()], Vec::new(), 0)
         }
         Kind::AirPlay => (
@@ -346,13 +346,13 @@ pub fn open(ui: Ui, kind: Kind) {
 }
 
 pub fn close(ui: Ui) {
-    if ui.cast.busy.get_untracked()
+    if untracked(|| crate::root::cast::is_busy(ui.owner))
         && ui
             .screens
             .chooser
             .with_untracked(|open| open.as_ref().is_some_and(|open| open.kind == Kind::AirPlay))
     {
-        crate::screens::casting::play_here(ui);
+        crate::root::cast::play_here(ui.owner);
     }
     ui.screens.chooser.set(None);
 }
@@ -385,8 +385,11 @@ pub fn pick(ui: Ui, index: usize) {
         return;
     };
     let value = open.values.get(index).cloned().unwrap_or_default();
-    if open.kind == Kind::Cast && value == "local" && ui.cast.busy.get_untracked() {
-        crate::screens::casting::play_here(ui);
+    if open.kind == Kind::Cast
+        && value == "local"
+        && untracked(|| crate::root::cast::is_busy(ui.owner))
+    {
+        crate::root::cast::play_here(ui.owner);
         return;
     }
     close(ui);
@@ -431,7 +434,7 @@ pub fn pick(ui: Ui, index: usize) {
         }
         Kind::Cast => {
             if value == "local" {
-                crate::screens::casting::play_here(ui);
+                crate::root::cast::play_here(ui.owner);
                 return;
             }
             if let Some(receiver) = open
@@ -439,12 +442,12 @@ pub fn pick(ui: Ui, index: usize) {
                 .into_iter()
                 .find(|receiver| receiver.id == value)
             {
-                crate::screens::casting::select(ui, receiver);
+                crate::root::cast::select(ui.owner, receiver);
             }
         }
         Kind::AirPlay => {
-            if !ui.cast.busy.get_untracked() {
-                crate::screens::casting::play_here(ui);
+            if !untracked(|| crate::root::cast::is_busy(ui.owner)) {
+                crate::root::cast::play_here(ui.owner);
             }
         }
         Kind::CastEnded => {

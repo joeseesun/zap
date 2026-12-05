@@ -71,7 +71,7 @@ fn label(ui: Ui, control: Control) -> String {
         Search => tr("Search").to_owned(),
         ChannelList => tr("Channels").to_owned(),
         Recordings => tr("Recordings").to_owned(),
-        Record => if crate::screens::recordings_view::recording_active(ui) {
+        Record => if crate::root::recordings::recording_active(ui.owner) {
             tr("Stop recording")
         } else {
             tr("Record")
@@ -174,9 +174,9 @@ pub(crate) fn offered(ui: Ui, device: Device, control: Control) -> bool {
         // `recordings_library`).
         Control::Record => {
             main && (crate::wiring::capabilities::record_now().offered()
-                || crate::screens::recordings_view::recording_active(ui))
+                || crate::root::recordings::recording_active(ui.owner))
         }
-        Control::Recordings => main && crate::wiring::capabilities::recordings_library(ui.screens),
+        Control::Recordings => main && crate::wiring::capabilities::recordings_library(ui.owner),
         Control::Search => main,
         // As the device and its window offer it (#279): a phone upright, a
         // tablet in split screen, an iPad and a browser TV leave it out.
@@ -196,21 +196,18 @@ pub fn enabled(ui: Ui, control: Control) -> bool {
         Control::Record => {
             ui.playback.player_surface == 0
                 && ui.playback.playback.get() == crate::Playback::Live
-                && !ui
-                    .screens
-                    .recordings
-                    .with(|s| s.busy || s.starting.is_some())
-                && (crate::screens::recordings_view::recording_active(ui)
+                && !crate::root::recordings::is_busy_or_starting(ui.owner)
+                && (crate::root::recordings::recording_active(ui.owner)
                     || (crate::wiring::capabilities::record_now().offered()
                         && ui
                             .playback
                             .playing
                             .get()
-                            .is_some_and(crate::screens::recordings_view::available)))
+                            .is_some_and(|ch| crate::root::recordings::available(ui.owner, ch))))
         }
         Control::Recordings => {
             ui.playback.player_surface == 0
-                && crate::wiring::capabilities::recordings_library(ui.screens)
+                && crate::wiring::capabilities::recordings_library(ui.owner)
         }
         Control::Search => ui.playback.player_surface == 0,
         Control::ChannelList | Control::Favorite | Control::Scaling | Control::SleepTimer => true,

@@ -144,7 +144,7 @@ pub fn bind(ui: Ui) {
     let popup = computed(move || {
         ui.screens.chooser.with(Option::is_some)
             || ui.screens.description.with(Option::is_some)
-            || ui.cast.picker_open.get()
+            || crate::root::cast::picker_open(ui.owner)
     });
     effect(move || {
         let open = popup.get();
@@ -404,7 +404,7 @@ fn layout_for_width(ui: Ui, width: f32) -> Layout {
     let priority = order::ranking(
         input(),
         crate::wiring::capabilities::record_now() == RecordNow::Secondary,
-        ui.cast.remote.get(),
+        crate::root::cast::is_remote(ui.owner),
     );
     order::arrange(&offered, &priority, measures(), available)
 }
@@ -525,9 +525,9 @@ fn button(ui: Ui, control: Control, size: f32) -> View {
         .disabled(move || !shown(ui, control))
         .accessibility_state(move || AccessibilityState {
             busy: match control {
-                Control::Cast | Control::AirPlay => ui.cast.busy.get(),
+                Control::Cast | Control::AirPlay => crate::root::cast::is_busy(ui.owner),
                 // A press waiting for the handoff or the receiver.
-                Control::PlayPause => ui.cast.paused_intent.get().is_some(),
+                Control::PlayPause => crate::root::cast::paused_intent(ui.owner).is_some(),
                 _ => false,
             },
             selected: focused(ui, control),
@@ -539,14 +539,12 @@ fn button(ui: Ui, control: Control, size: f32) -> View {
                 })
             }),
             pressed: match control {
-                Control::PlayPause => {
-                    Some(if crate::screens::casting::paused(ui.cast, ui.playback) {
-                        Checked::False
-                    } else {
-                        Checked::True
-                    })
-                }
-                Control::Record => Some(if crate::screens::recordings_view::recording_active(ui) {
+                Control::PlayPause => Some(if crate::root::cast::paused(ui.owner, ui.playback) {
+                    Checked::False
+                } else {
+                    Checked::True
+                }),
+                Control::Record => Some(if crate::root::recordings::recording_active(ui.owner) {
                     Checked::True
                 } else {
                     Checked::False
@@ -563,7 +561,7 @@ fn button(ui: Ui, control: Control, size: f32) -> View {
         .border_color(move || {
             tint(
                 ui.app.theme.with(|t| t.accent.light),
-                if focused(ui, control) || destination_open(ui.screens, ui.cast, control) {
+                if focused(ui, control) || destination_open(ui.screens, ui.owner, control) {
                     255
                 } else {
                     0
@@ -600,10 +598,10 @@ fn button(ui: Ui, control: Control, size: f32) -> View {
                 .text_color(move || {
                     tint(
                         if control == Control::Record
-                            && crate::screens::recordings_view::recording_active(ui)
+                            && crate::root::recordings::recording_active(ui.owner)
                         {
                             crate::theme::RECORDING
-                        } else if destination_active(ui.cast, control) {
+                        } else if destination_active(ui.owner, control) {
                             ui.app.theme.with(|t| t.accent.light)
                         } else {
                             WHITE
@@ -619,7 +617,7 @@ fn button(ui: Ui, control: Control, size: f32) -> View {
     if control == Control::PlayPause {
         button.bg(tint(WHITE, RESTING_ALPHA * 2))
     } else if apple_picker {
-        button.child(crate::screens::airplay::overlay(ui.cast, size))
+        button.child(crate::root::cast::airplay_overlay(ui.owner, size))
     } else {
         button
     }
@@ -627,28 +625,26 @@ fn button(ui: Ui, control: Control, size: f32) -> View {
 
 /// Beside each other (macOS), Cast's chooser or Apple's AirPlay menu open
 /// from its button keeps that button's focused look meanwhile.
-fn destination_open(
-    screens: crate::ScreensUi,
-    cast: crate::screens::casting::CastUi,
-    control: Control,
-) -> bool {
+fn destination_open(screens: crate::ScreensUi, owner: Owner, control: Control) -> bool {
     match control {
-        Control::Cast if crate::screens::airplay::beside_cast() => screens.chooser.with(|c| {
-            c.as_ref()
-                .is_some_and(|c| c.kind == crate::wiring::navigation::ChooserKind::Cast)
-        }),
-        Control::AirPlay => cast.picker_open.get(),
+        Control::Cast if crate::root::cast::airplay_beside_cast(owner) => {
+            screens.chooser.with(|c| {
+                c.as_ref()
+                    .is_some_and(|c| c.kind == crate::wiring::navigation::ChooserKind::Cast)
+            })
+        }
+        Control::AirPlay => crate::root::cast::picker_open(owner),
         _ => false,
     }
 }
 
 /// Its destination plays the channel: the icon takes the accent color.
-fn destination_active(cast: crate::screens::casting::CastUi, control: Control) -> bool {
+fn destination_active(owner: Owner, control: Control) -> bool {
     match control {
-        Control::AirPlay => crate::screens::airplay::in_use(cast),
+        Control::AirPlay => crate::root::cast::airplay_in_use(owner),
         // Beside AirPlay, Cast is active for its network receivers only.
-        Control::Cast if crate::screens::airplay::beside_cast() => {
-            cast.remote.get() && !crate::screens::airplay::in_use(cast)
+        Control::Cast if crate::root::cast::airplay_beside_cast(owner) => {
+            crate::root::cast::is_remote(owner) && !crate::root::cast::airplay_in_use(owner)
         }
         _ => false,
     }
@@ -745,35 +741,39 @@ fn enabled(ui: Ui, control: Control) -> bool {
         // Kept whenever this device plays a stream, so the bar does not
         // shift and the chooser can say there are no subtitles (#486).
         Control::Tracks => {
-            !ui.cast.remote.get() && ui.playback.player.main().source.with(Option::is_some)
+            !crate::root::cast::is_remote(ui.owner)
+                && ui.playback.player.main().source.with(Option::is_some)
         }
         Control::Multiview => {
-            !ui.cast.remote.get() && crate::playback::multiview::availability(ui).available()
+            !crate::root::cast::is_remote(ui.owner)
+                && crate::playback::multiview::availability(ui).available()
         }
         // Network receivers only: AirPlay through Apple's menu has its own control.
         Control::Cast => {
-            crate::screens::casting::available(ui)
+            crate::root::cast::available(ui.owner)
                 && crate::wiring::runtime_owner::runtime().network_cast_available()
         }
-        Control::AirPlay => crate::screens::airplay::offered(ui),
-        Control::Pip => !ui.cast.remote.get() && crate::playback::pip::can_enter(ui),
+        Control::AirPlay => crate::root::cast::airplay_offered(ui.owner),
+        Control::Pip => {
+            !crate::root::cast::is_remote(ui.owner) && crate::playback::pip::can_enter(ui)
+        }
         // A desktop's own screen only: never a TV, tablet or phone layout.
         Control::NewWindow => {
             DESKTOP
                 && idiom() == Idiom::Desktop
                 && crate::playback::player_windows::can_open_window(ui.playback)
         }
-        Control::PlayPause => crate::screens::casting::supports(
-            ui,
-            if crate::screens::casting::paused(ui.cast, ui.playback) {
+        Control::PlayPause => crate::root::cast::supports(
+            ui.owner,
+            if crate::root::cast::paused(ui.owner, ui.playback) {
                 Command::Play
             } else {
                 Command::Pause
             },
         ),
-        Control::Mute => crate::screens::casting::supports(ui, Command::ToggleMute),
+        Control::Mute => crate::root::cast::supports(ui.owner, Command::ToggleMute),
         Control::Volume => {
-            desktop_controls() && crate::screens::casting::supports(ui, Command::Volume(0))
+            desktop_controls() && crate::root::cast::supports(ui.owner, Command::Volume(0))
         }
         Control::Fullscreen => desktop_controls(),
         Control::Listen => {
@@ -869,7 +869,7 @@ pub(crate) fn activate(
             );
         }
         Control::PlayPause => crate::playback::player::toggle_pause(ui),
-        Control::Record => crate::screens::recordings_view::toggle_current(ui),
+        Control::Record => crate::root::recordings::toggle_current(ui.owner),
         Control::Favorite => {
             if let Some(ch) = ui.playback.playing.get_untracked() {
                 crate::guide::favorites::toggle(ui, ch);
@@ -887,7 +887,7 @@ pub(crate) fn activate(
             ui.playback.play_bar.update(PlayBar::hide);
             crate::playback::multiview::open(ui);
         }
-        Control::Cast => crate::screens::casting::open(ui),
+        Control::Cast => crate::root::cast::open(ui.owner),
         // Apple's menu opens only from a click on its own button, which
         // lies over this one and takes that click; a port without Apple's
         // view chooses AirPlay directly.
@@ -896,10 +896,10 @@ pub(crate) fn activate(
                 .native_cast_view()
                 .is_none()
             {
-                crate::screens::casting::select_airplay(ui);
+                crate::root::cast::select_airplay(ui.owner);
             } else {
                 // A key or the remote: Apple's button opens its menu.
-                ui.cast.airplay_menu.update(|n| *n += 1);
+                crate::root::cast::bump_airplay_menu(ui.owner);
             }
         }
         Control::Pip => {
@@ -908,7 +908,7 @@ pub(crate) fn activate(
         }
         Control::NewWindow => crate::playback::player_windows::open_window(ui.playback, ui.guide),
         Control::Guide => crate::playback::player_keys::press_quick(ui, QuickAction::Guide),
-        Control::Search => crate::screens::search_view::open(ui),
+        Control::Search => crate::root::search::open(ui.owner),
         Control::Fullscreen => {
             let Some(window) = target_window else {
                 return;
@@ -1102,7 +1102,7 @@ fn icon(ui: Ui, c: Control, window: Option<&nsh_core::element::desktop::WindowRe
         Control::PreviousChannel => Icon::ChannelPrevious,
         Control::Rewind => Icon::Rewind,
         Control::PlayPause
-            if crate::screens::casting::paused(ui.cast, ui.playback) || play_again(ui.playback) =>
+            if crate::root::cast::paused(ui.owner, ui.playback) || play_again(ui.playback) =>
         {
             Icon::Play
         }
@@ -1143,7 +1143,7 @@ fn icon(ui: Ui, c: Control, window: Option<&nsh_core::element::desktop::WindowRe
 
 pub(crate) fn label(ui: Ui, c: Control) -> &'static str {
     match c {
-        Control::Record if crate::screens::recordings_view::recording_active(ui) => {
+        Control::Record if crate::root::recordings::recording_active(ui.owner) => {
             tr("Stop recording")
         }
         Control::Multiview if crate::playback::multiview::detour(ui.playback) => {
@@ -1190,8 +1190,8 @@ fn volume(ui: Ui) -> View {
 /// Open details for the programme currently on the bar.
 fn details(ui: Ui) {
     let (channel, p) = untracked(|| progress::program(ui));
-    crate::screens::recordings_view::remember(
-        ui.screens,
+    crate::root::recordings::remember(
+        ui.owner,
         Origin {
             channel,
             program_start: p.start,

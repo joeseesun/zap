@@ -84,10 +84,10 @@ pub(crate) fn apply(ui: Ui, event: RuntimeEvent) {
         RuntimeEvent::ClosePlaylists => crate::root::playlists::close(ui.owner),
         RuntimeEvent::FirstRun => crate::root::wizard::open_first_run(ui),
         RuntimeEvent::StoreStartupRecovered => crate::wiring::tasks::spawn_in_app(async move {
-            crate::screens::recordings_view::on_startup_recovered();
+            crate::root::recordings::on_startup_recovered(ui.owner);
             // A failed initial read left recent searches unloaded. Reload
             // before unblocking input so a new search cannot overwrite them.
-            crate::screens::search_view::refresh_saved_history(ui.screens).await;
+            crate::root::search::refresh_saved_history(ui.owner).await;
             ui.chrome.store_startup_failure.set(None);
         }),
         RuntimeEvent::StoreStartupFailed { path, error } => {

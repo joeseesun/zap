@@ -1,41 +1,41 @@
 //! Primary row actions, inline management and a separate destructive confirmation.
+
 use super::*;
 use crate::kit::ui_kit::icons::{self, Icon};
 
+const MORE_BG_ALPHA: u8 = 0xE0;
+
 fn control(
-    ui: Ui,
+    store: RecordingsStore,
+    touch: TouchHook,
     size: Scale,
     job: impl Fn() -> Option<Job> + Copy + 'static,
     icon: Icon,
-    action: &'static str,
+    action: RecordingAction,
 ) -> View {
     view()
         .size(move || size.px(ui_kit::TOUCH))
         .flex_shrink_0()
         .role(AccessibilityRole::Button)
         .label(move || {
-            let label = match action {
-                "Cancel recording" => tr("Cancel recording"),
-                "Stop recording" => tr("Stop recording"),
-                _ => tr("Delete recording"),
-            };
+            let label = action_label(action);
             job()
                 .map(|j| format!("{} · {}", label, j.request.title))
                 .unwrap_or_default()
         })
         .accessibility_state(move || AccessibilityState {
-            disabled: ui.screens.recordings.with(|s| s.busy),
+            disabled: store.read_screen(|s| s.busy),
             ..Default::default()
         })
         .items_center()
         .justify_center()
         .on_press(move || {
-            ui.touched();
+            touch.notify();
             if let Some(job) = job() {
-                if action == "Delete recording" {
-                    request_delete(ui, job.id);
+                if action == RecordingAction::Delete {
+                    store.request_delete(job.id);
                 } else {
-                    row_action(ui, job.id, action);
+                    store.row_action(job.id, action);
                 }
             }
         })
@@ -50,26 +50,32 @@ fn control(
         )
 }
 
-pub(super) fn job_row(ui: Ui, size: Scale, at: Position) -> impl IntoElement {
-    let job = move || {
-        ui.screens
-            .recordings
-            .with(|s| s.visible().nth(at.index()).cloned())
+pub(super) fn job_row(
+    store: RecordingsStore,
+    kit: Kit,
+    touch: TouchHook,
+    size: Scale,
+    at: Position,
+) -> impl IntoElement {
+    let job = move || store.read_screen(|s| s.visible().nth(at.index()).cloned());
+    let focused = move || {
+        store.read_screen(|s| {
+            s.visible()
+                .nth(at.index())
+                .is_some_and(|j| s.focus == Some(j.id))
+        })
     };
-    let focused =
-        move || job().is_some_and(|j| ui.screens.recordings.with(|s| s.focus == Some(j.id)));
     let day = move || {
-        ui.screens
-            .recordings
-            .with(|s| {
+        store
+            .read_screen(|s| {
                 let current = s.visible().nth(at.index())?;
                 let previous = at.index().checked_sub(1).and_then(|n| s.visible().nth(n));
                 previous
                     .is_none_or(|p| {
-                        crate::guide::clock::date_only(p.request.start)
-                            != crate::guide::clock::date_only(current.request.start)
+                        format_date_only(store, p.request.start)
+                            != format_date_only(store, current.request.start)
                     })
-                    .then(|| crate::guide::clock::date_only(current.request.start))
+                    .then(|| format_date_only(store, current.request.start))
             })
             .unwrap_or_default()
     };
@@ -127,27 +133,27 @@ pub(super) fn job_row(ui: Ui, size: Scale, at: Position) -> impl IntoElement {
                                         status(&j),
                                         j.request.title,
                                         j.request.channel_name,
-                                        date(j.request.start)
+                                        format_date(store, j.request.start)
                                     )
                                 })
                                 .unwrap_or_default()
                         })
                         .on_press(move || {
-                            ui.touched();
+                            touch.notify();
                             if let Some(j) = job() {
-                                activate_job(ui, j.id);
+                                store.activate_job(j.id);
                             }
                         })
                         .on_long_press(move || {
-                            ui.touched();
+                            touch.notify();
                             if let Some(j) = job() {
-                                select_job(ui, j.id);
+                                store.select_job(j.id);
                             }
                         })
                         .on_context_menu(move |_: &nsh_core::ContextMenuEvent| {
-                            ui.touched();
+                            touch.notify();
                             if let Some(j) = job() {
-                                select_job(ui, j.id);
+                                store.select_job(j.id);
                             }
                         })
                         .child(
@@ -163,8 +169,8 @@ pub(super) fn job_row(ui: Ui, size: Scale, at: Position) -> impl IntoElement {
                                         format!(
                                             "{} · {} – {} · {}",
                                             status(&j),
-                                            crate::guide::clock::time_only(j.request.start),
-                                            crate::guide::clock::time_only(j.request.end),
+                                            format_time_only(store, j.request.start),
+                                            format_time_only(store, j.request.end),
                                             j.request.channel_name
                                         )
                                     })
@@ -175,21 +181,36 @@ pub(super) fn job_row(ui: Ui, size: Scale, at: Position) -> impl IntoElement {
                 )
                 .child(when(
                     move || job().is_some_and(|j| j.status == Status::Scheduled),
-                    move || control(ui, size, job, Icon::Close, "Cancel recording"),
+                    move || {
+                        control(
+                            store,
+                            touch,
+                            size,
+                            job,
+                            Icon::Close,
+                            RecordingAction::Cancel,
+                        )
+                    },
                 ))
                 .child(when(
                     move || job().is_some_and(|j| j.status == Status::Recording),
-                    move || control(ui, size, job, Icon::Stop, "Stop recording"),
+                    move || control(store, touch, size, job, Icon::Stop, RecordingAction::Stop),
                 ))
                 .child(when(
                     move || job().is_some_and(|j| !j.status.active()),
-                    move || control(ui, size, job, Icon::Trash, "Delete recording"),
+                    move || {
+                        control(
+                            store,
+                            touch,
+                            size,
+                            job,
+                            Icon::Trash,
+                            RecordingAction::Delete,
+                        )
+                    },
                 ))
-                // For touch and a pointer: every action of the row (Play
-                // from beginning, …) that long press, right-click and Menu
-                // open. Keys hide it.
                 .child(when(
-                    move || !ui.keys_shown() && job().is_some(),
+                    move || !kit.keys_shown() && job().is_some(),
                     move || {
                         view()
                             .size(move || size.px(ui_kit::TOUCH))
@@ -199,7 +220,12 @@ pub(super) fn job_row(ui: Ui, size: Scale, at: Position) -> impl IntoElement {
                             .child(
                                 ui_kit::round_more(
                                     || 32.0,
-                                    crate::playback::play_bar::back_bg(ui),
+                                    move || {
+                                        crate::tint(
+                                            kit.with_theme(|t| t.background.panel),
+                                            MORE_BG_ALPHA,
+                                        )
+                                    },
                                     move || {
                                         let name =
                                             job().map(|j| j.request.title).unwrap_or_default();
@@ -209,9 +235,9 @@ pub(super) fn job_row(ui: Ui, size: Scale, at: Position) -> impl IntoElement {
                                         )
                                     },
                                     move || {
-                                        ui.touched();
+                                        touch.notify();
                                         if let Some(j) = job() {
-                                            select_job(ui, j.id);
+                                            store.select_job(j.id);
                                         }
                                     },
                                 )
@@ -222,16 +248,20 @@ pub(super) fn job_row(ui: Ui, size: Scale, at: Position) -> impl IntoElement {
         )
 }
 
-pub(super) fn now_playing(ui: Ui, size: Scale) -> impl IntoElement {
+pub(super) fn now_playing(
+    store: RecordingsStore,
+    touch: TouchHook,
+    size: Scale,
+) -> impl IntoElement {
     when(
-        move || ui.playback.player.recorded.with(Option::is_some),
+        move || store.playing_recorded().is_some(),
         move || {
             style::action(
-                ui.chrome,
+                touch,
                 size,
                 tr("Return to playback"),
                 || false,
-                move || return_to_player(ui),
+                move || store.return_to_player(),
             )
             .test_id("recording-return-to-player")
             .label(tr("Return to playback"))
@@ -245,11 +275,10 @@ pub(super) fn now_playing(ui: Ui, size: Scale) -> impl IntoElement {
             )
             .child(
                 ui_kit::body(size, move || {
-                    ui.playback.player.recorded.with(|r| {
-                        r.as_ref()
-                            .map(|(job, _)| job.request.title.clone())
-                            .unwrap_or_default()
-                    })
+                    store
+                        .playing_recorded()
+                        .map(|(_, title)| title)
+                        .unwrap_or_default()
                 })
                 .number_of_lines(1),
             )
@@ -257,18 +286,23 @@ pub(super) fn now_playing(ui: Ui, size: Scale) -> impl IntoElement {
     )
 }
 
-pub(super) fn delete_confirmation(ui: Ui, size: Scale) -> impl IntoElement {
+pub(super) fn delete_confirmation(
+    store: RecordingsStore,
+    kit: Kit,
+    touch: TouchHook,
+    size: Scale,
+) -> impl IntoElement {
     when(
-        move || ui.screens.recordings.with(|s| s.confirm_delete),
+        move || store.read_screen(|s| s.confirm_delete),
         move || {
-            let (outer, card) = crate::kit::ui_kit::entry::frame(ui, size);
+            let (outer, card) = crate::kit::ui_kit::entry::frame_kit(kit, size);
             outer.test_id("recording-delete-confirmation").child(
                 card.child(ui_kit::title(
                     size,
                     tr("Delete this recording permanently?"),
                 ))
                 .child(ui_kit::body(size, move || {
-                    ui.screens.recordings.with(|s| {
+                    store.read_screen(|s| {
                         s.focused()
                             .map(|j| j.request.title.clone())
                             .unwrap_or_default()
@@ -276,11 +310,9 @@ pub(super) fn delete_confirmation(ui: Ui, size: Scale) -> impl IntoElement {
                 }))
                 .child(when(
                     move || {
-                        ui.playback.player.recorded.with(|r| {
-                            r.as_ref().is_some_and(|(j, _)| {
-                                ui.screens.recordings.with(|s| s.focus == Some(j.id))
-                            })
-                        })
+                        store
+                            .playing_recorded()
+                            .is_some_and(|(id, _)| store.read_screen(|s| s.focus == Some(id)))
                     },
                     move || {
                         ui_kit::caption(size, tr("Deleting this recording will stop its playback."))
@@ -291,21 +323,23 @@ pub(super) fn delete_confirmation(ui: Ui, size: Scale) -> impl IntoElement {
                         .flex_row()
                         .gap(move || size.px(12.0))
                         .justify_end()
-                        .child(ui_kit::button(
-                            ui,
+                        .child(ui_kit::button_kit(
+                            kit,
+                            touch,
                             size,
                             tr("Cancel"),
-                            move || ui.screens.recordings.with(|s| !s.delete_selected),
+                            move || store.read_screen(|s| !s.delete_selected),
                             move || {
-                                back(ui.screens);
+                                store.back();
                             },
                         ))
-                        .child(ui_kit::button(
-                            ui,
+                        .child(ui_kit::button_kit(
+                            kit,
+                            touch,
                             size,
                             tr("Delete recording"),
-                            move || ui.screens.recordings.with(|s| s.delete_selected),
-                            move || confirm_delete(ui),
+                            move || store.read_screen(|s| s.delete_selected),
+                            move || store.confirm_delete(),
                         )),
                 ),
             )

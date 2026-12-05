@@ -77,7 +77,7 @@ pub(crate) fn apply(ui: Ui, key: RemoteKey, press: Press, action: Action, repeat
         crate::playback::seek::key(ui, step, repeat);
     };
     match action {
-        Action::Record => crate::screens::recordings_view::current(ui),
+        Action::Record => crate::root::recordings::current(ui.owner),
         Action::MoveLeft if buttons => ui.update_panels(|p, now| p.move_focus(-1, now)),
         Action::MoveRight if buttons => ui.update_panels(|p, now| p.move_focus(1, now)),
         Action::MoveUp | Action::MoveDown if buttons => {}
@@ -174,8 +174,8 @@ pub(crate) fn stop_playback(ui: Ui) {
     owner.next_cast_intent();
     owner.cancel_stream_resolution(iptv_runtime::model::StreamPurpose::Cast);
     owner.cancel_pending_native_cast();
-    if ui.cast.remote.get_untracked() {
-        crate::screens::casting::stop(ui);
+    if nsh_core::prelude::untracked(|| crate::root::cast::is_remote(ui.owner)) {
+        crate::root::cast::stop(ui.owner);
         return;
     }
     crate::playback::external_player::stop(ui.cast);
@@ -280,9 +280,9 @@ pub fn press_control(ui: Ui, control: Control) {
         return;
     }
     match control {
-        Control::Recordings => crate::screens::recordings_view::open(ui),
-        Control::Record => crate::screens::recordings_view::current(ui),
-        Control::Search => crate::screens::search_view::open(ui),
+        Control::Recordings => crate::root::recordings::open(ui.owner),
+        Control::Record => crate::root::recordings::current(ui.owner),
+        Control::Search => crate::root::search::open(ui.owner),
         Control::Multiview => crate::playback::multiview::open(ui),
         Control::ChannelList => crate::screens::channels_view::open(ui, ListMode::Overlay),
         Control::Scaling => crate::wiring::navigation::open_chooser(ui, Kind::Picture),

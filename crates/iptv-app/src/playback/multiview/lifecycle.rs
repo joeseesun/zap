@@ -172,8 +172,8 @@ pub fn collapse(ui: Ui) {
     }
     // A list picking a tile (Search and add, the channel picker) goes
     // with the session: a pick would find none.
-    if untracked(|| crate::screens::search_view::picking(ui.screens)) {
-        crate::screens::search_view::close(ui);
+    if untracked(|| crate::root::search::picking(ui.owner)) {
+        crate::root::search::close(ui.owner);
     }
     if untracked(|| crate::playback::multiview_picker::is_open(ui.playback)) {
         crate::playback::multiview_picker::close(ui.playback);

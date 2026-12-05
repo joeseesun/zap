@@ -304,10 +304,10 @@ fn update(ui: Ui, f: impl FnOnce(&mut Screen, &Ctx) -> Effect) {
                     || !crate::wiring::runtime_owner::runtime().parental_settings_allowed())
             {
                 if let Some(parental) = crate::stores::window::WindowStores::of(ui.owner).parental {
-                    parental.protected_settings(move || store(ui.cast, key, value));
+                    parental.protected_settings(move || store(ui.owner, key, value));
                 }
             } else {
-                store(ui.cast, key, value);
+                store(ui.owner, key, value);
             }
         }
         // Playlist rows act on the settings as the commands do: behind the
@@ -326,13 +326,13 @@ fn update(ui: Ui, f: impl FnOnce(&mut Screen, &Ctx) -> Effect) {
     }
 }
 
-fn store(cast: crate::screens::casting::CastUi, key: &'static str, value: Value) {
+fn store(owner: Owner, key: &'static str, value: Value) {
     let enabling_linux_airplay = crate::host::LINUX
         && key == iptv_settings::keys::AIRPLAY_CASTING.as_str()
         && value == Value::Bool(true);
     match save_setting(key, value) {
         Ok(()) if enabling_linux_airplay => {
-            crate::screens::cast_pairing::show_airplay_setup(cast, None);
+            crate::root::cast::show_airplay_setup(owner);
         }
         Ok(()) => {}
         Err(error) => notify_setting_error(error),
@@ -394,7 +394,7 @@ fn run(ui: Ui, key: &'static str) {
                 }
             });
         }
-        "search.clear_history" => crate::screens::search_view::clear_history(ui),
+        "search.clear_history" => crate::root::search::clear_history(ui.owner),
         "parental.change_pin" => {
             if let Some(store) = crate::stores::window::WindowStores::of(ui.owner).parental {
                 store.change_pin(
@@ -403,7 +403,7 @@ fn run(ui: Ui, key: &'static str) {
                 );
             }
         }
-        "general.check_updates" => updates::run(ui),
+        "general.check_updates" => crate::root::updates::open(ui.owner),
         "about.privacy_policy" => {
             let opened = open_url(PRIVACY_POLICY_URL);
             crate::wiring::tasks::spawn_in_app(async move {

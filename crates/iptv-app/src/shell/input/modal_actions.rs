@@ -22,13 +22,17 @@ pub(super) fn apply(ui: Ui, action: Action) -> bool {
                 store.key(action);
             }
         }
-        Some(Overlay::CastPairing) => crate::screens::cast_pairing::key(ui, action),
+        Some(Overlay::CastPairing) => crate::root::cast::pairing_key(ui.owner, action),
         Some(Overlay::RestoreReview) => {
             if let Some(store) = crate::stores::window::WindowStores::of(ui.owner).backup {
                 store.key(action);
             }
         }
-        Some(Overlay::Recordings) => crate::screens::recordings_view::key(ui, action),
+        Some(Overlay::Recordings) => {
+            if let Some(store) = crate::stores::window::WindowStores::of(ui.owner).recordings {
+                store.key(action);
+            }
+        }
         Some(Overlay::Wizard) => {
             if let Some(store) = crate::stores::window::WindowStores::of(ui.owner).wizard {
                 store.key(action);
@@ -65,10 +69,8 @@ pub(super) fn apply(ui: Ui, action: Action) -> bool {
                 store.key(action);
             }
         }
-        Some(Overlay::AppUpdateNotice) => {
-            crate::screens::settings_view::updates::notice_key(ui, action)
-        }
-        Some(Overlay::AppUpdate) => crate::screens::settings_view::updates::key(ui, action),
+        Some(Overlay::AppUpdateNotice) => crate::root::updates::notice_key(ui.owner, action),
+        Some(Overlay::AppUpdate) => crate::root::updates::key(ui.owner, action),
         Some(Overlay::Settings) => crate::screens::settings_view::key(ui, action),
         Some(Overlay::GuideAssign) => {
             if let Some(store) = crate::stores::window::WindowStores::of(ui.owner).guide_assign {
@@ -78,7 +80,7 @@ pub(super) fn apply(ui: Ui, action: Action) -> bool {
         Some(Overlay::FavoritesEditor) => crate::guide::fav_editor::key(ui, action),
         Some(Overlay::ChannelPicker) => crate::playback::multiview_picker::key(ui, action),
         Some(Overlay::ChannelList) => crate::screens::channels_view::key(ui, action),
-        Some(Overlay::Search) => crate::screens::search_view::key(ui, action),
+        Some(Overlay::Search) => crate::root::search::key(ui.owner, action),
         Some(Overlay::Chooser | Overlay::Leave) => chooser(ui, action, top == Some(Overlay::Leave)),
         Some(Overlay::Description) => description(ui, action),
         Some(Overlay::Menu | Overlay::PlaylistMenu) => menu(ui, action),
@@ -113,7 +115,7 @@ fn description(ui: Ui, action: Action) {
     if matches!(action, Action::Select | Action::Record)
         && let Some(origin) = ui.screens.description.get_untracked()
     {
-        crate::screens::recordings_view::record_details(ui, origin);
+        crate::root::recordings::record_details(ui.owner, origin);
         return;
     }
     // Back (or Menu) closes program details.

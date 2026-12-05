@@ -1,6 +1,7 @@
 //! Runtime, device, settings, and navigation wiring.
 
 pub(crate) mod capabilities;
+pub(crate) mod capture_limits;
 pub(crate) mod data;
 pub(crate) mod device;
 pub(crate) mod device_wiring;

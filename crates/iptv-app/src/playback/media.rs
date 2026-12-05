@@ -65,7 +65,7 @@ pub(crate) fn choose(playback: PlaybackUi, kind: Kind, value: String) {
 
 pub fn step_volume(ui: Ui, up: bool) {
     let delta = if up { VOLUME_STEP } else { -VOLUME_STEP };
-    if crate::screens::casting::volume(ui, iptv_core::cast::Command::StepVolume(delta as i8)) {
+    if crate::root::cast::volume(ui.owner, iptv_core::cast::Command::StepVolume(delta as i8)) {
         return;
     }
     change_volume(ui.playback, |v| v.step(delta));
@@ -73,7 +73,7 @@ pub fn step_volume(ui: Ui, up: bool) {
 }
 
 pub fn toggle_mute(ui: Ui) {
-    if crate::screens::casting::volume(ui, iptv_core::cast::Command::ToggleMute) {
+    if crate::root::cast::volume(ui.owner, iptv_core::cast::Command::ToggleMute) {
         return;
     }
     let muted = !untracked(|| muted(ui.playback));
@@ -82,8 +82,8 @@ pub fn toggle_mute(ui: Ui) {
 }
 
 pub fn set_volume(ui: Ui, level: i32) {
-    if crate::screens::casting::volume(
-        ui,
+    if crate::root::cast::volume(
+        ui.owner,
         iptv_core::cast::Command::Volume(level.clamp(0, 100) as u8),
     ) {
         return;

@@ -10,7 +10,7 @@ pub(crate) type BoxFuture<T> = Pin<Box<dyn Future<Output = T>>>;
 
 /// Typed user-facing notice emitted by feature stores; the live shell port
 /// formats each variant into localized text.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) enum StoreNotice {
     NoPlaylistOnScreen,
     NoGuideDataStored,
@@ -42,6 +42,20 @@ pub(crate) enum StoreNotice {
     ListReloadFailed,
     ChannelBlockedByGroup,
     EnterGroupName,
+    ScheduledRecordingRemoved,
+    OnlyProgramOnNowCanRecord,
+    ChooseAvailableChannel,
+    RecordingStarted,
+    RecordingActionFailed,
+    CastLocalBlocked,
+    CastConnecting(String),
+    CastCopiedFirewallCommand,
+    CastEnterFourDigits,
+    CastForgetPairingFailed,
+    CastError(iptv_core::cast::Error),
+    UpdatePreferencesSaveFailed,
+    UpdateCopiedInstallCommand,
+    UpdateHostMessage(&'static str),
 }
 
 /// Spawns local async work bound to the app's UI task owner.

@@ -24,7 +24,7 @@ impl Overlay {
             Overlay::Parental => crate::stores::window::WindowStores::of(ui.owner)
                 .parental
                 .is_some_and(|store| store.is_open()),
-            Overlay::CastPairing => crate::screens::cast_pairing::is_open(ui.cast),
+            Overlay::CastPairing => crate::root::cast::pairing_open(ui.owner),
             Overlay::RestoreReview => crate::stores::window::WindowStores::of(ui.owner)
                 .backup
                 .is_some_and(|store| store.is_open()),
@@ -34,7 +34,9 @@ impl Overlay {
             Overlay::Vod => crate::stores::window::WindowStores::of(ui.owner)
                 .vod
                 .is_some_and(|store| store.is_open()),
-            Overlay::Recordings => crate::screens::recordings_view::is_open(ui.screens),
+            Overlay::Recordings => WindowStores::of(ui.owner)
+                .recordings
+                .is_some_and(|store| store.is_open()),
             Overlay::GuideRepair => WindowStores::of(ui.owner)
                 .guide_repair
                 .is_some_and(|store| store.is_open()),
@@ -57,8 +59,8 @@ impl Overlay {
             Overlay::GuideAssign => WindowStores::of(ui.owner)
                 .guide_assign
                 .is_some_and(|store| store.is_open()),
-            Overlay::AppUpdateNotice => crate::screens::settings_view::updates::notice_open(ui),
-            Overlay::AppUpdate => crate::screens::settings_view::updates::overlay_open(ui.screens),
+            Overlay::AppUpdateNotice => crate::root::updates::notice_open(ui.owner),
+            Overlay::AppUpdate => crate::root::updates::overlay_open(ui.owner),
             Overlay::Settings => crate::screens::settings_view::is_open(ui.screens),
             Overlay::FavoritesEditor => ui.screens.editor.with(Option::is_some),
             Overlay::Chooser => crate::shell::chooser::is_open(ui.screens, false),
@@ -68,7 +70,7 @@ impl Overlay {
                 ui.screens.menu.with(Option::is_some)
                     && !crate::shell::menu_view::playlist_popup_open(ui.screens)
             }
-            Overlay::Search => crate::screens::search_view::is_open(ui.screens),
+            Overlay::Search => crate::root::search::is_open(ui.owner),
             Overlay::ChannelPicker => crate::playback::multiview_picker::is_open(ui.playback),
             Overlay::ChannelList => crate::screens::channels_view::is_open(ui.playback),
         }

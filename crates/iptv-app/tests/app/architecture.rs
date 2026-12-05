@@ -15,14 +15,8 @@ const SCREENS_UI_FIELDS: &[&str] = &[
     "description_scroll",
     "editor",
     "menu",
-    "recordings",
-    "recordings_open",
     "remote_editor",
-    "search",
-    "search_history_revision",
     "settings_screen",
-    "update_dialog_open",
-    "updates",
 ];
 const PLAYBACK_UI_FIELDS: usize = 24;
 
@@ -205,7 +199,7 @@ fn ui_only_holds_domain_handles() {
             ("owner", "Owner"),
             ("guide", "GuideUi"),
             ("playback", "PlaybackUi"),
-            ("cast", "casting::CastUi"),
+            ("cast", "CastUi"),
             ("screens", "ScreensUi"),
             ("chrome", "ChromeUi"),
         ])
@@ -223,7 +217,7 @@ const SHELL_STATICS: &[(&str, &str)] = &[
     ("host/native/android_transport.rs", "RELAYS"), // JNI playback relay handles.
     ("host/backup_documents.rs", "REQUEST"),        // Android document picker signal.
     ("host/backup_documents.rs", "ANSWER"),         // Android document picker callback.
-    ("screens/capture_limits.rs", "REPORTED"),      // The host's report of what can stop a capture.
+    ("wiring/capture_limits.rs", "REPORTED"),       // The host's report of what can stop a capture.
     ("host/native/keep_awake.rs", "HELD"),          // The OS idle-sleep hold while a capture runs.
     ("host/native/keep_awake.rs", "FAILED"),        // That hold failed, for the start notice.
     ("host/backup_documents.rs", "PROBE"),          // Android document picker probe request.
@@ -247,24 +241,23 @@ const SHELL_STATICS: &[(&str, &str)] = &[
     ("playback/player_windows.rs", "WINDOWS"), // Player window handles, for a new window's size.
     ("playback/player_windows.rs", "MAIN"), // The main window's playback handle, for its multiview session.
     ("wiring/data/pages.rs", "AWAY"),       // Windows whose guide shows another time than now.
-    ("screens/search_view.rs", "WINDOWS"), // Each window's search handle, for the shared program index.
-    ("shell/desktop.rs", "POINTER"),       // Pointer position within the window.
-    ("shell/desktop.rs", "LAST_MOVE"),     // Pointer gesture clock.
-    ("shell/desktop.rs", "TRAVELED"),      // Last pointer place, for Keys to Pointer.
-    ("shell/desktop.rs", "QUITTING"),      // Stop and quit in progress (no second ask).
+    ("shell/desktop.rs", "POINTER"),        // Pointer position within the window.
+    ("shell/desktop.rs", "LAST_MOVE"),      // Pointer gesture clock.
+    ("shell/desktop.rs", "TRAVELED"),       // Last pointer place, for Keys to Pointer.
+    ("shell/desktop.rs", "QUITTING"),       // Stop and quit in progress (no second ask).
     ("shell/desktop.rs", "HIDDEN_BY_CLOSE"), // Closing hid the main window (#475).
-    ("wiring/device.rs", "REPORTED"),      // Reactive handle of the host's device report.
-    ("wiring/device.rs", "ACCESSIBILITY"), // Reactive handle of the host's accessibility report.
-    ("kit/fonts.rs", "FITTED"),            // Font measurement cache.
-    ("kit/fonts.rs", "FONTS_IN"),          // Font registration flag.
-    ("guide/header.rs", "ON"),             // Debug overlay environment flag cache.
-    ("kit/i18n.rs", "SYSTEM"),             // System locale cache.
-    ("kit/i18n.rs", "WORDING_SETTINGS"),   // cfg(test)-only scoped wording preferences.
-    ("kit/i18n/pseudo.rs", "ENABLED"),     // test-support-only pseudolocale environment flag.
-    ("kit/i18n/pseudo.rs", "FIXED"),       // test-support-only immutable expanded catalog.
-    ("kit/input.rs", "REMOTE_PHASES"),     // test-support-only remote key phase switch.
-    ("shell/input.rs", "REPEATS"),         // test-support-only keyboard repeat mirror.
-    ("screens/casting.rs", "BUSY"),        // test-support-only cast handoff busy mirror.
+    ("wiring/device.rs", "REPORTED"),       // Reactive handle of the host's device report.
+    ("wiring/device.rs", "ACCESSIBILITY"),  // Reactive handle of the host's accessibility report.
+    ("kit/fonts.rs", "FITTED"),             // Font measurement cache.
+    ("kit/fonts.rs", "FONTS_IN"),           // Font registration flag.
+    ("guide/header.rs", "ON"),              // Debug overlay environment flag cache.
+    ("kit/i18n.rs", "SYSTEM"),              // System locale cache.
+    ("kit/i18n.rs", "WORDING_SETTINGS"),    // cfg(test)-only scoped wording preferences.
+    ("kit/i18n/pseudo.rs", "ENABLED"),      // test-support-only pseudolocale environment flag.
+    ("kit/i18n/pseudo.rs", "FIXED"),        // test-support-only immutable expanded catalog.
+    ("kit/input.rs", "REMOTE_PHASES"),      // test-support-only remote key phase switch.
+    ("shell/input.rs", "REPEATS"),          // test-support-only keyboard repeat mirror.
+    ("stores/cast.rs", "BUSY"),             // test-support-only cast handoff busy mirror.
     ("wiring/runtime_owner.rs", "RUNTIME"), // The shell's single application handle.
     ("wiring/runtime_owner.rs", "ROOT_STARTED"), // Guard: the handle is asked for on the application thread only.
     ("host.rs", "TUI_MODE"), // Host flag: TUI backend bypasses StickyCells trackball wrapper.
@@ -545,14 +538,11 @@ const FEATURE_TREES: [&str; 4] = ["guide", "playback", "library_ui", "screens"];
 /// stores and routes.
 const CROSS_SCREEN_IMPORTS: &[(&str, &str)] = &[
     ("guide/grid.rs", "playback::browse_playback"),
-    ("guide/grid/cell.rs", "screens::recordings_view"),
     ("guide/grid/pan.rs", "playback::browse_playback"),
     ("guide/header.rs", "playback::on_demand"),
     ("guide/header.rs", "playback::panels"),
     ("guide/header.rs", "playback::play_bar"),
     ("guide/lists.rs", "playback::on_demand"),
-    ("guide/lists.rs", "screens::recordings_view"),
-    ("guide/lists.rs", "screens::search_view"),
     ("guide/lists.rs", "screens::settings_view"),
     ("guide/rail.rs", "playback::panels"),
     ("playback/archive_playback.rs", "guide::favorites"),
@@ -564,13 +554,8 @@ const CROSS_SCREEN_IMPORTS: &[(&str, &str)] = &[
     ("playback/browse_playback.rs", "screens::channels_view"),
     ("playback/external_player.rs", "guide::clock"),
     ("playback/external_player.rs", "guide::unix_of"),
-    ("playback/external_player.rs", "screens::casting"),
-    ("playback/media.rs", "screens::casting"),
     ("playback/multiview.rs", "guide::lists"),
-    ("playback/multiview.rs", "screens::capture_limits"),
     ("playback/multiview.rs", "screens::channels_view"),
-    ("playback/multiview.rs", "screens::search_view"),
-    ("playback/multiview/lifecycle.rs", "screens::search_view"),
     ("playback/multiview_picker.rs", "guide::clock"),
     ("playback/multiview_picker.rs", "guide::favorites"),
     ("playback/multiview_picker.rs", "guide::listing_labels"),
@@ -582,11 +567,7 @@ const CROSS_SCREEN_IMPORTS: &[(&str, &str)] = &[
     ("playback/panels.rs", "guide::rail"),
     ("playback/pip.rs", "screens::channels_view"),
     ("playback/play_bar.rs", "guide::favorites"),
-    ("playback/play_bar.rs", "screens::airplay"),
-    ("playback/play_bar.rs", "screens::casting"),
     ("playback/play_bar.rs", "screens::channels_view"),
-    ("playback/play_bar.rs", "screens::recordings_view"),
-    ("playback/play_bar.rs", "screens::search_view"),
     ("playback/play_bar/info.rs", "guide::clock"),
     ("playback/play_bar/info.rs", "guide::listing_labels"),
     ("playback/play_bar/info.rs", "guide::lists"),
@@ -598,19 +579,13 @@ const CROSS_SCREEN_IMPORTS: &[(&str, &str)] = &[
     ("playback/player.rs", "guide::favorites"),
     ("playback/player.rs", "guide::lists"),
     ("playback/player.rs", "guide::unix_of"),
-    ("playback/player.rs", "screens::casting"),
-    ("playback/player.rs", "screens::recordings_view"),
     ("playback/player/resume.rs", "guide::favorites"),
     ("playback/player/resume.rs", "guide::lists"),
     ("playback/player_keys.rs", "guide::favorites"),
     ("playback/player_keys.rs", "guide::lists"),
-    ("playback/player_keys.rs", "screens::casting"),
     ("playback/player_keys.rs", "screens::channels_view"),
-    ("playback/player_keys.rs", "screens::recordings_view"),
-    ("playback/player_keys.rs", "screens::search_view"),
     ("playback/player_panels.rs", "guide::clock"),
     ("playback/player_panels.rs", "guide::unix_of"),
-    ("playback/player_panels.rs", "screens::recordings_view"),
     ("playback/player_panels/card.rs", "guide::Airing"),
     ("playback/player_panels/card.rs", "guide::Program"),
     ("playback/player_panels/card.rs", "guide::clock"),
@@ -633,13 +608,6 @@ const CROSS_SCREEN_IMPORTS: &[(&str, &str)] = &[
     ("playback/touch_zap.rs", "guide::lists"),
     ("playback/video.rs", "guide::unix_of"),
     ("playback/video.rs", "screens::channels_view"),
-    ("screens/airplay.rs", "playback::pip"),
-    ("screens/airplay.rs", "playback::play_bar"),
-    ("screens/casting.rs", "guide::clock"),
-    ("screens/casting.rs", "playback::external_player"),
-    ("screens/casting.rs", "playback::multiview"),
-    ("screens/casting.rs", "playback::pip"),
-    ("screens/casting.rs", "playback::player"),
     ("screens/channels_view.rs", "guide::clock"),
     ("screens/channels_view.rs", "guide::grid"),
     ("screens/channels_view.rs", "guide::listing_labels"),
@@ -650,23 +618,6 @@ const CROSS_SCREEN_IMPORTS: &[(&str, &str)] = &[
     ("screens/channels_view.rs", "playback::panels"),
     ("screens/channels_view.rs", "playback::play_bar"),
     ("screens/channels_view.rs", "playback::player_keys"),
-    ("screens/recordings_view.rs", "guide::Airing"),
-    ("screens/recordings_view.rs", "guide::Program"),
-    ("screens/recordings_view.rs", "guide::clock"),
-    ("screens/recordings_view.rs", "guide::listing_labels"),
-    ("screens/recordings_view.rs", "guide::lists"),
-    ("screens/recordings_view.rs", "guide::unix_of"),
-    ("screens/recordings_view.rs", "playback::on_demand"),
-    ("screens/recordings_view.rs", "playback::play_bar"),
-    ("screens/recordings_view.rs", "playback::player"),
-    ("screens/recordings_view.rs", "playback::player_keys"),
-    ("screens/recordings_view/rows.rs", "guide::clock"),
-    ("screens/recordings_view/rows.rs", "playback::play_bar"),
-    ("screens/search_view.rs", "guide::clock"),
-    ("screens/search_view.rs", "guide::lists"),
-    ("screens/search_view.rs", "playback::multiview"),
-    ("screens/search_view/pick.rs", "playback::multiview"),
-    ("screens/search_view/program_index.rs", "guide::clock"),
     ("screens/settings_offer.rs", "guide::lists"),
     ("screens/settings_offer.rs", "playback::browse_playback"),
     ("screens/settings_offer.rs", "playback::pip"),
@@ -675,8 +626,6 @@ const CROSS_SCREEN_IMPORTS: &[(&str, &str)] = &[
     ("screens/settings_view.rs", "guide::lists"),
     ("screens/settings_view.rs", "playback::pacing"),
     ("screens/settings_view.rs", "playback::player"),
-    ("screens/settings_view/updates/view.rs", "guide::clock"),
-    ("screens/settings_view/updates/view.rs", "playback::player"),
     ("screens/settings_view/view.rs", "playback::play_bar"),
 ];
 
@@ -1061,11 +1010,11 @@ const UI_PARAMETER_LIMITS: &[(&str, usize)] = &[
     ("crate", 0),
     ("guide", 64),
     ("host", 0),
-    ("kit", 16),
+    ("kit", 15),
     ("library_ui", 0),
     ("playback", 263),
-    ("root", 21),
-    ("screens", 147),
+    ("root", 26),
+    ("screens", 42),
     ("shell", 112),
     ("stores", 0),
     ("wiring", 14),
@@ -2380,6 +2329,20 @@ const CONVERTED_STORE_NEEDS: &[(&str, &str, &str)] = &[
     // BackupStore (2)
     ("backup", "BackupHooks::on_settings_changed", "shared"),
     ("backup", "BackupHooks::request_settings_access", "parental"),
+    // CastStore (13)
+    ("cast", "CastHooks::can_cast_playback", "playback"),
+    ("cast", "CastHooks::chooser", "shell"),
+    ("cast", "CastHooks::is_cast_chooser_open", "shell"),
+    ("cast", "CastHooks::is_paused", "playback"),
+    ("cast", "CastHooks::live_target", "root::live_tune"),
+    ("cast", "CastHooks::main_channel_key", "playback"),
+    ("cast", "CastHooks::play_live_return", "playback"),
+    ("cast", "CastHooks::playing_channel", "playback"),
+    ("cast", "CastHooks::set_main_key", "playback"),
+    ("cast", "CastHooks::set_paused_signal", "playback"),
+    ("cast", "CastHooks::set_player_paused", "playback"),
+    ("cast", "CastHooks::set_playing_channel", "playback"),
+    ("cast", "CastHooks::stop_for_handoff", "playback"),
     // CustomGroupsStore (2)
     (
         "custom_groups",
@@ -2527,6 +2490,61 @@ const CONVERTED_STORE_NEEDS: &[(&str, &str, &str)] = &[
     ("playlists", "PlaylistsHooks::return_to_browse", "shell"),
     ("playlists", "PlaylistsHooks::settings_guarded", "parental"),
     ("playlists", "PlaylistsHooks::wizard_is_open", "wizard"),
+    // RecordingsStore (11)
+    ("recordings", "RecordingsHooks::close_description", "shell"),
+    ("recordings", "RecordingsHooks::flush_on_demand", "playback"),
+    (
+        "recordings",
+        "RecordingsHooks::focused_guide_origin",
+        "guide",
+    ),
+    ("recordings", "RecordingsHooks::is_fullscreen", "shell"),
+    ("recordings", "RecordingsHooks::now_minute", "guide"),
+    ("recordings", "RecordingsHooks::play_recording", "playback"),
+    (
+        "recordings",
+        "RecordingsHooks::playing_live_channel",
+        "playback",
+    ),
+    (
+        "recordings",
+        "RecordingsHooks::playing_recorded",
+        "playback",
+    ),
+    (
+        "recordings",
+        "RecordingsHooks::request_parental",
+        "parental",
+    ),
+    (
+        "recordings",
+        "RecordingsHooks::return_to_player",
+        "playback",
+    ),
+    ("recordings", "RecordingsHooks::stop_playback", "playback"),
+    // SearchStore (10)
+    ("search", "SearchHooks::data_version", "shared"),
+    ("search", "SearchHooks::favorites", "shared"),
+    ("search", "SearchHooks::multiview_list_closed", "playback"),
+    ("search", "SearchHooks::multiview_picked", "playback"),
+    ("search", "SearchHooks::now_minute", "guide"),
+    ("search", "SearchHooks::open_description", "shell"),
+    ("search", "SearchHooks::playing_channel", "playback"),
+    ("search", "SearchHooks::return_to_browse", "shell"),
+    ("search", "SearchHooks::show_history", "shared"),
+    ("search", "SearchHooks::watch", "playback"),
+    // UpdatesStore (7)
+    ("updates", "UpdatesHooks::back_controls", "shell"),
+    ("updates", "UpdatesHooks::close_after_shutdown", "playback"),
+    ("updates", "UpdatesHooks::flush_bookmarks", "playback"),
+    ("updates", "UpdatesHooks::format_timestamp", "guide"),
+    ("updates", "UpdatesHooks::no_other_overlay_open", "shell"),
+    ("updates", "UpdatesHooks::settings_guarded", "parental"),
+    (
+        "updates",
+        "UpdatesHooks::top_overlay_is_app_update",
+        "shell",
+    ),
     // VodStore (16)
     ("vod", "VodHooks::block_parental", "parental"),
     ("vod", "VodHooks::enforce_parental", "parental"),
@@ -2556,10 +2574,14 @@ const CONVERTED_STORE_NEEDS: &[(&str, &str, &str)] = &[
 /// every coordinator file under `src/root/`. Strictly sorted by file path.
 const ROOT_FILE_LIMITS: &[(&str, usize, usize)] = &[
     ("root/backup.rs", 5, 3),
+    ("root/cast.rs", 31, 2),
     ("root/epg_sources.rs", 1, 1),
-    ("root/live_tune.rs", 11, 5),
+    ("root/live_tune.rs", 12, 5),
     ("root/organization.rs", 22, 3),
     ("root/playlists.rs", 7, 3),
+    ("root/recordings.rs", 19, 1),
+    ("root/search.rs", 11, 1),
+    ("root/updates.rs", 8, 1),
     ("root/vod.rs", 5, 4),
     ("root/wizard.rs", 3, 2),
 ];
@@ -2578,6 +2600,12 @@ const CONVERTED_STORES: &[ConvertedStore] = &[
         store_files: &["stores/backup.rs"],
         page_files: &["library_ui/backup.rs"],
         port_files: &["shell/ports/backup.rs"],
+    },
+    ConvertedStore {
+        name: "cast",
+        store_files: &["stores/cast.rs"],
+        page_files: &["screens/airplay.rs", "screens/cast_pairing.rs"],
+        port_files: &["shell/ports/cast.rs"],
     },
     ConvertedStore {
         name: "custom_groups",
@@ -2629,6 +2657,28 @@ const CONVERTED_STORES: &[ConvertedStore] = &[
             "library_ui/playlists_view/details_card.rs",
         ],
         port_files: &["shell/ports/playlists.rs"],
+    },
+    ConvertedStore {
+        name: "recordings",
+        store_files: &["stores/recordings.rs"],
+        page_files: &[
+            "screens/recordings_view.rs",
+            "screens/recordings_view/rows.rs",
+            "screens/recordings_view/style.rs",
+        ],
+        port_files: &["shell/ports/recordings.rs"],
+    },
+    ConvertedStore {
+        name: "search",
+        store_files: &["stores/search.rs"],
+        page_files: &["screens/search_view.rs"],
+        port_files: &["shell/ports/search.rs"],
+    },
+    ConvertedStore {
+        name: "updates",
+        store_files: &["stores/updates.rs"],
+        page_files: &["screens/settings_view/updates.rs"],
+        port_files: &["shell/ports/updates.rs"],
     },
     ConvertedStore {
         name: "vod",
@@ -2780,7 +2830,6 @@ const STORE_ROOT_OPERATION_EDGES: &[(&str, &str)] = &[
     ("root/vod.rs", "stores::vod::Watched"),
     ("root/vod.rs", "stores::window::WindowStores"),
     ("root/vod.rs", "stores::window::WindowStores.vod"),
-    ("screens/casting.rs", "root::live_tune::live_target"),
     // Parental view reads fact projections and dispatches typed commands on its store.
     (
         "screens/parental_view.rs",
@@ -3157,6 +3206,237 @@ const STORE_ROOT_OPERATION_EDGES: &[(&str, &str)] = &[
     ("wiring/navigation.rs", "root::playlists::open"),
     ("wiring/runtime_events.rs", "root::playlists::close"),
     ("wiring/runtime_events.rs", "root::playlists::open"),
+    // UpdatesStore + root::updates.
+    ("root/updates.rs", "stores::updates::UpdatesHooks"),
+    ("root/updates.rs", "stores::updates::UpdatesStore"),
+    ("root/updates.rs", "stores::window::WindowStores"),
+    ("root/updates.rs", "stores::window::WindowStores.updates"),
+    ("screens/settings_view.rs", "root::updates::open"),
+    (
+        "screens/settings_view/updates.rs",
+        "stores::updates::PendingPrompt",
+    ),
+    (
+        "screens/settings_view/updates.rs",
+        "stores::updates::UpdatesStore",
+    ),
+    ("shell/app.rs", "root::updates::hooks"),
+    ("shell/app.rs", "stores::updates::UpdatesStore"),
+    ("shell/back.rs", "root::updates::back"),
+    ("shell/back.rs", "root::updates::dismiss_notice"),
+    ("shell/input/modal_actions.rs", "root::updates::key"),
+    ("shell/input/modal_actions.rs", "root::updates::notice_key"),
+    ("shell/overlays.rs", "root::updates::notice_open"),
+    ("shell/overlays.rs", "root::updates::overlay_open"),
+    ("shell/ports/updates.rs", "stores::ports::BoxFuture"),
+    ("shell/ports/updates.rs", "stores::updates::UpdatesPort"),
+    ("stores/updates.rs", "stores::ports::BoxFuture"),
+    ("stores/updates.rs", "stores::ports::NoticePort"),
+    ("stores/updates.rs", "stores::ports::StoreNotice"),
+    ("stores/updates.rs", "stores::ports::TaskPort"),
+    ("stores/window.rs", "stores::updates::UpdatesStore"),
+    // CastStore + root::cast.
+    ("playback/media.rs", "root::cast::volume"),
+    ("playback/multiview.rs", "root::cast::is_remote"),
+    ("playback/pip.rs", "root::cast::is_remote"),
+    ("playback/play_bar.rs", "root::cast::airplay_beside_cast"),
+    ("playback/play_bar.rs", "root::cast::airplay_in_use"),
+    ("playback/play_bar.rs", "root::cast::airplay_offered"),
+    ("playback/play_bar.rs", "root::cast::airplay_overlay"),
+    ("playback/play_bar.rs", "root::cast::available"),
+    ("playback/play_bar.rs", "root::cast::bump_airplay_menu"),
+    ("playback/play_bar.rs", "root::cast::is_busy"),
+    ("playback/play_bar.rs", "root::cast::is_remote"),
+    ("playback/play_bar.rs", "root::cast::open"),
+    ("playback/play_bar.rs", "root::cast::paused"),
+    ("playback/play_bar.rs", "root::cast::paused_intent"),
+    ("playback/play_bar.rs", "root::cast::picker_open"),
+    ("playback/play_bar.rs", "root::cast::select_airplay"),
+    ("playback/play_bar.rs", "root::cast::supports"),
+    ("playback/player.rs", "root::cast::change"),
+    ("playback/player.rs", "root::cast::hold_paused"),
+    ("playback/player.rs", "root::cast::is_busy"),
+    ("playback/player.rs", "root::cast::is_remote"),
+    ("playback/player.rs", "root::cast::local_blocked"),
+    ("playback/player.rs", "root::cast::paused_now"),
+    ("playback/player.rs", "root::cast::set_paused"),
+    ("playback/player_keys.rs", "root::cast::is_remote"),
+    ("playback/player_keys.rs", "root::cast::stop"),
+    ("root/cast.rs", "root::live_tune::live_target"),
+    ("root/cast.rs", "stores::cast::CastChooserAction"),
+    ("root/cast.rs", "stores::cast::CastHooks"),
+    ("root/cast.rs", "stores::cast::CastStore"),
+    ("root/cast.rs", "stores::cast::PairingAction"),
+    ("root/cast.rs", "stores::window::WindowStores"),
+    ("root/cast.rs", "stores::window::WindowStores.cast"),
+    ("screens/airplay.rs", "stores::cast::AirPlayEvent"),
+    ("screens/airplay.rs", "stores::cast::CastStore"),
+    ("screens/cast_pairing.rs", "stores::cast::CastStore"),
+    ("screens/cast_pairing.rs", "stores::cast::FirewallKind"),
+    ("screens/cast_pairing.rs", "stores::cast::PairingAction"),
+    (
+        "screens/cast_pairing.rs",
+        "stores::cast::firewall_commands_for",
+    ),
+    ("screens/cast_pairing.rs", "stores::cast::firewall_source"),
+    ("screens/settings_view.rs", "root::cast::show_airplay_setup"),
+    ("screens/settings_view/view.rs", "root::cast::airplay_ports"),
+    ("shell/app.rs", "root::cast::hooks"),
+    ("shell/app.rs", "stores::cast::CastStore"),
+    ("shell/app.rs", "stores::cast::PairingAction"),
+    ("shell/back.rs", "root::cast::close_pairing"),
+    ("shell/chooser.rs", "root::cast::is_busy"),
+    ("shell/chooser.rs", "root::cast::play_here"),
+    ("shell/chooser.rs", "root::cast::select"),
+    ("shell/chooser/render.rs", "root::cast::airplay_picker"),
+    (
+        "shell/chooser/render.rs",
+        "root::cast::destination_selected",
+    ),
+    ("shell/input/modal_actions.rs", "root::cast::pairing_key"),
+    ("shell/input/player_actions.rs", "root::cast::is_busy"),
+    ("shell/input/player_actions.rs", "root::cast::is_remote"),
+    ("shell/overlays.rs", "root::cast::pairing_open"),
+    ("shell/ports/cast.rs", "stores::cast::CastChannelPlan"),
+    ("shell/ports/cast.rs", "stores::cast::CastPort"),
+    ("shell/ports/cast.rs", "stores::cast::FirewallKind"),
+    ("shell/ports/cast.rs", "stores::ports::BoxFuture"),
+    ("stores/cast.rs", "stores::ports::BoxFuture"),
+    ("stores/cast.rs", "stores::ports::KeyboardPort"),
+    ("stores/cast.rs", "stores::ports::NoticePort"),
+    ("stores/cast.rs", "stores::ports::StoreNotice"),
+    ("stores/cast.rs", "stores::ports::TaskPort"),
+    ("stores/window.rs", "stores::cast::CastStore"),
+    // SearchStore + root::search.
+    ("guide/lists.rs", "root::search::open"),
+    ("playback/multiview.rs", "root::search::open_to_pick"),
+    ("playback/multiview/lifecycle.rs", "root::search::close"),
+    ("playback/multiview/lifecycle.rs", "root::search::picking"),
+    ("playback/play_bar.rs", "root::search::open"),
+    ("playback/player_keys.rs", "root::search::open"),
+    ("playback/player_windows.rs", "stores::search::SearchStore"),
+    ("root/search.rs", "stores::ports::BoxFuture"),
+    ("root/search.rs", "stores::search::SearchHooks"),
+    ("root/search.rs", "stores::search::SearchStore"),
+    ("root/search.rs", "stores::window::WindowStores"),
+    ("root/search.rs", "stores::window::WindowStores.search"),
+    ("screens/search_view.rs", "stores::search::LIMIT"),
+    ("screens/search_view.rs", "stores::search::ProgramSearch"),
+    ("screens/search_view.rs", "stores::search::SearchStore"),
+    ("screens/settings_view.rs", "root::search::clear_history"),
+    ("shell/app.rs", "root::search::hooks"),
+    ("shell/app.rs", "stores::search::SearchRegistry"),
+    ("shell/app.rs", "stores::search::SearchStore"),
+    ("shell/app.rs", "stores::window::WindowStores.search"),
+    ("shell/back.rs", "root::search::apply"),
+    ("shell/input/guide_actions.rs", "root::search::open"),
+    ("shell/input/modal_actions.rs", "root::search::key"),
+    ("shell/menu_view/actions.rs", "root::search::open"),
+    ("shell/overlays.rs", "root::search::is_open"),
+    ("shell/ports/search.rs", "stores::ports::BoxFuture"),
+    ("shell/ports/search.rs", "stores::search::SearchPort"),
+    ("stores/search.rs", "stores::ports::BoxFuture"),
+    ("stores/search.rs", "stores::ports::KeyboardPort"),
+    ("stores/search.rs", "stores::ports::NoticePort"),
+    ("stores/search.rs", "stores::ports::StoreNotice"),
+    ("stores/search.rs", "stores::ports::TaskPort"),
+    ("stores/window.rs", "stores::search::SearchStore"),
+    (
+        "wiring/runtime_events.rs",
+        "root::search::refresh_saved_history",
+    ),
+    (
+        "wiring/runtime_wiring.rs",
+        "root::search::load_saved_history",
+    ),
+    // RecordingsStore + root::recordings + root::live_tune::try_reserve_viewing.
+    ("guide/grid/cell.rs", "root::recordings::badge"),
+    ("guide/lists.rs", "root::recordings::open"),
+    ("playback/play_bar.rs", "root::recordings::recording_active"),
+    ("playback/play_bar.rs", "root::recordings::remember"),
+    ("playback/play_bar.rs", "root::recordings::toggle_current"),
+    ("playback/player.rs", "root::live_tune::try_reserve_viewing"),
+    ("playback/player.rs", "root::recordings::remember"),
+    ("playback/player_keys.rs", "root::recordings::current"),
+    ("playback/player_keys.rs", "root::recordings::open"),
+    ("playback/player_panels.rs", "root::recordings::available"),
+    (
+        "playback/player_panels.rs",
+        "root::recordings::is_busy_or_starting",
+    ),
+    (
+        "playback/player_panels.rs",
+        "root::recordings::recording_active",
+    ),
+    ("root/recordings.rs", "stores::recordings::RecordingsHooks"),
+    ("root/recordings.rs", "stores::recordings::RecordingsStore"),
+    ("root/recordings.rs", "stores::window::WindowStores"),
+    (
+        "root/recordings.rs",
+        "stores::window::WindowStores.recordings",
+    ),
+    (
+        "screens/recordings_view.rs",
+        "stores::recordings::RecordingAction",
+    ),
+    (
+        "screens/recordings_view.rs",
+        "stores::recordings::RecordingsStore",
+    ),
+    ("shell/app.rs", "root::recordings::hooks"),
+    ("shell/app.rs", "root::recordings::open"),
+    ("shell/app.rs", "stores::recordings::RecordingsStore"),
+    ("shell/back.rs", "root::recordings::open"),
+    ("shell/back.rs", "stores::window::WindowStores.recordings"),
+    ("shell/input/guide_actions.rs", "root::recordings::current"),
+    (
+        "shell/input/modal_actions.rs",
+        "root::recordings::record_details",
+    ),
+    (
+        "shell/input/modal_actions.rs",
+        "stores::window::WindowStores.recordings",
+    ),
+    (
+        "shell/menu_view.rs",
+        "root::recordings::channel_menu_action",
+    ),
+    ("shell/menu_view.rs", "root::recordings::details_can_record"),
+    ("shell/menu_view.rs", "root::recordings::invalidate_context"),
+    ("shell/menu_view.rs", "root::recordings::record_details"),
+    ("shell/menu_view.rs", "root::recordings::remember"),
+    ("shell/menu_view.rs", "root::recordings::subscribe"),
+    (
+        "shell/menu_view/actions.rs",
+        "root::recordings::perform_channel_action",
+    ),
+    (
+        "shell/menu_view/actions.rs",
+        "root::recordings::record_origin",
+    ),
+    (
+        "shell/overlays.rs",
+        "stores::window::WindowStores.recordings",
+    ),
+    ("shell/ports/recordings.rs", "stores::ports::BoxFuture"),
+    (
+        "shell/ports/recordings.rs",
+        "stores::recordings::RecordingsPort",
+    ),
+    ("stores/recordings.rs", "stores::ports::BoxFuture"),
+    ("stores/recordings.rs", "stores::ports::NoticePort"),
+    ("stores/recordings.rs", "stores::ports::StoreNotice"),
+    ("stores/recordings.rs", "stores::ports::TaskPort"),
+    ("stores/window.rs", "stores::recordings::RecordingsStore"),
+    (
+        "wiring/capabilities.rs",
+        "root::recordings::library_offered",
+    ),
+    (
+        "wiring/runtime_events.rs",
+        "root::recordings::on_startup_recovered",
+    ),
+    ("wiring/runtime_wiring.rs", "root::recordings::bind"),
     ("guide/grid.rs", "root::organization::drag_callbacks"),
     ("guide/grid.rs", "root::organization::guide_order"),
     ("guide/grid.rs", "root::organization::guide_order_focus"),
@@ -3294,10 +3574,10 @@ const EXTERNAL_SIGNAL_WRITE_LIMITS: &[(&str, usize)] = &[
     ("host", 0),
     ("kit", 0),
     ("library_ui", 0),
-    ("playback", 162),
-    ("root", 4),
-    ("screens", 93),
-    ("shell", 93),
+    ("playback", 161),
+    ("root", 9),
+    ("screens", 8),
+    ("shell", 92),
     ("stores", 0),
     ("wiring", 33),
 ];
@@ -3308,7 +3588,7 @@ const VIEW_RUNTIME_SETTINGS_REF_LIMITS: &[(&str, usize)] = &[
     ("guide", 66),
     ("library_ui", 0),
     ("playback", 52),
-    ("screens", 98),
+    ("screens", 29),
     ("shell", 87),
 ];
 

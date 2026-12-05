@@ -73,7 +73,7 @@ pub fn offer_on(ui: Ui, device: Device) -> MultiviewOffer {
         device,
         w.width.0 > w.height.0,
         account_streams(ui),
-        crate::screens::capture_limits::now().metered,
+        crate::wiring::capture_limits::now().metered,
     )
 }
 
@@ -119,7 +119,7 @@ pub fn disabled_reason(ui: Ui) -> Option<&'static str> {
 /// A session already open is not refused for a reason that disables it
 /// (the account's limit): its streams were admitted.
 pub fn availability(ui: Ui) -> Availability {
-    if ui.cast.remote.get() {
+    if crate::root::cast::is_remote(ui.owner) {
         return Availability::Unavailable(iptv_presentation::capabilities::Reason::Casting);
     }
     let mut offer = offer(ui);
@@ -493,7 +493,7 @@ fn apply(ui: Ui, f: impl FnOnce(&mut State, &dyn Fn(usize) -> bool) -> Outcome<u
         }
         Outcome::SearchChannel => {
             ui.playback.play_bar.update(PlayBar::hide);
-            crate::screens::search_view::open_to_pick(ui);
+            crate::root::search::open_to_pick(ui.owner);
         }
         Outcome::Retry(surface) => crate::playback::player::retry_surface(ui, surface),
         Outcome::FullScreen => {

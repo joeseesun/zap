@@ -193,7 +193,7 @@ fn open_program_at(ui: Ui, channel: usize, minute: i32, list: ListId, playing_co
         program_start: program.start,
     };
     let rows = program_rows(ui, origin, program, &list);
-    crate::screens::recordings_view::remember(ui.screens, origin);
+    crate::root::recordings::remember(ui.owner, origin);
     let target = Target::Program {
         channel: key,
         start: program.start,
@@ -208,14 +208,13 @@ fn program_rows(ui: Ui, origin: Origin, program: crate::guide::Program, list: &L
     let channel = origin.channel;
     let schedule = crate::wiring::runtime_owner::schedule();
     let scope = channel_scope(ui.app, list);
-    let recording =
-        crate::screens::recordings_view::channel_menu_action(ui.playback, origin).map(|action| {
-            if action == MenuItem::RecordNow {
-                MenuItem::Record
-            } else {
-                action
-            }
-        });
+    let recording = crate::root::recordings::channel_menu_action(ui.owner, origin).map(|action| {
+        if action == MenuItem::RecordNow {
+            MenuItem::Record
+        } else {
+            action
+        }
+    });
     let mut rows = program_menu(
         program,
         schedule.catchup_days(channel),
@@ -310,7 +309,7 @@ fn channel_rows(ui: Ui, origin: Origin, list: &ListId, current: bool) -> Vec<Row
     let scope = channel_scope(ui.app, list);
     let mut rows = channel_menu(
         current
-            .then(|| crate::screens::recordings_view::channel_menu_action(ui.playback, origin))
+            .then(|| crate::root::recordings::channel_menu_action(ui.owner, origin))
             .flatten(),
         new_window,
         |item| {
@@ -384,9 +383,7 @@ pub(crate) fn invalidate_shifted_context(
     {
         ui.screens.description.set(None);
     }
-    ui.screens
-        .recordings
-        .update(|state| state.invalidate_context(shifted));
+    crate::root::recordings::invalidate_context(ui.owner, shifted);
 }
 
 /// Back from full options restores their compact context and its focus.
@@ -1011,7 +1008,7 @@ fn bind_live_rows(ui: Ui) {
         };
         // The runtime's recording snapshot is published to the UI when it
         // reloads. Recheck the current action for the occurrence already open.
-        ui.screens.recordings.with(|_| ());
+        crate::root::recordings::subscribe(ui.owner);
         let schedule = crate::wiring::runtime_owner::schedule();
         let program = origin_program(&*schedule, origin);
         let rows = match target {
@@ -1211,9 +1208,10 @@ fn description(ui: Ui) -> impl IntoElement {
                                 ui.guide_data();
                                 let now = ui.guide.focus.with(|focus| focus.now);
                                 ui.playback.player_surface == 0
-                                    && crate::screens::recordings_view::details_button()
                                     && ui.screens.description.get().is_some_and(|origin| {
-                                        crate::screens::recordings_view::can_record_now(origin, now)
+                                        crate::root::recordings::details_can_record(
+                                            ui.owner, origin, now,
+                                        )
                                     })
                             },
                             move || {
@@ -1225,8 +1223,8 @@ fn description(ui: Ui) -> impl IntoElement {
                                     move || {
                                         if let Some(origin) = ui.screens.description.get_untracked()
                                         {
-                                            crate::screens::recordings_view::record_details(
-                                                ui, origin,
+                                            crate::root::recordings::record_details(
+                                                ui.owner, origin,
                                             );
                                         }
                                     },

@@ -76,7 +76,7 @@ pub fn rail(ui: Ui) -> Vec<RailItem> {
             any: ui.app.any_vod.get(),
             live_only: live_only(),
         },
-        crate::wiring::capabilities::recordings_library(ui.screens),
+        crate::wiring::capabilities::recordings_library(ui.owner),
     )
 }
 
@@ -88,7 +88,7 @@ const PLAYER_WINDOW_RAIL: [RailItem; 2] = [RailItem::Search, RailItem::Tv];
 fn rail_untracked(
     app: crate::SharedUi,
     playback: crate::PlaybackUi,
-    screens: crate::ScreensUi,
+    owner: Owner,
 ) -> Vec<RailItem> {
     if playback.player_surface != 0 {
         return PLAYER_WINDOW_RAIL.to_vec();
@@ -99,7 +99,7 @@ fn rail_untracked(
             any: app.any_vod.get_untracked(),
             live_only: live_only(),
         },
-        crate::wiring::capabilities::recordings_library_untracked(screens),
+        crate::wiring::capabilities::recordings_library_untracked(owner),
     )
 }
 
@@ -300,7 +300,7 @@ pub(crate) fn restore(ui: Ui, mut kept: Kept, catalog: Rc<dyn Schedule>) {
         now,
         entries,
     );
-    focus.retain_rail(&rail_untracked(ui.app, ui.playback, ui.screens));
+    focus.retain_rail(&rail_untracked(ui.app, ui.playback, ui.owner));
     let view = ListView::new(catalog, list.clone());
     // Before the signals: an effect they run may choose a channel.
     ui.guide
@@ -474,7 +474,7 @@ fn step(ui: Ui, f: impl FnOnce(&mut Focus, &Columns, &ListView) -> Outcome) -> O
     step_on(
         ui.app,
         ui.guide,
-        &rail_untracked(ui.app, ui.playback, ui.screens),
+        &rail_untracked(ui.app, ui.playback, ui.owner),
         f,
     )
 }
@@ -569,7 +569,7 @@ pub fn navigate(ui: Ui, m: Move) {
     let over_groups = matches!(m, Move::Up | Move::Down)
         && ui.guide.focus.with_untracked(|f| f.pane) == Pane::Groups;
     if over_groups {
-        let rail = rail_untracked(ui.app, ui.playback, ui.screens);
+        let rail = rail_untracked(ui.app, ui.playback, ui.owner);
         let place = ui
             .guide
             .focus
@@ -727,7 +727,7 @@ fn follow(ui: Ui, outcome: Outcome) {
 
 fn open(ui: Ui, item: RailItem) {
     match item {
-        RailItem::Search => crate::screens::search_view::open(ui),
+        RailItem::Search => crate::root::search::open(ui.owner),
         RailItem::Continue => {
             if let Some(store) = crate::stores::window::WindowStores::of(ui.owner).vod {
                 store.open_shelf(iptv_core::vod::Shelf::ContinueWatching);
@@ -748,7 +748,7 @@ fn open(ui: Ui, item: RailItem) {
                 store.open(iptv_core::vod::Kind::Series);
             }
         }
-        RailItem::Recordings => crate::screens::recordings_view::open(ui),
+        RailItem::Recordings => crate::root::recordings::open(ui.owner),
         RailItem::Settings => crate::screens::settings_view::open(ui),
         other => log::info!("iptv rail: {other:?} not implemented yet"),
     }

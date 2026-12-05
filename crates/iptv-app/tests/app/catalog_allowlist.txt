@@ -55,8 +55,8 @@ iptv-runtime/src/native/app_updates/state.rs	update schedule too large
 
 # The persisted fallback group name is also used to recognize the generated bucket.
 # CSS grid tracks for the wide and compact Search header.
-iptv-app/src/screens/search_view/view.rs	auto minmax(0, 1fr) auto
-iptv-app/src/screens/search_view/view.rs	minmax(0, 1fr) auto
+iptv-app/src/screens/search_view.rs	auto minmax(0, 1fr) auto
+iptv-app/src/screens/search_view.rs	minmax(0, 1fr) auto
 # Logical key name from the raw keyboard event.
 iptv-app/src/shell/input/keys.rs	Escape
 # Privacy command returns a fixed localized failure at the shell, never this diagnostic.
@@ -88,8 +88,6 @@ iptv-presentation/src/library/epg_sources.rs	Rename
 iptv-presentation/src/library/guide_inspect.rs	Screen
 iptv-presentation/src/library/playlists.rs	Editing
 # Search build errors are logged; the screen uses translated Programs status labels.
-iptv-app/src/screens/search_view/program_index.rs	Search guide is unavailable
-iptv-app/src/screens/search_view/program_index.rs	Search source is unavailable
 iptv-runtime/src/store_service/epg_repo.rs	search source changed while indexing
 # Guide identity diagnostics become typed failures in the import wizard;
 # guide edits log their error. Neither path displays the Display implementation.
@@ -383,9 +381,6 @@ iptv-app/src/shell/input/keys.rs	Key
 iptv-app/src/shell/input/keys.rs	Numpad
 
 # Inline recording action dispatch keys; labels are translated in rows.rs.
-iptv-app/src/screens/recordings_view/rows.rs	Cancel recording
-iptv-app/src/screens/recordings_view/rows.rs	Delete recording
-iptv-app/src/screens/recordings_view/rows.rs	Stop recording
 
 # Original SVG icon geometry.
 iptv-app/src/kit/ui_kit/icons.rs	<path d='M4 6h16M9 6V3h6v3M6 6l1 15h10l1-15M10 10v7M14 10v7'/>
@@ -408,9 +403,9 @@ iptv-runtime/src/network.rs	declared body
 iptv-runtime/src/network.rs	{what} exceeds its byte budget
 
 # Literal Linux firewall CLI commands; shell syntax is not translated.
-iptv-app/src/screens/cast_pairing.rs	sudo firewall-cmd --permanent --add-rich-rule='rule family="{family}" source address="{source}" port port="{port}" protocol="{proto}" accept'
-iptv-app/src/screens/cast_pairing.rs	sudo ufw allow from {source} to any port {port} proto {proto}
-iptv-app/src/screens/cast_pairing.rs	sudo firewall-cmd --reload
+iptv-app/src/stores/cast.rs	sudo firewall-cmd --permanent --add-rich-rule='rule family="{family}" source address="{source}" port port="{port}" protocol="{proto}" accept'
+iptv-app/src/stores/cast.rs	sudo ufw allow from {source} to any port {port} proto {proto}
+iptv-app/src/stores/cast.rs	sudo firewall-cmd --reload
 # Literal Linux package-manager commands; shell syntax is not translated.
 iptv-app/src/host/updates/linux.rs	sudo apt install
 iptv-app/src/host/updates/linux.rs	sudo dnf install

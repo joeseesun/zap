@@ -8,4 +8,4 @@ pub fn bind(app: crate::SharedUi) {
 }
 
 pub use iptv_runtime::data::{clear_guide as clear, update_guide_now as update_now};
-pub use iptv_runtime::model::{GuideStatus, MAX_STORED_GUIDE_PAST_DAYS};
+pub use iptv_runtime::model::GuideStatus;

@@ -123,7 +123,7 @@ const TRANSLATING_HELPERS: &[(&str, &str, usize)] = &[
     // `.label(move || tr(name))`, and the tile buttons' `tr(what)`.
     ("iptv-app/src/playback/multiview_view/chrome.rs", "pill", 0),
     ("iptv-app/src/playback/multiview_view/chrome.rs", "label", 0),
-    ("iptv-app/src/screens/search_view/view.rs", "button", 2),
+    ("iptv-app/src/screens/search_view.rs", "button", 2),
     ("iptv-app/src/screens/settings_view/editors.rs", "button", 2),
     (
         "iptv-app/src/screens/settings_view/words.rs",
@@ -150,7 +150,7 @@ const MESSAGE_FILES: &[&str] = &[
     "iptv-runtime/src/recordings/host.rs",
     "iptv-runtime/src/recordings/rules.rs",
     "iptv-presentation/src/recording.rs",
-    "iptv-app/src/screens/recordings_view.rs",
+    "iptv-app/src/stores/recordings.rs",
 ];
 
 /// The same for single calls of a file: the backup errors the view makes
@@ -173,22 +173,15 @@ const CARRIED_MESSAGES: &[(&str, &str)] = &[
     ("iptv-runtime/src/favorites.rs", "CHANGE_NOT_SAVED"),
     ("iptv-runtime/src/favorites.rs", "MISSING_NOT_REMOVED"),
     // Update prompts accept catalog keys marked where the host requests them.
-    ("iptv-app/src/screens/settings_view/updates/view.rs", "key"),
+    ("iptv-app/src/shell/ports.rs", "key"),
+    ("iptv-app/src/stores/updates.rs", "key"),
+    ("iptv-app/src/stores/updates.rs", "stage"),
+    ("iptv-app/src/stores/updates.rs", "feedback"),
+    ("iptv-app/src/screens/settings_view/updates.rs", "label"),
+    ("iptv-app/src/screens/settings_view/updates.rs", "title"),
     (
-        "iptv-app/src/screens/settings_view/updates/view.rs",
-        "stage",
-    ),
-    (
-        "iptv-app/src/screens/settings_view/updates/view.rs",
-        "feedback",
-    ),
-    (
-        "iptv-app/src/screens/settings_view/updates/view/prompt.rs",
-        "label",
-    ),
-    (
-        "iptv-app/src/screens/settings_view/updates/view/prompt.rs",
-        "title",
+        "iptv-app/src/screens/settings_view/updates.rs",
+        "dismiss_label",
     ),
     // App-owned schema summaries are key-marked at their declaration. The
     // footer translates only those fields, never a persisted/user value.
@@ -197,12 +190,12 @@ const CARRIED_MESSAGES: &[(&str, &str)] = &[
     // Core parental entry and native errors are checked MESSAGE_FILES.
     ("iptv-app/src/screens/parental_view.rs", "message"),
     // Record now's start notices: key-marked in presentation capabilities.rs.
-    ("iptv-app/src/screens/capture_limits.rs", "notice"),
+    ("iptv-app/src/wiring/capture_limits.rs", "notice"),
     // Recording keys originate in the checked recording MESSAGE_FILES. Transport
     // failure keys are additionally enumerated by the recording transport test.
     ("iptv-app/src/screens/recordings_view.rs", "status_label"),
-    ("iptv-app/src/screens/recordings_view.rs", "name"),
     ("iptv-app/src/screens/recordings_view.rs", "message"),
+    ("iptv-app/src/shell/ports/recordings.rs", "message"),
     ("iptv-app/src/shell/startup_view.rs", "reason"),
     // What `tr` and `trf` hand to the presentation is what they were given.
     ("iptv-app/src/kit/i18n.rs", "source"),
@@ -223,7 +216,6 @@ const CARRIED_MESSAGES: &[(&str, &str)] = &[
     ("iptv-app/src/playback/multiview_view/chrome.rs", "what"),
     // Each typed control label arm is a checked key(…) message.
     ("iptv-app/src/playback/play_bar.rs", "control_label"),
-    ("iptv-app/src/screens/search_view/view.rs", "label"),
     ("iptv-app/src/screens/settings_view/editors.rs", "label"),
     ("iptv-app/src/screens/settings_view/words.rs", "message"),
     ("iptv-app/src/kit/ui_kit/entry.rs", "label"),

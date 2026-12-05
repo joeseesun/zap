@@ -5,7 +5,7 @@ pub(super) fn transport(ui: Ui, key: RemoteKey, press: Press, action: Action) ->
     // Transport keys control the owned receiver even while its destination
     // picker or another overlay has focus.
     if ui.playback.player_surface == 0
-        && ui.cast.remote.get_untracked()
+        && nsh_core::prelude::untracked(|| crate::root::cast::is_remote(ui.owner))
         && action == Action::PlayPause
     {
         crate::playback::player_keys::play_pause(ui, key, press);
@@ -13,7 +13,9 @@ pub(super) fn transport(ui: Ui, key: RemoteKey, press: Press, action: Action) ->
     }
     if action == Action::Stop
         && ui.playback.player_surface == 0
-        && (ui.cast.remote.get_untracked() || ui.cast.busy.get_untracked())
+        && nsh_core::prelude::untracked(|| {
+            crate::root::cast::is_remote(ui.owner) || crate::root::cast::is_busy(ui.owner)
+        })
     {
         crate::playback::player_keys::stop_playback(ui);
         return true;

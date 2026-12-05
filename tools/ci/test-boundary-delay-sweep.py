@@ -34,7 +34,7 @@ sweep = load_sweep()
 
 class ChangedFileMapping(unittest.TestCase):
     def test_casting_screen_maps_to_cast_and_source_preparation(self):
-        pairs = sweep.map_changed_files(["crates/iptv-app/src/screens/casting.rs"])
+        pairs = sweep.map_changed_files(["crates/iptv-app/src/stores/cast.rs"])
         self.assertIn(("casting", "cast"), pairs)
         self.assertIn(("casting", "source_preparation"), pairs)
         self.assertIn(("ipad_windows", "source_preparation"), pairs)
@@ -74,7 +74,7 @@ class ChangedFileMapping(unittest.TestCase):
 
     def test_duplicate_mappings_are_deduplicated_in_order(self):
         pairs = sweep.map_changed_files([
-            "crates/iptv-app/src/screens/casting.rs",
+            "crates/iptv-app/src/stores/cast.rs",
             "crates/iptv-runtime/src/cast/pairing.rs",
             "crates/iptv-app/tests/app/casting.rs",
         ])
@@ -449,7 +449,7 @@ class CliExecution(unittest.TestCase):
                 "GIT_COMMITTER_EMAIL": "synthetic@example.test",
             }
             subprocess.run(["git", "-C", str(repo), "init", "--quiet"], env=env, check=True)
-            target_file = repo / "crates/iptv-app/src/screens/casting.rs"
+            target_file = repo / "crates/iptv-app/src/stores/cast.rs"
             target_file.parent.mkdir(parents=True)
             target_file.write_text("// base\n", encoding="utf-8")
             subprocess.run(["git", "-C", str(repo), "add", "."], env=env, check=True)
@@ -465,7 +465,7 @@ class CliExecution(unittest.TestCase):
             subprocess.run(["git", "-C", str(repo), "commit", "--quiet", "-am", "change"], env=env, check=True)
 
             changed = sweep.changed_files_from_git(base_sha, root=repo)
-            self.assertEqual(changed, ["crates/iptv-app/src/screens/casting.rs"])
+            self.assertEqual(changed, ["crates/iptv-app/src/stores/cast.rs"])
 
 
 class WorkflowContract(unittest.TestCase):

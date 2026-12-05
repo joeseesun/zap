@@ -18,7 +18,6 @@ use crate::playback::{
     browse_playback, external_player, media, multiview, multiview_picker, player, player_panels,
     touch_zap,
 };
-use crate::screens::{casting, search_view, settings_view};
 use crate::shell::{chooser, desktop, startup_view};
 use crate::theme::{self, Theme};
 #[cfg(feature = "test-support")]
@@ -115,6 +114,19 @@ pub struct SharedUi {
     pub account_streams: Signal<Option<u32>>,
 }
 
+#[derive(Clone, Copy)]
+pub(crate) struct CastUi {
+    pub(crate) external: external_player::ExternalUi,
+}
+
+impl CastUi {
+    pub(crate) fn new() -> Self {
+        Self {
+            external: external_player::ExternalUi::new(),
+        }
+    }
+}
+
 /// One window's presentation. Copying handles is only for regions of that window;
 /// a new window must allocate fresh state through `Ui::new`.
 #[derive(Clone, Copy)]
@@ -122,7 +134,7 @@ pub struct Ui {
     pub app: SharedUi,
     /// Owns work that must survive changes to controls inside this window.
     pub(crate) owner: Owner,
-    pub(crate) cast: casting::CastUi,
+    pub(crate) cast: CastUi,
     pub(crate) guide: GuideUi,
     pub(crate) playback: PlaybackUi,
     pub(crate) screens: ScreensUi,
@@ -227,19 +239,12 @@ pub(crate) struct ScreensUi {
     /// The program description popover, if open.
     pub description: Signal<Option<Origin>>,
     pub(crate) description_scroll: ui_kit::FocusScroll,
-    pub recordings: Signal<iptv_presentation::recording::Screen>,
-    pub recordings_open: Memo<bool>,
     /// The open chooser over the video (picture size, sleep timer).
     pub chooser: Signal<Option<chooser::Open>>,
     /// The favorites editor, when open.
     pub editor: Signal<Option<FavoritesEditor>>,
     pub remote_editor: Signal<Option<iptv_nav::remap::Editor>>,
-    /// The search screen, while open (also while a result it chose plays).
-    pub search: Signal<Option<search_view::Screen>>,
-    pub search_history_revision: Signal<u64>,
     pub settings_screen: Signal<Option<iptv_presentation::settings::screen::Screen>>,
-    pub(crate) update_dialog_open: Signal<bool>,
-    pub(crate) updates: Option<settings_view::updates::UpdateUi>,
 }
 
 #[derive(Clone, Copy)]
@@ -330,12 +335,10 @@ impl Ui {
     /// Allocate all presentation state afresh; shared signals and native stream
     /// ownership are supplied explicitly, never inherited from another window.
     pub(crate) fn new(app: SharedUi, player: player::Player) -> Self {
-        let recordings = signal(iptv_presentation::recording::Screen::default());
-        let recordings_open = computed(move || recordings.with(|s| s.open));
         let ui = Self {
             app,
             owner: Owner::current(),
-            cast: casting::CastUi::new(),
+            cast: CastUi::new(),
             guide: GuideUi {
                 focus: signal(Focus::default()),
                 browse_playback: signal(Default::default()),
@@ -381,17 +384,10 @@ impl Ui {
                 menu: signal(None),
                 description: signal(None),
                 description_scroll: ui_kit::FocusScroll::new(),
-                recordings,
-                recordings_open,
                 chooser: signal(None),
                 editor: signal(None),
                 remote_editor: signal(None),
-                search: signal(None),
-                search_history_revision: signal(0),
                 settings_screen: signal(None),
-                update_dialog_open: signal(false),
-                updates: crate::host::updates::AVAILABLE
-                    .then(settings_view::updates::UpdateUi::new),
             },
             chrome: ChromeUi {
                 // Until a press reports its pointer: a finger on phones and

@@ -1,5 +1,6 @@
 //! Recording panels use flat, edge-to-edge rows and a quiet slate focus fill.
 //! All text uses Patina's bundled type scale; no external UI assets are used.
+
 use super::*;
 
 pub(super) const PANEL: u32 = 0x2B343E;
@@ -20,7 +21,7 @@ pub(super) fn row(size: Scale, height: f32, focused: impl Fn() -> bool + Copy + 
 }
 
 pub(super) fn action(
-    chrome: crate::ChromeUi,
+    touch: TouchHook,
     size: Scale,
     label: impl IntoReactive<SharedString>,
     focused: impl Fn() -> bool + Copy + 'static,
@@ -29,17 +30,12 @@ pub(super) fn action(
     row(size, 56.0, focused)
         .child(ui_kit::body(size, label).text_color(rgb(crate::theme::LIST_TEXT)))
         .on_press(move || {
-            chrome.touched();
+            touch.notify();
             act();
         })
 }
 
-pub(super) fn header(
-    screens: crate::ScreensUi,
-    chrome: crate::ChromeUi,
-    size: Scale,
-    title: &'static str,
-) -> View {
+pub(super) fn header(store: RecordingsStore, kit: Kit, size: Scale, title: &'static str) -> View {
     view()
         .flex_row()
         .items_center()
@@ -48,7 +44,7 @@ pub(super) fn header(
         .gap(move || size.px(16.0))
         .child(ui_kit::title(size, title).flex_1())
         .child(when(
-            move || chrome.back_controls(),
+            move || kit.back_controls(),
             move || {
                 view()
                     .min_w(move || size.px(ui_kit::TOUCH))
@@ -57,7 +53,7 @@ pub(super) fn header(
                     .justify_center()
                     .role(AccessibilityRole::Button)
                     .label(tr("Close"))
-                    .on_press(move || close(screens))
+                    .on_press(move || store.close())
                     .child(ui_kit::body(size, tr("Close")))
             },
         ))
