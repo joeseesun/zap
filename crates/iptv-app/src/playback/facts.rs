@@ -40,12 +40,27 @@ mod tests {
                 },
             );
             let facts = store.facts();
-            assert!(facts.can_cast_live(false, false));
-            // Desktop separate PiP window blocks casting.
-            assert!(!facts.can_cast_live(true, false));
+            let pip = crate::root::pip::build_pip_store(Owner::current(), true);
+            let can_cast = || facts.can_cast_live(|| false, || pip.in_window());
+            assert!(can_cast());
+
+            // PiP in the Android activity keeps casting available.
+            assert!(pip.apply_report(true, false, true).is_some());
+            assert!(pip.active());
+            assert!(can_cast());
+
+            // A separate desktop PiP window blocks casting until it closes.
+            pip.configure_desktop();
+            assert!(pip.apply_report(true, false, true).is_some());
+            assert!(!can_cast());
+            assert!(pip.apply_report(true, false, false).is_some());
+            assert!(can_cast());
 
             // Open multiview grid blocks casting, while a full-screen detour tile allows it.
-            assert!(!facts.can_cast_live(false, true));
+            assert!(!facts.can_cast_live(
+                || true,
+                || panic!("an open multiview grid suppresses the PiP read"),
+            ));
             let mut mv = crate::stores::multiview::State::open(
                 1,
                 iptv_presentation::multiview::Limits {
@@ -67,7 +82,7 @@ mod tests {
                 iptv_presentation::multiview::Outcome::FullScreen
             );
             assert!(mv.detour().is_some());
-            assert!(facts.can_cast_live(false, mv.detour().is_none()));
+            assert!(facts.can_cast_live(|| mv.detour().is_none(), || false));
             assert_eq!(store.playback_untracked(), Playback::Live);
         });
         owner.dispose();

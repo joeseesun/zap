@@ -33,7 +33,9 @@ pub fn bind(ui: nsh_core::prelude::Owner) {
             );
         });
     });
-    bind_window(ui, crate::root::player::surface(ui));
+    if let Some(surface) = crate::root::player::surface(ui) {
+        bind_window(ui, surface);
+    }
 }
 
 /// The guide of the window on `surface` (the main window's, or a player

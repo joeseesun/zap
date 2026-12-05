@@ -246,8 +246,10 @@ fn ready_app(input: Stored<Option<input::InputScope>>) -> impl IntoElement {
                 crate::root::vod::where_watched(ui, series)
             }),
             play_vod: std::rc::Rc::new(move |playing, source, full_screen| {
-                crate::playback::on_demand::flush(ui, false);
-                player::play_vod(ui, playing, source, full_screen);
+                if ui.is_live() {
+                    crate::playback::on_demand::flush(ui, main_player, false);
+                    player::play_vod(ui, playing, source, full_screen);
+                }
             }),
             stop_playback: std::rc::Rc::new(move || {
                 crate::playback::player_keys::stopped(ui);
@@ -277,7 +279,7 @@ fn ready_app(input: Stored<Option<input::InputScope>>) -> impl IntoElement {
         crate::shell::ports::recordings::LiveRecordingsPort::new(Rc::clone(&rt)),
         LiveTaskPort,
         LiveNoticePort,
-        crate::root::recordings::hooks(ui),
+        crate::root::recordings::hooks(ui, main_player),
     );
     let search = crate::stores::search::SearchStore::new(
         player_store.surface(),
@@ -294,7 +296,7 @@ fn ready_app(input: Stored<Option<input::InputScope>>) -> impl IntoElement {
         LiveTaskPort,
         LiveNoticePort,
         LiveKeyboardPort,
-        crate::root::cast::hooks(ui),
+        crate::root::cast::hooks(ui, player_store.facts()),
     );
     let updates = crate::stores::updates::UpdatesStore::new(
         crate::shell::ports::updates::LiveUpdatesPort::new(Rc::clone(&rt)),
@@ -644,11 +646,9 @@ fn ready_app(input: Stored<Option<input::InputScope>>) -> impl IntoElement {
         // A moving mouse over full-screen video shows the player panels.
         .on_mouse_move(move |e: &MouseEvent| pointer_moved(ui, e))
         .on_mouse_enter(move |e: &MouseEvent| {
-            desktop::pointer_entered(
-                crate::root::player::surface(ui),
-                e.page_position.x.0,
-                e.page_position.y.0,
-            )
+            if let Some(surface) = crate::root::player::surface(ui) {
+                desktop::pointer_entered(surface, e.page_position.x.0, e.page_position.y.0);
+            }
         })
         // Which pointer presses the controls: touch or pointer mode.
         .on_touch(move |e: &nsh_core::TouchEvent| {
@@ -1342,6 +1342,9 @@ pub(crate) fn toggle_panels(ui: nsh_core::prelude::Owner) {
 /// panels, it shows the play bar (multiview's pointer chrome over its
 /// grid) and keeps it while it moves.
 pub(crate) fn pointer_moved(ui: nsh_core::prelude::Owner, e: &MouseEvent) {
+    let Some(surface) = crate::root::player::surface(ui) else {
+        return;
+    };
     let open = untracked(|| {
         crate::wiring::navigation::overlay_open(ui, Overlay::keeps_pointer_from_play_bar)
     });
@@ -1349,7 +1352,7 @@ pub(crate) fn pointer_moved(ui: nsh_core::prelude::Owner, e: &MouseEvent) {
     // Anywhere else (the guide, lists, Recordings), a mouse that really
     // moved after keys switches to Pointer, so the ⋯ controls show: no
     // focus moves and no playback is scheduled or canceled.
-    if desktop::pointer_traveled(crate::root::player::surface(ui), x, y) {
+    if desktop::pointer_traveled(surface, x, y) {
         crate::root::chrome::pointer_input(ui);
     }
     // The compact window's own controls follow the pointer there

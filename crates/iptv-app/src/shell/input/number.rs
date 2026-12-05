@@ -64,9 +64,12 @@ fn commit(ui: nsh_core::prelude::Owner, identity: Option<iptv_search::ChannelId>
     crate::root::panels::show_playing(ui);
 }
 fn arm(ui: nsh_core::prelude::Owner) {
+    let Some(surface) = crate::root::player::surface(ui) else {
+        return;
+    };
     let digits = crate::root::panels::channel_number_digits(ui);
     if !digits.is_empty() {
-        crate::kit::toast::notify_on(crate::root::player::surface(ui), &digits);
+        crate::kit::toast::notify_on(surface, &digits);
     }
     let _task = set_timeout(Duration::from_millis(timeout()), move || {
         if crate::wiring::navigation::top_overlay(ui).is_some()

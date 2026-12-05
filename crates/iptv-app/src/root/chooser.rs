@@ -56,7 +56,7 @@ pub(crate) fn build_chooser_store(ui: nsh_core::prelude::Owner, rt: Rc<Runtime>)
         set_volume: Rc::new(move |v| crate::root::media::set_volume(ui, v)),
         playing_channel: Rc::new(move || crate::root::player::playing_untracked(ui)),
         resume_after_cast: Rc::new(move |channel| {
-            crate::root::live_tune::cast_end(ui, Some(channel), None);
+            crate::root::live_tune::cast_return(ui, channel, None);
         }),
         play_recent: Rc::new(move |channel| crate::root::live_tune::play_recent(ui, channel)),
         guide_now: Rc::new(move || crate::root::guide::focus_now_untracked(ui)),

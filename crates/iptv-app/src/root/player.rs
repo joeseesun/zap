@@ -103,8 +103,8 @@ fn store(owner: Owner) -> Option<PlayerStore> {
     WindowStores::of(owner).player
 }
 
-pub(crate) fn surface(owner: Owner) -> usize {
-    store(owner).map_or(0, |s| s.surface())
+pub(crate) fn surface(owner: Owner) -> Option<usize> {
+    store(owner).map(|s| s.surface())
 }
 
 pub(crate) fn player(owner: Owner) -> Player {
@@ -296,7 +296,9 @@ impl VideoCoord {
     fn on_native_event(self, surface: usize, e: &NativeEvent) {
         #[cfg(feature = "test-support")]
         if e.name.as_ref() == "test.parental.lock" {
-            crate::wiring::runtime_owner::runtime().parental_lock();
+            if self.0.is_live() {
+                crate::wiring::runtime_owner::runtime().parental_lock();
+            }
             return;
         }
         match PlayerEvent::decode(&e.name, &e.data) {

@@ -105,19 +105,19 @@ pub(crate) fn subscribe(owner: Owner) {
     }
 }
 
-pub(crate) fn hooks(ui: nsh_core::prelude::Owner) -> RecordingsHooks {
+pub(crate) fn hooks(ui: Owner, player: crate::playback::player::Player) -> RecordingsHooks {
     RecordingsHooks {
         request_parental: Rc::new(move |target, done| {
             crate::wiring::navigation::request(ui, target, done);
         }),
         playing_recorded: Rc::new(move || {
-            crate::root::player::player(ui).recorded.with(|r| {
+            player.recorded.with(|r| {
                 r.as_ref()
                     .map(|(job, _)| (job.id, job.request.title.clone()))
             })
         }),
         playing_live_channel: Rc::new(move || {
-            if crate::root::player::surface(ui) != 0
+            if crate::root::player::surface(ui) != Some(0)
                 || crate::root::player::playback(ui) != crate::Playback::Live
             {
                 return None;
@@ -125,14 +125,15 @@ pub(crate) fn hooks(ui: nsh_core::prelude::Owner) -> RecordingsHooks {
             crate::root::player::playing(ui)
         }),
         flush_on_demand: Rc::new(move || {
-            crate::playback::on_demand::flush(ui, false);
+            if ui.is_live() {
+                crate::playback::on_demand::flush(ui, player, false);
+            }
         }),
         play_recording: Rc::new(move |job, source, resume_ms| {
-            crate::playback::player::play_recording(ui, job, source);
-            crate::root::player::player(ui)
-                .main()
-                .resume_ms
-                .set(Some(resume_ms));
+            if ui.is_live() {
+                crate::playback::player::play_recording(ui, job, source);
+                player.main().resume_ms.set(Some(resume_ms));
+            }
         }),
         stop_playback: Rc::new(move || {
             crate::playback::player_keys::stop_playback(ui);

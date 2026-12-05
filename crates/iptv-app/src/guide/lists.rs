@@ -66,7 +66,10 @@ pub(crate) fn number(owner: Owner, channel: usize) -> u32 {
 /// Catalogs stay visible unless every enabled playlist is M3U; discovery
 /// shelves follow enabled playlists with imported movies or shows.
 pub fn rail(ui: nsh_core::prelude::Owner) -> Vec<RailItem> {
-    if crate::root::player::surface(ui) != 0 {
+    let Some(surface) = crate::root::player::surface(ui) else {
+        return Vec::new();
+    };
+    if surface != 0 {
         return PLAYER_WINDOW_RAIL.to_vec();
     }
     crate::root::shared::library_version(ui);
@@ -86,7 +89,10 @@ pub fn rail(ui: nsh_core::prelude::Owner) -> Vec<RailItem> {
 const PLAYER_WINDOW_RAIL: [RailItem; 2] = [RailItem::Search, RailItem::Tv];
 
 fn rail_untracked(owner: Owner) -> Vec<RailItem> {
-    if crate::root::player::surface(owner) != 0 {
+    let Some(surface) = crate::root::player::surface(owner) else {
+        return Vec::new();
+    };
+    if surface != 0 {
         return PLAYER_WINDOW_RAIL.to_vec();
     }
     rail_of(

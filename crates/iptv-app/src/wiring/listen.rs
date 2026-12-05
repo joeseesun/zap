@@ -26,21 +26,25 @@ pub fn choice(owner: Owner) -> bool {
 /// Whether `ui`'s own player (the main one, or a window's) is the heard
 /// one, its own Mute aside.
 pub fn heard(ui: nsh_core::prelude::Owner) -> bool {
-    crate::playback::multiview::audible(ui, crate::root::player::surface(ui))
+    crate::root::player::surface(ui)
+        .is_some_and(|surface| crate::playback::multiview::audible(ui, surface))
 }
 
 /// Whether `ui`'s own player sounds: heard and not muted by its Mute.
 pub fn sounding(ui: nsh_core::prelude::Owner) -> bool {
     match crate::root::player::surface(ui) {
-        0 => heard(ui) && !crate::root::media::is_muted(ui),
-        surface => crate::root::player_windows::is_surface_sounding(ui, surface),
+        Some(0) => heard(ui) && !crate::root::media::is_muted(ui),
+        Some(surface) => crate::root::player_windows::is_surface_sounding(ui, surface),
+        None => false,
     }
 }
 
 /// Listen to this on `ui`'s own player (a window's, or the main one): its
 /// sound plays, every other player's is muted.
 pub fn listen(ui: nsh_core::prelude::Owner) {
-    let surface = crate::root::player::surface(ui);
+    let Some(surface) = crate::root::player::surface(ui) else {
+        return;
+    };
     log::info!("iptv sound: listening to surface {surface}");
     crate::root::chrome::touched(ui);
     if surface == 0 {

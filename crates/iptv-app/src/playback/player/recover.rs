@@ -11,7 +11,7 @@ use iptv_core::playback::{ErrorKind, PlayerState};
 use iptv_presentation::playback_health::Retry;
 use nsh_core::prelude::*;
 
-use super::{later, open, target};
+use super::{Stream, later, open, target};
 use crate::Playback;
 
 pub(super) fn fail(
@@ -21,10 +21,14 @@ pub(super) fn fail(
     kind: ErrorKind,
     detail: String,
 ) {
-    let health = crate::root::player::player(ui).stream(surface).health;
-    if health.with_untracked(|h| h.session()) != session {
+    let Some(player) = crate::root::player::try_player(ui) else {
+        return;
+    };
+    let stream = player.stream(surface);
+    if !ui.is_live() || !stream.is_current(session) {
         return;
     }
+    let health = stream.health;
     log::warn!("iptv player {surface}: {kind:?} ({detail})");
     let now = crate::root::shared::now_ms(ui);
     let mut retry = None;
@@ -45,19 +49,22 @@ pub(super) fn fail(
 fn schedule_retry(ui: nsh_core::prelude::Owner, surface: usize, retry: Retry) {
     let wait = retry.at_ms.saturating_sub(crate::root::shared::now_ms(ui));
     log::info!("iptv player {surface} retry {} in {wait} ms", retry.attempt);
-    watch_indicator(ui, surface);
+    let Some(player) = crate::root::player::try_player(ui) else {
+        return;
+    };
+    let stream = player.stream(surface);
+    watch_indicator(ui, stream, retry.session);
     later(ui, Duration::from_millis(wait), move || {
-        run_retry(ui, surface, retry)
+        run_retry(ui, stream, surface, retry)
     });
 }
 
 /// A retry's time came: it reopens the stream, unless the app is away
 /// (then it waits for [`resume`]).
-fn run_retry(ui: nsh_core::prelude::Owner, surface: usize, retry: Retry) {
-    let Some(player) = crate::root::player::try_player(ui) else {
+fn run_retry(ui: Owner, stream: Stream, surface: usize, retry: Retry) {
+    if !ui.is_live() || !stream.is_current(retry.session) {
         return;
-    };
-    let stream = player.stream(surface);
+    }
     if super::stopped_in_background(lifecycle()) {
         log::info!(
             "iptv player {surface}: retry {} waits for the app",
@@ -82,7 +89,7 @@ pub(super) fn resume(ui: nsh_core::prelude::Owner, surface: usize) {
     let stream = crate::root::player::player(ui).stream(surface);
     if let Some(retry) = stream.parked.get_untracked() {
         stream.parked.set(None);
-        run_retry(ui, surface, retry);
+        run_retry(ui, stream, surface, retry);
     }
 }
 
@@ -108,14 +115,17 @@ pub(super) fn resume_position(owner: Owner) {
 
 /// Shows the waiting indicator once a quiet reconnect has taken long
 /// enough (`Health::indicator`).
-fn watch_indicator(ui: nsh_core::prelude::Owner, surface: usize) {
-    let health = crate::root::player::player(ui).stream(surface).health;
+fn watch_indicator(ui: Owner, stream: Stream, session: u64) {
+    let health = stream.health;
     let Some(at) = health.with_untracked(|h| h.indicator_due()) else {
         return;
     };
     let wait = at.saturating_sub(crate::root::shared::now_ms(ui));
     later(ui, Duration::from_millis(wait), move || {
-        if health.with_untracked(|h| h.indicator_due()) == Some(at) {
+        if ui.is_live()
+            && stream.is_current(session)
+            && health.with_untracked(|h| h.indicator_due()) == Some(at)
+        {
             // Nothing changed but the time: the overlays read it again.
             health.update(|_| {});
         }
@@ -133,13 +143,18 @@ pub(super) fn watch_stall(ui: nsh_core::prelude::Owner, surface: usize) {
     if crate::host::is_tui_mode() {
         return;
     }
-    let health = crate::root::player::player(ui).stream(surface).health;
+    let Some(player) = crate::root::player::try_player(ui) else {
+        return;
+    };
+    let stream = player.stream(surface);
+    let health = stream.health;
+    let session = health.with_untracked(|h| h.session());
     let Some(at) = health.with_untracked(|h| h.stall_deadline()) else {
         return;
     };
     let wait = at.saturating_sub(crate::root::shared::now_ms(ui));
     later(ui, Duration::from_millis(wait), move || {
-        if crate::root::player::try_player(ui).is_none() {
+        if !ui.is_live() || !stream.is_current(session) {
             return;
         }
         let now = crate::root::shared::now_ms(ui);
@@ -154,11 +169,15 @@ pub(super) fn watch_stall(ui: nsh_core::prelude::Owner, surface: usize) {
 
 /// The host's `state` event from `surface`.
 pub fn on_state(ui: nsh_core::prelude::Owner, surface: usize, state: PlayerState) {
+    let Some(player) = crate::root::player::try_player(ui) else {
+        return;
+    };
+    let stream = player.stream(surface);
     if surface == 0 && state == PlayerState::Ended {
-        crate::root::player::player(ui).main().finished.set(true);
-        crate::playback::on_demand::flush(ui, true);
+        stream.finished.set(true);
+        crate::playback::on_demand::flush(ui, player, true);
     }
-    let health = crate::root::player::player(ui).stream(surface).health;
+    let health = stream.health;
     let now = crate::root::shared::now_ms(ui);
     let before = health.with_untracked(|h| h.stall_deadline());
     let mut retry = None;
@@ -203,7 +222,9 @@ pub fn surface_failed(owner: Owner, surface: usize) -> bool {
 
 /// The viewer's "Try again": at once, with the backoff reset.
 pub fn retry(ui: nsh_core::prelude::Owner) {
-    retry_surface(ui, crate::root::player::surface(ui));
+    if let Some(surface) = crate::root::player::surface(ui) {
+        retry_surface(ui, surface);
+    }
 }
 
 /// "Try again" on `surface`.
@@ -217,4 +238,116 @@ pub fn retry_surface(ui: nsh_core::prelude::Owner, surface: usize) {
     stream.parked.set(None);
     stream.health.update(|h| session = h.retry_now(now));
     open(ui, surface, session);
+}
+
+#[cfg(test)]
+mod tests {
+    use std::{cell::Cell, rc::Rc};
+
+    use super::*;
+    use crate::root::player::{build_player_store, build_secondary_player_store};
+    use crate::stores::{shared::SharedStore, window::WindowStores};
+
+    #[component]
+    fn RetiredRecoveryTimers() -> impl IntoElement {
+        let main = Owner::current();
+        let (main_store, player) = build_player_store();
+        let shared = SharedStore::new();
+        WindowStores {
+            player: Some(main_store),
+            shared: Some(shared),
+            ..Default::default()
+        }
+        .provide();
+        let retrying = player.stream(1);
+        let stalling = player.stream(2);
+        let windows = [1, 2].map(|surface| {
+            nsh_core::element::create_root(|| {
+                let window = Owner::current();
+                let (state, _) = build_secondary_player_store(main, surface);
+                WindowStores {
+                    player: Some(state),
+                    shared: Some(shared),
+                    ..Default::default()
+                }
+                .provide();
+
+                let now = shared.now_ms();
+                let stream = player.stream(surface);
+                if surface == 1 {
+                    let mut retry = None;
+                    stream.health.update(|health| {
+                        health.policy.first_delay_ms = 30;
+                        health.policy.quiet_reconnect_ms = 10;
+                        health.start(true, now);
+                        health.resolved(now);
+                        health.on_state(PlayerState::Ready, now);
+                        retry = health.on_error(ErrorKind::Network, "fixture".into(), now);
+                        assert_eq!(health.indicator_due(), Some(now + 10));
+                    });
+                    let retry = retry.expect("fixture retry");
+                    assert_eq!(retry.at_ms, now + 30);
+                    schedule_retry(window, surface, retry);
+                } else {
+                    stream.health.update(|health| {
+                        health.policy.stall_ms = 20;
+                        health.start(true, now);
+                        health.resolved(now);
+                        assert_eq!(health.stall_deadline(), Some(now + 20));
+                    });
+                    watch_stall(window, surface);
+                }
+            })
+            .0
+        });
+        cleanup(move || windows.iter().for_each(Owner::dispose));
+
+        let initial = untracked(|| (retrying.health.get(), stalling.health.get()));
+        let indicator_reads = Rc::new(Cell::new(0));
+        let reads = indicator_reads.clone();
+        effect(move || {
+            retrying.health.with(|_| ());
+            reads.set(reads.get() + 1);
+        });
+        let reads_before_close = Rc::new(Cell::new(0));
+        let baseline = reads_before_close.clone();
+        let reads = indicator_reads.clone();
+        view()
+            .child(
+                view()
+                    .label("Retire the recovery window")
+                    .w(px(300.0))
+                    .h(px(40.0))
+                    .on_press(move || {
+                        baseline.set(reads.get());
+                        windows.iter().for_each(Owner::dispose);
+                    }),
+            )
+            .child(
+                view()
+                    .label("Verify recovery timers")
+                    .w(px(300.0))
+                    .h(px(40.0))
+                    .on_press(move || {
+                        assert!(windows.iter().all(|window| !window.is_live()));
+                        assert!(reads_before_close.get() > 0);
+                        assert_eq!(indicator_reads.get(), reads_before_close.get());
+                        assert_eq!(retrying.health.get_untracked(), initial.0);
+                        assert_eq!(stalling.health.get_untracked(), initial.1);
+                        assert_eq!(retrying.parked.get_untracked(), None);
+                    }),
+            )
+    }
+
+    #[test]
+    fn retiring_a_window_leaves_retry_stall_and_indicator_timers_inert() {
+        let mut config =
+            nsh_engine::EngineConfig::new(nsh_core::element::Root::of::<RetiredRecoveryTimers>());
+        config.clock = crate::host::manual_test_clock();
+        let mut app = nsh_testing::Headless::start(config).unwrap();
+        app.wait_for("label:Retire the recovery window").unwrap();
+        app.press("label:Retire the recovery window").unwrap();
+        app.fast_forward(Duration::from_millis(50)).unwrap();
+        app.press("label:Verify recovery timers").unwrap();
+    }
 }

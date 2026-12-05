@@ -1227,3 +1227,75 @@ fn closing_a_player_window_mid_source_preparation_does_not_panic() {
     ));
     assert_eq!(iptv_app::player_opens(1), opens_before);
 }
+
+#[test]
+fn closing_during_live_authorization_does_not_publish_to_the_reused_surface() {
+    let Some(home) = isolated!() else { return };
+    let (mut app, _props, _server) = launch(&home);
+    let open_local_b = |app: &mut crate::Headless| {
+        step(app.wait_for("id:guide-row >> text:Local B"));
+        step(app.right_click("id:guide-row >> text:Local B"));
+        step(app.wait_for("text:Open in new window"));
+        step(app.press("text:Open in new window"));
+    };
+    open_local_b(&mut app);
+    step(
+        app.wait_outside("first auxiliary source", Duration::from_secs(5), || {
+            iptv_app::player_has_source(1)
+        }),
+    );
+    let policy = iptv_runtime::boundary_delay::hold_next("store_results", "live_authorization");
+    // This starts from the already mounted secondary window, not the main
+    // window that originally allocated its surface.
+    step(app.press_key("up"));
+    step(app.wait_outside(
+        "auxiliary authorization obtained",
+        Duration::from_secs(5),
+        || policy.is_entered(),
+    ));
+    step(app.press_window_close("player-window-1"));
+    open_local_b(&mut app);
+    step(app.wait_outside(
+        "replacement auxiliary source",
+        Duration::from_secs(5),
+        || iptv_app::player_has_source(1),
+    ));
+    let opens = iptv_app::player_opens(1);
+    policy.release();
+    app.settle();
+    assert!(app.window_state("player-window-2").unwrap().is_some());
+    assert!(iptv_app::player_has_source(1));
+    assert_eq!(iptv_app::player_opens(1), opens);
+}
+
+#[test]
+fn a_closed_windows_digit_timeout_does_not_tune_its_replacement() {
+    let Some(home) = isolated!() else { return };
+    let (mut app, props, _server) = launch_with_clock(&home, true);
+    let open_local_b = |app: &mut crate::Headless| {
+        step(app.wait_for("id:guide-row >> text:Local B"));
+        step(app.right_click("id:guide-row >> text:Local B"));
+        step(app.press("text:Open in new window"));
+    };
+    open_local_b(&mut app);
+    step(
+        app.wait_outside("first auxiliary source", Duration::from_secs(5), || {
+            iptv_app::player_has_source(1)
+        }),
+    );
+    step(app.press_key("3"));
+    step(app.wait_for("id:auxiliary-player-1 >> id:window-notice >> text:3"));
+    step(app.press_window_close("player-window-1"));
+    open_local_b(&mut app);
+    step(app.wait_outside(
+        "replacement auxiliary source",
+        Duration::from_secs(5),
+        || iptv_app::player_has_source(1),
+    ));
+    let source = prop(&props, 1, "source");
+    let opens = iptv_app::player_opens(1);
+    app.fast_forward(Duration::from_secs(3)).unwrap();
+    assert!(app.window_state("player-window-2").unwrap().is_some());
+    assert_eq!(prop(&props, 1, "source"), source);
+    assert_eq!(iptv_app::player_opens(1), opens);
+}

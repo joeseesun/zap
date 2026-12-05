@@ -193,6 +193,16 @@ impl PanelsStore {
         self.panels.with(|p| p.captures_input())
     }
 
+    pub(crate) fn is_quick_focused(self, index: usize) -> bool {
+        self.panels
+            .with(|p| p.shown == Shown::Card && p.quick == Some(index))
+    }
+
+    pub(crate) fn focused_strip_control(self) -> Option<Control> {
+        self.panels
+            .with(|p| (p.shown == Shown::Controls).then(|| p.focused()))
+    }
+
     pub(crate) fn panels_snapshot(self) -> Panels {
         self.panels.get()
     }

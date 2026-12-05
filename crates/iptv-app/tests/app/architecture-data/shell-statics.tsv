@@ -1,3 +1,4 @@
+cast_handoff_trace.rs	CAST_OBSERVATIONS	test-support-only cast busy mirror and opt-in handoff write trace.
 guide/header.rs	ON	Debug overlay environment flag cache.
 guide/lists.rs	HINT_SHOWN	Visible navigation hint revision.
 host.rs	TUI_MODE	Host flag: TUI backend bypasses StickyCells trackball wrapper.
@@ -73,7 +74,6 @@ shell/desktop.rs	TRAVELED	Last pointer place, for Keys to Pointer.
 shell/desktop.rs	WINDOW	Native window handle.
 shell/input.rs	REPEATS	test-support-only keyboard repeat mirror.
 stores/backup.rs	PICKERS_FOR_TEST	Synthetic picker injection (headless tests).
-stores/cast.rs	BUSY	test-support-only cast handoff busy mirror.
 wiring/capture_limits.rs	REPORTED	The host's report of what can stop a capture.
 wiring/data/pages.rs	AWAY	Windows whose guide shows another time than now.
 wiring/device.rs	ACCESSIBILITY	Reactive handle of the host's accessibility report.

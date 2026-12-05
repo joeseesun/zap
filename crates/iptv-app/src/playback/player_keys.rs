@@ -182,7 +182,9 @@ pub(crate) fn stop_playback(ui: nsh_core::prelude::Owner) {
     // compact and shows its guide, holding no stream, as whenever its
     // stream ends (`player_windows::player_content`); picking a channel
     // there plays again.
-    let surface = crate::root::player::surface(ui);
+    let Some(surface) = crate::root::player::surface(ui) else {
+        return;
+    };
     if surface != 0 {
         crate::playback::player::stop_surface(ui, surface);
         return;

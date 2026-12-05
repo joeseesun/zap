@@ -28,7 +28,7 @@ fn multiview_open(owner: Owner) -> bool {
 }
 
 pub fn can_open(owner: Owner, channel: usize) -> bool {
-    if crate::root::player::surface(owner) != 0
+    if crate::root::player::surface(owner) != Some(0)
         || !crate::host::PLAYER_POPUPS
         || multiview_open(owner)
     {
@@ -109,6 +109,9 @@ pub fn open_window_from_focused(owner: Owner) {
 /// window on its own guide, focused on the channel this window plays (else
 /// the one its guide focuses), playing nothing until the viewer picks one.
 pub fn open_window(owner: Owner) {
+    let Some(surface) = crate::root::player::surface(owner) else {
+        return;
+    };
     // A compact window takes only the transport keys and Back: its shortcut
     // and the macOS menu open nothing from it.
     if untracked(|| crate::playback::pip::in_window(owner)) {
@@ -141,7 +144,7 @@ pub fn open_window(owner: Owner) {
     let Some(key) = channel.and_then(|ch| schedule.channel_key(ch)) else {
         return;
     };
-    opening_from(crate::root::player::surface(owner));
+    opening_from(surface);
     crate::root::player_windows::command(
         owner,
         crate::root::player_windows::WindowCommand::OpenIdle(key),
@@ -158,33 +161,9 @@ pub fn open(ui: nsh_core::prelude::Owner, channel: usize) {
     if crate::root::player_windows::is_playing_channel_untracked(ui, &key) {
         return;
     }
-    opening_from(crate::root::player::surface(ui));
+    opening_from(0);
     crate::root::player_windows::admit_auxiliary(ui, key, |surface| {
         crate::playback::player::start_surface(ui, surface, channel)
-    });
-}
-
-#[cfg(test)]
-fn admit_session(
-    workspace: Signal<iptv_presentation::playback_windows::Workspace<String>>,
-    key: String,
-    start: impl FnOnce(usize) -> bool,
-) {
-    batch(|| {
-        let mut session = None;
-        // Opening another channel leaves the heard player as it was.
-        workspace.update(|w| {
-            if let Some(id) = w.open_auxiliary(key) {
-                session = w.sessions().iter().find(|s| s.id == id).cloned();
-            }
-        });
-        if let Some(session) = session
-            && !start(session.surface)
-        {
-            // Admission can fail when recordings own the remaining connections.
-            // Publish no window until both session allocation and admission succeed.
-            workspace.update(|w| w.close(session.id));
-        }
     });
 }
 
@@ -260,7 +239,10 @@ pub fn any_open(owner: Owner) -> bool {
 /// runtime counts them (`live_stream_fits`), so a refusal is said here
 /// rather than met as a provider error the player retries.
 pub fn stream_fits(owner: Owner, channel: usize) -> bool {
-    untracked(|| live_stream_fits(Some(crate::root::player::surface(owner)), channel))
+    untracked(|| {
+        crate::root::player::surface(owner)
+            .is_some_and(|surface| live_stream_fits(Some(surface), channel))
+    })
 }
 
 /// The session of the player window on `surface`, if one is open.
@@ -951,7 +933,8 @@ fn player_content(
 
 #[cfg(test)]
 mod tests {
-    use super::{admit_session, cascade_position, follow_clock, opening_size};
+    use super::{cascade_position, follow_clock, opening_size};
+    use crate::stores::player_windows::PlayerWindowsStore;
     use nsh_core::desktop::{WindowMode, WindowPlacement, WindowPosition, WindowState};
     use nsh_core::geometry::{Bounds, point, px, size};
     use nsh_core::prelude::*;
@@ -1007,7 +990,7 @@ mod tests {
         });
         cleanup(move || local_owner.dispose());
 
-        let workspace = signal(Default::default());
+        let windows = PlayerWindowsStore::new();
         let parent_view_catalog = catalog.clone();
         let parent_view_list = list.clone();
         view()
@@ -1035,25 +1018,31 @@ mod tests {
                     }),
             )
             .child(text(move || {
-                workspace.with(
-                    |w: &iptv_presentation::playback_windows::Workspace<String>| {
-                        format!("sessions {}", w.sessions().len())
-                    },
-                )
+                format!("sessions {}", windows.session_count())
             }))
             .child(
                 view()
                     .label("Refuse session")
                     .w(px(220.0))
                     .h(px(40.0))
-                    .on_press(move || admit_session(workspace, "generated".into(), |_| false)),
+                    .on_press(move || {
+                        windows.admit_auxiliary("generated".into(), |surface| {
+                            assert_eq!(surface, 1);
+                            false
+                        });
+                    }),
             )
             .child(
                 view()
                     .label("Admit session")
                     .w(px(220.0))
                     .h(px(40.0))
-                    .on_press(move || admit_session(workspace, "generated".into(), |_| true)),
+                    .on_press(move || {
+                        windows.admit_auxiliary("generated".into(), |surface| {
+                            assert_eq!(surface, 1);
+                            true
+                        });
+                    }),
             )
     }
 
@@ -1074,11 +1063,26 @@ mod tests {
             nsh_core::element::Root::of::<LocalStateHarness>(),
         ))
         .unwrap();
+        use std::sync::{
+            Arc,
+            atomic::{AtomicBool, Ordering},
+        };
         app.wait_for("text:sessions 0").unwrap();
+        let published = Arc::new(AtomicBool::new(false));
+        let observed = Arc::clone(&published);
+        app.observe(move |_, batch| {
+            if batch.items.iter().any(|item| {
+                matches!(item, nsh_core::MountItem::Text { text, .. } if text.text == "sessions 1")
+            }) {
+                observed.store(true, Ordering::Relaxed);
+            }
+        });
         app.press("label:Refuse session").unwrap();
         assert!(app.screen().matches("text:sessions 0").unwrap());
+        assert!(!published.load(Ordering::Relaxed));
         app.press("label:Admit session").unwrap();
         app.wait_for("text:sessions 1").unwrap();
+        assert!(published.load(Ordering::Relaxed));
     }
 
     #[test]

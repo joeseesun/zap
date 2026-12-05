@@ -15,6 +15,8 @@ use iptv_presentation::interruption::{Interruptions, Response as InterruptionRes
 use nsh_core::prelude::*;
 
 use crate::Playback;
+#[cfg(feature = "test-support")]
+use crate::cast_handoff_trace::{CastHandoffWrite, record_handoff_write};
 
 /// Read-only projection of one window's playback state.
 #[derive(Clone, Copy)]
@@ -58,10 +60,14 @@ impl PlaybackFacts {
         self.main_key.get_untracked()
     }
 
-    pub(crate) fn can_cast_live(self, pip_in_window: bool, multiview_open: bool) -> bool {
+    pub(crate) fn can_cast_live(
+        self,
+        multiview_open: impl FnOnce() -> bool,
+        pip_in_window: impl FnOnce() -> bool,
+    ) -> bool {
         self.surface == 0
-            && !multiview_open
-            && !pip_in_window
+            && !multiview_open()
+            && !pip_in_window()
             && self.playing.get().is_some()
             && self.playback.get() == Playback::Live
     }
@@ -109,27 +115,14 @@ pub(crate) enum PlayerCommand {
     SetPaused(bool),
     TogglePaused,
     SetStatus(String),
-    SchedulePendingZap {
-        target: ZapTarget,
-        touch: bool,
-    },
+    SchedulePendingZap { target: ZapTarget, touch: bool },
     CancelPendingZap,
     SetSeekTarget(Option<i32>),
     ViewerActed,
-    ObservedInterruption {
-        paused: bool,
-        stream_id: u64,
-    },
-    StartMainAdmitted {
-        channel: usize,
-        playback: Playback,
-    },
+    ObservedInterruption { paused: bool, stream_id: u64 },
+    ClearPendingZap,
     StartSecondaryAdmitted,
-    CastRemoteActivated {
-        key: String,
-        channel: Option<usize>,
-        paused: bool,
-    },
+    SetCastRemoteKey(String),
 }
 
 /// Per-window player state.
@@ -258,9 +251,20 @@ impl PlayerStore {
 
     pub(crate) fn command(&self, cmd: PlayerCommand) {
         match cmd {
-            PlayerCommand::SetPlaying(channel) => self.playing.set(channel),
+            PlayerCommand::SetPlaying(channel) => {
+                self.playing.set(channel);
+                #[cfg(feature = "test-support")]
+                record_handoff_write(match channel {
+                    Some(_) => CastHandoffWrite::RemoteChannel(channel),
+                    None => CastHandoffWrite::ClearPlaying,
+                });
+            }
             PlayerCommand::SetPlayback(playback) => self.playback.set(playback),
-            PlayerCommand::SetPaused(paused) => self.paused.set(paused),
+            PlayerCommand::SetPaused(paused) => {
+                self.paused.set(paused);
+                #[cfg(feature = "test-support")]
+                record_handoff_write(CastHandoffWrite::PlaybackPaused(paused));
+            }
             PlayerCommand::TogglePaused => self.paused.update(|p| *p = !*p),
             PlayerCommand::SetStatus(status) => self.player_status.set(status),
             PlayerCommand::SchedulePendingZap { target, touch } => {
@@ -278,29 +282,16 @@ impl PlayerStore {
             PlayerCommand::ObservedInterruption { paused, stream_id } => {
                 self.interruptions.update(|p| p.observed(paused, stream_id));
             }
-            PlayerCommand::StartMainAdmitted { channel, playback } => {
-                self.interruptions.update(Interruptions::viewer_acted);
-                self.seek_target.set(None);
-                self.vod.set(None);
-                self.recorded.set(None);
-                self.pending_zap.set(None);
-                self.playback.set(playback);
-                self.playing.set(Some(channel));
-                self.paused.set(false);
-            }
+            PlayerCommand::ClearPendingZap => self.pending_zap.set(None),
             PlayerCommand::StartSecondaryAdmitted => {
                 self.interruptions.update(Interruptions::viewer_acted);
                 self.playback.set(Playback::Live);
                 self.paused.set(false);
             }
-            PlayerCommand::CastRemoteActivated {
-                key,
-                channel,
-                paused,
-            } => {
+            PlayerCommand::SetCastRemoteKey(key) => {
                 self.main_key.set(Some(key));
-                self.playing.set(channel);
-                self.paused.set(paused);
+                #[cfg(feature = "test-support")]
+                record_handoff_write(CastHandoffWrite::RemoteKey);
             }
         }
     }
@@ -308,77 +299,71 @@ impl PlayerStore {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
-
-    fn noop_hooks() -> PlayerHooks {
-        PlayerHooks {
-            surface_rect: Rc::new(|_| (0.0, 0.0, 0.0, 0.0)),
-            source_prop: Rc::new(|_| None),
-            surface_paused: Rc::new(|_| false),
-            surface_seek: Rc::new(|_| None),
-            picture_size: Rc::new(|_| String::new()),
-            video_track: Rc::new(|_| String::new()),
-            audio_track: Rc::new(|_| String::new()),
-            text_track: Rc::new(|_| String::new()),
-            surface_volume: Rc::new(|_| 100),
-            surface_muted: Rc::new(|_| false),
-            surface_audio_delay: Rc::new(|_| 0),
-            surface_pip: Rc::new(|_| None),
-            on_native_event: Rc::new(|_, _| {}),
+    impl super::PlayerStore {
+        pub(crate) fn resumes_after_interruption(self) -> bool {
+            self.interruptions.with_untracked(|state| state.resumes())
         }
     }
+
+    use super::*;
 
     #[test]
     fn secondary_window_aliases_surface_channel_and_isolates_pause_and_seek() {
         let rt = nsh_core::element::Runtime::default();
         let _entered = rt.enter();
         let (owner, ()) = nsh_core::element::create_root(|| {
-            let aux_channel = signal(None);
-            let main = PlayerStore::new(
-                0,
-                signal(None),
-                signal(None),
-                signal(None),
-                signal(None),
-                signal(None),
-                noop_hooks(),
-            );
-            let aux = PlayerStore::new(
-                1,
-                aux_channel,
-                signal(None),
-                signal(None),
-                signal(None),
-                signal(None),
-                noop_hooks(),
-            );
+            let owner = Owner::current();
+            let (main, player) = crate::root::player::build_player_store();
+            let (aux_owner, (aux, _)) = nsh_core::element::create_root(|| {
+                crate::root::player::build_secondary_player_store(owner, 1)
+            });
 
             assert_eq!(main.surface(), 0);
             assert_eq!(aux.surface(), 1);
 
-            aux_channel.set(Some(7));
+            player.stream(1).channel.set(Some(7));
             assert_eq!(aux.playing_untracked(), Some(7));
             assert_eq!(main.playing_untracked(), None);
 
             aux.command(PlayerCommand::SetPaused(true));
+            aux.command(PlayerCommand::SetSeekTarget(Some(12)));
             assert!(aux.paused_untracked());
             assert!(!main.paused_untracked());
+            assert_eq!(aux.seek_target_untracked(), Some(12));
+            assert_eq!(main.seek_target_untracked(), None);
 
-            main.command(PlayerCommand::StartMainAdmitted {
-                channel: 3,
-                playback: Playback::Live,
-            });
+            main.command(PlayerCommand::SetPaused(true));
+            // The final store writes of start_main_admitted are main-window local.
+            main.command(PlayerCommand::SetPlayback(Playback::Live));
+            main.command(PlayerCommand::SetPlaying(Some(3)));
+            main.command(PlayerCommand::SetPaused(false));
             assert_eq!(main.playing_untracked(), Some(3));
             assert!(!main.paused_untracked());
             assert_eq!(aux.playing_untracked(), Some(7));
             assert!(aux.paused_untracked());
 
+            player.main().key.set(Some("ch-3".to_owned()));
+            player.stream(1).key.set(Some("ch-7".to_owned()));
+
             let main_facts = main.facts();
             let aux_facts = aux.facts();
-            assert!(main_facts.can_cast_live(false, false));
-            assert!(!main_facts.can_cast_live(true, false));
-            assert!(!main_facts.can_cast_live(false, true));
-            assert!(!aux_facts.can_cast_live(false, false));
+            assert_eq!(main_facts.playing_channel(), Some(3));
+            assert_eq!(aux_facts.playing_channel(), Some(7));
+            assert!(!main_facts.is_paused());
+            assert!(aux_facts.is_paused());
+            assert_eq!(main_facts.main_stream_key().as_deref(), Some("ch-3"));
+            assert_eq!(
+                main_facts.main_stream_key_untracked().as_deref(),
+                Some("ch-3")
+            );
+            assert_eq!(aux_facts.main_stream_key().as_deref(), Some("ch-7"));
+            assert!(main_facts.has_active_playback());
+            assert!(aux_facts.has_active_playback());
+            assert!(main_facts.can_cast_live(|| false, || false));
+            assert!(!main_facts.can_cast_live(|| false, || true));
+            assert!(!main_facts.can_cast_live(|| true, || false));
+            assert!(!aux_facts.can_cast_live(|| false, || false));
+            aux_owner.dispose();
         });
         owner.dispose();
     }

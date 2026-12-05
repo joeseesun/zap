@@ -267,7 +267,7 @@ fn open_from(
     archive: Option<Program>,
     choice: Option<Rc<crate::playback::archive_playback::Choice>>,
 ) -> Outcome {
-    if !host::EXTERNAL_PLAYER || crate::root::player::surface(ui) != 0 {
+    if !host::EXTERNAL_PLAYER || crate::root::player::surface(ui) != Some(0) {
         return Outcome::Internal;
     }
     let Some((list, group_index)) = group(ui) else {

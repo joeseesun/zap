@@ -18,6 +18,12 @@ struct LiveChannelsListPort {
     ui: nsh_core::prelude::Owner,
 }
 
+impl LiveChannelsListPort {
+    fn channel_at(&self, row: usize) -> Option<usize> {
+        crate::root::guide::list_channel(self.ui, row)
+    }
+}
+
 impl ChannelsListPort for LiveChannelsListPort {
     fn browse_mode_is_preview(&self) -> bool {
         crate::wiring::settings::choice(iptv_settings::keys::GUIDE_LIST_BROWSE_MODE) == "preview"
@@ -75,7 +81,7 @@ impl ChannelsListPort for LiveChannelsListPort {
 
     fn channel_row(&self, row: usize) -> Option<ChannelRowFact> {
         crate::root::shared::data_version(self.ui);
-        let ch = crate::root::guide::list_channel(self.ui, row)?;
+        let ch = self.channel_at(row)?;
         let s = crate::wiring::runtime_owner::schedule();
         let now = crate::root::guide::focus_now(self.ui);
         let playing = if crate::root::player::playing(self.ui) == Some(ch) {
@@ -85,7 +91,6 @@ impl ChannelsListPort for LiveChannelsListPort {
         };
         let p = s.program_at(ch, now);
         let channel_name = s.channel_name(ch).to_owned();
-        let logo = crate::root::guide::channel_logo(self.ui, Some(ch));
         Some(ChannelRowFact {
             heading: format!("{}  {}{playing}", Rows::number(row), channel_name),
             detail: format!(
@@ -94,8 +99,11 @@ impl ChannelsListPort for LiveChannelsListPort {
                 crate::guide::listing_labels::listing(s.listing(ch, p))
             ),
             channel_name,
-            logo,
         })
+    }
+
+    fn channel_logo(&self, row: usize) -> String {
+        crate::root::guide::channel_logo(self.ui, self.channel_at(row))
     }
 
     fn preview_info(&self, row: usize) -> Option<PreviewInfoFact> {
@@ -193,8 +201,7 @@ pub(crate) fn pane(owner: Owner) -> Option<ListPane> {
 }
 
 pub(crate) fn preview_rect(owner: Owner, width: f32, _height: f32) -> Option<(f32, f32, f32, f32)> {
-    let scale = crate::kit::scale::now();
-    store(owner).and_then(|s| s.preview_rect(width, scale))
+    store(owner).and_then(|s| s.preview_rect(width, crate::kit::scale::now))
 }
 
 pub(crate) fn open(owner: Owner, mode: ListMode) {

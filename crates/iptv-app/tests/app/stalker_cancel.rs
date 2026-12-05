@@ -152,6 +152,13 @@ fn a_mock_read_timeout_does_not_mean_the_application_canceled() {
 }
 
 fn start_portal(home: &crate::isolated::Home) -> (Headless, Arc<(Mutex<Slow>, Condvar)>) {
+    start_portal_on(home, None)
+}
+
+fn start_portal_on(
+    home: &crate::isolated::Home,
+    platform: Option<nsh_core::platform::Os>,
+) -> (Headless, Arc<(Mutex<Slow>, Condvar)>) {
     let data = home.data_dir();
     std::fs::create_dir_all(&data).unwrap();
     let mut settings = Settings::new();
@@ -194,11 +201,13 @@ fn start_portal(home: &crate::isolated::Home) -> (Headless, Arc<(Mutex<Slow>, Co
     std::fs::write(data.join("settings.json"), settings.to_json_string()).unwrap();
     std::fs::write(data.join(format!("last_channel-{}", source.0)), slow).unwrap();
 
-    let app = Headless::start(EngineConfig {
-        viewport: Size::new(px(1920.0), px(1080.0)),
-        ..EngineConfig::new(Root::of::<iptv_app::App>())
-    })
-    .unwrap();
+    let mut config = EngineConfig::new(Root::of::<iptv_app::App>());
+    config.viewport = Size::new(px(1920.0), px(1080.0));
+    if let Some(os) = platform {
+        config.environment.os = os;
+        config.environment.idiom = nsh_core::platform::Idiom::Desktop;
+    }
+    let app = Headless::start(config).unwrap();
     (app, state)
 }
 
@@ -302,6 +311,56 @@ fn retrying_an_auxiliary_player_keeps_the_main_stalker_request_alive() {
         !state.0.lock().unwrap().abandoned,
         "retrying B must not cancel A's runtime slot"
     );
+}
+
+#[test]
+fn closing_an_auxiliary_window_cancels_its_pending_stalker_link() {
+    let Some(home) = isolated!() else { return };
+    let os = if cfg!(target_os = "macos") {
+        nsh_core::platform::Os::MacOs
+    } else {
+        nsh_core::platform::Os::Linux
+    };
+    let (mut app, portal) = start_portal_on(&home, Some(os));
+    app.wait_outside("pending main link", WAIT, || {
+        portal.0.lock().unwrap().asked_count == 1
+    })
+    .unwrap();
+    app.press_key("down").unwrap();
+    app.wait_outside("main switches to the quick channel", WAIT, || {
+        let portal = portal.0.lock().unwrap();
+        portal.abandoned_count == 1 && portal.quick_asked
+    })
+    .unwrap();
+    app.wait_outside("main publishes its source", WAIT, || {
+        iptv_app::player_has_source(0)
+    })
+    .unwrap();
+    let main_opens = iptv_app::player_opens(0);
+    app.hover("label:Video").unwrap();
+    app.press("label:TV guide").unwrap();
+    app.press_key(if cfg!(target_os = "macos") {
+        "cmd+n"
+    } else {
+        "ctrl+n"
+    })
+    .unwrap();
+    let slow = "id:auxiliary-player-1 >> id:guide-ui >> label:Slow portal channel";
+    app.wait_for(slow).unwrap();
+    app.press(slow).unwrap();
+    app.wait_outside("pending auxiliary link", WAIT, || {
+        portal.0.lock().unwrap().asked_count == 2
+    })
+    .unwrap();
+    app.press_window_close("player-window-1").unwrap();
+    app.wait_outside("auxiliary disconnects from the portal", WAIT, || {
+        portal.0.lock().unwrap().abandoned_count == 2
+    })
+    .unwrap();
+    app.settle();
+    assert!(!iptv_app::player_has_source(1));
+    assert!(iptv_app::player_has_source(0));
+    assert_eq!(iptv_app::player_opens(0), main_opens);
 }
 
 #[test]

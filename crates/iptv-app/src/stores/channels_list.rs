@@ -23,7 +23,6 @@ pub(crate) struct ChannelRowFact {
     pub(crate) heading: String,
     pub(crate) detail: String,
     pub(crate) channel_name: String,
-    pub(crate) logo: String,
 }
 
 /// Renderable data for the focused channel's program shown under the video preview.
@@ -49,6 +48,7 @@ pub(crate) trait ChannelsListPort {
     fn current_entry(&self) -> usize;
     fn current_list_untracked(&self) -> Rc<Rows>;
     fn channel_row(&self, row: usize) -> Option<ChannelRowFact>;
+    fn channel_logo(&self, row: usize) -> String;
     fn preview_info(&self, row: usize) -> Option<PreviewInfoFact>;
 }
 
@@ -160,6 +160,10 @@ impl ChannelsListStore {
         self.port().channel_row(row)
     }
 
+    pub(crate) fn channel_logo(self, row: usize) -> String {
+        self.port().channel_logo(row)
+    }
+
     pub(crate) fn preview_info(self) -> Option<PreviewInfoFact> {
         let row = self.state.get()?.row;
         self.port().preview_info(row)
@@ -182,7 +186,11 @@ impl ChannelsListStore {
     }
 
     /// The video's rectangle while the list shows beside it: right of the list, 16:9, at the top.
-    pub(crate) fn preview_rect(self, width: f32, scale: f32) -> Option<(f32, f32, f32, f32)> {
+    pub(crate) fn preview_rect(
+        self,
+        width: f32,
+        scale: impl FnOnce() -> f32,
+    ) -> Option<(f32, f32, f32, f32)> {
         let port = self.port();
         let preview = self
             .state
@@ -190,7 +198,7 @@ impl ChannelsListStore {
         if !preview {
             return None;
         }
-        self.panel(width, scale).preview(width)
+        self.panel(width, scale()).preview(width)
     }
 
     /// Opens the list over (or beside) full-screen video.
@@ -493,6 +501,9 @@ mod tests {
         fn channel_row(&self, _row: usize) -> Option<ChannelRowFact> {
             None
         }
+        fn channel_logo(&self, _row: usize) -> String {
+            String::new()
+        }
         fn preview_info(&self, _row: usize) -> Option<PreviewInfoFact> {
             None
         }
@@ -536,7 +547,19 @@ mod tests {
             )
         });
 
+        let scale_reads = Cell::new(0);
+        let scale = || {
+            scale_reads.set(scale_reads.get() + 1);
+            1.0
+        };
+        assert_eq!(store.preview_rect(1280.0, scale), None);
         store.open(ListMode::Overlay);
+        assert_eq!(store.preview_rect(1280.0, scale), None);
+        assert_eq!(scale_reads.get(), 0);
+        port.compact.set(true);
+        assert!(store.preview_rect(1280.0, scale).is_some());
+        assert_eq!(scale_reads.get(), 1);
+        port.compact.set(false);
         assert!(store.is_open());
         assert_eq!(store.state().map(|c| c.pane), Some(ListPane::Channels));
 

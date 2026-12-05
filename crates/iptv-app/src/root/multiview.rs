@@ -153,14 +153,8 @@ pub(crate) fn step(
 pub(crate) fn retain_surfaces(
     owner: Owner,
     resolved: [Option<usize>; MAX_SURFACES],
-) -> RetainResult {
-    store(owner)
-        .map(|s| s.retain_surfaces(resolved))
-        .unwrap_or(RetainResult {
-            moved: Vec::new(),
-            gone: Vec::new(),
-            any: true,
-        })
+) -> Option<RetainResult> {
+    store(owner).map(|s| s.retain_surfaces(resolved))
 }
 
 pub(crate) fn picker_is_open(owner: Owner) -> bool {

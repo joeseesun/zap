@@ -1,5 +1,6 @@
 //! The actual picker and playback controls with a generated Cast receiver.
 use crate::{Headless, browse_fixture, personalization};
+use iptv_app::{CastHandoffWrite, CastPublication, take_cast_publications, take_handoff_writes};
 use iptv_core::{
     cast::{Command, Controls, Error, NetworkProtocol, Receiver, RemoteState},
     playback::PlaySource,
@@ -283,7 +284,7 @@ fn open_cast(app: &mut Headless) {
     step(app.play_bar_option("Cast to TV"));
 }
 
-fn select_generated_tv(home: crate::isolated::Home, fake: &FakeCast) -> personalization::Fixture {
+fn start_generated_tv(home: crate::isolated::Home, fake: &FakeCast) -> personalization::Fixture {
     iptv_app::install_test_cast_port(Arc::new(fake.clone()));
     let mut settings = Settings::new();
     settings
@@ -296,6 +297,12 @@ fn select_generated_tv(home: crate::isolated::Home, fake: &FakeCast) -> personal
     let mut fixture = personalization::start(home, settings, false);
     let app = &mut fixture.app;
     browse_fixture::choose_fullscreen(app);
+    fixture
+}
+
+fn select_generated_tv(home: crate::isolated::Home, fake: &FakeCast) -> personalization::Fixture {
+    let mut fixture = start_generated_tv(home, fake);
+    let app = &mut fixture.app;
     open_cast(app);
     let suffix = if fake.extra_airplay && !fake.airplay {
         "id:chooser-items >> text:Generated TV · Chromecast"
@@ -666,6 +673,7 @@ fn remote_controls_and_play_here_recover_one_connection_after_disconnect() {
 #[test]
 fn play_here_restores_local_playback_and_reports_unconfirmed_stop() {
     let Some(home) = isolated!() else { return };
+    take_handoff_writes();
     let fake = FakeCast {
         stop_unconfirmed: true,
         ..Default::default()
@@ -673,12 +681,27 @@ fn play_here_restores_local_playback_and_reports_unconfirmed_stop() {
     let mut fixture = select_generated_tv(home, &fake);
     let app = &mut fixture.app;
     open_cast(app);
+    take_handoff_writes();
     step(app.press("id:chooser-items >> text:This device"));
     step(app.wait_for("text:Could not confirm that the TV stopped playback."));
     step(
         app.wait_outside("local playback resumes", Duration::from_secs(10), || {
             iptv_app::player_has_source(0)
         }),
+    );
+    let writes = take_handoff_writes();
+    assert!(
+        matches!(
+            writes.as_slice(),
+            [
+                CastHandoffWrite::ClearPlaying,
+                CastHandoffWrite::LookupChannel,
+                CastHandoffWrite::RemoteChannel(Some(_)),
+                CastHandoffWrite::PlaybackPaused(false),
+                CastHandoffWrite::ReturnAfterControl(_)
+            ]
+        ),
+        "{writes:?}"
     );
     assert_eq!(
         *fake.events.lock().unwrap(),
@@ -689,6 +712,7 @@ fn play_here_restores_local_playback_and_reports_unconfirmed_stop() {
 #[test]
 fn an_unconfirmed_system_stop_reports_the_receiver_result_and_releases_the_cast() {
     let Some(home) = isolated!() else { return };
+    take_handoff_writes();
     let fake = FakeCast::default();
     fake.states
         .lock()
@@ -700,12 +724,24 @@ fn an_unconfirmed_system_stop_reports_the_receiver_result_and_releases_the_cast(
     step(app.wait_for("text:Casting ended."));
     assert!(!iptv_app::player_has_source(0));
     assert_eq!(*fake.events.lock().unwrap(), ["load", "allow", "retire"]);
+    take_handoff_writes();
     step(app.press("id:chooser-items >> text:Play here"));
     step(app.wait_outside(
         "reopen after unconfirmed system stop",
         Duration::from_secs(10),
         || iptv_app::player_has_source(0),
     ));
+    let writes = take_handoff_writes();
+    assert!(
+        matches!(
+            writes.as_slice(),
+            [
+                CastHandoffWrite::RemoteChannel(Some(_)),
+                CastHandoffWrite::PlaybackPaused(false)
+            ]
+        ),
+        "the ended cast's Play here must not clear the already empty channel: {writes:?}"
+    );
 }
 
 #[test]
@@ -776,8 +812,37 @@ fn an_unconfirmed_system_stop_is_reported_while_forgetting_another_pairing() {
 }
 
 #[test]
+fn cast_admission_publishes_controls_before_remote_becomes_active() {
+    let Some(home) = isolated!() else { return };
+    take_cast_publications();
+    let fake = FakeCast::default();
+    let mut fixture = select_generated_tv(home, &fake);
+    ready_controls(&mut fixture.app);
+
+    assert_eq!(
+        take_cast_publications(),
+        [
+            CastPublication {
+                controls: Controls::NONE,
+                remote: false
+            },
+            CastPublication {
+                controls: Controls::ALL,
+                remote: false
+            },
+            CastPublication {
+                controls: Controls::ALL,
+                remote: true
+            },
+        ],
+        "a subscriber must see receiver controls before remote playback becomes active"
+    );
+}
+
+#[test]
 fn play_pause_uses_the_receivers_confirmed_pause_state_at_handoff() {
     let Some(home) = isolated!() else { return };
+    take_handoff_writes();
     let fake = FakeCast {
         initially_paused: true,
         ..Default::default()
@@ -796,6 +861,28 @@ fn play_pause_uses_the_receivers_confirmed_pause_state_at_handoff() {
         || fake.events.lock().unwrap().contains(&"allow"),
     ));
     ready_controls(app);
+    let writes = take_handoff_writes();
+    let handoff = writes
+        .iter()
+        .position(|write| *write == CastHandoffWrite::PauseForLoad)
+        .expect("the local pause starts the handoff");
+    assert!(
+        matches!(
+            &writes[handoff..],
+            [
+                CastHandoffWrite::PauseForLoad,
+                CastHandoffWrite::StopLocal,
+                CastHandoffWrite::RemoteKey,
+                CastHandoffWrite::LookupChannel,
+                CastHandoffWrite::RemoteChannel(Some(_)),
+                CastHandoffWrite::RemoteControls,
+                CastHandoffWrite::RemoteActive,
+                CastHandoffWrite::PlaybackPaused(true),
+                ..,
+            ]
+        ),
+        "{writes:?}"
+    );
     step(app.press("id:play-bar-play-pause"));
     step(
         app.wait_outside("play the paused receiver", Duration::from_secs(10), || {
@@ -822,11 +909,27 @@ fn no_receiver_request_keeps_local_playback() {
 #[test]
 fn a_late_receiver_refusal_restores_local_playback() {
     let Some(home) = isolated!() else { return };
+    take_handoff_writes();
     let fake = FakeCast {
         allow_error: Some(Error::Refused),
         ..Default::default()
     };
-    let mut fixture = select_generated_tv(home, &fake);
+    let mut fixture = start_generated_tv(home, &fake);
+    ready_controls(&mut fixture.app);
+    step(fixture.app.press("id:play-bar-play-pause"));
+    show_controls(&mut fixture.app);
+    assert_eq!(
+        fixture
+            .app
+            .screen()
+            .accessibility_state("id:play-bar-play-pause")
+            .unwrap()
+            .pressed,
+        Some(nsh_core::Checked::False),
+        "the viewer started the handoff paused"
+    );
+    open_cast(&mut fixture.app);
+    pick_generated_tv(&mut fixture.app, false);
     step(
         fixture
             .app
@@ -840,6 +943,41 @@ fn a_late_receiver_refusal_restores_local_playback() {
             }),
     );
     assert_eq!(*fake.events.lock().unwrap(), ["load", "allow"]);
+    show_controls_afresh(&mut fixture.app);
+    assert_eq!(
+        fixture
+            .app
+            .screen()
+            .accessibility_state("id:play-bar-play-pause")
+            .unwrap()
+            .pressed,
+        Some(nsh_core::Checked::False),
+        "the reopened local player preserves the viewer's pause"
+    );
+    let writes = take_handoff_writes();
+    let handoff = writes
+        .iter()
+        .position(|write| *write == CastHandoffWrite::PauseForLoad)
+        .expect("the local pause starts the handoff");
+    assert!(
+        matches!(
+            &writes[handoff..],
+            [
+                CastHandoffWrite::PauseForLoad,
+                CastHandoffWrite::StopLocal,
+                CastHandoffWrite::PlaybackPaused(true),
+                CastHandoffWrite::RestorePauseAfterFailure(true),
+                CastHandoffWrite::LookupChannel,
+                CastHandoffWrite::ClearPlaying,
+                CastHandoffWrite::RemoteChannel(Some(_)),
+                CastHandoffWrite::PlaybackPaused(false),
+                CastHandoffWrite::PlaybackPaused(true),
+                CastHandoffWrite::ReturnAfterFailure(_),
+                ..,
+            ]
+        ),
+        "{writes:?}"
+    );
 }
 
 #[test]
@@ -961,10 +1099,12 @@ fn play_here_keeps_its_chooser_open_while_a_remote_command_finishes() {
 #[test]
 fn queued_play_here_resumes_locally_after_an_unconfirmed_system_stop() {
     let Some(home) = isolated!() else { return };
+    take_handoff_writes();
     let fake = FakeCast::default();
     let mut fixture = select_generated_tv(home, &fake);
     let app = &mut fixture.app;
     open_cast(app);
+    take_handoff_writes();
     let reply = fake.hold_next_command();
     step(app.press("id:play-bar-play-pause"));
     step(
@@ -987,6 +1127,7 @@ fn queued_play_here_resumes_locally_after_an_unconfirmed_system_stop() {
         ["load", "allow", "pause", "retire"]
     );
 
+    assert_eq!(take_handoff_writes(), [CastHandoffWrite::ClearPlaying]);
     reply.send(()).unwrap();
     step(app.wait_outside(
         "queued Play here reopens the local channel",
@@ -994,6 +1135,19 @@ fn queued_play_here_resumes_locally_after_an_unconfirmed_system_stop() {
         || iptv_app::player_has_source(0),
     ));
     step(app.wait_for_gone(here, Duration::from_secs(3)));
+    let writes = take_handoff_writes();
+    assert!(
+        matches!(
+            writes.as_slice(),
+            [
+                CastHandoffWrite::LookupChannel,
+                CastHandoffWrite::RemoteChannel(Some(_)),
+                CastHandoffWrite::PlaybackPaused(false),
+                CastHandoffWrite::QueuedReturn(_)
+            ]
+        ),
+        "{writes:?}"
+    );
     assert_eq!(
         *fake.events.lock().unwrap(),
         ["load", "allow", "pause", "retire"]
@@ -1038,6 +1192,7 @@ fn a_global_stop_queued_during_pause_uses_its_own_cast_intent() {
 #[test]
 fn pause_pressed_during_a_slow_handoff_reaches_the_receiver() {
     let Some(home) = isolated!() else { return };
+    take_handoff_writes();
     let fake = FakeCast::default();
     // The receiver keeps loading until the test lets it finish.
     let (release, held) = tokio::sync::oneshot::channel();
@@ -1049,6 +1204,15 @@ fn pause_pressed_during_a_slow_handoff_reaches_the_receiver() {
             fake.events.lock().unwrap().contains(&"load")
         }),
     );
+    let writes = take_handoff_writes();
+    assert!(
+        writes.ends_with(&[
+            CastHandoffWrite::PlaybackPaused(true),
+            CastHandoffWrite::PauseForLoad,
+        ]),
+        "local pause must already be written while receiver load is held: {writes:?}"
+    );
+    assert!(iptv_app::player_has_source(0));
     step(app.press_remote(nsh_tv::RemoteKey::Pause));
     assert!(iptv_app::cast_busy(), "the press landed during the handoff");
     release.send(()).unwrap();

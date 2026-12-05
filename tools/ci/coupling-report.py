@@ -8,9 +8,16 @@ import subprocess
 import sys
 import tarfile
 import tempfile
+from typing import NamedTuple
 
 ROOT = Path(__file__).resolve().parents[2]
 DATA = "crates/iptv-app/tests/app/architecture-data"
+
+
+class RevisionReport(NamedTuple):
+    lines: list[str]
+    architecture: dict[str, int]
+    inventory: dict[tuple[str, str, str], str] | None
 
 
 def git(*args):
@@ -177,16 +184,35 @@ def crossing_changes(out, head, base):
     ])
 
 
+def architecture_changes(out, head, base):
+    rows = []
+    for measure in dict.fromkeys([*head, *base]):
+        current, previous = head.get(measure), base.get(measure)
+        delta = "—"
+        if current is not None and previous is not None:
+            difference = current - previous
+            delta = f"{difference:+d}" if difference else "0"
+        rows.append((
+            measure,
+            "—" if current is None else current,
+            "—" if previous is None else previous,
+            delta,
+        ))
+    heading(out, "Architecture", ("Measure", "Head", "Merge base", "Delta"), rows)
+
+
 def render(ref, label, *, required=False):
     out = [f"## {label}", ""]
     needs = load_rows(ref, "converted-store-needs", 3, required=required, key_columns=2)
     if needs is None:
-        return out + ["This revision predates the architecture data files."]
+        return RevisionReport(out + ["This revision predates the architecture data files."], {}, None)
     stores = load_rows(ref, "converted-stores", 4, required=True, key_columns=1)
     roots = load_rows(ref, "root-file-limits", 4, required=True, key_columns=1)
     edges = load_rows(ref, "store-root-operation-edges", 2, required=True)
     lateral = load_rows(ref, "cross-screen-imports", 2, required=True)
     windows = load_rows(ref, "window-stores-outside-shell-and-root", 1, required=True)
+    root_calls = load_rows(ref, "root-call-site-limits", 2, required=True, key_columns=1)
+    ambient = load_rows(ref, "ambient-service-call-limits", 2, key_columns=1)
     inventory = crossing_inventory(ref)
     consumers = Counter({name: 0 for name, *_ in stores})
     if inventory is None:
@@ -205,7 +231,7 @@ def render(ref, label, *, required=False):
          len(needs) if inventory is None else len(inventory)),
         ("Files outside shell, root and stores that name WindowStores", len(windows)),
         ("Owner parameters", counts(ref, "owner-parameter-limits")),
-        ("Root call sites", counts(ref, "root-call-site-limits")),
+        ("Root call sites outside root", sum(int(count) for tree, count in root_calls if tree != "root")),
         ("Root public functions", sum(int(public) for _, public, _, _ in roots)),
         ("Root forwarders", sum(int(forwarders) for _, _, _, forwarders in roots)),
         ("Store and root operation edges", len(edges)),
@@ -214,8 +240,9 @@ def render(ref, label, *, required=False):
         ("Functions taking the whole Ui", counts(ref, "ui-parameter-limits")),
         ("External signal writes", counts(ref, "external-signal-write-limits")),
     ]
-    ambient = load_rows(ref, "ambient-service-call-limits", 2, key_columns=1)
     if ambient is not None:
+        # The same ratchet revision added root-to-root calls and ambient calls.
+        architecture.append(("Root-to-root call sites", int(dict(root_calls)["root"])))
         architecture.append(("Ambient runtime, schedule and settings calls", sum(int(count) for _, count in ambient)))
     heading(out, "Architecture", ("Measure", "Count"), architecture)
     heading(out, "Needs by consumer", ("Consumer", "Needs"), sorted(consumers.items()))
@@ -232,7 +259,7 @@ def render(ref, label, *, required=False):
         heading(out, "Playback operations on chooser", ("Playback files", "Playback root files", "Sum", "Distinct"), [
             playback_chooser,
         ])
-    return out
+    return RevisionReport(out, dict(architecture), inventory)
 
 
 def scenario_timings(directory):
@@ -245,14 +272,23 @@ def scenario_timings(directory):
     ]
 
 
-def record_details(output, label, appendix):
+def record_details(output, appendix):
     record_file = output / "crossings.tsv"
     if record_file.is_file():
         appendix.extend([
-            "", f"<details><summary>{label} crossing records</summary>", "", "```tsv",
+            "", "### Crossing records", "", "```tsv",
             "consumer\towner\toperation\troute", record_file.read_text(encoding="utf-8").rstrip("\n"),
-            "```", "", "</details>",
+            "```",
         ])
+
+
+def compare(head, base, head_label, base_label):
+    parts = [f"## {head_label} · {base_label}"]
+    crossing_changes(parts, head.inventory, base.inventory)
+    architecture_changes(parts, head.architecture, base.architecture)
+    for label, report in ((head_label, head), (base_label, base)):
+        parts.extend(["", f"<details><summary>{label} details</summary>", "", *report.lines[2:], "", "</details>"])
+    return parts
 
 
 def main():
@@ -283,19 +319,21 @@ def main():
             args.base_data = output / "base"
             scan_revision(head, args.head_data)
             scan_revision(base, args.base_data)
-        parts = render(args.head_data or head, f"Head (`{head[:12]}`)" if head else "Working tree", required=True)
+        head_label = f"Head ({head[:12]})" if head else "Working tree"
+        head_report = render(args.head_data or head, head_label, required=True)
         if args.scenario_timings:
             timings = scenario_timings(args.scenario_timings)
-            heading(parts, "Head scenario timings", ("Scenarios", "Sum (seconds)"), [
+            heading(head_report.lines, "Head scenario timings", ("Scenarios", "Sum (seconds)"), [
                 (len(timings), f"{sum(ms for _, ms in timings) / 1000:.3f}")
             ])
+        parts = head_report.lines
         if base:
-            base_data = args.base_data or base
-            parts.extend(["", *render(base_data, f"Merge base (`{base[:12]}`)")])
-            crossing_changes(parts, crossing_inventory(args.head_data or head), crossing_inventory(base_data))
-        if args.scan_output:
-            record_details(args.head_data, "Head", parts)
-            record_details(args.base_data, "Merge base", parts)
+            base_label = f"Merge base ({base[:12]})"
+            base_report = render(args.base_data or base, base_label, required=False)
+            if args.scan_output:
+                record_details(args.head_data, head_report.lines)
+                record_details(args.base_data, base_report.lines)
+            parts = compare(head_report, base_report, head_label, base_label)
         print("\n".join(parts))
     except (OSError, ValueError, subprocess.CalledProcessError) as error:
         parser.exit(1, f"coupling report: {error}\n")

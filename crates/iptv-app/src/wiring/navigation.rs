@@ -97,7 +97,8 @@ pub(crate) fn picture_identity(owner: Owner, surface: usize) -> Option<String> {
 
 /// The current picture size's name (the control row shows it).
 pub(crate) fn picture_name(owner: Owner) -> &'static str {
-    let ch = picture_identity(owner, crate::root::player::surface(owner));
+    let ch =
+        crate::root::player::surface(owner).and_then(|surface| picture_identity(owner, surface));
     crate::kit::i18n::picture_label(crate::root::shared::picture_for_channel(
         owner,
         ch.as_deref(),

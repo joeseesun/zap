@@ -161,7 +161,8 @@ pub(crate) fn select(
     crate::playback::browse_playback::hold(ui);
     let guarded = choice.clone();
     let current = move || {
-        crate::root::external_player::request_untracked(ui) == ticket
+        ui.is_live()
+            && crate::root::external_player::request_untracked(ui) == ticket
             && guarded.resolve(ui).is_some()
     };
     let before_play = current.clone();
@@ -172,10 +173,11 @@ pub(crate) fn select(
         let Some((channel, program)) = choice.resolve(ui) else {
             return;
         };
-        let session = crate::root::player::player(ui)
-            .main()
-            .health
-            .with_untracked(|health| health.session());
+        let Some(player) = crate::root::player::try_player(ui) else {
+            return;
+        };
+        let main = player.main();
+        let session = main.health.with_untracked(|health| health.session());
         crate::playback::player::play(
             ui,
             channel,
@@ -184,11 +186,8 @@ pub(crate) fn select(
                 offset: 0,
             },
         );
-        if crate::root::player::player(ui)
-            .main()
-            .health
-            .with_untracked(|health| health.session())
-            != session
+        if ui.is_live()
+            && main.health.with_untracked(|health| health.session()) != session
             && crate::root::player::playing_untracked(ui) == Some(channel)
             && crate::root::player::playback_untracked(ui)
                 == (Playback::CatchUp {

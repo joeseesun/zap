@@ -19,6 +19,7 @@ coverage or where to exercise the state in a focused test.
 
 | Path and static | Writer | What a second root should do | Check |
 | --- | --- | --- | --- |
+| `cast_handoff_trace.rs` `CAST_OBSERVATIONS` | Main-window cast effect updates the busy mirror under test-support. Isolated cast scenarios can enable the write trace | The busy mirror uses the last update in the process. Each trace is enabled and read by its isolated test process | Desktop held cast and receiver handoff fixtures |
 | `guide/header.rs` `ON` | Debug overlay's first environment read | Use the same launch flag | Desktop debug guide |
 | `host.rs` `TUI_MODE` | Launcher via `set_tui_mode` | Use the host's process mode | Desktop runner and diagnostics |
 | `host/diagnostics.rs` `LOGGER` | Logger installation, records, storage activation and shutdown | Share the portable buffer and keep the file sink alive for the surviving root | Desktop diagnostic file before and after closing one root |
@@ -73,7 +74,6 @@ coverage or where to exercise the state in a focused test.
 | `shell/back.rs` `LEAVE` | Host registers its leave callback | Reuse the host callback | Tizen platform Back |
 | `shell/input.rs` `REPEATS` | Keyboard dispatch test observation | Scope observations to the root that handled the input. The current probe has process-wide last-writer semantics | Desktop two-engine keyboard fixture |
 | `stores/backup.rs` `PICKERS_FOR_TEST` | `set_pickers_for_test` | Use the same picker capabilities | Desktop backup and diagnostic export fixtures |
-| `stores/cast.rs` `BUSY` | Main-window cast effect under test-support | Keep busy observations independent for each root. The current probe has process-wide last-writer semantics | Desktop held cast fixture |
 | `wiring/runtime_owner.rs` `ROOT_STARTED` | First root install | Treat as a process guard against out-of-root fallback, keeping its own `RUNTIME` | Desktop two live runtime owners |
 
 ## App thread-locals

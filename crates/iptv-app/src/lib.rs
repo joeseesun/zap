@@ -10,6 +10,8 @@ mod airplay_probe;
 #[cfg(patina_airplay_probe)]
 pub use airplay_probe::AirPlayProbe;
 
+#[cfg(feature = "test-support")]
+mod cast_handoff_trace;
 /// Guide values and navigation used by the shell.
 pub mod guide;
 mod host;
@@ -25,6 +27,12 @@ mod test_support;
 pub mod theme;
 mod ui;
 mod wiring;
+
+#[cfg(feature = "test-support")]
+#[doc(hidden)]
+pub use cast_handoff_trace::{
+    CastHandoffWrite, CastPublication, cast_busy, take_cast_publications, take_handoff_writes,
+};
 
 pub use guide::{header::debug_overlay, timeline};
 pub use host::diagnostics::{flush as flush_diagnostics, install as install_diagnostics};
@@ -51,10 +59,6 @@ pub use shell::input::keyboard_repeats;
 /// The document pickers a device has, and the ones headless apps get.
 #[cfg(feature = "test-support")]
 pub use stores::backup::{Pickers, set_pickers_for_test};
-/// Whether a cast handoff is in flight (headless tests).
-#[cfg(feature = "test-support")]
-#[doc(hidden)]
-pub use stores::cast::busy_now as cast_busy;
 #[cfg(feature = "test-support")]
 pub use test_support::pages::mount_page_state;
 pub use time::clock;

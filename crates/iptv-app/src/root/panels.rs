@@ -145,7 +145,9 @@ pub(crate) fn build_panels_store(epoch: Instant) -> PanelsStore {
 pub(crate) fn bind_offered(owner: Owner) {
     effect(move || {
         let device = crate::wiring::device::current();
-        let main = crate::root::player::surface(owner) == 0;
+        let surface = crate::root::player::surface(owner);
+        // Keep tracking the main-window inputs even before its stores are provided.
+        let main = surface.is_none_or(|surface| surface == 0);
         let shown: Vec<Control> = CONTROLS
             .into_iter()
             .filter(|&control| match control {
@@ -160,12 +162,14 @@ pub(crate) fn bind_offered(owner: Owner) {
                 Control::Multiview => {
                     main && crate::playback::multiview::offer_on(owner, device).shown()
                 }
-                Control::PictureInPicture => crate::root::pip::offered_in_strip(owner),
+                Control::PictureInPicture => {
+                    crate::root::pip::offered_in_strip(owner) == Some(true)
+                }
                 _ => true,
             })
             .collect();
-        if let Some(s) = store(owner) {
-            s.offer_controls(&shown);
+        if let (Some(_), Some(panels)) = (surface, store(owner)) {
+            panels.offer_controls(&shown);
         }
     });
 }
@@ -179,7 +183,7 @@ pub(crate) fn enabled(owner: Owner, control: Control) -> bool {
     match control {
         Control::Multiview => crate::playback::multiview::availability(owner).available(),
         Control::Record => {
-            crate::root::player::surface(owner) == 0
+            crate::root::player::surface(owner) == Some(0)
                 && crate::root::player::playback(owner) == crate::Playback::Live
                 && !crate::root::recordings::is_busy_or_starting(owner)
                 && (crate::root::recordings::recording_active(owner)
@@ -188,10 +192,10 @@ pub(crate) fn enabled(owner: Owner, control: Control) -> bool {
                             .is_some_and(|ch| crate::root::recordings::available(owner, ch))))
         }
         Control::Recordings => {
-            crate::root::player::surface(owner) == 0
+            crate::root::player::surface(owner) == Some(0)
                 && crate::wiring::capabilities::recordings_library(owner)
         }
-        Control::Search => crate::root::player::surface(owner) == 0,
+        Control::Search => crate::root::player::surface(owner) == Some(0),
         Control::ChannelList | Control::Favorite | Control::Scaling | Control::SleepTimer => true,
         Control::VideoTracks => choice(Track::Video),
         Control::AudioTracks => choice(Track::Audio),
@@ -372,4 +376,64 @@ pub(crate) fn show_playing(owner: Owner) {
             PanelCommand::ShowInfo
         },
     );
+}
+
+#[cfg(test)]
+mod tests {
+    use nsh_core::element::{Runtime, create_root};
+
+    use super::*;
+    use crate::wiring::runtime_owner;
+
+    #[test]
+    fn offered_controls_follow_late_stores_and_omit_only_missing_pip() {
+        let graph = Runtime::default();
+        let _entered = graph.enter();
+        let directory = tempfile::tempdir().unwrap();
+        let runtime = Rc::new(runtime_owner::new_runtime(directory.path().to_owned()));
+        runtime_owner::with_runtime(runtime, || {
+            let (owner, viewport) = create_root(|| {
+                WindowStores::default().provide();
+                let viewport = crate::kit::viewport::provide(Size::new(px(1280.0), px(800.0)));
+                bind_offered(Owner::current());
+                viewport
+            });
+            let stores = owner.run(|| {
+                let (player, _) = crate::root::player::build_player_store();
+                let panels = build_panels_store(Instant::now());
+                panels.offer_controls(&[Control::PictureInPicture]);
+                let stores = WindowStores {
+                    panels: Some(panels),
+                    pip: Some(crate::root::pip::build_pip_store(owner, true)),
+                    player: Some(player),
+                    ..WindowStores::default()
+                };
+                stores.provide();
+                stores
+            });
+            let panels = stores.panels.unwrap();
+            viewport.set(Size::new(px(1290.0), px(800.0)));
+            let with_pip = panels.panels_snapshot().controls().collect::<Vec<_>>();
+            assert!(with_pip.contains(&Control::Search));
+            assert!(with_pip.contains(&Control::PictureInPicture));
+
+            owner.run(|| {
+                WindowStores {
+                    pip: None,
+                    ..stores
+                }
+                .provide()
+            });
+            viewport.set(Size::new(px(1300.0), px(800.0)));
+            let without_pip = panels.panels_snapshot().controls().collect::<Vec<_>>();
+            assert_eq!(
+                without_pip,
+                with_pip
+                    .into_iter()
+                    .filter(|&control| control != Control::PictureInPicture)
+                    .collect::<Vec<_>>()
+            );
+            owner.dispose();
+        });
+    }
 }
