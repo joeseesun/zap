@@ -1,6 +1,8 @@
 //! In-memory ports shared by store tests and page fixtures.
 
 #[cfg(test)]
+pub(crate) mod cast;
+#[cfg(test)]
 pub(crate) mod chooser;
 pub(crate) mod guide_assign;
 #[cfg(test)]
@@ -10,6 +12,8 @@ mod menu_rows_tests;
 #[cfg(test)]
 pub(crate) mod search;
 pub(crate) mod settings;
+#[cfg(test)]
+pub(crate) mod updates;
 pub(crate) mod vod;
 #[cfg(test)]
 mod window_tests;

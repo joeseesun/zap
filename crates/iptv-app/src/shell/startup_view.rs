@@ -1,7 +1,7 @@
 //! Startup splash and the recovery screen for a store that failed to open.
 
 use iptv_presentation::library_recovery::{
-    Action as RecoveryAction, Cause as RecoveryCause, ConfirmChoice, Effect, Recovery, Retry,
+    Action as RecoveryAction, Cause as RecoveryCause, Effect, Recovery, Retry,
 };
 use nsh_core::prelude::Owner;
 
@@ -70,7 +70,7 @@ pub(crate) fn splash() -> impl nsh_core::prelude::IntoElement {
 }
 
 #[derive(Clone, PartialEq, Eq)]
-enum Cause {
+pub(super) enum Cause {
     Corrupt,
     KeyUnavailable(&'static str),
     Newer { found: u32, supported: u32 },
@@ -91,18 +91,18 @@ impl Cause {
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
-enum Notice {
+pub(super) enum Notice {
     Message(&'static str),
     Rejection(iptv_runtime::backup::error::Rejection),
 }
 
 #[derive(Clone, PartialEq, Eq)]
 pub(crate) struct StoreFailure {
-    path: Option<std::path::PathBuf>,
-    suppress_path_in_details: bool,
-    cause: Cause,
-    controls: Recovery,
-    notice: Option<Notice>,
+    pub(super) path: Option<std::path::PathBuf>,
+    pub(super) suppress_path_in_details: bool,
+    pub(super) cause: Cause,
+    pub(super) controls: Recovery,
+    pub(super) notice: Option<Notice>,
 }
 
 fn can_restore_backup() -> bool {
@@ -280,16 +280,16 @@ fn handle_recovery_store_error(
     }
 }
 
-fn activate_action(owner: Owner, action: RecoveryAction) {
+pub(crate) fn activate_action(owner: Owner, action: RecoveryAction) {
     let effect = change_effect(owner, |controls| controls.activate(action));
     run_effect(owner, effect);
 }
 
-fn cancel_fresh(owner: Owner) {
+pub(crate) fn cancel_fresh(owner: Owner) {
     change_controls(owner, Recovery::cancel_start_fresh);
 }
 
-fn confirm_fresh(owner: Owner) {
+pub(crate) fn confirm_fresh(owner: Owner) {
     let effect = change_effect(owner, Recovery::confirm_start_fresh);
     run_effect(owner, effect);
 }
@@ -393,401 +393,4 @@ pub(crate) fn store_failure_key(ui: nsh_core::prelude::Owner, action: iptv_nav::
             _ => {}
         }
     }
-}
-
-pub(crate) fn store_failure_layer(
-    ui: nsh_core::prelude::Owner,
-) -> impl nsh_core::prelude::IntoElement {
-    use crate::kit::fonts::MEDIUM;
-    use crate::kit::i18n::tr;
-    use crate::{kit::scale::Scale, kit::setup_view, kit::ui_kit};
-    use nsh_core::prelude::*;
-
-    let size = Scale::new();
-    let owner = ui;
-    let scrolling = crate::root::chrome::store_failure_scroll(owner);
-    let retry = move || controls(owner).map_or(Retry::Unavailable, Recovery::retry);
-    let expanded = move || controls(owner).is_some_and(Recovery::details);
-    let working = move || controls(owner).is_some_and(Recovery::working);
-    let confirming = move || controls(owner).and_then(Recovery::confirming_start_fresh);
-    let cause_kind = move || controls(owner).map(Recovery::cause);
-    let has_action =
-        move |action| controls(owner).is_some_and(|controls| controls.actions().contains(&action));
-    let focus_at = move |action| {
-        crate::root::chrome::keys_shown(ui)
-            && confirming().is_none()
-            && controls(owner).is_some_and(|controls| controls.focus() == action)
-    };
-    let confirm_focus =
-        move |choice| crate::root::chrome::keys_shown(ui) && confirming() == Some(choice);
-    when(
-        move || controls(owner).is_some(),
-        move || {
-            let intro = setup_view::intro(
-                size,
-                move || {
-                    tr(if cause_kind() == Some(RecoveryCause::NewerSchema) {
-                        "Update Patina to open your library"
-                    } else {
-                        "Patina can’t open your library"
-                    })
-                },
-                move || {
-                    tr(match cause_kind() {
-                        Some(RecoveryCause::NewerSchema) => {
-                            "This library was opened by a newer version of Patina."
-                        }
-                        Some(RecoveryCause::Corrupt) => {
-                            "The saved library file is damaged and can’t be read."
-                        }
-                        Some(RecoveryCause::KeyUnavailable) => {
-                            "Patina couldn’t unlock your library from the device’s credential store."
-                        }
-                        _ if retry() != Retry::Unavailable => {
-                            "The device’s storage was unavailable when Patina started."
-                        }
-                        _ => "Patina couldn’t read the saved library.",
-                    })
-                },
-            );
-            let confirm_fresh_card = move || {
-                let cancel_focused = move || confirm_focus(ConfirmChoice::Cancel);
-                let fresh_focused = move || confirm_focus(ConfirmChoice::StartFresh);
-                view()
-                    .test_id("store-recovery-confirm-fresh")
-                    .role(AccessibilityRole::Alert)
-                    .p(move || size.px(16.0))
-                    .gap(move || size.px(12.0))
-                    .rounded(px(crate::theme::RADIUS))
-                    .bg(move || rgb(crate::root::shared::theme(owner).background.window))
-                    .child(
-                        ui_kit::body(size, move || tr("Start with an empty library?"))
-                            .font_weight(MEDIUM)
-                            .text_color(rgb(crate::theme::BRIGHT_TEXT)),
-                    )
-                    .child(ui_kit::body(size, move || {
-                        tr(
-                            "Your current library will be kept in a backup folder; the app will start empty. \
-                             Your app settings and device credentials will be kept, and you can add your playlists again.",
-                        )
-                    }))
-                    .child(
-                        view()
-                            .flex_row()
-                            .flex_wrap()
-                            .gap(move || size.px(8.0))
-                            .child(
-                                scrolling.control(
-                                    ui_kit::button_kit(
-                                        crate::root::chrome::kit(ui),
-                                        crate::root::chrome::touch_hook(ui),
-                                        size,
-                                        move || tr("Cancel"),
-                                        cancel_focused,
-                                        move || cancel_fresh(owner),
-                                    )
-                                    .test_id("store-recovery-cancel-fresh")
-                                    .accessibility_state(move || AccessibilityState {
-                                        disabled: working(),
-                                        ..Default::default()
-                                    }),
-                                    cancel_focused,
-                                ),
-                            )
-                            .child(
-                                scrolling.control(
-                                    setup_view::primary_kit(
-                                        crate::root::chrome::kit(ui),
-                                        crate::root::chrome::touch_hook(ui),
-                                        size,
-                                        move || tr("Start fresh"),
-                                        fresh_focused,
-                                        move || confirm_fresh(owner),
-                                    )
-                                    .test_id("store-recovery-confirm-fresh-button")
-                                    .accessibility_state(move || AccessibilityState {
-                                        disabled: working(),
-                                        ..Default::default()
-                                    }),
-                                    fresh_focused,
-                                ),
-                            ),
-                    )
-            };
-            let content = view()
-                .gap(move || size.px(14.0))
-                .child(ui_kit::body(
-                    size,
-                    move || {
-                        tr(match cause_kind() {
-                            Some(RecoveryCause::NewerSchema) => {
-                                "Install the same version you last used, or a newer one, then reopen Patina."
-                            }
-                            Some(RecoveryCause::Corrupt)
-                                if has_action(RecoveryAction::RestoreBackup) =>
-                            {
-                                "Restore a Patina backup, or start fresh with an empty library. \
-                                 Starting fresh keeps your app settings and device credentials and \
-                                 moves the unreadable library file into a recovery folder."
-                            }
-                            Some(RecoveryCause::Corrupt) => {
-                                "Start fresh with an empty library. Starting fresh keeps your \
-                                 app settings and device credentials and moves the unreadable \
-                                 library file into a recovery folder."
-                            }
-                            Some(RecoveryCause::RestartRequired) => {
-                                "Unlock the device, check file permissions, then reopen Patina."
-                            }
-                            Some(RecoveryCause::KeyUnavailable) if retry() != Retry::Unavailable => {
-                                "Unlock the device and check that Patina can access the system \
-                                 credential store, then try again. Your saved library has not \
-                                 been changed."
-                            }
-                            _ if retry() != Retry::Unavailable => {
-                                "Unlock the device and check that Patina has access to storage \
-                                 and enough free space. Then try again."
-                            }
-                            _ => {
-                                "Open the details to see what prevented Patina from loading your library."
-                            }
-                        })
-                    },
-                ))
-                .child(
-                    when(move || confirming().is_some(), confirm_fresh_card).otherwise(move || {
-                        action_buttons(
-                            ui, size, scrolling, retry, expanded, working, has_action, focus_at,
-                        )
-                    }),
-                )
-                .child(when(
-                    move || retry() == Retry::Failed,
-                    move || {
-                        ui_kit::body(size, tr("Patina still can’t open your library."))
-                            .role(AccessibilityRole::Alert)
-                            .text_color(rgb(ui_kit::ERROR))
-                    },
-                ))
-                .child(failure_notice(owner, size))
-                .child(when(expanded, move || failure_details(owner, size)));
-            setup_view::frame_kit(
-                crate::root::chrome::kit(ui),
-                size,
-                move || tr("Library recovery"),
-                scrolling,
-                setup_view::columns(size, intro, content),
-            )
-            .test_id("store-startup-failure")
-            .accessibility_elements_hidden(move || {
-                crate::kit::overlay::Overlay::StoreStartupFailure.accessibility_covered(ui)
-            })
-        },
-    )
-}
-
-#[allow(clippy::too_many_arguments)]
-fn action_buttons(
-    ui: nsh_core::prelude::Owner,
-    scale: crate::kit::scale::Scale,
-    scrolling: crate::kit::ui_kit::FocusScroll,
-    retry: impl Fn() -> Retry + Copy + 'static,
-    expanded: impl Fn() -> bool + Copy + 'static,
-    working: impl Fn() -> bool + Copy + 'static,
-    has_action: impl Fn(RecoveryAction) -> bool + Copy + 'static,
-    focus_at: impl Fn(RecoveryAction) -> bool + Copy + 'static,
-) -> nsh_core::prelude::View {
-    use crate::kit::i18n::tr;
-    use crate::{kit::setup_view, kit::ui_kit};
-    use nsh_core::prelude::*;
-
-    let owner = ui;
-    let kit = crate::root::chrome::kit(ui);
-    let touch = crate::root::chrome::touch_hook(ui);
-    let retry_focused = move || focus_at(RecoveryAction::Retry);
-    let restore_focused = move || focus_at(RecoveryAction::RestoreBackup);
-    let fresh_focused = move || focus_at(RecoveryAction::StartFresh);
-    let details_focused = move || focus_at(RecoveryAction::Details);
-    let restoring = move || controls(owner).is_some_and(Recovery::restoring_backup);
-    let starting_fresh = move || controls(owner).is_some_and(Recovery::starting_fresh);
-
-    view()
-        .flex_row()
-        .flex_wrap()
-        .gap(move || scale.px(8.0))
-        .child(when(
-            move || has_action(RecoveryAction::RestoreBackup),
-            move || {
-                scrolling.control(
-                    setup_view::primary_kit(
-                        kit,
-                        touch,
-                        scale,
-                        move || {
-                            tr(if restoring() {
-                                "Restoring backup…"
-                            } else {
-                                "Restore backup"
-                            })
-                        },
-                        restore_focused,
-                        move || activate_action(owner, RecoveryAction::RestoreBackup),
-                    )
-                    .test_id("store-recovery-restore")
-                    .accessibility_state(move || AccessibilityState {
-                        disabled: working(),
-                        busy: restoring(),
-                        ..Default::default()
-                    }),
-                    restore_focused,
-                )
-            },
-        ))
-        .child(when(
-            move || has_action(RecoveryAction::StartFresh),
-            move || {
-                scrolling.control(
-                    ui_kit::button_kit(
-                        kit,
-                        touch,
-                        scale,
-                        move || {
-                            tr(if starting_fresh() {
-                                "Starting fresh…"
-                            } else {
-                                "Start fresh"
-                            })
-                        },
-                        fresh_focused,
-                        move || activate_action(owner, RecoveryAction::StartFresh),
-                    )
-                    .test_id("store-recovery-start-fresh")
-                    .accessibility_state(move || AccessibilityState {
-                        disabled: working(),
-                        busy: starting_fresh(),
-                        ..Default::default()
-                    }),
-                    fresh_focused,
-                )
-            },
-        ))
-        .child(when(
-            move || retry() != Retry::Unavailable,
-            move || {
-                scrolling.control(
-                    setup_view::primary_kit(
-                        kit,
-                        touch,
-                        scale,
-                        move || {
-                            tr(if retry() == Retry::Checking {
-                                "Checking library…"
-                            } else {
-                                "Try again"
-                            })
-                        },
-                        retry_focused,
-                        move || activate_action(owner, RecoveryAction::Retry),
-                    )
-                    .test_id("store-recovery-retry")
-                    .accessibility_state(move || AccessibilityState {
-                        disabled: working(),
-                        busy: retry() == Retry::Checking,
-                        ..Default::default()
-                    }),
-                    retry_focused,
-                )
-            },
-        ))
-        .child(
-            scrolling.control(
-                ui_kit::button_kit(
-                    kit,
-                    touch,
-                    scale,
-                    move || {
-                        tr(if expanded() {
-                            "Hide details"
-                        } else {
-                            "Show details"
-                        })
-                    },
-                    details_focused,
-                    move || activate_action(owner, RecoveryAction::Details),
-                )
-                .test_id("store-recovery-details-button")
-                .accessibility_state(move || AccessibilityState {
-                    disabled: working(),
-                    expanded: Some(expanded()),
-                    ..Default::default()
-                }),
-                details_focused,
-            ),
-        )
-}
-
-fn failure_notice(
-    owner: Owner,
-    scale: crate::kit::scale::Scale,
-) -> impl nsh_core::prelude::IntoElement {
-    use crate::kit::ui_kit;
-    use nsh_core::prelude::*;
-
-    dynamic(move || {
-        let notice =
-            crate::root::chrome::store_startup_failure(owner).and_then(|failure| failure.notice)?;
-        let message = match notice {
-            Notice::Message(reason) => crate::kit::i18n::tr(reason).to_owned(),
-            Notice::Rejection(rejection) => {
-                crate::kit::backup_words::recovery_rejection_description(rejection)
-            }
-        };
-        Some(
-            ui_kit::body(scale, message)
-                .test_id("store-recovery-error")
-                .role(AccessibilityRole::Alert)
-                .text_color(rgb(ui_kit::ERROR)),
-        )
-    })
-}
-
-fn failure_details(
-    owner: Owner,
-    scale: crate::kit::scale::Scale,
-) -> impl nsh_core::prelude::IntoElement {
-    use crate::kit::i18n::{tr, trf};
-    use crate::kit::ui_kit;
-    use nsh_core::prelude::*;
-
-    dynamic(move || {
-        crate::root::chrome::store_startup_failure(owner).map(|failure| {
-            let diagnostic = match &failure.cause {
-                Cause::Newer { found, supported } => trf(
-                    "Database schema version {found} is newer than this build supports ({supported}).",
-                    &[("found", (*found).into()), ("supported", (*supported).into())],
-                ),
-                Cause::Corrupt => {
-                    tr("The library database failed an integrity check after unlocking.")
-                        .to_owned()
-                }
-                Cause::KeyUnavailable(reason)
-                | Cause::RestartRequired(reason)
-                | Cause::Other(reason) => crate::kit::i18n::tr(reason).to_owned(),
-            };
-            view()
-                .test_id("store-recovery-details")
-                .p(move || scale.px(14.0))
-                .gap(move || scale.px(8.0))
-                .rounded(px(crate::theme::RADIUS))
-                .bg(move || rgb(crate::root::shared::theme(owner).background.window))
-                .child(ui_kit::body(scale, diagnostic))
-                .children(
-                    (!failure.suppress_path_in_details
-                        && !matches!(failure.cause, Cause::Corrupt))
-                    .then_some(failure.path.as_ref())
-                    .flatten()
-                    .into_iter()
-                    .map(|path| ui_kit::body(scale, path.display().to_string())),
-                )
-        })
-    })
 }
