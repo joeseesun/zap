@@ -1054,10 +1054,12 @@ fn play_here_keeps_its_chooser_open_while_a_remote_command_finishes() {
 #[test]
 fn queued_play_here_resumes_locally_after_an_unconfirmed_system_stop() {
     let Some(home) = isolated!() else { return };
+    take_handoff_writes();
     let fake = FakeCast::default();
     let mut fixture = select_generated_tv(home, &fake);
     let app = &mut fixture.app;
     open_cast(app);
+    take_handoff_writes();
     let reply = fake.hold_next_command();
     step(app.press("id:play-bar-play-pause"));
     step(
@@ -1080,6 +1082,7 @@ fn queued_play_here_resumes_locally_after_an_unconfirmed_system_stop() {
         ["load", "allow", "pause", "retire"]
     );
 
+    assert_eq!(take_handoff_writes(), [CastHandoffWrite::ClearPlaying]);
     reply.send(()).unwrap();
     step(app.wait_outside(
         "queued Play here reopens the local channel",
@@ -1087,6 +1090,17 @@ fn queued_play_here_resumes_locally_after_an_unconfirmed_system_stop() {
         || iptv_app::player_has_source(0),
     ));
     step(app.wait_for_gone(here, Duration::from_secs(3)));
+    let writes = take_handoff_writes();
+    assert!(
+        matches!(
+            writes.as_slice(),
+            [
+                CastHandoffWrite::LookupChannel,
+                CastHandoffWrite::QueuedReturn(_)
+            ]
+        ),
+        "{writes:?}"
+    );
     assert_eq!(
         *fake.events.lock().unwrap(),
         ["load", "allow", "pause", "retire"]

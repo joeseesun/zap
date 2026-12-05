@@ -167,7 +167,6 @@ pub(crate) struct CastHooks {
     pub(crate) handoff_remote_key: Rc<dyn Fn(String)>,
     pub(crate) handoff_remote_channel: Rc<dyn Fn(Option<usize>)>,
     pub(crate) handoff_set_paused: Rc<dyn Fn(bool, bool)>,
-    pub(crate) handoff_end: Rc<dyn Fn(Option<usize>, Option<bool>)>,
     pub(crate) handoff_clear_playing: Rc<dyn Fn()>,
     pub(crate) handoff_return: Rc<dyn Fn(usize, Option<bool>)>,
     pub(crate) live_target: Rc<dyn Fn(usize) -> Option<iptv_core::parental::Target>>,
@@ -1306,7 +1305,9 @@ impl CastStore {
             && let Some(channel) = port.find_channel(&key)
         {
             (hooks.chooser)(CastChooserAction::CloseIfCastOrEnded);
-            (hooks.handoff_end)(Some(channel), None);
+            (hooks.handoff_return)(channel, None);
+            #[cfg(feature = "test-support")]
+            record_handoff_write(CastHandoffWrite::QueuedReturn(channel));
         }
         if !self.busy.get_untracked()
             && let Some(paused) = self.state.with_untracked(|state| state.paused_intent)

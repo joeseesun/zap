@@ -205,9 +205,6 @@ pub(crate) fn hooks(ui: nsh_core::prelude::Owner) -> CastHooks {
         handoff_set_paused: Rc::new(move |paused, local_player| {
             crate::root::live_tune::cast_set_paused(ui, paused, local_player);
         }),
-        handoff_end: Rc::new(move |return_channel, restore_paused| {
-            crate::root::live_tune::cast_end(ui, return_channel, restore_paused);
-        }),
         handoff_clear_playing: Rc::new(move || {
             crate::root::player::command(ui, crate::root::player::PlayerCommand::SetPlaying(None));
         }),
