@@ -1407,6 +1407,9 @@ fn publish_source(ui: Owner, player: Player, surface: usize, session: u64, sourc
     } else {
         iptv_core::playback::SourceOwnership::NativeProvider
     };
+    if !ui.is_live() || !stream.is_current(session) {
+        return;
+    }
     // One write for the player: the `source` prop must never see the new
     // token with the old url (a host would open the old stream again
     // first, as leaving multiview did).
@@ -1426,9 +1429,6 @@ fn publish_source(ui: Owner, player: Player, surface: usize, session: u64, sourc
         stream.source.set(Some(source));
     });
     log::debug!(target: "iptv_app::source_publication", "published source to player");
-    if !ui.is_live() || !stream.is_current(session) {
-        return;
-    }
     let now = crate::root::shared::now_ms(ui);
     stream.health.update(|h| h.resolved(now));
     watch_stall(ui, surface);
@@ -1822,23 +1822,53 @@ mod pending_archive_regressions {
 
     #[test]
     fn retired_window_transport_cannot_route_to_the_main_player() {
+        use crate::root::player::{
+            PlayerCommand, build_player_store, build_secondary_player_store,
+        };
+        use crate::stores::window::WindowStores;
+        use crate::wiring::runtime_owner::{new_runtime, with_runtime};
+
         let rt = nsh_core::element::Runtime::default();
         let _entered = rt.enter();
-        let (window, ()) = nsh_core::element::create_root(|| {
-            let (player, _) = crate::root::player::build_player_store();
-            crate::stores::window::WindowStores {
-                player: Some(player),
+        let directory = tempfile::tempdir().unwrap();
+        let runtime = Rc::new(new_runtime(directory.path().to_owned()));
+        let (main_owner, ()) = nsh_core::element::create_root(|| {
+            let main_owner = Owner::current();
+            let (main, player) = build_player_store();
+            WindowStores {
+                player: Some(main),
                 ..Default::default()
             }
             .provide();
+            main.command(PlayerCommand::SetPlaying(Some(3)));
+            main.command(PlayerCommand::SetPaused(true));
+            let (secondary, ()) = nsh_core::element::create_root(|| {
+                let (secondary_store, _) = build_secondary_player_store(main_owner, 1);
+                WindowStores {
+                    player: Some(secondary_store),
+                    ..Default::default()
+                }
+                .provide();
+                player.stream(1).channel.set(Some(7));
+                assert_eq!(secondary_store.playing_untracked(), Some(7));
+            });
+
+            assert_eq!(crate::root::player::surface(secondary), Some(1));
+            secondary.dispose();
+            assert_eq!(crate::root::player::surface(secondary), None);
+            assert!(main_owner.is_live());
+            let cast_intent = runtime.next_cast_intent();
+            with_runtime(runtime.clone(), || {
+                crate::playback::player_keys::stop_playback(secondary);
+                start_secondary_admitted(secondary, 7);
+                play(secondary, 7, Playback::Live);
+                retry(secondary);
+            });
+            assert_eq!(main.playing_untracked(), Some(3));
+            assert!(main.paused_untracked());
+            assert_eq!(runtime.cast_intent(), cast_intent);
         });
-        assert_eq!(crate::root::player::surface(window), Some(0));
-        window.dispose();
-        assert_eq!(crate::root::player::surface(window), None);
-        start_secondary_admitted(window, 3);
-        play(window, 3, Playback::Live);
-        crate::playback::player_keys::stop_playback(window);
-        retry(window);
+        main_owner.dispose();
     }
 
     #[test]

@@ -332,7 +332,16 @@ mod tests {
             assert_eq!(aux.seek_target_untracked(), Some(12));
             assert_eq!(main.seek_target_untracked(), None);
 
+            main.command(PlayerCommand::SetPaused(true));
+            // The final store writes of start_main_admitted are main-window local.
+            main.command(PlayerCommand::SetPlayback(Playback::Live));
             main.command(PlayerCommand::SetPlaying(Some(3)));
+            main.command(PlayerCommand::SetPaused(false));
+            assert_eq!(main.playing_untracked(), Some(3));
+            assert!(!main.paused_untracked());
+            assert_eq!(aux.playing_untracked(), Some(7));
+            assert!(aux.paused_untracked());
+
             player.main().key.set(Some("ch-3".to_owned()));
             player.stream(1).key.set(Some("ch-7".to_owned()));
 
