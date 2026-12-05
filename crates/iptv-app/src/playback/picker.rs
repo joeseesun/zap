@@ -460,14 +460,16 @@ fn more_entries(
 
 #[cfg(test)]
 mod tests {
-    use std::collections::BTreeSet;
+    use std::collections::{BTreeSet, HashSet};
 
     use iptv_core::tracks::{AudioTrack, TextTrack};
     use nsh_core::element::{Runtime, create_root};
 
     use crate::stores::{
         chooser::{ChooserStore, RowKey},
-        fakes::{NoTasks, chooser as fake},
+        fakes::{NoTasks, chooser as fake, picker::fixture},
+        shared::SharedStore,
+        window::WindowStores,
     };
 
     use super::*;
@@ -476,81 +478,135 @@ mod tests {
         ChooserStore::new(fake::FakeChooserPort::default(), NoTasks, fake::hooks())
     }
 
+    fn provide_chooser() -> (ChooserStore, SharedStore) {
+        let chooser = store();
+        let shared = SharedStore::new();
+        WindowStores {
+            chooser: Some(chooser),
+            shared: Some(shared),
+            ..WindowStores::default()
+        }
+        .provide();
+        (chooser, shared)
+    }
+
     #[test]
     fn picture_sleep_delay_and_volume_pass_the_chosen_value() {
-        #[derive(Clone, Debug, PartialEq, Eq)]
-        enum Choice {
-            Picture(Option<PictureSize>),
-            Sleep(Option<u32>),
-            Delay(i32),
-            Volume(i32),
-        }
+        use iptv_presentation::panels::Control as Panel;
+
         let runtime = Runtime::default();
         let _entered = runtime.enter();
         let (owner, ()) = create_root(|| {
-            let chosen = signal(None);
-            let volume = signal(50);
-            let store = store();
+            let (store, shared) = provide_chooser();
+            let (picker, media, stream) = fixture(None);
+            stream.key.set(Some("generated-channel".into()));
+            let channel = Some("picture:generated-channel");
+            let other = Some("picture:another-channel");
             let zoom = PictureSize::ALL
                 .iter()
                 .position(|size| *size == PictureSize::Zoom)
                 .unwrap();
-            let delay = audio_delays()
-                .iter()
-                .position(|delay| *delay == 50)
-                .unwrap();
-            let open = |kind: Kind| {
-                store.open_presented(
-                    kind.key(),
-                    hooks(kind, move |input| {
-                        if !matches!(input, PresentedInput::Open) {
-                            return PresentedFeed::Keep;
-                        }
-                        PresentedFeed::Rows(match kind {
-                            Kind::Picture => picture_entries(PictureSize::Normal, move |size| {
-                                chosen.set(Some(Choice::Picture(size)))
-                            }),
-                            Kind::Sleep => sleep_entries(None, move |minutes| {
-                                chosen.set(Some(Choice::Sleep(minutes)))
-                            }),
-                            Kind::AudioDelay => {
-                                delay_entries(0, move |ms| chosen.set(Some(Choice::Delay(ms))))
-                            }
-                            Kind::Volume => volume_entries(
-                                move || volume.get(),
-                                move |level| chosen.set(Some(Choice::Volume(level))),
-                            ),
-                            _ => unreachable!(),
-                        })
-                    }),
-                )
-            };
-            for (kind, row, expected) in [
-                (
-                    Kind::Picture,
-                    zoom,
-                    Choice::Picture(Some(PictureSize::Zoom)),
-                ),
-                (Kind::Picture, PictureSize::ALL.len(), Choice::Picture(None)),
-                (Kind::Sleep, 2, Choice::Sleep(Some(30))),
-                (Kind::Sleep, 0, Choice::Sleep(None)),
-                (Kind::AudioDelay, delay, Choice::Delay(50)),
-                (Kind::Volume, 7, Choice::Volume(70)),
-            ] {
-                open(kind);
-                assert!(store.row(row).is_some(), "row {row}");
-                store.pick(row);
-                assert_eq!(chosen.get_untracked(), Some(expected));
-            }
-            open(Kind::Volume);
-            let checked = computed(move || store.row(8).unwrap().checked);
-            assert!(!checked.get());
+            picker.open_panel(Panel::Scaling);
+            assert_eq!(store.count(false), PictureSize::ALL.len() + 1);
+            assert_eq!(
+                store.row(zoom).unwrap().label,
+                picture_label(PictureSize::Zoom)
+            );
+            store.pick(zoom);
+            assert_eq!(
+                shared.picture_for_channel_untracked(channel),
+                PictureSize::Zoom
+            );
+            assert_eq!(
+                shared.picture_for_channel_untracked(other),
+                PictureSize::Normal
+            );
+            picker.open(Control::Picture);
+            assert!(is_for(Control::Picture, store.open_kind()));
+            assert_eq!(store.focus(false), Some(zoom));
+            assert_eq!(
+                store.row(PictureSize::ALL.len()).unwrap().label,
+                "Use for all channels"
+            );
+            store.pick(PictureSize::ALL.len());
+            assert_eq!(
+                shared.picture_for_channel_untracked(other),
+                PictureSize::Zoom
+            );
+
+            picker.open_panel(Panel::SleepTimer);
+            assert_eq!(store.count(false), SLEEP_MINUTES.len() + 1);
+            assert_eq!(store.row(0).unwrap().label, "Off");
+            assert_eq!(store.row(2).unwrap().label, "30 minutes");
+            store.pick(2);
+            assert_eq!(media.sleep_minutes_untracked(), Some(30));
+            picker.open_panel(Panel::SleepTimer);
+            assert_eq!(store.focus(false), Some(2));
+            store.pick(0);
+            assert_eq!(media.sleep_minutes_untracked(), None);
+
+            picker.open_panel(Panel::AudioOffset);
+            let delays = audio_delays();
+            let delay = delays.iter().position(|delay| *delay == 50).unwrap();
+            assert_eq!(store.count(false), delays.len());
+            assert_eq!(store.row(delay).unwrap().label, delay_label(language(), 50));
+            store.pick(delay);
+            assert_eq!(media.delay_ms_untracked(), 50);
+
+            media.set_volume(50);
+            picker.open(Control::More);
+            assert!(!store.is_any_open());
+            picker.open(Control::Volume);
+            assert!(is_for(Control::Volume, store.open_kind()));
+            assert_eq!(store.count(false), 11);
+            assert_eq!(store.row(7).unwrap().label, "70%");
             assert_eq!(store.focus(false), Some(5));
-            volume.set(80);
-            assert!(checked.get());
+            media.set_volume(80);
+            assert!(store.row(8).unwrap().checked);
             assert_eq!(store.focus(false), Some(5));
+            store.pick(7);
+            assert_eq!(media.volume_level(), 70);
         });
         owner.dispose();
+    }
+
+    #[test]
+    fn more_keeps_rows_without_a_width_dedupes_overflow_and_closes_when_it_fits() {
+        use crate::wiring::runtime_owner::{new_runtime, with_runtime};
+
+        let runtime = Runtime::default();
+        let _entered = runtime.enter();
+        let directory = tempfile::tempdir().unwrap();
+        let app = Rc::new(new_runtime(directory.path().to_owned()));
+        with_runtime(app, || {
+            let (owner, (store, width)) = create_root(|| {
+                let (store, _) = provide_chooser();
+                crate::kit::viewport::provide(Size::new(px(1200.), px(800.)));
+                let width = signal(None);
+                store.bind_presented(width);
+                (store, width)
+            });
+            open_more(owner, vec![Control::Search], None);
+            assert!(is_for(Control::More, store.open_kind()));
+            assert_eq!(store.row_keys(false), [RowKey::Presented("Search".into())]);
+            width.set(Some(0.));
+            assert!(store.count(false) > 1);
+            let before = store.presented_pick(0);
+            assert!(before.is_some());
+            width.set(Some(1.));
+            assert!(
+                before == store.presented_pick(0),
+                "unchanged overflow preserves tokens"
+            );
+            width.set(None);
+            assert!(
+                before == store.presented_pick(0),
+                "no width retains the rendered rows"
+            );
+            width.set(Some(5000.));
+            assert!(!store.is_any_open());
+            owner.dispose();
+        });
     }
 
     #[test]
@@ -642,74 +698,131 @@ mod tests {
 
     #[test]
     fn tracks_dispatch_the_presented_token_and_rematch_focus_on_player_update() {
+        use iptv_presentation::panels::Control as Panel;
+
         let runtime = Runtime::default();
         let _entered = runtime.enter();
-        let (owner, (store, tracks, chosen, initial, reordered)) = create_root(|| {
-            let track = |id: &str, label: &str| AudioTrack {
-                id: id.to_owned(),
-                label: label.to_owned(),
-                ..Default::default()
-            };
+        let (owner, (store, picker, stream, initial, reordered)) = create_root(|| {
             let initial = Tracks {
-                audio: vec![track("a", "First"), track("b", "Second")],
+                audio: vec![audio("a", "First"), audio("b", "Second")],
                 selected_audio: Some("a".to_owned()),
-                ..Default::default()
+                ..Tracks::default()
             };
             let mut reordered = initial.clone();
             reordered.audio.swap(0, 1);
-            let tracks = signal(initial.clone());
-            let chosen = signal(None);
-            let store = store();
+            let (picker, _, stream) = fixture(None);
+            stream.tracks.set(initial.clone());
+            let (store, _) = provide_chooser();
             store.bind_presented(signal(None));
-            (store, tracks, chosen, initial, reordered)
+            (store, picker, stream, initial, reordered)
         });
-        let open = || {
-            store.open_presented(
-                Kind::Track(Track::Audio).key(),
-                hooks(Kind::Track(Track::Audio), move |_| {
-                    PresentedFeed::Rows(track_entries(Track::Audio, tracks.get(), move |row| {
-                        chosen.set(Some(row))
-                    }))
-                }),
-            )
-        };
+        let open = || picker.open_panel(Panel::AudioTracks);
 
         open();
         store.move_focus(1);
         assert!(store.row(1).unwrap().label.contains("Second"));
         let rendered = store.presented_pick(1);
-        tracks.set(reordered.clone());
+        stream.tracks.set(reordered.clone());
         assert_eq!(store.focus(false), Some(0));
         assert!(store.row(0).unwrap().label.contains("Second"));
         assert!(store.row(1).unwrap().checked);
-        // The old index now denotes a different track.
         store.press_row(1, rendered, || {});
-        assert_eq!(chosen.get_untracked(), Some(TrackRow::Sets("b".into())));
+        assert_eq!(stream.choice.get_untracked().audio, "b");
 
-        tracks.set(initial.clone());
+        stream.tracks.set(initial.clone());
         open();
-        chosen.set(None);
-        store.press_row(1, store.presented_pick(1), || tracks.set(reordered.clone()));
-        assert_eq!(chosen.get_untracked(), Some(TrackRow::Sets("b".into())));
+        stream.choice.update(|choice| choice.audio.clear());
+        store.press_row(1, store.presented_pick(1), || {
+            stream.tracks.set(reordered.clone())
+        });
+        assert_eq!(stream.choice.get_untracked().audio, "b");
 
-        tracks.set(initial);
+        stream.tracks.set(initial);
         open();
         store.move_focus(1);
-        tracks.set(reordered);
-        chosen.set(None);
+        stream.tracks.set(reordered);
+        stream.choice.update(|choice| choice.audio.clear());
         store.pick_focused();
-        assert_eq!(chosen.get_untracked(), Some(TrackRow::Sets("b".into())));
+        assert_eq!(stream.choice.get_untracked().audio, "b");
 
         open();
         let retired = store.presented_pick(0);
         store.close();
         open();
-        chosen.set(None);
-        store.press_row(0, retired, || {
-            panic!("the retired row cannot receive a touch")
-        });
-        assert_eq!(chosen.get_untracked(), None);
+        stream.choice.update(|choice| choice.audio.clear());
+        let touched = std::cell::Cell::new(false);
+        store.press_row(0, retired, || touched.set(true));
+        assert!(touched.get());
+        assert_eq!(stream.choice.get_untracked().audio, "");
         assert!(store.is_any_open());
+        owner.dispose();
+    }
+
+    fn audio(id: &str, label: &str) -> AudioTrack {
+        AudioTrack {
+            id: id.into(),
+            label: label.into(),
+            ..AudioTrack::default()
+        }
+    }
+
+    #[test]
+    fn duplicate_and_empty_track_ids_keep_one_key_per_row() {
+        let runtime = Runtime::default();
+        let _entered = runtime.enter();
+        let (owner, ()) = create_root(|| {
+            let (store, _) = provide_chooser();
+            let (picker, _, stream) = fixture(None);
+            stream.tracks.set(Tracks {
+                audio: vec![
+                    audio("repeat", "First"),
+                    audio("", "Anonymous one"),
+                    audio("repeat", "Second"),
+                    audio("", "Anonymous two"),
+                ],
+                ..Tracks::default()
+            });
+            picker.open(Control::Tracks);
+            assert_eq!(store.count(false), 2);
+            assert!(store.row(1).unwrap().is_action);
+            store.pick(1);
+            assert_eq!(store.heading(), "Audio");
+            let keys = store.row_keys(false);
+            assert_eq!(keys.len(), 4);
+            assert_eq!(keys.iter().collect::<HashSet<_>>().len(), 4);
+            assert!(store.row(2).unwrap().label.contains("Second"));
+            assert!(store.row(3).unwrap().label.contains("Anonymous two"));
+        });
+        owner.dispose();
+    }
+
+    #[test]
+    fn ordinary_touch_precedes_the_close_and_pick_batch_even_without_a_cached_token() {
+        let runtime = Runtime::default();
+        let _entered = runtime.enter();
+        let (owner, (store, media, touches, observed)) = create_root(|| {
+            let (store, _) = provide_chooser();
+            let (picker, media, _) = fixture(None);
+            media.set_volume(50);
+            picker.open(Control::Volume);
+            let touches = signal(0);
+            let observed = Rc::new(RefCell::new(Vec::new()));
+            effect({
+                let observed = Rc::clone(&observed);
+                move || {
+                    observed.borrow_mut().push((
+                        touches.get(),
+                        store.is_any_open(),
+                        media.volume_level(),
+                    ))
+                }
+            });
+            (store, media, touches, observed)
+        });
+        observed.borrow_mut().clear();
+        store.press_row(7, None, || touches.set(1));
+        assert_eq!(*observed.borrow(), [(1, true, 50), (1, false, 70)]);
+        assert_eq!(media.volume_level(), 70);
         owner.dispose();
     }
 
@@ -745,34 +858,48 @@ mod tests {
 
     #[test]
     fn live_track_changes_and_locale_switches_keep_open_labels_and_values_aligned() {
-        let mut live = Tracks {
+        let runtime = Runtime::default();
+        let _entered = runtime.enter();
+        let (owner, (store, stream)) = create_root(|| {
+            let (store, _) = provide_chooser();
+            let (picker, _, stream) = fixture(None);
+            stream.tracks.set(Tracks {
+                text: vec![TextTrack {
+                    id: "original-text-track".into(),
+                    language: "eng".into(),
+                    ..TextTrack::default()
+                }],
+                selected_text: Some("original-text-track".into()),
+                ..Tracks::default()
+            });
+            picker.open(Control::Tracks);
+            assert!(is_for(Control::Tracks, store.open_kind()));
+            (store, stream)
+        });
+        // With the layer absent, the open chooser still owns its snapshot.
+        stream.tracks.set(Tracks {
             text: vec![TextTrack {
-                id: "original-text-track".into(),
-                language: "eng".into(),
-                ..Default::default()
+                id: "late-text-track".into(),
+                label: "Late synthetic subtitles".into(),
+                ..TextTrack::default()
             }],
-            selected_text: Some("original-text-track".into()),
-            ..Default::default()
-        };
-        let shown = live.clone();
-        live.text = vec![TextTrack {
-            id: "late-text-track".into(),
-            label: "Late synthetic subtitles".into(),
-            ..Default::default()
-        }];
-        live.selected_text = Some("late-text-track".into());
+            selected_text: Some("late-text-track".into()),
+            ..Tracks::default()
+        });
         for tag in ["es", "ja"] {
-            let language = iptv_presentation::i18n::resolve(tag, None);
-            let labels = track_labels(&shown, Track::Text, language);
-            assert_eq!(
-                labels[1],
-                iptv_presentation::tracks::language_name_in("eng", language).unwrap()
-            );
-            assert_ne!(labels, track_labels(&live, Track::Text, language));
-            let rows = track_rows(&shown, Track::Text);
-            assert_eq!(rows[1], TrackRow::Sets("original-text-track".into()));
-            assert_eq!(shown.selected_entry(Track::Text), 1);
-            assert_eq!(rows.len(), labels.len());
+            crate::kit::i18n::in_language(tag, || {
+                let language = iptv_presentation::i18n::resolve(tag, None);
+                assert_eq!(store.count(false), 2);
+                let row = store.row(1).unwrap();
+                assert_eq!(
+                    row.label,
+                    iptv_presentation::tracks::language_name_in("eng", language).unwrap()
+                );
+                assert!(row.checked);
+            });
         }
+        store.pick_focused();
+        assert_eq!(stream.choice.get_untracked().text, "original-text-track");
+        owner.dispose();
     }
 }

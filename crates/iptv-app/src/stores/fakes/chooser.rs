@@ -68,33 +68,3 @@ pub(crate) fn hooks() -> ChooserHooks {
         touch_zap: Rc::new(|| {}),
     }
 }
-
-/// Open a generic presented choice without providing a playback controller to the fixture.
-pub(crate) fn open(owner: nsh_core::prelude::Owner, key: &'static str) {
-    use crate::stores::chooser::{
-        PresentedEntries, PresentedFeed, PresentedHooks, PresentedInput, PresentedRow,
-    };
-    crate::root::chooser::open_presented(
-        owner,
-        key,
-        PresentedHooks {
-            entries: Rc::new(|input| match input {
-                PresentedInput::Open => PresentedFeed::Rows(PresentedEntries {
-                    rows: vec![Rc::new(PresentedRow {
-                        key: "sample".into(),
-                        label: Rc::new(|| "Sample".into()),
-                        checked: None,
-                        is_action: true,
-                        touch_zap: false,
-                        token: Rc::new(|| {}),
-                    })],
-                    checked: None,
-                }),
-                PresentedInput::Refresh(_) => PresentedFeed::Keep,
-            }),
-            initial_focus: Rc::new(|_| 0),
-            title: Rc::new(|| "Sample"),
-            pick: Rc::new(|token| token()),
-        },
-    );
-}

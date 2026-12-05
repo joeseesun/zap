@@ -20,3 +20,21 @@ impl PicturePickerPort for LivePickerPort {
         )
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn live_port_serializes_the_runtime_channel_identity() {
+        let directory = tempfile::tempdir().unwrap();
+        let port = LivePickerPort(Rc::new(crate::wiring::runtime_owner::new_runtime(
+            directory.path().to_owned(),
+        )));
+        assert_eq!(port.channel_identity_json("missing-fixture-key"), None);
+        assert_eq!(
+            port.channel_identity_json("synthetic:1").as_deref(),
+            Some(r#"[null,null,"synthetic:1"]"#),
+        );
+    }
+}

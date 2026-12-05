@@ -10,6 +10,8 @@ pub(crate) mod menu;
 #[cfg(test)]
 mod menu_rows_tests;
 #[cfg(test)]
+pub(crate) mod picker;
+#[cfg(test)]
 pub(crate) mod search;
 pub(crate) mod settings;
 #[cfg(test)]

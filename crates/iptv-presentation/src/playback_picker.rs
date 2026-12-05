@@ -92,4 +92,42 @@ mod tests {
         );
         assert_eq!(tracks.selected_entry(Track::Audio), 1);
     }
+
+    #[test]
+    fn late_tracks_update_selection_and_keep_the_focused_link_until_it_disappears() {
+        use crate::player_options::Chooser;
+
+        let mut tracks = Tracks::default();
+        let mut rows = track_rows(&tracks, Track::Text);
+        let mut chooser = Chooser::new(rows.len(), tracks.selected_entry(Track::Text));
+        tracks.audio = ["a1", "a2"]
+            .map(|id| AudioTrack {
+                id: id.into(),
+                ..AudioTrack::default()
+            })
+            .to_vec();
+        tracks.text = vec![text("t1", "eng")];
+        let late_rows = track_rows(&tracks, Track::Text);
+        chooser.replace_choices(&rows, &late_rows, tracks.selected_entry(Track::Text));
+        assert_eq!((chooser.len, chooser.focus, chooser.selected), (3, 0, 0));
+        assert_eq!(late_rows[2], TrackRow::Opens(Track::Audio));
+        chooser.move_focus(2);
+
+        tracks.text.insert(0, text("t2", "ger"));
+        rows = track_rows(&tracks, Track::Text);
+        chooser.replace_choices(&late_rows, &rows, tracks.selected_entry(Track::Text));
+        assert_eq!(chooser.focus, 3);
+        assert_eq!(rows[chooser.focus], TrackRow::Opens(Track::Audio));
+
+        tracks.audio.clear();
+        tracks.text = vec![text("t2", "ger")];
+        tracks.selected_text = Some("t2".into());
+        let rows_without_link = track_rows(&tracks, Track::Text);
+        chooser.replace_choices(
+            &rows,
+            &rows_without_link,
+            tracks.selected_entry(Track::Text),
+        );
+        assert_eq!((chooser.len, chooser.focus, chooser.selected), (2, 1, 1));
+    }
 }
