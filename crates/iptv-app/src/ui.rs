@@ -11,7 +11,7 @@ use nsh_core::time::Instant;
 
 use crate::guide::{Focus, Program};
 use crate::kit::{mode, overlay::Overlay, ui_kit};
-use crate::playback::{browse_playback, external_player, multiview, multiview_picker, player};
+use crate::playback::{browse_playback, external_player, player};
 use crate::shell::{desktop, startup_view};
 use crate::theme::{self, Theme};
 #[cfg(feature = "test-support")]
@@ -182,10 +182,6 @@ pub(crate) struct PlaybackUi {
     /// the channel history (`player.rs`).
     pub player: player::Player,
     pub player_surface: usize,
-    /// Several channels at once, while open (`multiview.rs`).
-    pub multiview: Signal<Option<multiview::State>>,
-    /// Group and search selection while adding or replacing a multiview tile.
-    pub channel_picker: Signal<Option<multiview_picker::Screen>>,
 }
 
 impl GuideUi {
@@ -332,8 +328,6 @@ impl Ui {
                 playback: signal(Playback::Live),
                 player,
                 player_surface: 0,
-                multiview: signal(None),
-                channel_picker: signal(None),
             },
             screens: ScreensUi {},
             chrome: ChromeUi {

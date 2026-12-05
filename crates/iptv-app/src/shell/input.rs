@@ -127,7 +127,7 @@ fn surface(ui: &Ui) -> Surface {
         } else {
             InputOwner::Overlay(overlay)
         }
-    } else if crate::playback::multiview::is_open(ui.playback) {
+    } else if crate::playback::multiview::is_open(ui.owner) {
         InputOwner::Multiview
     } else if ui.chrome.mode.get() == ViewMode::Fullscreen {
         if crate::playback::play_bar::captures(*ui) {
@@ -321,7 +321,7 @@ pub fn context(ui: &Ui) -> Context {
     if let Some(overlay) = ui.top_overlay() {
         return overlay.key_context();
     }
-    if crate::playback::multiview::is_open(ui.playback) {
+    if crate::playback::multiview::is_open(ui.owner) {
         return Context::Multiview; // Up/Down/Left/Right, OK, Long OK, Menu
     }
     match (ui.chrome.mode.get(), ui.guide.focus.with(|f| f.pane)) {
@@ -930,7 +930,7 @@ fn apply(ui: Ui, key: RemoteKey, press: Press, action: Action, repeat: bool) {
     if modal_actions::apply(ui, action) {
         return;
     }
-    if crate::playback::multiview::is_open(ui.playback) {
+    if crate::playback::multiview::is_open(ui.owner) {
         crate::playback::multiview::key(ui, action);
         return;
     }

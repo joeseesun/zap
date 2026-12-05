@@ -102,7 +102,7 @@ pub fn shows(ui: Ui) -> bool {
     ui.chrome.mode.get() == ViewMode::Fullscreen
         && (idiom() == Idiom::Tv || !ui.keys_shown())
         && crate::root::play_bar::shown(ui.owner)
-        && !crate::playback::multiview::is_open(ui.playback)
+        && !crate::playback::multiview::is_open(ui.owner)
         && available()
         // A chooser needs usable list rows on a short landscape screen.
         // The held bar returns with its original focus when the popup closes.
@@ -282,7 +282,7 @@ fn back(ui: Ui, back_action: fn(Ui) -> bool) -> impl IntoElement {
                 0.0,
                 back_bg(ui),
                 move || {
-                    if crate::playback::multiview::detour(ui.playback) {
+                    if crate::playback::multiview::detour(ui.owner) {
                         tr("Multiview")
                     } else if ui.playback.player.recorded.with(Option::is_some) {
                         tr("Recordings")
@@ -1129,7 +1129,7 @@ pub(crate) fn label(ui: Ui, c: Control) -> &'static str {
         Control::Record if crate::root::recordings::recording_active(ui.owner) => {
             tr("Stop recording")
         }
-        Control::Multiview if crate::playback::multiview::detour(ui.playback) => {
+        Control::Multiview if crate::playback::multiview::detour(ui.owner) => {
             tr("Back to multiview")
         }
         Control::PlayPause if play_again(ui.playback) => tr("Play again"),

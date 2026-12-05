@@ -102,7 +102,7 @@ pub(crate) fn live(ui: Ui) -> bool {
     ui.chrome.mode.get() == ViewMode::Fullscreen
         && ui.playback.playing.get().is_some()
         && changes_channel(ui.playback)
-        && !crate::playback::multiview::is_open(ui.playback)
+        && !crate::playback::multiview::is_open(ui.owner)
 }
 
 /// Whether what plays is a live channel, which Ch± changes (not a replay

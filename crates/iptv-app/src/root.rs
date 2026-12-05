@@ -14,6 +14,7 @@ pub(crate) mod favorites_editor;
 pub(crate) mod live_tune;
 pub(crate) mod media;
 pub(crate) mod menu;
+pub(crate) mod multiview;
 pub(crate) mod organization;
 pub(crate) mod panels;
 pub(crate) mod pip;

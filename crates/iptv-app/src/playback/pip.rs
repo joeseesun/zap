@@ -123,7 +123,7 @@ pub fn bind(ui: Ui) {
     let was = std::cell::Cell::new(false);
     effect(move || {
         let gone =
-            ui.playback.playing.get().is_none() || crate::playback::multiview::is_open(ui.playback);
+            ui.playback.playing.get().is_none() || crate::playback::multiview::is_open(ui.owner);
         let became = !was.replace(gone) && gone;
         if became && crate::root::pip::in_window_untracked(ui.owner) {
             log::info!("iptv pip: nothing for the window to show");
@@ -260,7 +260,7 @@ fn entered(ui: Ui) {
     }
     // The grid leaves to its active tile; a tile watched full screen ends
     // the session (its hidden tiles stop).
-    if untracked(|| crate::playback::multiview::is_open(ui.playback)) {
+    if untracked(|| crate::playback::multiview::is_open(ui.owner)) {
         crate::playback::multiview::exit(ui);
     } else {
         crate::playback::multiview::close(ui);

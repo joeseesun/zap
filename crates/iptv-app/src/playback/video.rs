@@ -116,8 +116,8 @@ pub fn layout_rect(ui: Ui, surface: usize) -> (f32, f32, f32, f32) {
             _ => (0.0, 0.0, 0.0, 0.0),
         };
     }
-    if crate::playback::multiview::is_open(ui.playback) {
-        return crate::playback::multiview::surface_rect(ui.playback, surface)
+    if crate::playback::multiview::is_open(ui.owner) {
+        return crate::playback::multiview::surface_rect(ui.owner, surface)
             .unwrap_or((0.0, 0.0, 0.0, 0.0));
     }
     if surface != 0 {

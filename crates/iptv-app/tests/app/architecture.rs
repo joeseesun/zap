@@ -10,7 +10,7 @@ const UI_TOP_LEVEL_FIELDS: usize = 7;
 /// in `ui.rs`. New features belong in their own store rather than growing these
 /// handles; listing `ScreensUi` fields lets parallel lanes delete different lines.
 const SCREENS_UI_FIELDS: &[&str] = &[];
-const PLAYBACK_UI_FIELDS: usize = 12;
+const PLAYBACK_UI_FIELDS: usize = 10;
 
 const ALL_TREES: &[&str] = &[
     "crate",
@@ -2831,6 +2831,7 @@ const ROOT_FILE_LIMITS: &[(&str, usize, usize, usize)] = &[
     ("root/live_tune.rs", 20, 13, 0),
     ("root/media.rs", 15, 1, 14),
     ("root/menu.rs", 28, 1, 25),
+    ("root/multiview.rs", 27, 0, 24),
     ("root/organization.rs", 22, 3, 19),
     ("root/panels.rs", 18, 0, 17),
     ("root/pip.rs", 16, 0, 15),
@@ -2923,6 +2924,12 @@ const CONVERTED_STORES: &[ConvertedStore] = &[
         store_files: &["stores/menu.rs"],
         page_files: &["shell/menu_view.rs"],
         port_files: &["shell/ports/menu.rs"],
+    },
+    ConvertedStore {
+        name: "multiview",
+        store_files: &["stores/multiview.rs"],
+        page_files: &[],
+        port_files: &[],
     },
     ConvertedStore {
         name: "organization",
@@ -3173,8 +3180,36 @@ const STORE_ROOT_OPERATION_EDGES: &[(&str, &str)] = &[
         "playback/external_player.rs",
         "root::live_tune::live_target",
     ),
+    (
+        "playback/interruption.rs",
+        "root::multiview::MultiviewCommand",
+    ),
+    ("playback/interruption.rs", "root::multiview::command"),
+    ("playback/interruption.rs", "root::multiview::is_open"),
+    ("playback/interruption.rs", "root::multiview::tile_on"),
     ("playback/multiview.rs", "root::cast::is_remote"),
     ("playback/multiview.rs", "root::channels_list::close"),
+    ("playback/multiview.rs", "root::multiview::MultiviewCommand"),
+    ("playback/multiview.rs", "root::multiview::MultiviewStep"),
+    ("playback/multiview.rs", "root::multiview::audible_surface"),
+    ("playback/multiview.rs", "root::multiview::command"),
+    ("playback/multiview.rs", "root::multiview::detour"),
+    ("playback/multiview.rs", "root::multiview::is_open"),
+    ("playback/multiview.rs", "root::multiview::layout_for"),
+    ("playback/multiview.rs", "root::multiview::pick_from"),
+    ("playback/multiview.rs", "root::multiview::picking"),
+    (
+        "playback/multiview.rs",
+        "root::multiview::replacing_surface",
+    ),
+    ("playback/multiview.rs", "root::multiview::session"),
+    ("playback/multiview.rs", "root::multiview::step"),
+    ("playback/multiview.rs", "root::multiview::tile_on"),
+    ("playback/multiview.rs", "root::multiview::tile_paused"),
+    (
+        "playback/multiview.rs",
+        "root::multiview::tile_surfaces_untracked",
+    ),
     ("playback/multiview.rs", "root::panels::PanelCommand"),
     ("playback/multiview.rs", "root::panels::command"),
     ("playback/multiview.rs", "root::play_bar::hide"),
@@ -3191,10 +3226,73 @@ const STORE_ROOT_OPERATION_EDGES: &[(&str, &str)] = &[
     ("playback/multiview.rs", "root::player_windows::on_surface"),
     ("playback/multiview.rs", "root::player_windows::sessions"),
     ("playback/multiview.rs", "root::search::open_to_pick"),
+    (
+        "playback/multiview/lifecycle.rs",
+        "root::multiview::MultiviewCommand",
+    ),
+    (
+        "playback/multiview/lifecycle.rs",
+        "root::multiview::command",
+    ),
+    (
+        "playback/multiview/lifecycle.rs",
+        "root::multiview::retain_surfaces",
+    ),
+    ("playback/multiview/lifecycle.rs", "root::multiview::state"),
+    (
+        "playback/multiview/lifecycle.rs",
+        "root::multiview::state_untracked",
+    ),
     ("playback/multiview/lifecycle.rs", "root::search::close"),
     ("playback/multiview/lifecycle.rs", "root::search::picking"),
+    (
+        "playback/multiview/pointer.rs",
+        "root::multiview::MultiviewStep",
+    ),
+    ("playback/multiview/pointer.rs", "root::multiview::state"),
+    (
+        "playback/multiview/pointer.rs",
+        "root::multiview::state_untracked",
+    ),
     ("playback/multiview/pointer.rs", "root::play_bar::shown"),
+    (
+        "playback/multiview_picker.rs",
+        "root::multiview::PickerCommand",
+    ),
+    (
+        "playback/multiview_picker.rs",
+        "root::multiview::pick_is_replace",
+    ),
+    (
+        "playback/multiview_picker.rs",
+        "root::multiview::picker_back",
+    ),
+    (
+        "playback/multiview_picker.rs",
+        "root::multiview::picker_catalog",
+    ),
+    (
+        "playback/multiview_picker.rs",
+        "root::multiview::picker_command",
+    ),
+    (
+        "playback/multiview_picker.rs",
+        "root::multiview::picker_is_open",
+    ),
+    (
+        "playback/multiview_picker.rs",
+        "root::multiview::picker_is_open_untracked",
+    ),
+    (
+        "playback/multiview_picker.rs",
+        "root::multiview::picking_tracked",
+    ),
+    (
+        "playback/multiview_picker.rs",
+        "root::multiview::picker_state",
+    ),
     ("playback/multiview_view.rs", "root::media::is_local_muted"),
+    ("playback/multiview_view.rs", "root::multiview::state"),
     (
         "playback/multiview_view.rs",
         "root::player_windows::audible",
@@ -3284,6 +3382,8 @@ const STORE_ROOT_OPERATION_EDGES: &[(&str, &str)] = &[
     ("playback/player.rs", "root::live_tune::try_reserve_viewing"),
     ("playback/player.rs", "root::live_tune::tune"),
     ("playback/player.rs", "root::live_tune::tune_with_grant"),
+    ("playback/player.rs", "root::multiview::MultiviewCommand"),
+    ("playback/player.rs", "root::multiview::command"),
     ("playback/player.rs", "root::player_windows::WindowCommand"),
     ("playback/player.rs", "root::player_windows::command"),
     ("playback/player.rs", "root::wizard::is_open_untracked"),
@@ -3330,6 +3430,8 @@ const STORE_ROOT_OPERATION_EDGES: &[(&str, &str)] = &[
     ("playback/player_windows.rs", "root::cast::airplay_picker"),
     ("playback/player_windows.rs", "root::chooser::close_silent"),
     ("playback/player_windows.rs", "root::menu::close_silent"),
+    ("playback/player_windows.rs", "root::multiview::session"),
+    ("playback/player_windows.rs", "root::multiview::try_session"),
     (
         "playback/player_windows.rs",
         "root::organization::inline_layout",
@@ -3429,6 +3531,7 @@ const STORE_ROOT_OPERATION_EDGES: &[(&str, &str)] = &[
     ("root/cast.rs", "root::live_tune::cast_set_paused"),
     ("root/cast.rs", "root::live_tune::cast_stop_local"),
     ("root/cast.rs", "root::live_tune::live_target"),
+    ("root/cast.rs", "root::multiview::is_open"),
     ("root/cast.rs", "root::pip::in_window"),
     ("root/cast.rs", "stores::cast::CastChooserAction"),
     ("root/cast.rs", "stores::cast::CastHooks"),
@@ -3519,6 +3622,7 @@ const STORE_ROOT_OPERATION_EDGES: &[(&str, &str)] = &[
     ("root/media.rs", "stores::window::WindowStores"),
     ("root/media.rs", "stores::window::WindowStores.media"),
     ("root/menu.rs", "root::live_tune::live_target"),
+    ("root/menu.rs", "root::multiview::subscribe"),
     ("root/menu.rs", "root::organization::open"),
     ("root/menu.rs", "root::organization::open_context_reorder"),
     ("root/menu.rs", "root::organization::open_group_reorder"),
@@ -3551,6 +3655,18 @@ const STORE_ROOT_OPERATION_EDGES: &[(&str, &str)] = &[
     ("root/menu.rs", "stores::window::WindowStores.guide_assign"),
     ("root/menu.rs", "stores::window::WindowStores.menu"),
     ("root/menu.rs", "stores::window::WindowStores.parental"),
+    ("root/multiview.rs", "stores::multiview::MultiviewCommand"),
+    ("root/multiview.rs", "stores::multiview::MultiviewStep"),
+    ("root/multiview.rs", "stores::multiview::MultiviewStore"),
+    ("root/multiview.rs", "stores::multiview::PickerCommand"),
+    ("root/multiview.rs", "stores::multiview::RetainResult"),
+    ("root/multiview.rs", "stores::multiview::State"),
+    ("root/multiview.rs", "stores::multiview::StepResult"),
+    ("root/multiview.rs", "stores::window::WindowStores"),
+    (
+        "root/multiview.rs",
+        "stores::window::WindowStores.multiview",
+    ),
     ("root/organization.rs", "root::channels_list::close"),
     ("root/organization.rs", "root::live_tune::live_target"),
     ("root/organization.rs", "root::panels::PanelCommand"),
@@ -3772,6 +3888,7 @@ const STORE_ROOT_OPERATION_EDGES: &[(&str, &str)] = &[
     ("shell/app.rs", "root::media::build_media_store"),
     ("shell/app.rs", "root::menu::bind"),
     ("shell/app.rs", "root::menu::build_menu_store"),
+    ("shell/app.rs", "root::multiview::build_multiview_store"),
     (
         "shell/app.rs",
         "root::organization::group_column_order_open",
@@ -4342,6 +4459,7 @@ const STORE_ROOT_OPERATION_EDGES: &[(&str, &str)] = &[
     ("stores/window.rs", "stores::guide_repair::GuideRepairStore"),
     ("stores/window.rs", "stores::media::MediaStore"),
     ("stores/window.rs", "stores::menu::MenuStore"),
+    ("stores/window.rs", "stores::multiview::MultiviewStore"),
     (
         "stores/window.rs",
         "stores::organization::OrganizationStore",
@@ -4378,6 +4496,7 @@ const STORE_ROOT_OPERATION_EDGES: &[(&str, &str)] = &[
     ),
     ("wiring/listen.rs", "root::media::is_muted"),
     ("wiring/listen.rs", "root::media::unmute_if_muted"),
+    ("wiring/listen.rs", "root::multiview::state"),
     ("wiring/listen.rs", "root::player_windows::WindowCommand"),
     ("wiring/listen.rs", "root::player_windows::any_open"),
     ("wiring/listen.rs", "root::player_windows::command"),
@@ -4479,7 +4598,7 @@ const EXTERNAL_SIGNAL_WRITE_LIMITS: &[(&str, usize)] = &[
     ("host", 0),
     ("kit", 0),
     ("library_ui", 0),
-    ("playback", 107),
+    ("playback", 92),
     ("root", 8),
     ("screens", 0),
     ("shell", 30),

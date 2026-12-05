@@ -515,6 +515,7 @@ fn ready_app(input: Stored<Option<input::InputScope>>) -> impl IntoElement {
     let favorites_editor =
         crate::root::favorites_editor::build_favorites_editor_store(ui, Rc::clone(&rt));
     let media = crate::root::media::build_media_store(ui);
+    let multiview = crate::root::multiview::build_multiview_store();
     let panels = crate::root::panels::build_panels_store(ui.app.epoch);
     let pip = crate::root::pip::build_pip_store();
     let play_bar = crate::root::play_bar::build_play_bar_store(ui.owner, ui.app.epoch);
@@ -555,6 +556,7 @@ fn ready_app(input: Stored<Option<input::InputScope>>) -> impl IntoElement {
         guide_repair: Some(guide_repair),
         media: Some(media),
         menu: Some(menu),
+        multiview: Some(multiview),
         organization: Some(organization),
         panels: Some(panels),
         parental: Some(parental),
@@ -572,7 +574,7 @@ fn ready_app(input: Stored<Option<input::InputScope>>) -> impl IntoElement {
         wizard: Some(wizard),
     }
     .provide();
-    crate::root::menu::bind(ui.owner, ui.app, ui.guide, ui.playback, menu);
+    crate::root::menu::bind(ui.owner, ui.app, ui.guide, menu);
     LiveTuneEpoch::new().provide();
     let touch = TouchHook::new(move || ui.touched());
     settings_wiring::bind(ui);
@@ -668,7 +670,7 @@ fn ready_app(input: Stored<Option<input::InputScope>>) -> impl IntoElement {
         .child(video::layer(ui, 0))
         .children((1..player::SURFACES).map(move |s| {
             when(
-                move || multiview::mounted(ui.playback, s) || player_windows::mounted(ui.owner, s),
+                move || multiview::mounted(ui.owner, s) || player_windows::mounted(ui.owner, s),
                 move || video::layer(ui, s),
             )
         }))
@@ -802,6 +804,7 @@ fn install_secondary_window_stores(
         guide_repair: None,
         media: Some(local_media),
         menu: Some(local_menu),
+        multiview: None,
         organization: Some(local_organization),
         panels: Some(local_panels),
         parental: Some(local_parental),
@@ -819,13 +822,7 @@ fn install_secondary_window_stores(
         wizard: None,
     }
     .provide();
-    crate::root::menu::bind(
-        local.owner,
-        local.app,
-        local.guide,
-        local.playback,
-        local_menu,
-    );
+    crate::root::menu::bind(local.owner, local.app, local.guide, local_menu);
     LiveTuneEpoch::new().provide();
     effect(move || {
         if local.chrome.mode.get() != ViewMode::Fullscreen {
@@ -1232,7 +1229,7 @@ fn video_catcher(ui: Ui, live: bool, gesture: touch_zap::Gesture) -> View {
     let catcher = view()
         .test_id("video")
         .accessibility_elements_hidden(move || {
-            !fullscreen() || ui.any_overlay_open() || multiview::is_open(ui.playback)
+            !fullscreen() || ui.any_overlay_open() || multiview::is_open(ui.owner)
         })
         .absolute()
         .inset_0()
@@ -1281,7 +1278,7 @@ pub(crate) fn toggle_panels(ui: Ui) {
         crate::root::channels_list::close(ui.owner);
         return;
     }
-    if untracked(|| multiview::is_open(ui.playback)) {
+    if untracked(|| multiview::is_open(ui.owner)) {
         // Beside the tiles: the menu closes first.
         if multiview::dismiss(ui) {
             return;

@@ -89,7 +89,7 @@ pub(crate) fn hooks(ui: Ui) -> SearchHooks {
             }
         }),
         multiview_list_closed: Rc::new(move || {
-            crate::playback::multiview::list_closed(ui.playback);
+            crate::playback::multiview::list_closed(ui.owner);
         }),
         multiview_picked: Rc::new(move |channel| crate::playback::multiview::picked(ui, channel)),
         watch: Rc::new(move |channel, playback| {

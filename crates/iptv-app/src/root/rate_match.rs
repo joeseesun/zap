@@ -180,7 +180,7 @@ pub(crate) fn bind(ui: Ui, store: RateMatchStore) {
         );
         let scene = Scene {
             full_screen: mode != ViewMode::Guide && !crate::playback::pip::fills_app(ui.owner),
-            multiview: crate::playback::multiview::session(playback),
+            multiview: crate::playback::multiview::session(ui.owner),
             focused_overlay: mode == ViewMode::Overlay
                 || top.is_some_and(|o| o != Overlay::KeepPictureMode)
                 || panels

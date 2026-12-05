@@ -57,7 +57,7 @@ pub(crate) fn bind_back(ui: Ui) {
                 .is_some_and(|store| store.is_open())
             || ui.guide.focus.with(|f| f.hint)
             || crate::root::channels_list::is_open(ui.owner)
-            || multiview_picker::is_open(ui.playback);
+            || multiview_picker::is_open(ui.owner);
         (
             ui.chrome.mode.get(),
             ui.guide.focus.with(|f| f.pane),
@@ -287,9 +287,9 @@ pub(crate) fn go_back(ui: Ui) -> bool {
             // A movie or an episode: back to its details (#147).
             (ViewMode::Fullscreen, _, false) if crate::root::vod::return_from_player(ui) => true,
             // A dialog closes, else the active tile goes full screen.
-            _ if multiview::is_open(ui.playback) => multiview::back(ui),
+            _ if multiview::is_open(ui.owner) => multiview::back(ui),
             // A tile watched full screen: back to the grid as it was.
-            _ if multiview::detour(ui.playback) => multiview::resume(ui),
+            _ if multiview::detour(ui.owner) => multiview::resume(ui),
             (ViewMode::Fullscreen, _, true) => {
                 crate::root::panels::command(ui.owner, crate::root::panels::PanelCommand::Hide);
                 crate::root::play_bar::hide(ui.owner);

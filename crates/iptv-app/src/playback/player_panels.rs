@@ -77,7 +77,7 @@ fn label(ui: Ui, control: Control) -> String {
             tr("Record")
         }
         .to_owned(),
-        Multiview if crate::playback::multiview::detour(ui.playback) => {
+        Multiview if crate::playback::multiview::detour(ui.owner) => {
             tr("Back to multiview").to_owned()
         }
         // Disabled with its reason (a TV at the account's limit, #279).
@@ -217,7 +217,7 @@ pub fn enabled(ui: Ui, control: Control) -> bool {
 /// The panels as shown: hidden outside full screen and in multiview.
 fn shown(ui: Ui) -> Shown {
     if ui.chrome.mode.get() == ViewMode::Fullscreen
-        && !crate::playback::multiview::is_open(ui.playback)
+        && !crate::playback::multiview::is_open(ui.owner)
     {
         crate::root::panels::shown(ui.owner)
     } else {
@@ -473,7 +473,7 @@ fn quick_card(ui: Ui, i: usize, action: QuickAction) -> impl IntoElement {
     pill(
         ui,
         move || {
-            let detour = crate::playback::multiview::detour(ui.playback);
+            let detour = crate::playback::multiview::detour(ui.owner);
             words::quick_label(action, is_favorite(ui), detour).to_owned()
         },
         focused,

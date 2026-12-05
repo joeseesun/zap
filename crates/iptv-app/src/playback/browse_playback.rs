@@ -22,7 +22,7 @@ fn current(ui: Ui) -> Option<Target> {
         return Some(target);
     }
     let (ch, surface) = match context {
-        Context::ChannelList if !crate::playback::multiview::picking(ui.playback) => {
+        Context::ChannelList if !crate::playback::multiview::picking(ui.owner) => {
             let c = crate::root::channels_list::state(ui.owner)?;
             if c.pane != ListPane::Channels {
                 return None;

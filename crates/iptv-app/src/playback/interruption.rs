@@ -24,10 +24,8 @@ fn heard(ui: Ui) -> Heard {
     let surface = (0..crate::playback::player::SURFACES)
         .find(|&s| crate::playback::multiview::audible(ui, s))
         .unwrap_or(0);
-    let tile = if crate::playback::multiview::is_open(ui.playback) {
-        ui.playback
-            .multiview
-            .with(|m| m.as_ref().and_then(|m| m.tile_on(surface)))
+    let tile = if crate::root::multiview::is_open(ui.owner) {
+        crate::root::multiview::tile_on(ui.owner, surface)
     } else {
         None
     };
@@ -41,13 +39,12 @@ fn paused(ui: Ui, heard: Heard) -> bool {
     }
 }
 
-fn set_paused(playback: crate::PlaybackUi, heard: Heard, paused: bool) {
+fn set_paused(owner: Owner, playback: crate::PlaybackUi, heard: Heard, paused: bool) {
     match heard.tile {
-        Some(index) => playback.multiview.update(|m| {
-            if let Some(m) = m.as_mut() {
-                m.set_paused(index, paused);
-            }
-        }),
+        Some(index) => crate::root::multiview::command(
+            owner,
+            crate::root::multiview::MultiviewCommand::SetTilePaused { index, paused },
+        ),
         None => playback.paused.set(paused),
     }
 }
@@ -82,8 +79,8 @@ pub fn on_change(ui: Ui, surface: usize, change: AudioChange) {
             heard.surface
         );
         match response {
-            Some(Response::Pause) => set_paused(ui.playback, heard, true),
-            Some(Response::Resume) => set_paused(ui.playback, heard, false),
+            Some(Response::Pause) => set_paused(ui.owner, ui.playback, heard, true),
+            Some(Response::Resume) => set_paused(ui.owner, ui.playback, heard, false),
             None => {}
         }
     });

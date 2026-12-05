@@ -126,10 +126,10 @@ pub(crate) fn build_channels_list_store(ui: Ui) -> ChannelsListStore {
         hide_panels: Rc::new(move || {
             crate::root::panels::command(ui.owner, crate::root::panels::PanelCommand::Hide);
         }),
-        pick_from: Rc::new(move || crate::playback::multiview::pick_from(ui.playback)),
+        pick_from: Rc::new(move || crate::playback::multiview::pick_from(ui.owner)),
         playing_channel: Rc::new(move || pb_facts.playing_channel_untracked()),
-        is_picking_multiview: Rc::new(move || crate::playback::multiview::picking(ui.playback)),
-        on_list_closed: Rc::new(move || crate::playback::multiview::list_closed(ui.playback)),
+        is_picking_multiview: Rc::new(move || crate::playback::multiview::picking(ui.owner)),
+        on_list_closed: Rc::new(move || crate::playback::multiview::list_closed(ui.owner)),
         on_multiview_picked: Rc::new(move |channel| {
             crate::playback::multiview::picked(ui, channel)
         }),

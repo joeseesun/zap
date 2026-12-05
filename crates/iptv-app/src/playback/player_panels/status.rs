@@ -37,7 +37,7 @@ fn status_of(ui: Ui) -> Status {
     if ui.chrome.mode.get() == ViewMode::Overlay {
         return Status::Hidden; // the guide covers the video
     }
-    if crate::playback::multiview::is_open(ui.playback) {
+    if crate::playback::multiview::is_open(ui.owner) {
         return Status::Hidden; // each tile shows its own
     }
     let detail_text = |detail: &str| match detail {

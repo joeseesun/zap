@@ -19,6 +19,7 @@ use crate::stores::guide_inspect::GuideInspectStore;
 use crate::stores::guide_repair::GuideRepairStore;
 use crate::stores::media::MediaStore;
 use crate::stores::menu::MenuStore;
+use crate::stores::multiview::MultiviewStore;
 use crate::stores::organization::OrganizationStore;
 use crate::stores::panels::PanelsStore;
 use crate::stores::parental::ParentalStore;
@@ -50,6 +51,7 @@ pub(crate) struct WindowStores {
     pub(crate) guide_repair: Option<GuideRepairStore>,
     pub(crate) media: Option<MediaStore>,
     pub(crate) menu: Option<MenuStore>,
+    pub(crate) multiview: Option<MultiviewStore>,
     pub(crate) organization: Option<OrganizationStore>,
     pub(crate) panels: Option<PanelsStore>,
     pub(crate) parental: Option<ParentalStore>,

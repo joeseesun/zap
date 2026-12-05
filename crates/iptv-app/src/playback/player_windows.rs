@@ -17,20 +17,18 @@ thread_local! {
     /// The main window's presentation (`bind`): its multiview session is
     /// the one player windows must not open beside, from whichever window
     /// asks (a player window's own multiview state is always empty).
-    static MAIN: std::cell::Cell<Option<crate::PlaybackUi>> = const { std::cell::Cell::new(None) };
+    static MAIN: std::cell::Cell<Option<Owner>> = const { std::cell::Cell::new(None) };
 }
 
 /// A multiview session is open in the main window: its tiles hold the
 /// surfaces the player windows left free, so no window opens (#459).
-fn multiview_open(playback: crate::PlaybackUi) -> bool {
-    crate::playback::multiview::session(playback)
-        || MAIN
-            .get()
-            .is_some_and(|main| main.multiview.try_get().flatten().is_some())
+fn multiview_open(owner: Owner) -> bool {
+    crate::root::multiview::session(owner)
+        || MAIN.get().is_some_and(crate::root::multiview::try_session)
 }
 
 pub fn can_open(owner: Owner, playback: crate::PlaybackUi, channel: usize) -> bool {
-    if playback.player_surface != 0 || !crate::host::PLAYER_POPUPS || multiview_open(playback) {
+    if playback.player_surface != 0 || !crate::host::PLAYER_POPUPS || multiview_open(owner) {
         return false;
     }
     let Some(key) = crate::wiring::runtime_owner::schedule().channel_key(channel) else {
@@ -60,9 +58,9 @@ fn live_stream_fits(replacing: Option<usize>, channel: usize) -> bool {
 /// Whether New window can open another window now: on the desktops with
 /// player windows, outside multiview, while a player surface is free. The
 /// new window plays nothing, so no connection is needed.
-pub fn can_open_window(owner: Owner, playback: crate::PlaybackUi) -> bool {
+pub fn can_open_window(owner: Owner, _playback: crate::PlaybackUi) -> bool {
     crate::host::PLAYER_POPUPS
-        && !multiview_open(playback)
+        && !multiview_open(owner)
         && crate::root::player_windows::session_count(owner) < crate::playback::player::SURFACES - 1
 }
 
@@ -290,7 +288,7 @@ pub fn close_all(ui: Ui) {
 }
 
 pub fn bind(ui: Ui) {
-    MAIN.set(Some(ui.playback));
+    MAIN.set(Some(ui.owner));
     cleanup(|| MAIN.set(None));
     effect(move || {
         ui.app.data_version.get();

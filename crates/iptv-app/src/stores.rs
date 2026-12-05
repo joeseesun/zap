@@ -16,6 +16,7 @@ pub(crate) mod guide_inspect;
 pub(crate) mod guide_repair;
 pub(crate) mod media;
 pub(crate) mod menu;
+pub(crate) mod multiview;
 pub(crate) mod organization;
 pub(crate) mod panels;
 pub(crate) mod parental;

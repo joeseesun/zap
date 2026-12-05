@@ -171,7 +171,10 @@ pub(crate) fn hooks(ui: Ui) -> CastHooks {
     let facts = ui.playback.facts();
     CastHooks {
         can_cast_playback: Rc::new(move || {
-            facts.can_cast_live(crate::root::pip::in_window(ui.owner))
+            facts.can_cast_live(
+                crate::root::pip::in_window(ui.owner),
+                crate::root::multiview::is_open(ui.owner),
+            )
         }),
         playing_channel: Rc::new(move || facts.playing_channel()),
         main_channel_key: Rc::new(move || facts.main_stream_key()),

@@ -45,7 +45,7 @@ fn panel(app: crate::SharedUi) -> Rgba {
 /// center.
 pub fn toolbar(ui: Ui) -> impl IntoElement {
     let shown = computed(move || multiview::chrome_shows(ui));
-    let limit = move || with_state(ui.playback, device_limit).flatten();
+    let limit = move || with_state(ui.owner, device_limit).flatten();
     let pill = move |name: &'static str, act: fn(Ui), add: bool| {
         view()
             .role(AccessibilityRole::Button)
@@ -77,7 +77,7 @@ pub fn toolbar(ui: Ui) -> impl IntoElement {
         move || {
             view()
                 .accessibility_elements_hidden(move || {
-                    with_state(ui.playback, |state| state.dialog().is_some()).unwrap_or(false)
+                    with_state(ui.owner, |state| state.dialog().is_some()).unwrap_or(false)
                 })
                 .absolute()
                 .top(px(12.0))
@@ -133,22 +133,21 @@ fn under_toolbar(tile: (f32, f32, f32, f32), buttons_w: f32, width: f32) -> bool
 /// (or reduce) and remove buttons, with two or more tiles while the
 /// pointer chrome shows.
 pub fn tile_buttons(ui: Ui, index: usize) -> impl IntoElement {
-    let several = move || with_state(ui.playback, |m| m.tiles().len() > 1).unwrap_or(false);
+    let several = move || with_state(ui.owner, |m| m.tiles().len() > 1).unwrap_or(false);
     let shown = computed(move || multiview::chrome_shows(ui) && several());
     let name = move || {
         ui.app.data_version.get();
-        with_state(ui.playback, |m| {
+        with_state(ui.owner, |m| {
             m.tiles().get(index).map(|t| channel_name(t.channel))
         })
         .flatten()
         .unwrap_or_default()
     };
-    let enlarged =
-        move || with_state(ui.playback, |m| m.enlarged() == Some(index)).unwrap_or(false);
+    let enlarged = move || with_state(ui.owner, |m| m.enlarged() == Some(index)).unwrap_or(false);
     // A player window beside multiview may have the sound (#459): then
     // every tile offers Listen to this.
     let heard = move || {
-        with_state(ui.playback, |m| m.heard_index() == index).unwrap_or(true)
+        with_state(ui.owner, |m| m.heard_index() == index).unwrap_or(true)
             && crate::root::player_windows::audible(ui.owner).is_none()
     };
     let size = target();
@@ -158,7 +157,7 @@ pub fn tile_buttons(ui: Ui, index: usize) -> impl IntoElement {
     };
     // From the tile's left edge: at its top right, unless the toolbar is there.
     let left = move || {
-        let rect = multiview::tile_rect(ui.playback, index).unwrap_or((0.0, 0.0, 0.0, 0.0));
+        let rect = multiview::tile_rect(ui.owner, index).unwrap_or((0.0, 0.0, 0.0, 0.0));
         if under_toolbar(rect, buttons_w(), crate::kit::viewport::size().width.0) {
             INSET
         } else {
@@ -231,7 +230,7 @@ pub fn tile_buttons(ui: Ui, index: usize) -> impl IntoElement {
 pub fn hint(ui: Ui) -> impl IntoElement {
     let shown = move || {
         ui.keys_shown()
-            && with_state(ui.playback, |m| {
+            && with_state(ui.owner, |m| {
                 m.hint() && m.dialog().is_none() && m.pick().is_none()
             })
             .unwrap_or(false)

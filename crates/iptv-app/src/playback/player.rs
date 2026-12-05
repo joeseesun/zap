@@ -509,21 +509,10 @@ pub(crate) fn start_surface_with_grant(
         || !admit_and_reserve_for_play(ui, surface, channel, Playback::Live, grant)
     {
         let previous = ui.playback.player.stream(surface).channel.get_untracked();
-        ui.playback.multiview.update(|m| {
-            if let Some(m) = m {
-                m.retain(|s, ch| {
-                    if s != surface {
-                        return true;
-                    }
-                    if let Some(old) = previous {
-                        *ch = old;
-                        true
-                    } else {
-                        false
-                    }
-                });
-            }
-        });
+        crate::root::multiview::command(
+            ui.owner,
+            crate::root::multiview::MultiviewCommand::RollbackSurface { surface, previous },
+        );
         return false;
     }
     start_surface_admitted(ui, surface, channel)
@@ -1583,7 +1572,7 @@ pub(crate) fn row_dropped(ui: Ui, schedule: &dyn Schedule) {
     let key = ui.playback.player.main().key.get_untracked();
     match key.and_then(|k| schedule.find_channel(&k)) {
         Some(row) => ui.playback.playing.set(Some(row)),
-        None if crate::playback::multiview::session(ui.playback) => ui.playback.playing.set(None),
+        None if crate::playback::multiview::session(ui.owner) => ui.playback.playing.set(None),
         None => gone(ui),
     }
 }

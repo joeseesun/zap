@@ -176,13 +176,7 @@ pub(crate) fn build_menu_store(ui: Ui, rt: Rc<Runtime>) -> MenuStore {
 }
 
 /// Binds reactive external-state sync for `store` (must run after [`WindowStores::provide`]).
-pub(crate) fn bind(
-    owner: Owner,
-    app: crate::SharedUi,
-    guide: crate::GuideUi,
-    playback: crate::PlaybackUi,
-    store: MenuStore,
-) {
+pub(crate) fn bind(owner: Owner, app: crate::SharedUi, guide: crate::GuideUi, store: MenuStore) {
     effect(move || {
         store.is_menu_open();
         app.guide_data();
@@ -191,7 +185,7 @@ pub(crate) fn bind(
         app.favorites.with(|_| ());
         guide.focus.with(|f| f.now);
         crate::root::player_windows::subscribe(owner);
-        playback.multiview.with(|_| ());
+        crate::root::multiview::subscribe(owner);
         crate::root::recordings::subscribe(owner);
         untracked(|| {
             store.on_external_changed();

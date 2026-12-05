@@ -7,55 +7,36 @@ use std::time::Duration;
 
 use nsh_core::prelude::*;
 
-use super::{HINT_MS, State, end, leave, session};
+use super::{HINT_MS, end, leave, session};
+use crate::root::multiview::MultiviewCommand;
 use crate::{Playback, Ui, ViewMode};
 
 /// The data changed: each tile finds its channel again by key; a tile
 /// whose channel went is removed, and with none left nothing plays.
 /// `false` without a session.
 pub fn follow(ui: Ui) -> bool {
-    if !session(ui.playback) {
+    if !session(ui.owner) {
         return false;
     }
     let schedule = crate::wiring::runtime_owner::schedule();
-    let mut moved = Vec::new();
-    let mut gone = Vec::new();
-    let mut any = true;
-    ui.playback.multiview.update(|m| {
-        if let Some(m) = m.as_mut() {
-            any = m.retain(|surface, channel| {
-                let key = ui.playback.player.stream(surface).key.get_untracked();
-                match key.and_then(|k| schedule.find_channel(&k)) {
-                    Some(row)
-                        if schedule.channel_block(row) == iptv_core::organization::Block::None =>
-                    {
-                        if row != *channel {
-                            *channel = row;
-                            moved.push((surface, row));
-                        }
-                        true
-                    }
-                    _ => {
-                        gone.push(surface);
-                        false
-                    }
-                }
-            });
-        }
+    let resolved = std::array::from_fn(|surface| {
+        let key = ui.playback.player.stream(surface).key.get_untracked()?;
+        let row = schedule.find_channel(&key)?;
+        (schedule.channel_block(row) == iptv_core::organization::Block::None).then_some(row)
     });
-    for (surface, row) in moved {
+    let retained = crate::root::multiview::retain_surfaces(ui.owner, resolved);
+    for (surface, row) in retained.moved {
         if surface == 0 {
             ui.playback.playing.set(Some(row));
         } else {
             ui.playback.player.stream(surface).channel.set(Some(row));
         }
     }
-    for surface in gone {
+    for surface in retained.gone {
         log::info!("iptv multiview: surface {surface}'s channel left the guide");
         crate::playback::player::stop_surface(ui, surface);
     }
-    if !any {
-        ui.playback.multiview.set(None);
+    if !retained.any {
         ui.chrome
             .mode
             .apply(crate::kit::mode::Action::ReturnToBrowse);
@@ -73,11 +54,9 @@ pub fn bind(ui: Ui) {
         let playing = ui.playback.playing.get();
         let live = ui.playback.playback.get() == Playback::Live;
         untracked(|| {
-            let state = ui.playback.multiview.with(|m| {
-                m.as_ref().map(|m| {
-                    let watched = m.detour().and_then(|d| m.tiles().get(d)).map(|t| t.channel);
-                    (m.detour().is_some(), watched, m.active().clone())
-                })
+            let state = crate::root::multiview::state(ui.owner).map(|m| {
+                let watched = m.detour().and_then(|d| m.tiles().get(d)).map(|t| t.channel);
+                (m.detour().is_some(), watched, m.active().clone())
             });
             match state {
                 Some((true, watched, _)) => {
@@ -118,34 +97,22 @@ pub fn bind(ui: Ui) {
     effect(move || {
         let omitted = omitted.get();
         let capacity = capacity.get();
-        let reduced = ui
-            .playback
-            .multiview
-            .with_untracked(|m| m.as_ref().is_some_and(|m| m.limits().decoders > capacity));
+        let reduced = crate::root::multiview::state_untracked(ui.owner)
+            .is_some_and(|m| m.limits().decoders > capacity);
         if omitted || reduced {
             untracked(|| collapse(ui));
         }
     });
     let hint = computed(move || {
         ui.keys_shown()
-            && ui.playback.multiview.with(|m| {
-                m.as_ref().is_some_and(|m| {
-                    m.hint() && m.detour().is_none() && m.dialog().is_none() && m.pick().is_none()
-                })
+            && crate::root::multiview::state(ui.owner).is_some_and(|m| {
+                m.hint() && m.detour().is_none() && m.dialog().is_none() && m.pick().is_none()
             })
     });
     effect(move || {
         if hint.get() {
             let _task = set_timeout(Duration::from_millis(HINT_MS), move || {
-                if ui
-                    .playback
-                    .multiview
-                    .with_untracked(|m| m.as_ref().is_some_and(State::hint))
-                {
-                    ui.playback
-                        .multiview
-                        .update(|m| m.iter_mut().for_each(State::dismiss_hint));
-                }
+                crate::root::multiview::command(ui.owner, MultiviewCommand::DismissHint);
             });
         }
     });
@@ -161,11 +128,9 @@ pub fn bind(ui: Ui) {
 /// is shown full screen and no player view moves. The other surfaces stop,
 /// and a list picking a tile closes.
 pub fn collapse(ui: Ui) {
-    let heard = ui.playback.multiview.with_untracked(|m| {
-        m.as_ref().map(|m| {
-            let tile = &m.tiles()[m.heard_index()];
-            (m.detour().is_some(), tile.channel, tile.surface)
-        })
+    let heard = crate::root::multiview::state_untracked(ui.owner).map(|m| {
+        let tile = &m.tiles()[m.heard_index()];
+        (m.detour().is_some(), tile.channel, tile.surface)
     });
     if heard.is_none() {
         return;
@@ -175,8 +140,8 @@ pub fn collapse(ui: Ui) {
     if untracked(|| crate::root::search::picking(ui.owner)) {
         crate::root::search::close(ui.owner);
     }
-    if untracked(|| crate::playback::multiview_picker::is_open(ui.playback)) {
-        crate::playback::multiview_picker::close(ui.playback);
+    if untracked(|| crate::playback::multiview_picker::is_open(ui.owner)) {
+        crate::playback::multiview_picker::close(ui.owner);
     }
     match heard {
         None => {}
