@@ -148,7 +148,7 @@ fn dispatch(ui: Ui, item: MenuItem, selection: Selection) {
         let schedule = crate::wiring::runtime_owner::schedule();
         if crate::playback::player::guide_offset(&*schedule, origin.channel) != offset
             || origin_program(&*schedule, origin) != program
-            || !crate::screens::recordings_view::perform_channel_action(ui, origin, item)
+            || !crate::root::recordings::perform_channel_action(ui.owner, origin, item)
         {
             open_channel_at(ui, origin.channel, program.start, list, playing_context);
         }
@@ -328,11 +328,11 @@ fn focus_item(screens: crate::ScreensUi, item: MenuItem) {
 
 fn perform_program(ui: Ui, item: MenuItem, origin: Origin, list: ListId, playing_context: bool) {
     match item {
-        MenuItem::Record => crate::screens::recordings_view::record_origin(ui, origin),
+        MenuItem::Record => crate::root::recordings::record_origin(ui.owner, origin),
         MenuItem::StopRecording | MenuItem::CancelRecording => {
             let program = origin_program(&*crate::wiring::runtime_owner::schedule(), origin);
             if program.start == origin.program_start {
-                crate::screens::recordings_view::perform_channel_action(ui, origin, item);
+                crate::root::recordings::perform_channel_action(ui.owner, origin, item);
             }
         }
         MenuItem::Description => ui.screens.description.set(Some(origin)),

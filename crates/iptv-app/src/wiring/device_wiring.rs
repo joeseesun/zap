@@ -3,11 +3,11 @@
 use nsh_core::prelude::*;
 
 pub(crate) fn bridge() -> View {
-    crate::screens::capture_limits::init();
+    crate::wiring::capture_limits::init();
     #[cfg(feature = "test-support")]
     let probe = probe_enabled();
     let bridge = crate::wiring::device::bridge(move |event| match event.name.as_ref() {
-        "limits" => crate::screens::capture_limits::report(&event.data),
+        "limits" => crate::wiring::capture_limits::report(&event.data),
         // Simulate an import reporting its connection limit in headless tests.
         #[cfg(feature = "test-support")]
         "accountStreams" if probe => {

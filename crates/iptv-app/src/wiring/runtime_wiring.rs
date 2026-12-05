@@ -97,7 +97,7 @@ pub(crate) fn start(ui: Ui) {
         });
     }
     runtime().start_services();
-    crate::screens::recordings_view::bind(ui);
+    crate::root::recordings::bind(ui.owner);
 
     // On engine exit, run explicit shutdown while the reactive graph is still
     // entered so tasks are cancelled after closing the ingress gate.

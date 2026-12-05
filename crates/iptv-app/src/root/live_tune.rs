@@ -261,6 +261,22 @@ pub(crate) fn enforce(ui: Ui) {
     }
 }
 
+/// Reserves viewing capacity for `surface` on `channel`'s owning playlist.
+pub(crate) fn try_reserve_viewing(surface: usize, channel: usize, live: bool) -> bool {
+    let source = crate::wiring::runtime_owner::schedule()
+        .channel_key(channel)
+        .and_then(|key| {
+            crate::wiring::data::combined::owner(&crate::wiring::runtime_owner::runtime(), &key)
+        });
+    source.is_none_or(|(source, channel)| {
+        if live {
+            crate::wiring::runtime_owner::runtime().reserve_live_viewing(surface, source, &channel)
+        } else {
+            crate::wiring::runtime_owner::runtime().reserve_viewing(surface, source)
+        }
+    })
+}
+
 pub(crate) fn bind(ui: Ui) {
     let _task = set_interval(std::time::Duration::from_secs(1), move || enforce(ui));
 }

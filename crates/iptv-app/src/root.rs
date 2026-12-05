@@ -10,5 +10,6 @@ pub(crate) mod epg_sources;
 pub(crate) mod live_tune;
 pub(crate) mod organization;
 pub(crate) mod playlists;
+pub(crate) mod recordings;
 pub(crate) mod vod;
 pub(crate) mod wizard;

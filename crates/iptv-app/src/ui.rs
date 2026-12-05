@@ -227,8 +227,6 @@ pub(crate) struct ScreensUi {
     /// The program description popover, if open.
     pub description: Signal<Option<Origin>>,
     pub(crate) description_scroll: ui_kit::FocusScroll,
-    pub recordings: Signal<iptv_presentation::recording::Screen>,
-    pub recordings_open: Memo<bool>,
     /// The open chooser over the video (picture size, sleep timer).
     pub chooser: Signal<Option<chooser::Open>>,
     /// The favorites editor, when open.
@@ -330,8 +328,6 @@ impl Ui {
     /// Allocate all presentation state afresh; shared signals and native stream
     /// ownership are supplied explicitly, never inherited from another window.
     pub(crate) fn new(app: SharedUi, player: player::Player) -> Self {
-        let recordings = signal(iptv_presentation::recording::Screen::default());
-        let recordings_open = computed(move || recordings.with(|s| s.open));
         let ui = Self {
             app,
             owner: Owner::current(),
@@ -381,8 +377,6 @@ impl Ui {
                 menu: signal(None),
                 description: signal(None),
                 description_scroll: ui_kit::FocusScroll::new(),
-                recordings,
-                recordings_open,
                 chooser: signal(None),
                 editor: signal(None),
                 remote_editor: signal(None),

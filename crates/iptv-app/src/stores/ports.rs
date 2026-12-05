@@ -42,6 +42,11 @@ pub(crate) enum StoreNotice {
     ListReloadFailed,
     ChannelBlockedByGroup,
     EnterGroupName,
+    ScheduledRecordingRemoved,
+    OnlyProgramOnNowCanRecord,
+    ChooseAvailableChannel,
+    RecordingStarted,
+    RecordingActionFailed,
 }
 
 /// Spawns local async work bound to the app's UI task owner.

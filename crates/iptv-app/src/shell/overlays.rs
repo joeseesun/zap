@@ -34,7 +34,9 @@ impl Overlay {
             Overlay::Vod => crate::stores::window::WindowStores::of(ui.owner)
                 .vod
                 .is_some_and(|store| store.is_open()),
-            Overlay::Recordings => crate::screens::recordings_view::is_open(ui.screens),
+            Overlay::Recordings => WindowStores::of(ui.owner)
+                .recordings
+                .is_some_and(|store| store.is_open()),
             Overlay::GuideRepair => WindowStores::of(ui.owner)
                 .guide_repair
                 .is_some_and(|store| store.is_open()),

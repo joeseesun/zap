@@ -250,7 +250,7 @@ fn ready_app(input: Stored<Option<input::InputScope>>) -> impl IntoElement {
                 crate::playback::player_keys::stopped(ui);
             }),
             open_recordings: std::rc::Rc::new(move || {
-                recordings_view::open(ui);
+                crate::root::recordings::open(ui.owner);
             }),
             open_add_playlist: std::rc::Rc::new(move || {
                 crate::root::wizard::open_add(ui);
@@ -268,10 +268,16 @@ fn ready_app(input: Stored<Option<input::InputScope>>) -> impl IntoElement {
                 ui.app.library.version.get();
                 (
                     !lists::live_only(),
-                    crate::wiring::capabilities::recordings_library(ui.screens),
+                    crate::wiring::capabilities::recordings_library(ui.owner),
                 )
             }),
         },
+    );
+    let recordings = crate::stores::recordings::RecordingsStore::new(
+        crate::shell::ports::recordings::LiveRecordingsPort::new(Rc::clone(&rt)),
+        LiveTaskPort,
+        LiveNoticePort,
+        crate::root::recordings::hooks(ui),
     );
     let backup = BackupStore::new(
         LiveBackupPort::new(Rc::clone(&rt)),
@@ -497,6 +503,7 @@ fn ready_app(input: Stored<Option<input::InputScope>>) -> impl IntoElement {
         organization: Some(organization),
         parental: Some(parental),
         playlists: Some(playlists),
+        recordings: Some(recordings),
         vod: Some(vod),
         wizard: Some(wizard),
     }
@@ -602,6 +609,7 @@ fn ready_app(input: Stored<Option<input::InputScope>>) -> impl IntoElement {
             organization,
             parental,
             playlists,
+            recordings,
             vod,
             wizard,
             touch,
@@ -675,6 +683,7 @@ fn install_secondary_window_stores(local: Ui, parent: Ui) -> (ParentalStore, Org
         organization: Some(local_organization),
         parental: Some(local_parental),
         playlists: None,
+        recordings: None,
         vod: None,
         wizard: None,
     }
@@ -724,6 +733,7 @@ fn ui_layers(
     organization: OrganizationStore,
     parental: ParentalStore,
     playlists: PlaylistsStore,
+    recordings: crate::stores::recordings::RecordingsStore,
     vod: VodStore,
     wizard: WizardStore,
     touch: TouchHook,
@@ -772,7 +782,12 @@ fn ui_layers(
         .child(vod_view::layer(vod, ui.kit(), touch, move || {
             Overlay::Vod.accessibility_covered(ui)
         }))
-        .child(recordings_view::layer(ui))
+        .child(recordings_view::layer(
+            recordings,
+            ui.kit(),
+            touch,
+            move || Overlay::Recordings.accessibility_covered(ui),
+        ))
         .child(guide_assign_view::layer(
             guide_assign,
             ui.kit(),

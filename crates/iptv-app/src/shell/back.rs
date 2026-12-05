@@ -5,7 +5,7 @@ use nsh_core::prelude::*;
 use crate::guide::{Pane, fav_editor, lists};
 use crate::kit::{mode, overlay::Overlay};
 use crate::playback::{browse_playback, external_player, multiview, multiview_picker, play_bar};
-use crate::screens::{cast_pairing, channels_view, recordings_view, search_view, settings_view};
+use crate::screens::{cast_pairing, channels_view, search_view, settings_view};
 use crate::shell::{
     chooser, desktop, exit_confirmation, input, menu_view, remote_editor, startup_view,
 };
@@ -180,7 +180,11 @@ pub(crate) fn go_back(ui: Ui) -> bool {
             _ if top == Some(Overlay::Vod) => crate::stores::window::WindowStores::of(ui.owner)
                 .vod
                 .is_some_and(|store| store.back()),
-            _ if top == Some(Overlay::Recordings) => recordings_view::back(ui.screens),
+            _ if top == Some(Overlay::Recordings) => {
+                crate::stores::window::WindowStores::of(ui.owner)
+                    .recordings
+                    .is_some_and(|store| store.back())
+            }
             _ if top == Some(Overlay::GuideSources) => {
                 crate::stores::window::WindowStores::of(ui.owner)
                     .epg_sources
@@ -269,7 +273,7 @@ pub(crate) fn go_back(ui: Ui) -> bool {
             (ViewMode::Fullscreen, _, false)
                 if ui.playback.player.recorded.with(Option::is_some) =>
             {
-                recordings_view::open(ui);
+                crate::root::recordings::open(ui.owner);
                 true
             }
             // A movie or an episode: back to its details (#147).

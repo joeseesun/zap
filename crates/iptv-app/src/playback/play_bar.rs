@@ -546,7 +546,7 @@ fn button(ui: Ui, control: Control, size: f32) -> View {
                         Checked::True
                     })
                 }
-                Control::Record => Some(if crate::screens::recordings_view::recording_active(ui) {
+                Control::Record => Some(if crate::root::recordings::recording_active(ui.owner) {
                     Checked::True
                 } else {
                     Checked::False
@@ -600,7 +600,7 @@ fn button(ui: Ui, control: Control, size: f32) -> View {
                 .text_color(move || {
                     tint(
                         if control == Control::Record
-                            && crate::screens::recordings_view::recording_active(ui)
+                            && crate::root::recordings::recording_active(ui.owner)
                         {
                             crate::theme::RECORDING
                         } else if destination_active(ui.cast, control) {
@@ -869,7 +869,7 @@ pub(crate) fn activate(
             );
         }
         Control::PlayPause => crate::playback::player::toggle_pause(ui),
-        Control::Record => crate::screens::recordings_view::toggle_current(ui),
+        Control::Record => crate::root::recordings::toggle_current(ui.owner),
         Control::Favorite => {
             if let Some(ch) = ui.playback.playing.get_untracked() {
                 crate::guide::favorites::toggle(ui, ch);
@@ -1143,7 +1143,7 @@ fn icon(ui: Ui, c: Control, window: Option<&nsh_core::element::desktop::WindowRe
 
 pub(crate) fn label(ui: Ui, c: Control) -> &'static str {
     match c {
-        Control::Record if crate::screens::recordings_view::recording_active(ui) => {
+        Control::Record if crate::root::recordings::recording_active(ui.owner) => {
             tr("Stop recording")
         }
         Control::Multiview if crate::playback::multiview::detour(ui.playback) => {
@@ -1190,8 +1190,8 @@ fn volume(ui: Ui) -> View {
 /// Open details for the programme currently on the bar.
 fn details(ui: Ui) {
     let (channel, p) = untracked(|| progress::program(ui));
-    crate::screens::recordings_view::remember(
-        ui.screens,
+    crate::root::recordings::remember(
+        ui.owner,
         Origin {
             channel,
             program_start: p.start,

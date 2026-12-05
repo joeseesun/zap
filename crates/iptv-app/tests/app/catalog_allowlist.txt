@@ -383,9 +383,6 @@ iptv-app/src/shell/input/keys.rs	Key
 iptv-app/src/shell/input/keys.rs	Numpad
 
 # Inline recording action dispatch keys; labels are translated in rows.rs.
-iptv-app/src/screens/recordings_view/rows.rs	Cancel recording
-iptv-app/src/screens/recordings_view/rows.rs	Delete recording
-iptv-app/src/screens/recordings_view/rows.rs	Stop recording
 
 # Original SVG icon geometry.
 iptv-app/src/kit/ui_kit/icons.rs	<path d='M4 6h16M9 6V3h6v3M6 6l1 15h10l1-15M10 10v7M14 10v7'/>

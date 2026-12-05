@@ -73,7 +73,7 @@ pub fn offer_on(ui: Ui, device: Device) -> MultiviewOffer {
         device,
         w.width.0 > w.height.0,
         account_streams(ui),
-        crate::screens::capture_limits::now().metered,
+        crate::wiring::capture_limits::now().metered,
     )
 }
 

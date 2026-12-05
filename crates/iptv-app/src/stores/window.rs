@@ -16,6 +16,7 @@ use crate::stores::guide_repair::GuideRepairStore;
 use crate::stores::organization::OrganizationStore;
 use crate::stores::parental::ParentalStore;
 use crate::stores::playlists::PlaylistsStore;
+use crate::stores::recordings::RecordingsStore;
 use crate::stores::vod::VodStore;
 use crate::stores::wizard::WizardStore;
 
@@ -31,6 +32,7 @@ pub(crate) struct WindowStores {
     pub(crate) organization: Option<OrganizationStore>,
     pub(crate) parental: Option<ParentalStore>,
     pub(crate) playlists: Option<PlaylistsStore>,
+    pub(crate) recordings: Option<RecordingsStore>,
     pub(crate) vod: Option<VodStore>,
     pub(crate) wizard: Option<WizardStore>,
 }

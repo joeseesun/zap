@@ -39,12 +39,12 @@ use nsh_core::platform::Lifecycle;
 use nsh_core::prelude::*;
 
 use crate::guide::{ProgramSelection, Schedule};
+use crate::playback::seek;
 use crate::root::live_tune::{admit_and_reserve_for_play, admitted as live_admitted, live_target};
 use crate::wiring::runtime_owner::runtime;
 use crate::{
     Playback, Ui, ViewMode, guide::lists, playback::browse_playback, playback::external_player,
 };
-use crate::{playback::seek, screens::recordings_view};
 use iptv_runtime::Runtime;
 use iptv_runtime::model::{ImportErrorKind, ResolveFailure, StreamPurpose};
 
@@ -101,7 +101,7 @@ impl Ui {
                     program_start: program.start,
                 };
                 if selection == ProgramSelection::Upcoming {
-                    recordings_view::remember(self.screens, origin);
+                    crate::root::recordings::remember(self.owner, origin);
                 }
                 self.screens.description.set(Some(origin));
             }
@@ -1005,7 +1005,7 @@ fn open_allowed(ui: Ui, surface: usize, session: u64) {
         open_early_resume(ui, surface, session);
         return;
     };
-    if !crate::screens::recordings_view::try_reserve_viewing(
+    if !crate::root::live_tune::try_reserve_viewing(
         surface,
         channel,
         matches!(playback, Playback::Live),

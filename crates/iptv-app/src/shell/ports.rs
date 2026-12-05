@@ -10,6 +10,7 @@ pub(crate) mod guide_repair;
 pub(crate) mod organization;
 pub(crate) mod parental;
 pub(crate) mod playlists;
+pub(crate) mod recordings;
 pub(crate) mod vod;
 pub(crate) mod wizard;
 
@@ -77,6 +78,13 @@ impl NoticePort for LiveNoticePort {
             }
             StoreNotice::ChannelBlockedByGroup => tr("This channel is blocked by a group."),
             StoreNotice::EnterGroupName => tr("Enter a group name."),
+            StoreNotice::ScheduledRecordingRemoved => {
+                tr("Scheduled recording was removed. Open Recordings to see what was canceled.")
+            }
+            StoreNotice::OnlyProgramOnNowCanRecord => tr("Only a program on now can be recorded"),
+            StoreNotice::ChooseAvailableChannel => tr("Choose an available channel"),
+            StoreNotice::RecordingStarted => tr("Recording started"),
+            StoreNotice::RecordingActionFailed => tr("Recording action failed"),
         };
         crate::kit::toast::notify(message);
     }

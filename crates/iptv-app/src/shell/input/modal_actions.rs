@@ -28,7 +28,11 @@ pub(super) fn apply(ui: Ui, action: Action) -> bool {
                 store.key(action);
             }
         }
-        Some(Overlay::Recordings) => crate::screens::recordings_view::key(ui, action),
+        Some(Overlay::Recordings) => {
+            if let Some(store) = crate::stores::window::WindowStores::of(ui.owner).recordings {
+                store.key(action);
+            }
+        }
         Some(Overlay::Wizard) => {
             if let Some(store) = crate::stores::window::WindowStores::of(ui.owner).wizard {
                 store.key(action);
@@ -113,7 +117,7 @@ fn description(ui: Ui, action: Action) {
     if matches!(action, Action::Select | Action::Record)
         && let Some(origin) = ui.screens.description.get_untracked()
     {
-        crate::screens::recordings_view::record_details(ui, origin);
+        crate::root::recordings::record_details(ui.owner, origin);
         return;
     }
     // Back (or Menu) closes program details.

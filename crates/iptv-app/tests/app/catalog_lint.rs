@@ -150,7 +150,7 @@ const MESSAGE_FILES: &[&str] = &[
     "iptv-runtime/src/recordings/host.rs",
     "iptv-runtime/src/recordings/rules.rs",
     "iptv-presentation/src/recording.rs",
-    "iptv-app/src/screens/recordings_view.rs",
+    "iptv-app/src/stores/recordings.rs",
 ];
 
 /// The same for single calls of a file: the backup errors the view makes
@@ -197,12 +197,12 @@ const CARRIED_MESSAGES: &[(&str, &str)] = &[
     // Core parental entry and native errors are checked MESSAGE_FILES.
     ("iptv-app/src/screens/parental_view.rs", "message"),
     // Record now's start notices: key-marked in presentation capabilities.rs.
-    ("iptv-app/src/screens/capture_limits.rs", "notice"),
+    ("iptv-app/src/wiring/capture_limits.rs", "notice"),
     // Recording keys originate in the checked recording MESSAGE_FILES. Transport
     // failure keys are additionally enumerated by the recording transport test.
     ("iptv-app/src/screens/recordings_view.rs", "status_label"),
-    ("iptv-app/src/screens/recordings_view.rs", "name"),
     ("iptv-app/src/screens/recordings_view.rs", "message"),
+    ("iptv-app/src/shell/ports/recordings.rs", "message"),
     ("iptv-app/src/shell/startup_view.rs", "reason"),
     // What `tr` and `trf` hand to the presentation is what they were given.
     ("iptv-app/src/kit/i18n.rs", "source"),
