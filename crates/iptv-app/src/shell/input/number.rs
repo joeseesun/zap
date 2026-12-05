@@ -22,13 +22,14 @@ fn timeout() -> u64 {
         )
         .max(0) as u64
 }
-fn resolve(ui: crate::GuideUi, number: u32) -> Option<iptv_search::ChannelId> {
+fn resolve(owner: Owner, number: u32) -> Option<iptv_search::ChannelId> {
     let schedule = crate::wiring::runtime_owner::schedule();
-    let list = ui.list.get_untracked();
+    let list = crate::root::guide::list_rc_untracked(owner);
     let mut matching = (0..list.len())
         .filter_map(|row| list.channel(row))
         .filter(|&channel| {
-            !schedule.channel_hidden(channel) && crate::guide::lists::number(ui, channel) == number
+            !schedule.channel_hidden(channel)
+                && crate::guide::lists::number(owner, channel) == number
         });
     let channel = matching.next()?;
     if matching.next().is_some() {
@@ -47,10 +48,9 @@ fn commit(ui: Ui, identity: Option<iptv_search::ChannelId>) {
         return;
     };
     if schedule.channel_hidden(channel)
-        || ui
-            .guide
-            .list
-            .with_untracked(|list| list.row_of(channel).is_none())
+        || crate::root::guide::list_rc_untracked(ui.owner)
+            .row_of(channel)
+            .is_none()
     {
         return;
     }
@@ -81,7 +81,7 @@ pub(super) fn apply(ui: Ui, action: Action) -> bool {
     match action {
         Action::Digit(digit) => {
             crate::root::panels::push_digit(ui.owner, digit, timeout(), |number| {
-                resolve(ui.guide, number)
+                resolve(ui.owner, number)
             });
             arm(ui);
             true
@@ -101,7 +101,7 @@ pub(super) fn backspace(ui: Ui) -> bool {
     if !crate::root::panels::channel_number_active(ui.owner) {
         return false;
     }
-    crate::root::panels::backspace_digit(ui.owner, timeout(), |number| resolve(ui.guide, number));
+    crate::root::panels::backspace_digit(ui.owner, timeout(), |number| resolve(ui.owner, number));
     arm(ui);
     true
 }

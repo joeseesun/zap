@@ -72,7 +72,7 @@ pub(super) fn cell(
         if crate::root::organization::guide_order_open(ui.owner) {
             editing.get() == Some(true)
         } else {
-            ui.guide.focus.with(|f| f.channel == at.index())
+            crate::root::guide::focus_channel(ui.owner) == at.index()
         }
     };
     let grips = move || crate::root::organization::guide_order_open(ui.owner) && ui.drag_editing();
@@ -93,7 +93,7 @@ pub(super) fn cell(
                 return;
             }
             if let Some(ch) = channel.get() {
-                crate::guide::lists::forgo_preview(ui.guide);
+                crate::guide::lists::forgo_preview(ui.owner);
                 ui.touched();
                 crate::wiring::navigation::open_menu_at(ui.owner, ch);
             }
@@ -104,7 +104,7 @@ pub(super) fn cell(
             if !crate::root::organization::guide_order_open(ui.owner)
                 && let Some(ch) = channel.get()
             {
-                crate::guide::lists::forgo_preview(ui.guide);
+                crate::guide::lists::forgo_preview(ui.owner);
                 ui.touched();
                 crate::wiring::navigation::open_menu_at(ui.owner, ch);
             }
@@ -139,16 +139,21 @@ pub(super) fn cell(
                 crate::guide::lists::settle(ui);
             }
             if crate::root::organization::guide_order_open(ui.owner)
-                || crate::guide::grid::closed_columns(ui.guide)
+                || crate::guide::grid::closed_columns(ui.owner)
             {
                 return;
             }
-            crate::guide::lists::forgo_preview(ui.guide);
-            let view = crate::guide::lists::view(ui.guide);
-            ui.guide.focus.update(|f| {
-                let now = f.now;
-                f.tap(at.index(), now, &view)
-            });
+            crate::guide::lists::forgo_preview(ui.owner);
+            let view = crate::guide::lists::view(ui.owner);
+            let now = crate::root::guide::focus_now_untracked(ui.owner);
+            crate::root::guide::command(
+                ui.owner,
+                crate::root::guide::GuideCommand::Tap {
+                    row: at.index(),
+                    minute: now,
+                    view,
+                },
+            );
             crate::root::live_tune::watch_focused(ui);
         })
         .child(

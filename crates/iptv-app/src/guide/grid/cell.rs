@@ -158,13 +158,20 @@ pub(super) fn cell(
         None => false,
     };
     let focus_program = move |p: Program| {
-        let view = crate::guide::lists::view(ui.guide);
+        let view = crate::guide::lists::view(ui.owner);
         let row = at.index();
         if p.end <= floor_of(&view, row, now.get_untracked()) {
             return false;
         }
-        crate::guide::lists::forgo_preview(ui.guide);
-        ui.guide.focus.update(|f| f.tap(row, p.start, &view));
+        crate::guide::lists::forgo_preview(ui.owner);
+        crate::root::guide::command(
+            ui.owner,
+            crate::root::guide::GuideCommand::Tap {
+                row,
+                minute: p.start,
+                view,
+            },
+        );
         true
     };
     let open_actions = move || {
@@ -207,7 +214,7 @@ pub(super) fn cell(
             if crate::IOS {
                 crate::guide::lists::settle(ui);
             }
-            if super::closed_columns(ui.guide) {
+            if super::closed_columns(ui.owner) {
                 return;
             }
             if focus_program(p) {

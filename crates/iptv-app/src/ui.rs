@@ -4,12 +4,11 @@
 use std::collections::BTreeSet;
 use std::rc::Rc;
 
-use iptv_presentation::lists::ChannelList;
 use iptv_presentation::player_options::PictureSettings;
 use nsh_core::prelude::*;
 use nsh_core::time::Instant;
 
-use crate::guide::{Focus, Program};
+use crate::guide::Program;
 use crate::kit::{mode, overlay::Overlay, ui_kit};
 use crate::playback::{browse_playback, external_player};
 use crate::shell::{desktop, startup_view};
@@ -129,6 +128,7 @@ pub struct Ui {
     /// Owns work that must survive changes to controls inside this window.
     pub(crate) owner: Owner,
     pub(crate) cast: CastUi,
+    #[allow(dead_code)]
     pub(crate) guide: GuideUi,
     pub(crate) playback: PlaybackUi,
     pub(crate) screens: ScreensUi,
@@ -136,39 +136,10 @@ pub struct Ui {
 }
 
 #[derive(Clone, Copy)]
-pub(crate) struct GuideUi {
-    /// The remote's focus; its `channel` is a row of `list`.
-    pub focus: Signal<Focus>,
-    pub browse_playback: Signal<iptv_presentation::browse_playback::BrowsePlayback>,
-    /// Guide autoplay held after the main window closed with recordings
-    /// running: the channel key focused then (`browse_playback::hold`).
-    pub autoplay_held: Signal<Option<Option<String>>>,
-    /// A timeline pan's hold on the channel whose program on air it
-    /// started from: browse playback keeps that channel while the pan
-    /// moves the focus along the row (`grid/pan.rs`, `browse_playback.rs`).
-    pub pan_anchor: Signal<Option<iptv_presentation::browse_playback::PanAnchor>>,
-    /// The focused row of the combined guide is the app's default, not a
-    /// channel the viewer or the app chose: a catalog swap goes to the top
-    /// of the list rather than follow it (`lists::restore`).
-    pub default_row: Stored<bool>,
-    /// Counts the groups column's deferred previews: only the latest
-    /// step's wait shows its list (`lists::navigate`).
-    pub preview_wait: Stored<u64>,
-    /// The list the guide shows: catalog channels (`lists.rs`).
-    pub list: Signal<Rc<ChannelList>>,
-    /// The guide rows on screen, as the list reports them.
-    pub visible_rows: Signal<Option<(usize, usize)>>,
-}
+pub(crate) struct GuideUi {}
 
 #[derive(Clone, Copy)]
 pub(crate) struct PlaybackUi {}
-
-impl GuideUi {
-    /// Read-only per-window guide facts for other features.
-    pub(crate) fn facts(self) -> crate::guide::facts::GuideFacts {
-        crate::guide::facts::GuideFacts::of(self)
-    }
-}
 
 #[derive(Clone, Copy)]
 pub(crate) struct ScreensUi {}
@@ -265,21 +236,7 @@ impl Ui {
             app,
             owner: Owner::current(),
             cast: CastUi::new(),
-            guide: GuideUi {
-                focus: signal(Focus::default()),
-                browse_playback: signal(Default::default()),
-                autoplay_held: signal(None),
-                pan_anchor: signal(None),
-                default_row: stored(false),
-                preview_wait: stored(0),
-                list: signal(Rc::new(ChannelList::build(
-                    iptv_presentation::lists::ALL,
-                    &*schedule(),
-                    &[],
-                    &[],
-                ))),
-                visible_rows: signal(None),
-            },
+            guide: GuideUi {},
             playback: PlaybackUi {},
             screens: ScreensUi {},
             chrome: ChromeUi {
@@ -327,7 +284,7 @@ impl Ui {
                     crate::root::player::PlayerCommand::SetPendingZap(None),
                 );
                 browse_playback::activity(ui);
-                crate::guide::lists::claim_row(ui.guide);
+                crate::root::guide::command(ui.owner, crate::root::guide::GuideCommand::ClaimRow);
             }));
         });
         ui

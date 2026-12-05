@@ -149,12 +149,10 @@ fn schedule_changed(
         }
         crate::guide::lists::restore(ui, kept, current.clone());
         if catalog_changed {
-            let n = ui.guide.list.with_untracked(|l| l.len());
-            let rows = ui.guide.visible_rows.get_untracked();
-            let clamped = rows.and_then(|(a, b)| (n > 0).then(|| (a.min(n - 1), b.min(n - 1))));
-            if clamped != rows {
-                ui.guide.visible_rows.set(clamped);
-            }
+            crate::root::guide::command(
+                ui.owner,
+                crate::root::guide::GuideCommand::ClampVisibleRows,
+            );
             crate::root::menu::catalog_changed(ui.owner);
             crate::root::favorites_editor::close(ui);
             ui.app.data_version.update(|version| *version += 1);
@@ -173,8 +171,8 @@ fn schedule_changed(
 }
 
 /// UI context supplied to the runtime's foreground scheduling hint.
-pub(crate) fn focused_channel(ui: crate::GuideUi) -> Option<usize> {
-    crate::guide::lists::focused_channel(ui)
+pub(crate) fn focused_channel(owner: nsh_core::prelude::Owner) -> Option<usize> {
+    crate::guide::lists::focused_channel(owner)
 }
 
 /// The headless scenarios' stand-in for an import reporting the shown

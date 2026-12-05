@@ -406,7 +406,7 @@ fn top_bar(ui: Ui, panel: impl Fn() -> Rgba + Copy + 'static) -> View {
             text(move || {
                 ui.guide_data();
                 let s = crate::wiring::runtime_owner::schedule();
-                let unix = crate::guide::unix_of(&*s, ui.guide.focus.with(|f| f.now));
+                let unix = crate::guide::unix_of(&*s, crate::root::guide::focus_now(ui.owner));
                 date_time(
                     unix,
                     crate::guide::clock::offset_minutes(unix),

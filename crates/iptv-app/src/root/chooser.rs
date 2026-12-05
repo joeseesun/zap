@@ -22,7 +22,6 @@ fn store(owner: Owner) -> Option<ChooserStore> {
 
 /// Creates a window's [`ChooserStore`] with its live port and hooks.
 pub(crate) fn build_chooser_store(ui: Ui, rt: Rc<Runtime>) -> ChooserStore {
-    let guide_facts = ui.guide.facts();
     let hooks = ChooserHooks {
         picture_size: Rc::new(move |ch| ui.app.picture.with_untracked(|p| p.for_channel(ch))),
         set_picture_size: Rc::new(move |ch, size| match size {
@@ -52,10 +51,10 @@ pub(crate) fn build_chooser_store(ui: Ui, rt: Rc<Runtime>) -> ChooserStore {
             crate::root::live_tune::cast_end(ui, Some(channel), None);
         }),
         play_recent: Rc::new(move |channel| crate::root::live_tune::play_recent(ui, channel)),
-        guide_now: Rc::new(move || guide_facts.now_minute_untracked()),
+        guide_now: Rc::new(move || crate::root::guide::focus_now_untracked(ui.owner)),
         channel_number: Rc::new(move |ch| {
             let schedule = crate::wiring::runtime_owner::schedule();
-            guide_facts.channel_number(ch, &*schedule)
+            crate::root::guide::facts(ui.owner).map_or(0, |f| f.channel_number(ch, &*schedule))
         }),
         play_bar_label: Rc::new(move |control| crate::playback::play_bar::label(ui, control)),
         play_bar_activate: Rc::new(move |control, window| {

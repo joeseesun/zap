@@ -5,8 +5,8 @@ pub(super) fn apply(ui: Ui, key: RemoteKey, action: Action) {
     let mv = |m: Move| crate::guide::lists::navigate(ui, m);
     match action {
         Action::Record => crate::root::recordings::current(ui.owner),
-        Action::ShowMenu if ui.guide.focus.with(|f| f.pane) == Pane::Groups => {
-            let entry = ui.guide.focus.with_untracked(|f| f.group);
+        Action::ShowMenu if crate::root::guide::focus_pane(ui.owner) == Pane::Groups => {
+            let entry = crate::root::guide::focus_untracked(ui.owner).group;
             let combined =
                 crate::wiring::data::combined::active(&crate::wiring::runtime_owner::runtime());
             if ((key == RemoteKey::Menu && !combined && entry == iptv_presentation::lists::ALL)
@@ -18,10 +18,10 @@ pub(super) fn apply(ui: Ui, key: RemoteKey, action: Action) {
                 store.open_add();
             }
         }
-        Action::ShowMenu if ui.guide.focus.with(|f| f.pane) == Pane::Rail => {}
+        Action::ShowMenu if crate::root::guide::focus_pane(ui.owner) == Pane::Rail => {}
         Action::ShowMenu
             if ui.chrome.mode.get() != ViewMode::Fullscreen
-                && ui.guide.focus.with(|f| f.pane) == Pane::Guide =>
+                && crate::root::guide::focus_pane(ui.owner) == Pane::Guide =>
         {
             crate::root::menu::open_timeline_context(ui.owner);
         }
@@ -31,25 +31,24 @@ pub(super) fn apply(ui: Ui, key: RemoteKey, action: Action) {
         Action::MoveLeft => mv(Move::Left),
         Action::MoveRight => mv(Move::Right),
         Action::Select => {
-            if !ui
-                .guide
-                .focus
-                .with(|f| matches!(f.pane, Pane::Guide | Pane::Groups))
-                || !(crate::guide::missing_favorites::open_from_empty(ui.app, ui.guide, ui.owner)
-                    || crate::root::menu::open_empty_group_settings(ui.owner))
+            if !matches!(
+                crate::root::guide::focus_pane(ui.owner),
+                Pane::Guide | Pane::Groups
+            ) || !(crate::guide::missing_favorites::open_from_empty(ui.app, ui.owner)
+                || crate::root::menu::open_empty_group_settings(ui.owner))
             {
                 crate::guide::lists::ok(ui);
             }
         }
         Action::ShowGuide => ui.chrome.mode.apply(crate::kit::mode::Action::ShowGuide),
-        Action::ShowGroups => crate::guide::lists::open_groups(ui.guide),
+        Action::ShowGroups => crate::guide::lists::open_groups(ui.owner),
         Action::OpenSearch => crate::root::search::open(ui.owner),
         a @ (Action::JumpToNow
         | Action::HourBack
         | Action::HourForward
         | Action::DayBack
         | Action::DayForward
-        | Action::ToggleGroups) => crate::guide::grid::keys::apply(ui.guide, a),
+        | Action::ToggleGroups) => crate::guide::grid::keys::apply(ui.owner, a),
         Action::ReturnToPlayer if crate::root::player::playing(ui.owner).is_some() => {
             ui.chrome
                 .mode
@@ -59,7 +58,7 @@ pub(super) fn apply(ui: Ui, key: RemoteKey, action: Action) {
             if let Some(channel) = if ui.chrome.mode.get() == ViewMode::Fullscreen {
                 crate::root::player::playing(ui.owner)
             } else {
-                crate::guide::lists::focused_channel(ui.guide)
+                crate::guide::lists::focused_channel(ui.owner)
             } {
                 crate::guide::favorites::toggle(ui, channel);
             }
@@ -72,13 +71,11 @@ pub(super) fn apply(ui: Ui, key: RemoteKey, action: Action) {
 
 /// Page up/down: moves the focus by the rows on screen.
 fn page(ui: Ui, dir: isize) {
-    let rows = ui
-        .guide
-        .visible_rows
-        .get()
-        .map_or(8, |(a, b)| (b - a).max(1));
-    let len = ui.guide.list.with(|l| l.len());
-    ui.guide.focus.update(|f| {
-        f.channel = iptv_presentation::guide::page_row(f.channel, len, dir * rows as isize);
-    });
+    let rows = crate::root::guide::visible_rows(ui.owner).map_or(8, |(a, b)| (b - a).max(1));
+    crate::root::guide::command(
+        ui.owner,
+        crate::root::guide::GuideCommand::Page {
+            delta: dir * rows as isize,
+        },
+    );
 }

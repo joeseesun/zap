@@ -24,19 +24,23 @@ pub(crate) fn build_menu_store(ui: Ui, rt: Rc<Runtime>, surface: usize) -> MenuS
     let hooks = MenuHooks {
         clock_text: Rc::new(crate::clock),
         guide_context: Rc::new(move || {
-            let (now, cursor) = ui.guide.focus.with(|f| (f.now, f.cursor));
-            let (entry, empty) = ui.guide.list.with(|l| (l.entry(), l.is_empty()));
-            let focused = crate::guide::lists::focused_channel(ui.guide);
+            let focus = crate::root::guide::focus(ui.owner);
+            let (now, cursor) = (focus.now, focus.cursor);
+            let list = crate::root::guide::list_rc(ui.owner);
+            let (entry, empty) = (list.entry(), list.is_empty());
+            let focused = crate::guide::lists::focused_channel(ui.owner);
             (now, cursor, entry, empty, focused)
         }),
         guide_tap: Rc::new(move |ch, minute| crate::guide::lists::tap(ui, ch, minute)),
-        guide_contains_channel: Rc::new(move |ch| ui.guide.list.with(|l| l.row_of(ch)).is_some()),
+        guide_contains_channel: Rc::new(move |ch| {
+            crate::root::guide::list_rc(ui.owner).row_of(ch).is_some()
+        }),
         now_minute: Rc::new(crate::guide::clock::now_minute),
         program_description: Rc::new(crate::guide::header::program_description),
         guide_offset: Rc::new(crate::playback::player::guide_offset),
         allow_guide_channel: Rc::new(crate::playback::player::allow_guide_channel),
         missing_favorites_banner: Rc::new(move || {
-            crate::guide::missing_favorites::banner_shown(ui.app, ui.guide, ui.screens)
+            crate::guide::missing_favorites::banner_shown(ui.app, ui.owner, ui.screens)
         }),
         missing_favorites_confirm: Rc::new(move || {
             crate::guide::missing_favorites::confirm_removal(ui.owner);
@@ -176,14 +180,14 @@ pub(crate) fn build_menu_store(ui: Ui, rt: Rc<Runtime>, surface: usize) -> MenuS
 }
 
 /// Binds reactive external-state sync for `store` (must run after [`WindowStores::provide`]).
-pub(crate) fn bind(owner: Owner, app: crate::SharedUi, guide: crate::GuideUi, store: MenuStore) {
+pub(crate) fn bind(owner: Owner, app: crate::SharedUi, store: MenuStore) {
     effect(move || {
         store.is_menu_open();
         app.guide_data();
         app.library.version.get();
         app.settings.get();
         app.favorites.with(|_| ());
-        guide.focus.with(|f| f.now);
+        crate::root::guide::focus_now(owner);
         crate::root::player_windows::subscribe(owner);
         crate::root::multiview::subscribe(owner);
         crate::root::recordings::subscribe(owner);

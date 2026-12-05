@@ -62,7 +62,8 @@ fn preview(ui: Ui, size: Scale) -> impl IntoElement {
     // rectangle in guide mode. A tap opens full screen.
     let idle =
         move || !crate::root::player::facts(ui.owner).is_some_and(|f| f.has_active_playback());
-    let focused = move || ui.keys_shown() && ui.guide.focus.with(|f| f.pane == Pane::Preview);
+    let focused =
+        move || ui.keys_shown() && crate::root::guide::focus_pane(ui.owner) == Pane::Preview;
     view()
         .test_id("guide-preview")
         .role(AccessibilityRole::Button)
@@ -238,7 +239,7 @@ fn details(ui: Ui, program: Memo<Focused>, size: Scale) -> impl IntoElement {
         {
             ui.touched();
             // The program on screen, not a groups column step still owed.
-            crate::guide::lists::forgo_preview(ui.guide);
+            crate::guide::lists::forgo_preview(ui.owner);
             crate::wiring::navigation::open_menu(ui.owner);
         }
     };
@@ -437,12 +438,11 @@ pub fn header(ui: Ui) -> impl IntoElement {
     let size = Scale::new();
     let program = computed(move || {
         let version = ui.guide_data();
-        let view = crate::guide::lists::view(ui.guide);
-        ui.guide.focus.with(|f| {
-            let p = f.program(&view);
-            view.channel(f.channel)
-                .map(|ch| (version, f.now, f.channel, ch, p))
-        })
+        let view = crate::guide::lists::view(ui.owner);
+        let f = crate::root::guide::focus(ui.owner);
+        let p = f.program(&view);
+        view.channel(f.channel)
+            .map(|ch| (version, f.now, f.channel, ch, p))
     });
     // A compact portrait window stacks the program under a preview as wide
     // as the window (`GuideHeader::stacked`); the player under the preview
@@ -490,7 +490,7 @@ pub fn header(ui: Ui) -> impl IntoElement {
 fn corner_back_shown(ui: Ui) -> bool {
     ui.back_controls()
         && ui.chrome.mode.get() != ViewMode::Fullscreen
-        && ui.guide.focus.with(|f| f.layout_pane()) != Pane::Rail
+        && crate::root::guide::focus(ui.owner).layout_pane() != Pane::Rail
 }
 
 /// The corner ‹'s distance from the header's left edge: 20 points into
@@ -507,7 +507,7 @@ fn corner_back_left(inset: f32, preview_w: f32) -> f32 {
 /// Back and Left walk, the guide to its groups, the groups to the rail
 /// with its names (Search, Settings).
 fn corner_back(ui: Ui) -> impl IntoElement {
-    let groups = move || ui.guide.focus.with(|f| f.layout_pane()) == Pane::Guide;
+    let groups = move || crate::root::guide::focus(ui.owner).layout_pane() == Pane::Guide;
     view()
         .test_id("guide-corner-back")
         .absolute()
@@ -528,7 +528,7 @@ fn corner_back(ui: Ui) -> impl IntoElement {
             move || {
                 ui.touched();
                 if groups() {
-                    crate::guide::lists::open_groups(ui.guide);
+                    crate::guide::lists::open_groups(ui.owner);
                 } else {
                     crate::guide::lists::open_rail(ui);
                 }

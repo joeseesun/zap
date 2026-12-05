@@ -117,30 +117,31 @@ pub fn confirm_removal(owner: Owner) {
 }
 
 /// The Favorites view is on screen in the guide.
-fn favorites_shown(guide: crate::GuideUi) -> bool {
-    guide.list.with(|list| {
-        ListId::of(list.entry(), &*crate::wiring::runtime_owner::schedule()) == ListId::Favorites
-    })
+fn favorites_shown(owner: Owner) -> bool {
+    ListId::of(
+        crate::root::guide::list_entry(owner),
+        &*crate::wiring::runtime_owner::schedule(),
+    ) == ListId::Favorites
 }
 
 /// The missing favorites the Favorites view on screen tells about.
-fn shown_missing(app: crate::SharedUi, guide: crate::GuideUi) -> Vec<Key> {
+fn shown_missing(app: crate::SharedUi, owner: Owner) -> Vec<Key> {
     app.list_version.get();
     app.guide_data();
-    if !favorites_shown(guide) {
+    if !favorites_shown(owner) {
         return Vec::new();
     }
     crate::guide::favorites::missing()
 }
 
 /// Whether the empty Favorites view offers the removal.
-pub(crate) fn empty_offers_removal(app: crate::SharedUi, guide: crate::GuideUi) -> bool {
-    guide.list.with(|list| list.is_empty()) && !shown_missing(app, guide).is_empty()
+pub(crate) fn empty_offers_removal(app: crate::SharedUi, owner: Owner) -> bool {
+    crate::root::guide::list_len(owner) == 0 && !shown_missing(app, owner).is_empty()
 }
 
 /// OK on the empty Favorites view: the removal it offers.
-pub(crate) fn open_from_empty(app: crate::SharedUi, guide: crate::GuideUi, owner: Owner) -> bool {
-    if !untracked(|| empty_offers_removal(app, guide)) {
+pub(crate) fn open_from_empty(app: crate::SharedUi, owner: Owner) -> bool {
+    if !untracked(|| empty_offers_removal(app, owner)) {
         return false;
     }
     confirm_removal(owner);
@@ -152,23 +153,19 @@ pub(crate) fn open_from_empty(app: crate::SharedUi, guide: crate::GuideUi, owner
 /// dismissed this set.
 pub(crate) fn banner_missing(
     app: crate::SharedUi,
-    guide: crate::GuideUi,
+    owner: Owner,
     _screens: crate::ScreensUi,
 ) -> Option<Vec<Key>> {
-    let missing = shown_missing(app, guide);
-    let draft = crate::root::organization::guide_order_open(Owner::current());
-    let empty = guide.list.with(|list| list.is_empty());
+    let missing = shown_missing(app, owner);
+    let draft = crate::root::organization::guide_order_open(owner);
+    let empty = crate::root::guide::list_len(owner) == 0;
     let dismissed = crate::wiring::runtime_owner::runtime().missing_favorites_dismissed();
     (!missing.is_empty() && !draft && !empty && !dismissed).then_some(missing)
 }
 
 /// Whether the banner shows (the Favorites group menu offers to dismiss it).
-pub(crate) fn banner_shown(
-    app: crate::SharedUi,
-    guide: crate::GuideUi,
-    screens: crate::ScreensUi,
-) -> bool {
-    untracked(|| banner_missing(app, guide, screens)).is_some()
+pub(crate) fn banner_shown(app: crate::SharedUi, owner: Owner, screens: crate::ScreensUi) -> bool {
+    untracked(|| banner_missing(app, owner, screens)).is_some()
 }
 
 /// Hides the banner until the set of missing favorites changes.

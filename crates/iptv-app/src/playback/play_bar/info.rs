@@ -53,7 +53,7 @@ fn program_info(ui: Ui) -> Option<ProgramInfo> {
     Some(ProgramInfo {
         channel: format!(
             "{}  {}",
-            crate::guide::lists::number(ui.guide, channel),
+            crate::guide::lists::number(ui.owner, channel),
             channel_name(channel)
         ),
         title: crate::guide::listing_labels::listing(schedule.listing(channel, program)),

@@ -4,21 +4,30 @@
 
 use iptv_nav::Action;
 use iptv_presentation::guide::moves::{DAY, HOUR};
+use nsh_core::prelude::Owner;
 
-use crate::GuideUi;
+use crate::root::guide::GuideCommand;
 
-pub(crate) fn apply(guide: GuideUi, action: Action) {
-    let view = crate::guide::lists::view(guide);
-    let step = |minutes: i32| guide.focus.update(|f| f.step_time(minutes, &view));
+pub(crate) fn apply(owner: Owner, action: Action) {
+    let view = crate::guide::lists::view(owner);
+    let step = |minutes: i32| {
+        crate::root::guide::command(
+            owner,
+            GuideCommand::StepTime {
+                minutes,
+                view: view.clone(),
+            },
+        )
+    };
     match action {
-        Action::JumpToNow => guide.focus.update(|f| f.jump_to_now()),
+        Action::JumpToNow => crate::root::guide::command(owner, GuideCommand::JumpToNow),
         Action::HourBack => step(-HOUR),
         Action::HourForward => step(HOUR),
         Action::DayBack => step(-DAY),
         Action::DayForward => step(DAY),
-        Action::ToggleGroups => guide.focus.update(|f| {
-            f.toggle_groups(&view);
-        }),
+        Action::ToggleGroups => {
+            crate::root::guide::command(owner, GuideCommand::ToggleGroups(view));
+        }
         _ => {}
     }
 }

@@ -69,15 +69,14 @@ impl Choice {
     fn resolve_in(&self, ui: Ui, handoff: bool) -> Option<(usize, Program)> {
         let schedule = crate::wiring::runtime_owner::schedule();
         if !self.playing_context
-            && ui
-                .guide
-                .list
-                .with_untracked(|list| ListId::of(list.entry(), &*schedule))
-                != self.list
+            && ListId::of(
+                crate::root::guide::list_entry_untracked(ui.owner),
+                &*schedule,
+            ) != self.list
         {
             return None;
         }
-        let now = ui.guide.focus.with_untracked(|focus| focus.now);
+        let now = crate::root::guide::focus_now_untracked(ui.owner);
         let mut playing = crate::root::player::playing_untracked(ui.owner);
         if handoff
             && self.playing_context
@@ -118,10 +117,10 @@ impl Choice {
         let Some((channel, _)) = self.resolve(ui) else {
             return false;
         };
-        ui.guide
-            .list
-            .with_untracked(|list| ListId::of(list.entry(), &*schedule))
-            == self.list
+        ListId::of(
+            crate::root::guide::list_entry_untracked(ui.owner),
+            &*schedule,
+        ) == self.list
             && ChannelList::build(
                 entry,
                 &*schedule,

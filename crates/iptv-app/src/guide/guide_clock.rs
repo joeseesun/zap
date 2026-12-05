@@ -10,12 +10,13 @@ use crate::host::reload_time_zone;
 pub fn tick(ui: Ui) {
     reload_time_zone();
     let now = now_minute();
-    if ui.guide.focus.with(|f| f.now) != now {
+    if crate::root::guide::focus_now(ui.owner) != now {
         // The focus is on a row of the list on screen.
-        let view = crate::guide::lists::view(ui.guide);
-        ui.guide.focus.update(|f| {
-            f.tick(now, &view);
-        });
+        let view = crate::guide::lists::view(ui.owner);
+        crate::root::guide::command(
+            ui.owner,
+            crate::root::guide::GuideCommand::Tick { now, view },
+        );
     }
 }
 

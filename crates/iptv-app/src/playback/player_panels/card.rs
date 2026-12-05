@@ -49,7 +49,7 @@ fn program(ui: Ui) -> (usize, Program) {
     ui.guide_data();
     // A zap waiting to tune: the channel it goes to, on air now.
     if let Some(channel) = crate::playback::browse_playback::pending_channel(ui) {
-        let now = ui.guide.focus.with(|f| f.now);
+        let now = crate::root::guide::focus_now(ui.owner);
         return (
             channel,
             crate::wiring::runtime_owner::schedule().program_at(channel, now),
@@ -57,7 +57,7 @@ fn program(ui: Ui) -> (usize, Program) {
     }
     let channel = crate::root::player::playing(ui.owner).unwrap_or(0);
     let minute = match crate::root::player::playback(ui.owner) {
-        Playback::Live => ui.guide.focus.with(|f| f.now),
+        Playback::Live => crate::root::guide::focus_now(ui.owner),
         Playback::CatchUp { start, .. } => start,
     };
     (
@@ -77,7 +77,7 @@ fn progress(ui: Ui) -> f32 {
         };
     }
     let (_, p) = program(ui);
-    let now = ui.guide.focus.with(|f| f.now);
+    let now = crate::root::guide::focus_now(ui.owner);
     if p.airing(now) == Airing::Live {
         p.progress(now)
     } else {
@@ -117,7 +117,7 @@ fn ends(ui: Ui) -> (String, String) {
         }
         _ => {
             let (_, p) = program(ui);
-            let at = ui.guide.focus.with(|f| f.now);
+            let at = crate::root::guide::focus_now(ui.owner);
             let left =
                 minutes_left(crate::kit::i18n::language(), p.start, p.end, at).unwrap_or_default();
             (format!("{}–{}", clock(p.start), clock(p.end)), left)
@@ -185,7 +185,7 @@ fn number_and_name(ui: Ui, channel: usize) -> String {
     // As in the guide: its place in the list on screen.
     format!(
         "{}  {}",
-        crate::guide::lists::number(ui.guide, channel),
+        crate::guide::lists::number(ui.owner, channel),
         channel_name(channel)
     )
 }

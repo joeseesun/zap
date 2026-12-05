@@ -33,16 +33,17 @@ pub fn bind(ui: Ui) {
             );
         });
     });
-    bind_window(ui.app, ui.guide, crate::root::player::surface(ui.owner));
+    bind_window(ui.app, ui.owner, crate::root::player::surface(ui.owner));
 }
 
 /// The guide of the window on `surface` (the main window's, or a player
 /// window's own): while it shows another time than now, the older days
 /// stay.
-pub fn bind_window(app: crate::SharedUi, guide: crate::GuideUi, surface: usize) {
+pub fn bind_window(app: crate::SharedUi, owner: Owner, surface: usize) {
     effect(move || {
         app.data_version.get();
-        let home = guide.focus.with(|f| f.window == home_window(f.now));
+        let focus = crate::root::guide::focus(owner);
+        let home = focus.window == home_window(focus.now);
         untracked(|| set_away(surface, !home));
     });
     // A player window closing while away no longer holds them. The main

@@ -64,11 +64,9 @@ impl LiveTuneEpoch {
 /// channel already playing goes full screen). An available replay plays
 /// from the archive. Other listings open their details.
 pub(crate) fn watch_focused(ui: Ui) {
-    let view = crate::guide::lists::view(ui.guide);
-    let (row, program, now) = ui
-        .guide
-        .focus
-        .with(|f| (f.channel, f.program(&view), f.now));
+    let view = crate::guide::lists::view(ui.owner);
+    let focus = crate::root::guide::focus(ui.owner);
+    let (row, program, now) = (focus.channel, focus.program(&view), focus.now);
     let Some(channel) = view.channel(row) else {
         return;
     };
@@ -99,12 +97,13 @@ pub(crate) fn watch_focused(ui: Ui) {
         }
         crate::guide::ProgramSelection::Live => crate::playback::browse_playback::select(ui),
         crate::guide::ProgramSelection::Replay => {
-            let list = ui.guide.list.with_untracked(|list| {
+            let list = {
+                let list = crate::root::guide::list_rc_untracked(ui.owner);
                 iptv_presentation::lists::ListId::of(
                     list.entry(),
                     &*crate::wiring::runtime_owner::schedule(),
                 )
-            });
+            };
             crate::playback::archive_playback::select(ui, list, channel, program, false);
         }
         crate::guide::ProgramSelection::Upcoming | crate::guide::ProgramSelection::Unavailable => {
@@ -165,7 +164,10 @@ pub(crate) fn tune_with_grant(
         ui.start_secondary_admitted(channel);
         return;
     }
-    ui.guide.browse_playback.set(Default::default());
+    crate::root::guide::command(
+        ui.owner,
+        crate::root::guide::GuideCommand::ResetBrowsePlayback,
+    );
     ui.start_main_admitted(channel, playback);
 }
 

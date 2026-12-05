@@ -140,7 +140,7 @@ fn surface(ui: &Ui) -> Surface {
             }
         }
     } else {
-        InputOwner::Pane(ui.guide.focus.with(|f| f.pane))
+        InputOwner::Pane(crate::root::guide::focus_pane(ui.owner))
     };
     (context(ui), owner)
 }
@@ -324,7 +324,10 @@ pub fn context(ui: &Ui) -> Context {
     if crate::playback::multiview::is_open(ui.owner) {
         return Context::Multiview; // Up/Down/Left/Right, OK, Long OK, Menu
     }
-    match (ui.chrome.mode.get(), ui.guide.focus.with(|f| f.pane)) {
+    match (
+        ui.chrome.mode.get(),
+        crate::root::guide::focus_pane(ui.owner),
+    ) {
         (ViewMode::Fullscreen, _)
             if crate::playback::play_bar::captures(*ui)
                 || crate::root::panels::captures_input(ui.owner) =>
@@ -432,10 +435,12 @@ pub(crate) fn bind(ui: Ui) -> InputScope {
             if crate::playback::pip::in_window(ui.owner) {
                 return;
             }
-            if context(&ui) == Context::Groups && ui.guide.focus.with(|f| f.pane == Pane::Groups) {
+            if context(&ui) == Context::Groups
+                && crate::root::guide::focus_pane(ui.owner) == Pane::Groups
+            {
                 ui.chrome.input.set(Input::Keys);
                 crate::guide::lists::settle(ui);
-                let entry = ui.guide.focus.with_untracked(|f| f.group);
+                let entry = crate::root::guide::focus_untracked(ui.owner).group;
                 crate::root::menu::open_group_options(ui.owner, entry);
             } else {
                 apply(ui, RemoteKey::Menu, Press::Short, Action::ShowMenu, false);
@@ -472,7 +477,7 @@ pub(crate) fn bind(ui: Ui) -> InputScope {
     if crate::host::PLAYER_POPUPS && !crate::host::MACOS {
         on_key("ctrl+n", move |_| {
             crate::guide::lists::settle(ui);
-            crate::playback::player_windows::open_window(ui.owner, ui.playback, ui.guide)
+            crate::playback::player_windows::open_window(ui.owner, ui.playback)
         });
     }
     // Spike shortcuts for the view modes, in every window (each has its
@@ -529,7 +534,7 @@ fn key_event(
             ui.chrome.exit_deadline.set(None);
         }
         crate::playback::browse_playback::activity(ui);
-        crate::guide::lists::claim_row(ui.guide);
+        crate::guide::lists::claim_row(ui.owner);
     }
     // Menu has no hold by default: held, its repeats would close and reopen
     // what its press opened (a menu, the play bar). A Menu press waiting to
@@ -916,8 +921,11 @@ fn apply(ui: Ui, key: RemoteKey, press: Press, action: Action, repeat: bool) {
     crate::playback::browse_playback::activity(ui);
     // The first key after touch or a pointer starts from a row on screen.
     if ui.chrome.input.get() != Input::Keys {
-        if let Some((first, last)) = ui.guide.visible_rows.get() {
-            ui.guide.focus.update(|f| f.adopt_rows(first, last));
+        if let Some((first, last)) = crate::root::guide::visible_rows(ui.owner) {
+            crate::root::guide::command(
+                ui.owner,
+                crate::root::guide::GuideCommand::AdoptRows { first, last },
+            );
         }
         ui.chrome.input.set(Input::Keys);
     }
@@ -944,8 +952,8 @@ fn apply(ui: Ui, key: RemoteKey, press: Press, action: Action, repeat: bool) {
         return;
     }
     // Any key but Back dismisses the hint card (Back does, as its own step).
-    if action != Action::Back && ui.guide.focus.with(|f| f.hint) {
-        ui.guide.focus.update(|f| f.hint = false);
+    if action != Action::Back && crate::root::guide::focus(ui.owner).hint {
+        crate::root::guide::command(ui.owner, crate::root::guide::GuideCommand::ClearHint);
     }
     if !player_actions::controls(ui, key, press, action, repeat) {
         guide_actions::apply(ui, key, action);

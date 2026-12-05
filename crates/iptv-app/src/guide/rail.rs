@@ -45,8 +45,8 @@ fn item_height(ui: Ui) -> f32 {
 }
 
 /// The rail's width now (0 while the guide has the focus).
-pub fn width(guide: crate::GuideUi) -> f32 {
-    match guide.focus.with(|f| f.layout_pane()) {
+pub fn width(owner: Owner) -> f32 {
+    match crate::root::guide::focus(owner).layout_pane() {
         Pane::Guide | Pane::Preview => 0.0,
         Pane::Groups => RAIL_W,
         Pane::Rail => RAIL_W + (RAIL_OPEN_W - RAIL_W) * crate::kit::scale::now(),
@@ -78,15 +78,14 @@ fn item_view(ui: Ui, size: Scale, item: RailItem) -> impl IntoElement {
             .iter()
             .position(|&i| i == item)
     };
-    let open = move || ui.guide.focus.with(|f| f.layout_pane()) == Pane::Rail;
+    let open = move || crate::root::guide::focus(ui.owner).layout_pane() == Pane::Rail;
     let focused = move || {
+        let focus = crate::root::guide::focus(ui.owner);
         open()
             && ui.keys_shown()
             && index().is_some()
-            && ui
-                .guide
-                .focus
-                .with(|f| f.pane == Pane::Rail && f.rail == item)
+            && focus.pane == Pane::Rail
+            && focus.rail == item
     };
     let color = move || {
         if focused() {
@@ -162,12 +161,11 @@ pub fn column(ui: Ui) -> impl IntoElement {
     let size = Scale::new();
     effect(move || {
         let items = crate::guide::lists::rail(ui);
-        if ui
-            .guide
-            .focus
-            .with_untracked(|focus| !items.contains(&focus.rail))
-        {
-            ui.guide.focus.update(|focus| focus.retain_rail(&items));
+        if !items.contains(&crate::root::guide::focus_untracked(ui.owner).rail) {
+            crate::root::guide::command(
+                ui.owner,
+                crate::root::guide::GuideCommand::RetainRail(items),
+            );
         }
     });
     let part = move |bottom: bool| {
@@ -185,7 +183,7 @@ pub fn column(ui: Ui) -> impl IntoElement {
     view()
         .test_id("navigation-rail")
         .pointer_events(move || crate::wiring::navigation::guide_chrome_pointer_events(ui.screens))
-        .w(move || px(width(ui.guide)))
+        .w(move || px(width(ui.owner)))
         .overflow_hidden()
         .py(px(8.0))
         .pb_safe_area()

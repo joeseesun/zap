@@ -55,12 +55,12 @@ pub(crate) fn bind_back(ui: Ui) {
             || crate::stores::window::WindowStores::of(ui.owner)
                 .favorites_editor
                 .is_some_and(|store| store.is_open())
-            || ui.guide.focus.with(|f| f.hint)
+            || crate::root::guide::focus(ui.owner).hint
             || crate::root::channels_list::is_open(ui.owner)
             || multiview_picker::is_open(ui.owner);
         (
             ui.chrome.mode.get(),
-            ui.guide.focus.with(|f| f.pane),
+            crate::root::guide::focus_pane(ui.owner),
             panels || menu,
         )
     });
@@ -140,7 +140,7 @@ pub(crate) fn go_back(ui: Ui) -> bool {
                 .is_some_and(|store| store.is_open());
         match (
             ui.chrome.mode.get(),
-            ui.guide.focus.with(|f| f.pane),
+            crate::root::guide::focus_pane(ui.owner),
             panels || menu,
         ) {
             _ if top == Some(Overlay::QuitConfirm) => desktop::quit_confirm::back(ui.chrome),

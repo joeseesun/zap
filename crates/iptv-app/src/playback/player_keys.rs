@@ -236,9 +236,9 @@ pub(crate) fn zap(ui: Ui, step: isize) {
 /// The channel [`zap`] by `step` goes to, if any: also what a swipe over
 /// the video shows before it is released (`touch_zap.rs`).
 pub(crate) fn zap_target(ui: Ui, step: isize) -> Option<usize> {
-    let list = ui.guide.list.get();
+    let list = crate::root::guide::list_rc(ui.owner);
     let playing = if ui.chrome.mode.get_untracked() != ViewMode::Fullscreen {
-        crate::guide::lists::focused_channel(ui.guide)
+        crate::guide::lists::focused_channel(ui.owner)
     } else {
         crate::root::player::pending_zap_untracked(ui.owner)
             .and_then(|t| crate::guide::favorites::channel_of(&t.key))
@@ -247,7 +247,7 @@ pub(crate) fn zap_target(ui: Ui, step: isize) -> Option<usize> {
     let from = ZapOrigin::from_channel(
         playing,
         |channel| list.row_of(channel),
-        || ui.guide.focus.with(|f| f.channel),
+        || crate::root::guide::focus_channel(ui.owner),
     );
     let catalog = crate::wiring::runtime_owner::schedule();
     zap_from_list(&*catalog, &list, from, step, |channel| {

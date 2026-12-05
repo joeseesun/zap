@@ -167,11 +167,11 @@ pub(crate) fn draft_playlist(owner: Owner, channel: usize) -> Option<String> {
     store(owner)?.draft_playlist(channel)
 }
 
-pub(crate) fn inline_layout(guide: crate::GuideUi) -> (f32, f32, f32) {
+pub(crate) fn inline_layout(owner: Owner) -> (f32, f32, f32) {
     (
         crate::playback::panels::header_now().0,
-        crate::guide::rail::width(guide),
-        crate::playback::panels::groups_width(guide),
+        crate::guide::rail::width(owner),
+        crate::playback::panels::groups_width(owner),
     )
 }
 
@@ -179,29 +179,28 @@ pub(crate) fn hooks(ui: Ui) -> crate::stores::organization::OrganizationHooks {
     let guide_order_keys_fn = move |scope: &Scope, list: &ListId| {
         ui.app.data_version.get();
         let catalog = crate::wiring::runtime_owner::schedule();
-        ui.guide.list.with(|channels| {
-            let combined =
-                crate::wiring::data::combined::active(&crate::wiring::runtime_owner::runtime());
-            let view_gone = match scope {
-                Scope::AllFavorites => !combined,
-                Scope::Playlist(_, Kind::Favorites) => combined,
-                Scope::Playlist(..) => false,
-            };
-            if view_gone || &ListId::of(channels.entry(), &*catalog) != list {
-                return HashMap::new();
-            }
-            channels
-                .channels()
-                .iter()
-                .filter_map(|&ch| match scope {
-                    Scope::Playlist(source, _) => {
-                        let target = crate::root::live_tune::live_target(ui.app, ch)?;
-                        (target.source == source.0).then_some((target.id, ch))
-                    }
-                    Scope::AllFavorites => Some((catalog.channel_key(ch)?, ch)),
-                })
-                .collect()
-        })
+        let channels = crate::root::guide::list_rc(ui.owner);
+        let combined =
+            crate::wiring::data::combined::active(&crate::wiring::runtime_owner::runtime());
+        let view_gone = match scope {
+            Scope::AllFavorites => !combined,
+            Scope::Playlist(_, Kind::Favorites) => combined,
+            Scope::Playlist(..) => false,
+        };
+        if view_gone || &ListId::of(channels.entry(), &*catalog) != list {
+            return HashMap::new();
+        }
+        channels
+            .channels()
+            .iter()
+            .filter_map(|&ch| match scope {
+                Scope::Playlist(source, _) => {
+                    let target = crate::root::live_tune::live_target(ui.app, ch)?;
+                    (target.source == source.0).then_some((target.id, ch))
+                }
+                Scope::AllFavorites => Some((catalog.channel_key(ch)?, ch)),
+            })
+            .collect()
     };
     let leave_fullscreen = move || {
         let from_player = ui.chrome.mode.get_untracked() == crate::ViewMode::Fullscreen;
@@ -215,16 +214,14 @@ pub(crate) fn hooks(ui: Ui) -> crate::stores::organization::OrganizationHooks {
         from_player
     };
     let guide_placement = move |list: ListId| {
-        let return_to_groups = ui
-            .guide
-            .focus
-            .with_untracked(|f| f.pane == iptv_presentation::guide::Pane::Groups);
+        let return_to_groups = crate::root::guide::focus_untracked(ui.owner).pane
+            == iptv_presentation::guide::Pane::Groups;
         let entry = list.find(&*crate::wiring::runtime_owner::schedule());
         crate::guide::lists::preview(ui, entry);
-        ui.guide.focus.update(|f| {
-            f.close_columns();
-            f.hint = false;
-        });
+        crate::root::guide::command(
+            ui.owner,
+            crate::root::guide::GuideCommand::CloseColumns { clear_hint: true },
+        );
         Placement::Guide {
             list,
             return_to_groups,
@@ -246,7 +243,7 @@ pub(crate) fn hooks(ui: Ui) -> crate::stores::organization::OrganizationHooks {
             ui.chrome
                 .mode
                 .apply(crate::kit::mode::Action::Restore(crate::ViewMode::Guide));
-            crate::guide::lists::open_groups(ui.guide);
+            crate::guide::lists::open_groups(ui.owner);
             crate::playback::browse_playback::hold(ui);
         }),
         prepare_group_reorder: Rc::new(move |list| {
@@ -254,7 +251,7 @@ pub(crate) fn hooks(ui: Ui) -> crate::stores::organization::OrganizationHooks {
             if let Some(entry) = list.resolve(&*crate::wiring::runtime_owner::schedule()) {
                 crate::guide::lists::preview(ui, entry);
             }
-            crate::guide::lists::open_groups(ui.guide);
+            crate::guide::lists::open_groups(ui.owner);
             crate::playback::browse_playback::hold(ui);
         }),
         prepare_context_reorder: Rc::new(move |scope, list, focus| {
@@ -265,7 +262,7 @@ pub(crate) fn hooks(ui: Ui) -> crate::stores::organization::OrganizationHooks {
                 && let Some(id) = focus
                 && let Some(&channel) = keys.get(id)
             {
-                let now = ui.guide.focus.with_untracked(|f| f.now);
+                let now = crate::root::guide::focus_now_untracked(ui.owner);
                 crate::guide::lists::tap(ui, channel, now);
             }
             crate::playback::browse_playback::hold(ui);
@@ -278,14 +275,14 @@ pub(crate) fn hooks(ui: Ui) -> crate::stores::organization::OrganizationHooks {
             {
                 Placement::Panel(list)
             } else if *kind == Kind::Groups {
-                crate::guide::lists::open_groups(ui.guide);
+                crate::guide::lists::open_groups(ui.owner);
                 Placement::Groups
             } else {
                 guide_placement(list)
             }
         }),
         open_groups_on_close: Rc::new(move || {
-            crate::guide::lists::open_groups(ui.guide);
+            crate::guide::lists::open_groups(ui.owner);
         }),
         entry_name: Rc::new(move |list| {
             ui.guide_data();

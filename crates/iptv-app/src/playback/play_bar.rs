@@ -889,9 +889,7 @@ pub(crate) fn activate(
             crate::root::play_bar::hide(ui.owner);
             crate::playback::pip::enter(ui);
         }
-        Control::NewWindow => {
-            crate::playback::player_windows::open_window(ui.owner, ui.playback, ui.guide)
-        }
+        Control::NewWindow => crate::playback::player_windows::open_window(ui.owner, ui.playback),
         Control::Guide => crate::playback::player_keys::press_quick(ui, QuickAction::Guide),
         Control::Search => crate::root::search::open(ui.owner),
         Control::Fullscreen => {

@@ -43,7 +43,7 @@ pub(crate) fn bind(ui: Ui) {
         }
         if !crate::kit::startup::marked("guide frame")
             || ui.app.library.shown.get_untracked().is_none()
-            || ui.guide.visible_rows.get_untracked().is_none()
+            || crate::root::guide::visible_rows_untracked(ui.owner).is_none()
         {
             return;
         }
@@ -54,10 +54,7 @@ pub(crate) fn bind(ui: Ui) {
                 crate::root::player::playing_untracked(ui.owner).is_none(),
                 "synthetic fixture must start without playback"
             );
-            ui.guide.focus.update(|focus| {
-                focus.pane = crate::guide::Pane::Guide;
-                focus.channel = 0;
-            });
+            crate::root::guide::command(ui.owner, crate::root::guide::GuideCommand::FocusGuideTop);
             let expected = crate::root::player::player(ui.owner)
                 .main()
                 .token

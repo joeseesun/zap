@@ -93,7 +93,7 @@ pub(crate) fn hooks(ui: Ui) -> SearchHooks {
         }),
         multiview_picked: Rc::new(move |channel| crate::playback::multiview::picked(ui, channel)),
         watch: Rc::new(move |channel, playback| {
-            let now = ui.guide.focus.with(|f| f.now);
+            let now = crate::root::guide::focus_now(ui.owner);
             crate::guide::lists::tap(ui, channel, now);
             ui.play(channel, playback);
             ui.chrome
