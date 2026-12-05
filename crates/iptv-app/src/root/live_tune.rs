@@ -162,8 +162,9 @@ pub(crate) fn tune_with_grant(
         crate::playback::player::start_secondary_admitted(ui, channel);
         return;
     }
-    crate::root::guide::command(ui, crate::root::guide::GuideCommand::ResetBrowsePlayback);
-    crate::playback::player::start_main_admitted(ui, channel, playback);
+    crate::playback::player::start_main_admitted(ui, channel, playback, || {
+        crate::root::guide::command(ui, crate::root::guide::GuideCommand::ResetBrowsePlayback);
+    });
 }
 
 /// Closes multiview and stops the local player for cast handoff.

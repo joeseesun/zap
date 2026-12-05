@@ -73,7 +73,12 @@ pub(crate) fn start_secondary_admitted(owner: Owner, channel: usize) {
 }
 
 /// Starts an already-admitted channel on the main player surface.
-pub(crate) fn start_main_admitted(owner: Owner, channel: usize, playback: Playback) {
+pub(crate) fn start_main_admitted(
+    owner: Owner,
+    channel: usize,
+    playback: Playback,
+    reset_browse: impl FnOnce(),
+) {
     use crate::root::player::{PlayerCommand, command};
     #[cfg(test)]
     use admitted_start_tests::{StartPhase, observe};
@@ -96,10 +101,15 @@ pub(crate) fn start_main_admitted(owner: Owner, channel: usize, playback: Playba
     runtime().close_recording_playback();
     #[cfg(test)]
     observe(owner, StartPhase::RecordingClosed);
-    command(
-        owner,
-        PlayerCommand::StartMainAdmitted { channel, playback },
-    );
+    command(owner, PlayerCommand::ClearPendingZap);
+    #[cfg(test)]
+    observe(owner, StartPhase::PendingZapCleared);
+    reset_browse();
+    #[cfg(test)]
+    observe(owner, StartPhase::BrowseReset);
+    command(owner, PlayerCommand::SetPlayback(playback));
+    command(owner, PlayerCommand::SetPlaying(Some(channel)));
+    command(owner, PlayerCommand::SetPaused(false));
     #[cfg(test)]
     observe(owner, StartPhase::ChannelPublished);
     start(&owner, channel);
@@ -1888,6 +1898,7 @@ mod admitted_start_tests {
     use nsh_core::element::{Runtime, create_root};
 
     use super::*;
+    use crate::root::guide::{GuideCommand, GuideHooks, GuideStore};
     use crate::root::player::PlayerCommand;
     use crate::stores::window::WindowStores;
     use crate::wiring::runtime_owner;
@@ -1899,6 +1910,8 @@ mod admitted_start_tests {
         OnDemandFlushed,
         OnDemandCleared,
         RecordingClosed,
+        PendingZapCleared,
+        BrowseReset,
         ChannelPublished,
         PlayerStarted,
     }
@@ -1909,6 +1922,10 @@ mod admitted_start_tests {
         seek: Option<i32>,
         playing: Option<usize>,
         paused: bool,
+        playback: Playback,
+        pending_zap: bool,
+        browse_deadline: Option<u64>,
+        touch_zapped: bool,
     }
 
     #[derive(Clone, Default)]
@@ -1922,20 +1939,36 @@ mod admitted_start_tests {
                 seek: player::seek_target_untracked(owner),
                 playing: player::playing_untracked(owner),
                 paused: player::paused_untracked(owner),
+                playback: player::playback_untracked(owner),
+                pending_zap: player::pending_zap_untracked(owner).is_some(),
+                browse_deadline: crate::root::guide::browse_deadline_untracked(owner),
+                touch_zapped: player::touch_zapped_untracked(owner),
             });
         }
     }
 
     #[test]
-    fn admitted_playback_retires_the_old_session_before_publishing_the_channel() {
+    fn cast_return_retires_the_old_session_and_resets_browsing_before_publishing() {
+        use iptv_presentation::browse_playback::{Policy, Surface, Target};
+        use iptv_presentation::lists::{ALL, ChannelList};
+
         let ns = Runtime::default();
         let _entered = ns.enter();
         let directory = tempfile::tempdir().unwrap();
         let runtime = Rc::new(runtime_owner::new_runtime(directory.path().to_owned()));
         let observed = StartObservations::default();
+        let old_kind = Playback::CatchUp {
+            start: 60,
+            offset: 0,
+        };
         let (ui, ()) = create_root(|| {
             let (player, _) = crate::root::player::build_player_store();
+            let guide = GuideStore::new(
+                Rc::new(ChannelList::new(ALL, vec![0, 1])),
+                GuideHooks::default(),
+            );
             WindowStores {
+                guide: Some(guide),
                 player: Some(player),
                 ..WindowStores::default()
             }
@@ -1944,10 +1977,30 @@ mod admitted_start_tests {
             player.command(PlayerCommand::SetPlaying(Some(0)));
             player.command(PlayerCommand::SetPaused(true));
             player.command(PlayerCommand::SetSeekTarget(Some(5)));
+            player.command(PlayerCommand::SetPlayback(old_kind));
+            let target = Target {
+                key: "test-channel".to_owned(),
+                source: None,
+                surface: Surface::Guide,
+            };
+            guide.command(GuideCommand::BrowseFocus {
+                target: Some(target.clone()),
+                policy: Policy {
+                    autoplay: true,
+                    delay_ms: 50,
+                    ..Policy::default()
+                },
+                now_ms: 0,
+                playing_live_key: None,
+            });
+            player.command(PlayerCommand::SchedulePendingZap {
+                target,
+                touch: true,
+            });
         });
 
         runtime_owner::with_runtime(runtime, || {
-            ui.run(|| start_main_admitted(ui, 1, Playback::Live));
+            ui.run(|| crate::root::live_tune::cast_return(ui, 1, None));
         });
         use StartPhase::*;
         let old_playback = |phase| StartState {
@@ -1955,12 +2008,20 @@ mod admitted_start_tests {
             seek: None,
             playing: Some(0),
             paused: true,
+            playback: old_kind,
+            pending_zap: true,
+            browse_deadline: Some(50),
+            touch_zapped: true,
         };
         let new_playback = |phase| StartState {
             phase,
             seek: None,
             playing: Some(1),
             paused: false,
+            playback: Playback::Live,
+            pending_zap: false,
+            browse_deadline: None,
+            touch_zapped: true,
         };
         assert_eq!(
             &*observed.0.borrow(),
@@ -1973,6 +2034,15 @@ mod admitted_start_tests {
                 old_playback(OnDemandFlushed),
                 old_playback(OnDemandCleared),
                 old_playback(RecordingClosed),
+                StartState {
+                    pending_zap: false,
+                    ..old_playback(PendingZapCleared)
+                },
+                StartState {
+                    pending_zap: false,
+                    browse_deadline: None,
+                    ..old_playback(BrowseReset)
+                },
                 new_playback(ChannelPublished),
                 new_playback(PlayerStarted),
             ],

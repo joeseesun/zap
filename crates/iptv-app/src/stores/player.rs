@@ -120,7 +120,7 @@ pub(crate) enum PlayerCommand {
     SetSeekTarget(Option<i32>),
     ViewerActed,
     ObservedInterruption { paused: bool, stream_id: u64 },
-    StartMainAdmitted { channel: usize, playback: Playback },
+    ClearPendingZap,
     StartSecondaryAdmitted,
     SetCastRemoteKey(String),
 }
@@ -282,12 +282,7 @@ impl PlayerStore {
             PlayerCommand::ObservedInterruption { paused, stream_id } => {
                 self.interruptions.update(|p| p.observed(paused, stream_id));
             }
-            PlayerCommand::StartMainAdmitted { channel, playback } => {
-                self.pending_zap.set(None);
-                self.playback.set(playback);
-                self.playing.set(Some(channel));
-                self.paused.set(false);
-            }
+            PlayerCommand::ClearPendingZap => self.pending_zap.set(None),
             PlayerCommand::StartSecondaryAdmitted => {
                 self.interruptions.update(Interruptions::viewer_acted);
                 self.playback.set(Playback::Live);

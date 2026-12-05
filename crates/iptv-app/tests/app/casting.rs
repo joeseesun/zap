@@ -696,6 +696,8 @@ fn play_here_restores_local_playback_and_reports_unconfirmed_stop() {
             [
                 CastHandoffWrite::ClearPlaying,
                 CastHandoffWrite::LookupChannel,
+                CastHandoffWrite::RemoteChannel(Some(_)),
+                CastHandoffWrite::PlaybackPaused(false),
                 CastHandoffWrite::ReturnAfterControl(_)
             ]
         ),
@@ -729,9 +731,16 @@ fn an_unconfirmed_system_stop_reports_the_receiver_result_and_releases_the_cast(
         Duration::from_secs(10),
         || iptv_app::player_has_source(0),
     ));
+    let writes = take_handoff_writes();
     assert!(
-        take_handoff_writes().is_empty(),
-        "the ended cast's Play here must not clear the already empty channel"
+        matches!(
+            writes.as_slice(),
+            [
+                CastHandoffWrite::RemoteChannel(Some(_)),
+                CastHandoffWrite::PlaybackPaused(false)
+            ]
+        ),
+        "the ended cast's Play here must not clear the already empty channel: {writes:?}"
     );
 }
 
@@ -932,6 +941,8 @@ fn a_late_receiver_refusal_restores_local_playback() {
                 CastHandoffWrite::RestorePauseAfterFailure(true),
                 CastHandoffWrite::LookupChannel,
                 CastHandoffWrite::ClearPlaying,
+                CastHandoffWrite::RemoteChannel(Some(_)),
+                CastHandoffWrite::PlaybackPaused(false),
                 CastHandoffWrite::PlaybackPaused(true),
                 CastHandoffWrite::ReturnAfterFailure(_),
                 ..,
@@ -1102,6 +1113,8 @@ fn queued_play_here_resumes_locally_after_an_unconfirmed_system_stop() {
             writes.as_slice(),
             [
                 CastHandoffWrite::LookupChannel,
+                CastHandoffWrite::RemoteChannel(Some(_)),
+                CastHandoffWrite::PlaybackPaused(false),
                 CastHandoffWrite::QueuedReturn(_)
             ]
         ),
