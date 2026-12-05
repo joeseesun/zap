@@ -1,6 +1,6 @@
 //! Playback's choices projected into a window's chooser.
 
-use std::{cell::RefCell, rc::Rc};
+use std::{cell::RefCell, collections::HashMap, rc::Rc};
 
 use iptv_core::tracks::{Kind as Track, Tracks};
 use iptv_presentation::chooser::Kind as ChooserKind;
@@ -273,17 +273,24 @@ fn track_entries(
     let checked = tracks.selected_entry(kind);
     let rows = track_rows(&tracks, kind);
     let tracks = Rc::new(tracks);
+    let mut occurrences = HashMap::new();
     let rows = rows
-        .into_iter()
+        .iter()
         .enumerate()
         .map(|(index, row)| {
-            let key = match &row {
-                TrackRow::Sets(id) => format!("track:{id}"),
+            let key = match row {
+                TrackRow::Sets(id) => {
+                    let ordinal = occurrences.entry(id).or_insert(0);
+                    let key = format!("track:{id}:{ordinal}");
+                    *ordinal += 1;
+                    key
+                }
                 TrackRow::Opens(kind) => format!("link:{kind:?}"),
             };
             let is_action = matches!(row, TrackRow::Opens(_));
             let pick = pick.clone();
             let tracks = Rc::clone(&tracks);
+            let row = row.clone();
             let mut choice = choice(
                 key,
                 move || {
