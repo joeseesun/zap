@@ -765,7 +765,7 @@ fn close(owner: Owner, surface: usize) {
     if stream.size.with_untracked(Option::is_some) {
         stream.size.set(None);
     }
-    crate::playback::media::reset(owner, surface);
+    crate::playback::media::reset(stream, surface);
 }
 
 /// Resume through fresh authorization, separate from transport recovery/backoff.
@@ -1425,7 +1425,7 @@ fn publish_source(ui: Owner, player: Player, surface: usize, session: u64, sourc
         stream.timeline.set(Default::default());
         stream.seek.set(None);
         // A new stream: its own tracks, from the default choices.
-        crate::playback::media::reset(ui, surface);
+        crate::playback::media::reset(stream, surface);
         stream.source.set(Some(source));
     });
     log::debug!(target: "iptv_app::source_publication", "published source to player");
@@ -2185,5 +2185,117 @@ mod admitted_start_tests {
             bytes: 1,
             message: String::new(),
         }
+    }
+}
+
+#[cfg(test)]
+mod native_pacing_tests {
+    use std::cell::RefCell;
+    use std::rc::Rc;
+
+    use iptv_core::playback::SourceOwnership;
+    use iptv_player_mpv::{Hdr, Pacing, PlayerEvent};
+    use nsh_core::element::{Runtime, create_root};
+    use nsh_core::prelude::*;
+
+    use crate::root::player::build_player_store;
+    use crate::stores::window::FixtureStores;
+
+    #[test]
+    fn native_pacing_publishes_format_first_and_keeps_the_measured_rate() {
+        let runtime = Runtime::default();
+        let _entered = runtime.enter();
+        let observations = Rc::new(RefCell::new(Vec::new()));
+        let (owner, (player, send)) = create_root(|| {
+            let (store, player) = build_player_store();
+            FixtureStores::default().with(store).provide();
+            let native_event = store.hooks().on_native_event.clone();
+            let send = move |event: PlayerEvent| {
+                let (name, data) = event.wire();
+                native_event(
+                    0,
+                    &NativeEvent {
+                        name: name.into(),
+                        data,
+                    },
+                );
+            };
+
+            let stream = player.main();
+            let publish = |token| {
+                let mut session = 0;
+                stream
+                    .health
+                    .update(|health| session = health.start(true, 0));
+                stream.token.set(token);
+                stream.publication.update(|publication| {
+                    publication.publish(session, token, SourceOwnership::NativeProvider);
+                });
+            };
+            publish(7);
+            send(pacing(7, 24.0));
+            crate::playback::media::reset(stream, 0);
+            publish(8);
+            send(PlayerEvent::Format {
+                fps: Some(30.0),
+                channels: Some(2),
+            });
+
+            let observations = observations.clone();
+            effect(move || {
+                let format = stream.format.get();
+                let report = stream
+                    .pacing
+                    .with(|report| report.as_ref().map(|report| (report.token, report.fps)));
+                observations
+                    .borrow_mut()
+                    .push((format.fps, format.channels, report));
+            });
+            (player, send)
+        });
+
+        assert_eq!(*observations.borrow(), [(30.0, 2, None)]);
+        observations.borrow_mut().clear();
+
+        // Native listeners run without an outer batch. Owner::run would group the writes.
+        send(pacing(7, 25.0));
+        assert!(
+            observations.borrow().is_empty(),
+            "a late report must not write visible state"
+        );
+        let log = crate::playback::pacing::so_far(&player);
+        assert!(log.iter().any(|line| line.contains("token 7, 2 windows")));
+
+        send(pacing(8, 50.0));
+        assert_eq!(
+            *observations.borrow(),
+            [(50.0, 2, None), (50.0, 2, Some((8, Some(50.0))))],
+            "format and pacing publish in separate updates, format first",
+        );
+        observations.borrow_mut().clear();
+
+        send(PlayerEvent::Format {
+            fps: Some(60.0),
+            channels: Some(6),
+        });
+        assert_eq!(*observations.borrow(), [(50.0, 6, Some((8, Some(50.0))))]);
+
+        owner.dispose();
+    }
+
+    fn pacing(token: u64, fps: f64) -> PlayerEvent {
+        PlayerEvent::Pacing(Pacing {
+            token,
+            fps: Some(fps),
+            measured: Some(fps),
+            hdr: Hdr::Sdr,
+            speed: 1.0,
+            clean: true,
+            decoded: fps,
+            rendered: fps,
+            presented: None,
+            gate_skips: 0,
+            forced: 0,
+        })
     }
 }

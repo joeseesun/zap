@@ -535,11 +535,17 @@ fn ready_app(input: Stored<Option<input::InputScope>>) -> impl IntoElement {
         main_player.main(),
         player_store.facts(),
         media,
+        chooser,
+        shared,
         Rc::new(crate::shell::ports::picker::LivePickerPort(Rc::clone(&rt))),
     );
     let remote_editor = crate::root::remote_editor::build_remote_editor_store(Rc::clone(&rt));
-    let settings_store =
-        crate::root::settings_screen::build_settings_store(ui, Rc::clone(&rt), playlists);
+    let settings_store = crate::root::settings_screen::build_settings_store(
+        ui,
+        Rc::clone(&rt),
+        playlists,
+        main_player,
+    );
     let menu = crate::root::menu::build_menu_store(ui, Rc::clone(&rt), player_store.surface());
     effect(move || {
         shared.settings_version();
@@ -803,6 +809,8 @@ fn install_secondary_window_stores(
         local_native_player.main(),
         local_player.facts(),
         local_media,
+        local_chooser,
+        local_shared,
         Rc::new(crate::shell::ports::picker::LivePickerPort(Rc::clone(&rt))),
     );
     let local_menu = crate::root::menu::build_menu_store(local, rt, local_player.surface());

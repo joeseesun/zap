@@ -9,15 +9,15 @@ use iptv_presentation::playback_picker::{TrackRow, track_labels, track_rows};
 use iptv_presentation::player_options::{PictureSize, SLEEP_MINUTES};
 use iptv_presentation::sound::{audio_delays, delay_label};
 use nsh_core::element::desktop::WindowRef;
-use nsh_core::prelude::*;
+use nsh_core::prelude::Owner;
 
 use crate::kit::i18n::{language, picture_label, tr, trf};
-use crate::root::shared::SharedCommand;
 use crate::stores::chooser::{
-    PresentedEntries, PresentedFeed, PresentedHooks, PresentedInput, PresentedRow,
+    ChooserStore, PresentedEntries, PresentedFeed, PresentedHooks, PresentedInput, PresentedRow,
 };
 use crate::stores::media::MediaStore;
 use crate::stores::player::{PicturePickerPort, PlaybackFacts};
+use crate::stores::shared::{SharedCommand, SharedStore};
 
 use super::player::Stream;
 
@@ -76,10 +76,13 @@ pub(crate) fn is_for(control: Control, shown: Option<ChooserKind>) -> bool {
 /// Handles from this window's playback and the shared picture preferences.
 #[derive(Clone)]
 pub(crate) struct Picker {
+    // The shared picture preferences can outlive this window's picker.
     owner: Owner,
     stream: Stream,
     facts: PlaybackFacts,
     media: MediaStore,
+    chooser: ChooserStore,
+    shared: SharedStore,
     port: Rc<dyn PicturePickerPort>,
 }
 
@@ -88,6 +91,8 @@ impl Picker {
         stream: Stream,
         facts: PlaybackFacts,
         media: MediaStore,
+        chooser: ChooserStore,
+        shared: SharedStore,
         port: Rc<dyn PicturePickerPort>,
     ) -> Self {
         Self {
@@ -95,6 +100,8 @@ impl Picker {
             stream,
             facts,
             media,
+            chooser,
+            shared,
             port,
         }
     }
@@ -110,7 +117,6 @@ impl Picker {
         input: PresentedInput,
         previous: &RefCell<Option<Tracks>>,
     ) -> PresentedFeed {
-        let owner = self.owner;
         if let Kind::Track(track_kind) = kind {
             let stream = self.stream;
             let tracks = match input {
@@ -136,21 +142,20 @@ impl Picker {
         let media = self.media;
         let entries = match kind {
             Kind::Picture => {
+                let shared: SharedStore = self.shared;
                 let channel = self.picture_identity();
-                let size =
-                    crate::root::shared::picture_for_channel_untracked(owner, channel.as_deref());
+                let size = shared.picture_for_channel_untracked(channel.as_deref());
                 let picker = self.clone();
                 picture_entries(size, move |size| {
+                    if !picker.owner.is_live() {
+                        return;
+                    }
                     let channel = picker.picture_identity();
                     match size {
-                        Some(size) => crate::root::shared::apply(
-                            owner,
-                            SharedCommand::SetChannelPicture { channel, size },
-                        ),
-                        None => crate::root::shared::apply(
-                            owner,
-                            SharedCommand::ApplyPictureToAll { channel },
-                        ),
+                        Some(size) => {
+                            shared.apply(SharedCommand::SetChannelPicture { channel, size })
+                        }
+                        None => shared.apply(SharedCommand::ApplyPictureToAll { channel }),
                     }
                 })
             }
@@ -172,15 +177,10 @@ impl Picker {
     fn open_kind(&self, kind: Kind) {
         let previous = RefCell::new(None);
         let picker = self.clone();
-        crate::wiring::navigation::open_presented_chooser(
-            self.owner,
+        self.chooser.open_presented(
             kind.key(),
             hooks(kind, move |input| picker.entries(kind, input, &previous)),
         );
-    }
-
-    pub(crate) fn window_owner(&self) -> Owner {
-        self.owner
     }
 
     pub(crate) fn open(&self, control: Control) {
@@ -206,7 +206,20 @@ impl Picker {
     }
 }
 
-pub(crate) fn open_more(owner: Owner, controls: Vec<Control>, window: Option<WindowRef>) {
+type ActivateControl = dyn Fn(Control, Option<WindowRef>);
+
+pub(crate) struct MoreHooks {
+    pub(crate) overflow: Rc<dyn Fn(f32) -> Vec<Control>>,
+    pub(crate) label: Rc<dyn Fn(Control) -> &'static str>,
+    pub(crate) activate: Rc<ActivateControl>,
+}
+
+pub(crate) fn open_more(
+    chooser: ChooserStore,
+    controls: Vec<Control>,
+    window: Option<WindowRef>,
+    more: MoreHooks,
+) {
     let initial = controls.clone();
     let previous = RefCell::new(controls);
     let feed = hooks(Kind::More, move |input| {
@@ -216,7 +229,7 @@ pub(crate) fn open_more(owner: Owner, controls: Vec<Control>, window: Option<Win
                 let Some(width) = width.get() else {
                     return PresentedFeed::Keep;
                 };
-                let controls = crate::root::play_bar::overflow(owner, width);
+                let controls = (more.overflow)(width);
                 if *previous.borrow() == controls {
                     return PresentedFeed::Keep;
                 }
@@ -228,13 +241,15 @@ pub(crate) fn open_more(owner: Owner, controls: Vec<Control>, window: Option<Win
             return PresentedFeed::Close;
         }
         let window = window.clone();
+        let label = Rc::clone(&more.label);
+        let activate = Rc::clone(&more.activate);
         PresentedFeed::Rows(more_entries(
             controls,
-            move |control| crate::root::play_bar::label(owner, control),
-            move |control| crate::root::play_bar::activate(owner, control, window.clone()),
+            move |control| label(control),
+            move |control| activate(control, window.clone()),
         ))
     });
-    crate::wiring::navigation::open_presented_chooser(owner, Kind::More.key(), feed);
+    chooser.open_presented(Kind::More.key(), feed);
 }
 
 fn hooks(
@@ -458,6 +473,7 @@ mod tests {
 
     use iptv_core::tracks::{AudioTrack, TextTrack};
     use nsh_core::element::{Runtime, create_root};
+    use nsh_core::prelude::*;
 
     use crate::stores::{
         chooser::{ChooserStore, RowKey},
@@ -482,6 +498,71 @@ mod tests {
     }
 
     #[test]
+    fn a_picker_kept_after_its_window_closes_ignores_open_requests() {
+        let runtime = Runtime::default();
+        let _entered = runtime.enter();
+        let (owner, picker) = create_root(|| {
+            let (chooser, shared) = provide_chooser();
+            let (picker, _, _) = fixture(None, chooser, shared);
+            picker
+        });
+        owner.dispose();
+
+        picker.open(Control::Tracks);
+    }
+
+    #[test]
+    fn retired_secondary_picture_tokens_leave_the_main_preferences_untouched() {
+        let runtime = Runtime::default();
+        let _entered = runtime.enter();
+        let (main, ()) = create_root(|| {
+            let main = Owner::current();
+            crate::root::player::build_player_store();
+            let shared = SharedStore::new();
+            let channel = Some("picture:retired-channel");
+            let other = Some("picture:another-channel");
+            shared.apply(SharedCommand::SetChannelPicture {
+                channel: other.map(str::to_owned),
+                size: PictureSize::Reduced,
+            });
+            let (secondary, (zoom, apply_to_all)) = create_root(|| {
+                let (picker, _, stream) = fixture(Some((main, 1)), store(), shared);
+                stream.key.set(Some("retired-channel".into()));
+                let PresentedFeed::Rows(entries) =
+                    picker.entries(Kind::Picture, PresentedInput::Open, &RefCell::new(None))
+                else {
+                    panic!("the live secondary picker must present picture choices");
+                };
+                let token = |key: &str| {
+                    let row = entries.rows.iter().find(|row| row.key == key).unwrap();
+                    Rc::clone(&row.token)
+                };
+                (token("zoom"), token("all"))
+            });
+            secondary.dispose();
+            assert!(main.is_live());
+
+            // Exercise the retained tokens directly, beyond the chooser's guard.
+            zoom();
+            assert_eq!(
+                shared.picture_for_channel_untracked(channel),
+                PictureSize::Normal,
+                "retained picture token must not change the channel size"
+            );
+            apply_to_all();
+            assert_eq!(
+                shared.picture_for_channel_untracked(None),
+                PictureSize::Normal
+            );
+            assert_eq!(
+                shared.picture_for_channel_untracked(other),
+                PictureSize::Reduced
+            );
+        });
+        main.dispose();
+    }
+
+    #[test]
     fn picture_sleep_delay_and_volume_pass_the_chosen_value() {
         use iptv_presentation::panels::Control as Panel;
 
@@ -489,7 +570,7 @@ mod tests {
         let _entered = runtime.enter();
         let (owner, ()) = create_root(|| {
             let (store, shared) = provide_chooser();
-            let (picker, media, stream) = fixture(None);
+            let (picker, media, stream) = fixture(None, store, shared);
             stream.key.set(Some("generated-channel".into()));
             let channel = Some("picture:generated-channel");
             let other = Some("picture:another-channel");
@@ -588,7 +669,7 @@ mod tests {
                     .h(px(40.))
                     .on_press(move || {
                         with_runtime(app.clone(), || {
-                            open_more(owner, vec![Control::Search], None);
+                            crate::root::play_bar::open_more_for_test(owner, vec![Control::Search]);
                             assert!(is_for(Control::More, store.open_kind()));
                             assert_eq!(store.row_keys(false), [RowKey::Presented("Search".into())]);
                             width.set(Some(0.));
@@ -732,9 +813,9 @@ mod tests {
             };
             let mut reordered = initial.clone();
             reordered.audio.swap(0, 1);
-            let (picker, _, stream) = fixture(None);
+            let (store, shared) = provide_chooser();
+            let (picker, _, stream) = fixture(None, store, shared);
             stream.tracks.set(initial.clone());
-            let (store, _) = provide_chooser();
             store.bind_presented(signal(None));
             (store, picker, stream, initial, reordered)
         });
@@ -793,8 +874,8 @@ mod tests {
         let runtime = Runtime::default();
         let _entered = runtime.enter();
         let (owner, ()) = create_root(|| {
-            let (store, _) = provide_chooser();
-            let (picker, _, stream) = fixture(None);
+            let (store, shared) = provide_chooser();
+            let (picker, _, stream) = fixture(None, store, shared);
             stream.tracks.set(Tracks {
                 audio: vec![
                     audio("repeat", "First"),
@@ -823,8 +904,8 @@ mod tests {
         let runtime = Runtime::default();
         let _entered = runtime.enter();
         let (owner, (store, media, touches, observed)) = create_root(|| {
-            let (store, _) = provide_chooser();
-            let (picker, media, _) = fixture(None);
+            let (store, shared) = provide_chooser();
+            let (picker, media, _) = fixture(None, store, shared);
             media.set_volume(50);
             picker.open(Control::Volume);
             let touches = signal(0);
@@ -883,8 +964,8 @@ mod tests {
         let runtime = Runtime::default();
         let _entered = runtime.enter();
         let (owner, (store, stream)) = create_root(|| {
-            let (store, _) = provide_chooser();
-            let (picker, _, stream) = fixture(None);
+            let (store, shared) = provide_chooser();
+            let (picker, _, stream) = fixture(None, store, shared);
             stream.tracks.set(Tracks {
                 text: vec![TextTrack {
                     id: "original-text-track".into(),

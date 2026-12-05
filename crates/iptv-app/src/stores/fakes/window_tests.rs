@@ -12,6 +12,7 @@ use iptv_presentation::{
     menu::{MenuItem, Origin},
     panels::Control as PanelControl,
     play_bar::Control as BarControl,
+    player_options::PictureSize,
     search::SearchAction,
 };
 use iptv_providers::model::SourceKind;
@@ -20,7 +21,6 @@ use nsh_core::prelude::*;
 
 use super::{NoTasks, chooser, menu, picker, search};
 use crate::{
-    playback::picker::Picker,
     root,
     stores::{
         chooser::ChooserStore,
@@ -87,7 +87,8 @@ fn main_fixture(
 ) -> (ChooserStore, crate::stores::media::MediaStore) {
     let (chooser, menu, search) = modal_stores(0, registry, menu_port, search_port);
     let (player, _) = root::player::build_player_store();
-    let (picker, media, _) = picker::fixture(None);
+    let (picker, media, _) =
+        picker::fixture(None, chooser, crate::stores::shared::SharedStore::new());
     FixtureStores::default()
         .with(chooser)
         .with(menu)
@@ -110,7 +111,7 @@ fn secondary_fixture(
     assert!(WindowSet::of(owner).is_none());
     assert!(owner.run(WindowSet::lookup).chooser().is_none());
     assert!(owner.run(WindowSet::lookup).picker().is_none());
-    assert!(Picker::of(owner).is_none());
+    assert!(WindowSet::picker(owner).is_none());
 
     let directory = tempfile::tempdir().unwrap();
     let runtime = Rc::new(crate::wiring::runtime_owner::new_runtime(
@@ -121,8 +122,8 @@ fn secondary_fixture(
     let shared = root::shared::build_shared_store();
     let chrome = root::chrome::build_chrome_store(owner, shared.settings_facts());
     let (player, _) = root::player::build_secondary_player_store(parent, 1);
-    let (picker, media, _) = picker::fixture(Some((parent, 1)));
-    assert!(Picker::of(owner).is_none());
+    let (picker, media, _) = picker::fixture(Some((parent, 1)), chooser, shared);
+    assert!(WindowSet::picker(owner).is_none());
     WindowSet::Secondary(Rc::new(SecondaryStores {
         channels_list: root::channels_list::build_channels_list_store(owner, chrome),
         chooser,
@@ -216,7 +217,7 @@ fn a_secondary_cannot_resolve_the_main_store_set() {
                     .main(|main| main.backup)
                     .is_some()
             );
-            assert!(Picker::of(main).is_some());
+            assert!(WindowSet::picker(main).is_some());
             let (secondary, ()) = create_root(|| {
                 let secondary = Owner::current();
                 assert!(matches!(WindowSet::of(secondary), Some(WindowSet::Main(_))));
@@ -230,7 +231,7 @@ fn a_secondary_cannot_resolve_the_main_store_set() {
                         assert!(WindowSet::of(owner).is_none());
                         assert!(owner.run(WindowSet::lookup).chooser().is_none());
                         assert!(owner.run(WindowSet::lookup).picker().is_none());
-                        assert!(Picker::of(owner).is_none());
+                        assert!(WindowSet::picker(owner).is_none());
                         assert_missing_main_only_features(owner);
                         during_construction.set(true);
                     },
@@ -252,16 +253,65 @@ fn a_secondary_cannot_resolve_the_main_store_set() {
                         .main(|main| main.settings)
                         .is_none()
                 );
-                assert!(Picker::of(secondary).is_some());
+                assert_installed_pickers(main, secondary);
                 assert_missing_main_only_features(secondary);
             });
             secondary.dispose();
             assert!(WindowSet::of(secondary).is_none());
-            assert!(Picker::of(secondary).is_none());
+            assert!(WindowSet::picker(secondary).is_none());
             assert!(matches!(WindowSet::of(main), Some(WindowSet::Main(_))));
         });
         main.dispose();
     });
+}
+
+fn assert_installed_pickers(main: Owner, secondary: Owner) {
+    let main_picker = WindowSet::picker(main).unwrap();
+    let secondary_picker = WindowSet::picker(secondary).unwrap();
+
+    secondary_picker.open_panel(PanelControl::SleepTimer);
+    assert_eq!(
+        root::chooser::open_kind(secondary),
+        Some(Kind::Presented("playback-sleep")),
+        "the installed secondary picker must open the secondary chooser"
+    );
+    assert_eq!(root::chooser::open_kind(main), None);
+    root::chooser::close(secondary);
+
+    main_picker.open_panel(PanelControl::AudioOffset);
+    assert_eq!(
+        root::chooser::open_kind(main),
+        Some(Kind::Presented("playback-delay")),
+        "the installed main picker must open the main chooser"
+    );
+    assert_eq!(root::chooser::open_kind(secondary), None);
+    root::chooser::close(main);
+
+    assert_eq!(
+        root::shared::picture_for_channel(main, None),
+        PictureSize::Normal
+    );
+    secondary_picker.open_panel(PanelControl::Scaling);
+    assert_eq!(
+        root::chooser::open_kind(secondary),
+        Some(Kind::Presented("playback-picture"))
+    );
+    assert_eq!(root::chooser::open_kind(main), None);
+    let chooser = secondary.run(WindowSet::lookup).chooser().unwrap();
+    let row = PictureSize::ALL
+        .iter()
+        .position(|size| *size == PictureSize::Zoom)
+        .unwrap();
+    chooser.press_row(row, Some(chooser.presented_pick(row).unwrap()), || {});
+    assert_eq!(root::chooser::open_kind(secondary), None);
+    assert_eq!(
+        root::shared::picture_for_channel(main, None),
+        PictureSize::Zoom
+    );
+    assert_eq!(
+        root::shared::picture_for_channel(secondary, None),
+        PictureSize::Zoom
+    );
 }
 
 fn run_window_store_fixture(case: &'static str) {
@@ -287,7 +337,7 @@ fn secondary_menu_shares_playlist_visibility_without_sharing_its_overlay() {
         let (main_chooser, main_media) =
             main_fixture(registry.clone(), menus.clone(), searches.clone());
         main_media.set_volume(50);
-        Picker::of(main).unwrap().open(BarControl::Volume);
+        WindowSet::picker(main).unwrap().open(BarControl::Volume);
         assert_eq!(
             root::chooser::open_kind(main),
             Some(Kind::Presented("playback-volume"))
@@ -295,12 +345,12 @@ fn secondary_menu_shares_playlist_visibility_without_sharing_its_overlay() {
 
         let (secondary, ()) = create_root(|| {
             let secondary = Owner::current();
-            assert!(Picker::of(main).is_some());
-            assert!(Picker::of(secondary).is_none());
+            assert!(WindowSet::picker(main).is_some());
+            assert!(WindowSet::picker(secondary).is_none());
             let (secondary_chooser, secondary_media) =
                 secondary_fixture(main, registry, menus, searches);
             assert_eq!(root::chooser::open_kind(secondary), None);
-            Picker::of(secondary)
+            WindowSet::picker(secondary)
                 .unwrap()
                 .open_panel(PanelControl::SleepTimer);
             assert_eq!(
@@ -405,8 +455,8 @@ fn assert_missing_window_entry_points(owner: Owner) {
     };
     let id = SourceId(1);
 
-    assert!(Picker::of(owner).is_none());
-    crate::playback::picker::open_more(owner, Vec::new(), None);
+    assert!(WindowSet::picker(owner).is_none());
+    root::play_bar::open_more_for_test(owner, Vec::new());
     root::chooser::open_remove_missing(owner, String::new(), Vec::new(), Vec::new());
     root::chooser::show_receivers(owner, Vec::new());
     root::chooser::close_if_cast_or_airplay(owner);
@@ -470,15 +520,15 @@ fn window_entry_points_discard_calls_after_the_owner_is_disposed() {
         let registry = SearchRegistry::new();
         let (_, main_media) = main_fixture(registry.clone(), menus.clone(), searches.clone());
         main_media.set_volume(50);
-        Picker::of(main).unwrap().open(BarControl::Volume);
+        WindowSet::picker(main).unwrap().open(BarControl::Volume);
         assert!(root::menu::open_group_options(main, ALL));
         root::search::open(main);
 
         let (secondary, ()) = create_root(|| {
             let secondary = Owner::current();
-            assert!(Picker::of(secondary).is_none());
+            assert!(WindowSet::picker(secondary).is_none());
             secondary_fixture(main, registry, menus, searches);
-            Picker::of(secondary)
+            WindowSet::picker(secondary)
                 .unwrap()
                 .open_panel(PanelControl::SleepTimer);
             root::search::open_to_pick(secondary);
@@ -497,7 +547,7 @@ fn window_entry_points_discard_calls_after_the_owner_is_disposed() {
             root::chooser::open_kind(main),
             Some(Kind::Presented("playback-volume"))
         );
-        assert!(Picker::of(main).is_some());
+        assert!(WindowSet::picker(main).is_some());
         assert_eq!(main_media.volume_level(), 50);
         assert_eq!(main_media.sleep_minutes_untracked(), None);
         assert!(root::menu::is_menu_open(main));
