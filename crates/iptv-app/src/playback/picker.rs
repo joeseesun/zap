@@ -570,43 +570,76 @@ mod tests {
         owner.dispose();
     }
 
-    #[test]
-    fn more_keeps_rows_without_a_width_dedupes_overflow_and_closes_when_it_fits() {
+    #[component]
+    fn MoreWidthHarness() -> impl IntoElement {
         use crate::wiring::runtime_owner::{new_runtime, with_runtime};
 
-        let runtime = Runtime::default();
-        let _entered = runtime.enter();
+        let owner = Owner::current();
         let directory = tempfile::tempdir().unwrap();
         let app = Rc::new(new_runtime(directory.path().to_owned()));
-        with_runtime(app, || {
-            let (owner, (store, width)) = create_root(|| {
-                let (store, _) = provide_chooser();
-                crate::kit::viewport::provide(Size::new(px(1200.), px(800.)));
-                let width = signal(None);
-                store.bind_presented(width);
-                (store, width)
-            });
-            open_more(owner, vec![Control::Search], None);
-            assert!(is_for(Control::More, store.open_kind()));
-            assert_eq!(store.row_keys(false), [RowKey::Presented("Search".into())]);
-            width.set(Some(0.));
-            assert!(store.count(false) > 1);
-            let before = store.presented_pick(0);
-            assert!(before.is_some());
-            width.set(Some(1.));
-            assert!(
-                before == store.presented_pick(0),
-                "unchanged overflow preserves tokens"
-            );
-            width.set(None);
-            assert!(
-                before == store.presented_pick(0),
-                "no width retains the rendered rows"
-            );
-            width.set(Some(5000.));
-            assert!(!store.is_any_open());
-            owner.dispose();
-        });
+        cleanup(move || drop(directory));
+        let store = store();
+        let (player, _) = crate::root::player::build_player_store();
+        WindowStores {
+            chooser: Some(store),
+            player: Some(player),
+            shared: Some(SharedStore::new()),
+            ..WindowStores::default()
+        }
+        .provide();
+        crate::kit::viewport::provide(Size::new(px(1200.), px(800.)));
+        let width = signal(None);
+        store.bind_presented(width);
+        let verified = signal(false);
+        view()
+            .child(
+                view()
+                    .label("Check More widths")
+                    .w(px(220.))
+                    .h(px(40.))
+                    .on_press(move || {
+                        with_runtime(app.clone(), || {
+                            open_more(owner, vec![Control::Search], None);
+                            assert!(is_for(Control::More, store.open_kind()));
+                            assert_eq!(store.row_keys(false), [RowKey::Presented("Search".into())]);
+                            width.set(Some(0.));
+                            assert!(store.count(false) > 1);
+                            let before = store.presented_pick(0);
+                            assert!(before.is_some());
+                            width.set(Some(1.));
+                            assert!(
+                                before == store.presented_pick(0),
+                                "unchanged overflow preserves tokens"
+                            );
+                            width.set(None);
+                            assert!(
+                                before == store.presented_pick(0),
+                                "no width retains the rendered rows"
+                            );
+                            width.set(Some(5000.));
+                            assert!(!store.is_any_open());
+                            verified.set(true);
+                        })
+                    }),
+            )
+            .child(text(move || {
+                if verified.get() {
+                    "More widths verified"
+                } else {
+                    "Ready"
+                }
+            }))
+    }
+
+    #[test]
+    fn more_keeps_rows_without_a_width_dedupes_overflow_and_closes_when_it_fits() {
+        let mut app = nsh_testing::Headless::start(nsh_engine::EngineConfig::new(
+            nsh_core::element::Root::of::<MoreWidthHarness>(),
+        ))
+        .unwrap();
+        app.wait_for("text:Ready").unwrap();
+        app.press("label:Check More widths").unwrap();
+        app.wait_for("text:More widths verified").unwrap();
     }
 
     #[test]
