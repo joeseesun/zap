@@ -557,6 +557,7 @@ fn player_content(
     let local_touch = crate::kit::facts::TouchHook::new(move || local.touched());
     let crate::stores::window::SecondaryStores {
         chooser: local_chooser,
+        media: local_media,
         menu: local_menu,
         organization: local_organization,
         parental: local_parental,
@@ -597,8 +598,7 @@ fn player_content(
     follow_clock(parent.guide.focus, local.guide.focus, move || {
         crate::guide::lists::view(local.guide)
     });
-    local.playback.media.volume.set(initial.volume);
-    local.playback.media.delay_ms.set(initial.audio_delay);
+    local_media.seed(initial.volume, initial.audio_delay);
     effect(move || {
         let paused = local.playback.paused.get();
         untracked(|| {
@@ -609,7 +609,7 @@ fn player_content(
         });
     });
     effect(move || {
-        let volume = local.playback.media.volume.get();
+        let volume = local_media.volume();
         untracked(|| {
             parent
                 .playback
@@ -618,7 +618,7 @@ fn player_content(
         });
     });
     effect(move || {
-        let delay = local.playback.media.delay_ms.get();
+        let delay = local_media.delay_ms();
         untracked(|| {
             parent
                 .playback
@@ -628,11 +628,7 @@ fn player_content(
     });
     effect(move || {
         let muted = !audible(parent.playback, id);
-        untracked(|| {
-            if local.playback.media.volume.with(|v| v.muted) != muted {
-                local.playback.media.volume.update(|v| v.muted = muted);
-            }
-        });
+        untracked(|| local_media.set_local_muted(muted));
     });
     effect(move || {
         if let Some(key) = parent.playback.player.stream(surface).key.get() {

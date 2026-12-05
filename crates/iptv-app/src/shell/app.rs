@@ -514,6 +514,7 @@ fn ready_app(input: Stored<Option<input::InputScope>>) -> impl IntoElement {
     });
     let favorites_editor =
         crate::root::favorites_editor::build_favorites_editor_store(ui, Rc::clone(&rt));
+    let media = crate::root::media::build_media_store(ui);
     let chooser = crate::root::chooser::build_chooser_store(ui, Rc::clone(&rt));
     effect(move || {
         let live = ui.playback.player.main().tracks.get();
@@ -545,6 +546,7 @@ fn ready_app(input: Stored<Option<input::InputScope>>) -> impl IntoElement {
         guide_assign: Some(guide_assign),
         guide_inspect: Some(guide_inspect),
         guide_repair: Some(guide_repair),
+        media: Some(media),
         menu: Some(menu),
         organization: Some(organization),
         parental: Some(parental),
@@ -761,6 +763,7 @@ fn install_secondary_window_stores(
         LiveKeyboardPort,
         crate::root::search::hooks(local),
     );
+    let local_media = crate::root::media::build_media_store(local);
     let local_chooser = crate::root::chooser::build_chooser_store(local, Rc::clone(&rt));
     let local_menu = crate::root::menu::build_menu_store(local, rt);
     effect(move || {
@@ -777,6 +780,7 @@ fn install_secondary_window_stores(
         guide_assign: None,
         guide_inspect: None,
         guide_repair: None,
+        media: Some(local_media),
         menu: Some(local_menu),
         organization: Some(local_organization),
         parental: Some(local_parental),
@@ -809,6 +813,7 @@ fn install_secondary_window_stores(
     });
     crate::stores::window::SecondaryStores {
         chooser: local_chooser,
+        media: local_media,
         menu: local_menu,
         organization: local_organization,
         parental: local_parental,

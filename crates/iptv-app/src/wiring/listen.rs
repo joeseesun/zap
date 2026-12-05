@@ -35,7 +35,7 @@ pub fn heard(ui: Ui) -> bool {
 /// Whether `ui`'s own player sounds: heard and not muted by its Mute.
 pub fn sounding(ui: Ui) -> bool {
     match ui.playback.player_surface {
-        0 => heard(ui) && !crate::playback::media::muted(ui.playback),
+        0 => heard(ui) && !crate::root::media::is_muted(ui.owner),
         surface => ui.playback.player_windows.with(|w| {
             w.on_surface(surface)
                 .is_some_and(|s| w.audible() == Some(s.id) && !s.volume.muted)
@@ -52,9 +52,7 @@ pub fn listen(ui: Ui) {
     if surface == 0 {
         batch(|| {
             ui.playback.player_windows.update(|w| w.listen_to_main());
-            if ui.playback.media.volume.with_untracked(|v| v.muted) {
-                ui.playback.media.volume.update(|v| v.muted = false);
-            }
+            crate::root::media::unmute_if_muted(ui.owner);
         });
         return;
     }

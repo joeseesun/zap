@@ -832,7 +832,7 @@ pub(crate) fn activate(
         }
     }
     match control {
-        Control::Mute => crate::playback::media::toggle_mute(ui),
+        Control::Mute => crate::root::media::toggle_mute(ui.owner),
         Control::More => open_more_chooser(
             ui.owner,
             layout(ui)
@@ -1083,8 +1083,8 @@ fn play_again(ui: crate::PlaybackUi) -> bool {
 fn icon(ui: Ui, c: Control, window: Option<&nsh_core::element::desktop::WindowRef>) -> Icon {
     match c {
         Control::Mute
-            if crate::playback::media::muted(ui.playback)
-                || ui.playback.media.volume.with(|v| v.level == 0) =>
+            if crate::root::media::is_muted(ui.owner)
+                || crate::root::media::volume_level(ui.owner) == 0 =>
         {
             Icon::Muted
         }
@@ -1149,11 +1149,11 @@ pub(crate) fn label(ui: Ui, c: Control) -> &'static str {
 
 /// The desktop's volume: press or drag along it.
 fn volume(ui: Ui) -> View {
-    let level = move || f32::from(crate::playback::media::audible_volume(ui.playback)) / 100.0;
+    let level = move || f32::from(crate::root::media::audible_volume(ui.owner)) / 100.0;
     let set = move |e: &TouchEvent| {
         if let Some(p) = e.points.iter().find(|p| p.changed) {
             let at = (p.location.x.0 / VOLUME_WIDTH * 100.0).round() as i32;
-            crate::playback::media::set_volume(ui, at);
+            crate::root::media::set_volume(ui.owner, at);
             used(ui);
         }
     };

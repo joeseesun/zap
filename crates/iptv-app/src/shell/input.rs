@@ -453,20 +453,20 @@ pub(crate) fn bind(ui: Ui) -> InputScope {
     });
     // Desktop sound keys (remotes and tablets use the system volume). F11
     // (window full screen; Ctrl+Cmd+F on macOS) is the platform's.
-    on_key("ctrl+m", move |_| crate::playback::media::toggle_mute(ui));
+    on_key("ctrl+m", move |_| crate::root::media::toggle_mute(ui.owner));
     on_key("ctrl+up", move |_| {
-        crate::playback::media::step_volume(ui, true)
+        crate::root::media::step_volume(ui.owner, true)
     });
     on_key("ctrl+down", move |_| {
-        crate::playback::media::step_volume(ui, false)
+        crate::root::media::step_volume(ui.owner, false)
     });
     // macOS keeps Ctrl+Up/Down for Mission Control: Cmd+Up/Down there.
     if crate::host::MACOS {
         on_key("cmd+up", move |_| {
-            crate::playback::media::step_volume(ui, true)
+            crate::root::media::step_volume(ui.owner, true)
         });
         on_key("cmd+down", move |_| {
-            crate::playback::media::step_volume(ui, false)
+            crate::root::media::step_volume(ui.owner, false)
         });
     }
     // New window: Ctrl+N (macOS: Cmd+N, the File menu's, `desktop.rs`).

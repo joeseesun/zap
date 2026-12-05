@@ -10,7 +10,7 @@ const UI_TOP_LEVEL_FIELDS: usize = 7;
 /// in `ui.rs`. New features belong in their own store rather than growing these
 /// handles; listing `ScreensUi` fields lets parallel lanes delete different lines.
 const SCREENS_UI_FIELDS: &[&str] = &[];
-const PLAYBACK_UI_FIELDS: usize = 24;
+const PLAYBACK_UI_FIELDS: usize = 22;
 
 const ALL_TREES: &[&str] = &[
     "crate",
@@ -990,7 +990,7 @@ const UI_PARAMETER_LIMITS: &[(&str, usize)] = &[
     ("host", 0),
     ("kit", 7),
     ("library_ui", 0),
-    ("playback", 263),
+    ("playback", 260),
     ("root", 41),
     ("screens", 13),
     ("shell", 55),
@@ -2289,6 +2289,7 @@ const KNOWN_NEED_OWNERS: &[&str] = &[
     "guide_assign",
     "guide_inspect",
     "guide_repair",
+    "media",
     "organization",
     "parental",
     "playback",
@@ -2328,8 +2329,8 @@ const CONVERTED_STORE_NEEDS: &[(&str, &str, &str)] = &[
     ("cast", "CastHooks::live_target", "root::live_tune"),
     ("cast", "CastHooks::main_channel_key", "playback"),
     ("cast", "CastHooks::playing_channel", "playback"),
-    ("chooser", "ChooserHooks::audible_volume", "playback"),
-    ("chooser", "ChooserHooks::audio_delay_ms", "playback"),
+    ("chooser", "ChooserHooks::audible_volume", "media"),
+    ("chooser", "ChooserHooks::audio_delay_ms", "media"),
     ("chooser", "ChooserHooks::cast_action::PlayHere", "cast"),
     ("chooser", "ChooserHooks::cast_action::Select", "cast"),
     (
@@ -2349,11 +2350,11 @@ const CONVERTED_STORE_NEEDS: &[(&str, &str, &str)] = &[
     ("chooser", "ChooserHooks::play_recent", "playback"),
     ("chooser", "ChooserHooks::playing_channel", "playback"),
     ("chooser", "ChooserHooks::resume_after_cast", "playback"),
-    ("chooser", "ChooserHooks::set_audio_delay_ms", "playback"),
+    ("chooser", "ChooserHooks::set_audio_delay_ms", "media"),
     ("chooser", "ChooserHooks::set_picture_size", "shared"),
-    ("chooser", "ChooserHooks::set_sleep", "playback"),
-    ("chooser", "ChooserHooks::set_volume", "playback"),
-    ("chooser", "ChooserHooks::sleep_minutes", "playback"),
+    ("chooser", "ChooserHooks::set_sleep", "media"),
+    ("chooser", "ChooserHooks::set_volume", "media"),
+    ("chooser", "ChooserHooks::sleep_minutes", "media"),
     ("chooser", "ChooserHooks::stream_key", "playback"),
     ("chooser", "ChooserHooks::touch_zap", "playback"),
     ("chooser", "ChooserHooks::tracks", "playback"),
@@ -2427,6 +2428,10 @@ const CONVERTED_STORE_NEEDS: &[(&str, &str, &str)] = &[
         "GuideRepairHooks::protected_settings",
         "parental",
     ),
+    ("media", "MediaHooks::cast_volume", "cast"),
+    ("media", "MediaHooks::listen_to_main", "playback"),
+    ("media", "MediaHooks::other_window_audible", "playback"),
+    ("media", "MediaHooks::stop_playback", "playback"),
     ("menu", "MenuHooks::allow_guide_channel", "playback"),
     ("menu", "MenuHooks::can_open_player_window", "playback"),
     ("menu", "MenuHooks::clock_text", "guide"),
@@ -2773,10 +2778,11 @@ const CONVERTED_STORE_NEEDS: &[(&str, &str, &str)] = &[
 const ROOT_FILE_LIMITS: &[(&str, usize, usize, usize)] = &[
     ("root/backup.rs", 5, 3, 3),
     ("root/cast.rs", 31, 2, 25),
-    ("root/chooser.rs", 15, 2, 13),
+    ("root/chooser.rs", 15, 1, 13),
     ("root/epg_sources.rs", 1, 1, 1),
     ("root/favorites_editor.rs", 2, 2, 1),
     ("root/live_tune.rs", 20, 13, 0),
+    ("root/media.rs", 15, 1, 14),
     ("root/menu.rs", 28, 1, 25),
     ("root/organization.rs", 22, 3, 19),
     ("root/playlists.rs", 7, 3, 6),
@@ -2847,6 +2853,12 @@ const CONVERTED_STORES: &[ConvertedStore] = &[
         store_files: &["stores/guide_repair.rs"],
         page_files: &["library_ui/guide_repair_view.rs"],
         port_files: &["shell/ports/guide_repair.rs"],
+    },
+    ConvertedStore {
+        name: "media",
+        store_files: &["stores/media.rs"],
+        page_files: &[],
+        port_files: &[],
     },
     ConvertedStore {
         name: "menu",
@@ -3421,7 +3433,6 @@ const STORE_ROOT_OPERATION_EDGES: &[(&str, &str)] = &[
     ("stores/updates.rs", "stores::ports::TaskPort"),
     ("stores/window.rs", "stores::updates::UpdatesStore"),
     // CastStore + root::cast.
-    ("playback/media.rs", "root::cast::volume"),
     ("playback/multiview.rs", "root::cast::is_remote"),
     ("playback/pip.rs", "root::cast::is_remote"),
     ("playback/play_bar.rs", "root::cast::airplay_beside_cast"),
@@ -4055,6 +4066,38 @@ const STORE_ROOT_OPERATION_EDGES: &[(&str, &str)] = &[
     ("root/cast.rs", "root::live_tune::cast_remote_active"),
     ("root/cast.rs", "root::live_tune::cast_set_paused"),
     ("root/cast.rs", "root::live_tune::cast_stop_local"),
+    ("playback/multiview_view.rs", "root::media::is_local_muted"),
+    ("playback/play_bar.rs", "root::media::audible_volume"),
+    ("playback/play_bar.rs", "root::media::is_muted"),
+    ("playback/play_bar.rs", "root::media::set_volume"),
+    ("playback/play_bar.rs", "root::media::toggle_mute"),
+    ("playback/play_bar.rs", "root::media::volume_level"),
+    ("playback/player_panels.rs", "root::media::delay_ms"),
+    (
+        "playback/player_panels.rs",
+        "root::media::sleep_remaining_minutes",
+    ),
+    ("playback/video.rs", "root::media::delay_ms"),
+    ("playback/video.rs", "root::media::is_local_muted"),
+    ("playback/video.rs", "root::media::volume_level"),
+    ("root/chooser.rs", "root::media::audible_volume"),
+    ("root/chooser.rs", "root::media::delay_ms_untracked"),
+    ("root/chooser.rs", "root::media::set_delay_ms"),
+    ("root/chooser.rs", "root::media::set_sleep"),
+    ("root/chooser.rs", "root::media::set_volume"),
+    ("root/chooser.rs", "root::media::sleep_minutes_untracked"),
+    ("root/media.rs", "root::cast::volume"),
+    ("root/media.rs", "stores::media::MediaHooks"),
+    ("root/media.rs", "stores::media::MediaPort"),
+    ("root/media.rs", "stores::media::MediaStore"),
+    ("root/media.rs", "stores::window::WindowStores"),
+    ("root/media.rs", "stores::window::WindowStores.media"),
+    ("shell/app.rs", "root::media::build_media_store"),
+    ("shell/input.rs", "root::media::step_volume"),
+    ("shell/input.rs", "root::media::toggle_mute"),
+    ("stores/window.rs", "stores::media::MediaStore"),
+    ("wiring/listen.rs", "root::media::is_muted"),
+    ("wiring/listen.rs", "root::media::unmute_if_muted"),
 ];
 
 /// Trend-only shrink-only per-tree counts: shipped `.set(` / `.update(` /
@@ -4066,12 +4109,12 @@ const EXTERNAL_SIGNAL_WRITE_LIMITS: &[(&str, usize)] = &[
     ("host", 0),
     ("kit", 0),
     ("library_ui", 0),
-    ("playback", 156),
-    ("root", 12),
+    ("playback", 151),
+    ("root", 9),
     ("screens", 8),
     ("shell", 44),
     ("stores", 0),
-    ("wiring", 31),
+    ("wiring", 30),
 ];
 
 /// Trend-only shrink-only per-tree counts: shipped runtime and settings

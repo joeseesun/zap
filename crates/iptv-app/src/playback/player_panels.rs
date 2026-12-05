@@ -123,7 +123,7 @@ fn label(ui: Ui, control: Control) -> String {
             tr("Audio delay"),
             Some(delay_label(
                 crate::kit::i18n::language(),
-                ui.playback.media.delay_ms.get(),
+                crate::root::media::delay_ms(ui.owner),
             )),
         ),
         Captions => with(
@@ -141,9 +141,7 @@ fn label(ui: Ui, control: Control) -> String {
         SleepTimer => with(
             tr("Sleep timer"),
             Some(
-                ui.playback
-                    .sleep
-                    .with(|t| t.remaining_minutes(ui.now_ms()))
+                crate::root::media::sleep_remaining_minutes(ui.owner)
                     .map_or(tr("Off").to_owned(), |m| {
                         trf("{minutes} min", &[("minutes", m.into())])
                     }),
@@ -425,12 +423,9 @@ fn top_bar(ui: Ui, panel: impl Fn() -> Rgba + Copy + 'static) -> View {
         .child(
             // Sleep timer: minutes left as of the last redraw.
             text(move || {
-                ui.playback
-                    .sleep
-                    .with(|t| t.remaining_minutes(ui.now_ms()))
-                    .map_or(String::new(), |m| {
-                        trf("Sleep {minutes} min", &[("minutes", m.into())])
-                    })
+                crate::root::media::sleep_remaining_minutes(ui.owner).map_or(String::new(), |m| {
+                    trf("Sleep {minutes} min", &[("minutes", m.into())])
+                })
             })
             .text_size(px(OSD_DETAIL))
             .text_color(tint(WHITE, TEXT_SECONDARY_ALPHA)),

@@ -6,15 +6,14 @@ use std::rc::Rc;
 
 use iptv_presentation::lists::ChannelList;
 use iptv_presentation::panels::Panels;
-use iptv_presentation::player_options::{PictureSettings, SleepTimer};
+use iptv_presentation::player_options::PictureSettings;
 use nsh_core::prelude::*;
 use nsh_core::time::Instant;
 
 use crate::guide::{Focus, Program};
 use crate::kit::{mode, overlay::Overlay, ui_kit};
 use crate::playback::{
-    browse_playback, external_player, media, multiview, multiview_picker, player, player_panels,
-    touch_zap,
+    browse_playback, external_player, multiview, multiview_picker, player, player_panels, touch_zap,
 };
 use crate::shell::{desktop, startup_view};
 use crate::theme::{self, Theme};
@@ -193,13 +192,10 @@ pub(crate) struct PlaybackUi {
     pub playback: Signal<Playback>,
     pub channel_number:
         Signal<iptv_presentation::channel_number::ChannelNumber<iptv_search::ChannelId>>,
-    pub sleep: Signal<SleepTimer>,
     /// Each player surface's stream, health, position, size and tracks;
     /// the channel history (`player.rs`).
     pub player: player::Player,
     pub player_surface: usize,
-    /// Volume, mute and audio delay (`media.rs`).
-    pub media: media::Media,
     /// Several channels at once, while open (`multiview.rs`).
     pub multiview: Signal<Option<multiview::State>>,
     pub player_windows: Signal<iptv_presentation::playback_windows::Workspace<String>>,
@@ -366,10 +362,8 @@ impl Ui {
                 seek_target: signal(None),
                 playback: signal(Playback::Live),
                 channel_number: signal(Default::default()),
-                sleep: signal(SleepTimer::default()),
                 player,
                 player_surface: 0,
-                media: media::Media::new(),
                 multiview: signal(None),
                 player_windows: signal(Default::default()),
                 channels: signal(None),
