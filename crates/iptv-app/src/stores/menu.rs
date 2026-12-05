@@ -136,6 +136,10 @@ pub(crate) trait MenuPort {
     fn reset_group_name(&self, source: SourceId, id: String) -> BoxFuture<Result<(), ()>>;
     fn organization_changed(&self, source: SourceId);
     fn listing_text(&self, schedule: &dyn Schedule, channel: usize, program: Program) -> String;
+    fn save_playlist_sort(&self, value: &'static str)
+    -> Result<(), iptv_runtime::model::SaveError>;
+    fn update_playlist_enabled(&self, id: SourceId, show: bool) -> BoxFuture<Result<(), bool>>;
+    fn notify_raw(&self, message: &str);
 }
 
 /// Reader for `(now_minute, cursor_minute, list_entry, list_empty, focused_channel)`.
@@ -179,8 +183,6 @@ pub(crate) struct MenuHooks {
     pub(crate) parental_manage: Rc<dyn Fn()>,
     pub(crate) settings_guarded: GuardedAction,
     pub(crate) open_settings: Rc<dyn Fn()>,
-    pub(crate) save_playlist_sort: Rc<dyn Fn(&'static str)>,
-    pub(crate) set_playlist_visibility: Rc<dyn Fn(SourceId, bool)>,
     pub(crate) open_playlist_guide_actions: Rc<dyn Fn(SourceId)>,
     pub(crate) open_search: Rc<dyn Fn()>,
     pub(crate) open_favorites_editor: FavoritesEditorOpener,
@@ -1426,8 +1428,12 @@ impl MenuStore {
         };
         if let Some(value) = playlist_order {
             self.menu.set(None);
-            let save = Rc::clone(&hooks.save_playlist_sort);
-            (hooks.settings_guarded)(Box::new(move || save(value)));
+            let port_save = Rc::clone(&port);
+            (hooks.settings_guarded)(Box::new(move || {
+                if let Err(error) = port_save.save_playlist_sort(value) {
+                    notify_save_error(&*port_save, error);
+                }
+            }));
             return;
         }
         if let MenuItem::TogglePlaylist(id) = item {
@@ -1437,7 +1443,25 @@ impl MenuStore {
                 }
             });
             if let Some(playlist) = port.playlists().into_iter().find(|p| p.id == id) {
-                (hooks.set_playlist_visibility)(id, !playlist.policy.enabled);
+                let show = !playlist.policy.enabled;
+                let port_save = Rc::clone(&port);
+                let tasks = self.tasks();
+                let notices = self.notices();
+                (hooks.settings_guarded)(Box::new(move || {
+                    let fut = port_save.update_playlist_enabled(id, show);
+                    tasks.spawn(Box::pin(async move {
+                        if let Err(locked) = fut.await {
+                            if locked {
+                                notify_save_error(
+                                    &*port_save,
+                                    iptv_runtime::model::SaveError::ParentalLocked,
+                                );
+                            } else {
+                                notices.notify(StoreNotice::ChangeSaveFailed);
+                            }
+                        }
+                    }));
+                }));
             }
             return;
         }
@@ -1838,6 +1862,22 @@ impl MenuStore {
             focus: Some(target.id),
             mode,
         });
+    }
+}
+
+fn notify_save_error(port: &dyn MenuPort, error: iptv_runtime::model::SaveError) {
+    use iptv_runtime::model::{SaveError, SaveFailure};
+    match error {
+        SaveError::ParentalLocked => {
+            port.notify_raw(tr("Unlock parental controls before changing settings"))
+        }
+        SaveError::Storage(_) => port.notify_raw(crate::kit::settings_words::save_failure(
+            SaveFailure::NotPublished,
+        )),
+        SaveError::Durability(_) => port.notify_raw(crate::kit::settings_words::save_failure(
+            SaveFailure::DurabilityUnconfirmed,
+        )),
+        SaveError::Invalid(_) => port.notify_raw(&error.to_string()),
     }
 }
 

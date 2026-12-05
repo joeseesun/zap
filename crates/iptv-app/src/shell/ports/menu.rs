@@ -120,4 +120,30 @@ impl MenuPort for LiveMenuPort {
             crate::kit::i18n::language(),
         )
     }
+
+    fn save_playlist_sort(
+        &self,
+        value: &'static str,
+    ) -> Result<(), iptv_runtime::model::SaveError> {
+        self.runtime.set_setting(
+            keys::PLAYLIST_SORT.as_str(),
+            iptv_settings::Value::Enum(value.to_owned()),
+        )
+    }
+
+    fn update_playlist_enabled(&self, id: SourceId, show: bool) -> BoxFuture<Result<(), bool>> {
+        let rt = Rc::clone(&self.runtime);
+        Box::pin(async move {
+            rt_data::update_policy(&rt, id, move |policy| policy.enabled = show)
+                .await
+                .map_err(|e| {
+                    log::warn!("iptv menu: the store refused a playlist's check box: {e}");
+                    e.settings_locked()
+                })
+        })
+    }
+
+    fn notify_raw(&self, message: &str) {
+        crate::kit::toast::notify(message);
+    }
 }

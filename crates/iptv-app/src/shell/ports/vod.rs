@@ -184,4 +184,8 @@ impl VodPort for LiveVodPort {
     fn vod_target(&self, key: &Key) -> Target {
         Runtime::vod_target(key)
     }
+
+    fn refresh_playlist(&self, source: SourceId) {
+        iptv_runtime::data::refresh(&self.runtime, source);
+    }
 }

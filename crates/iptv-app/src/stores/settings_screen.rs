@@ -222,7 +222,7 @@ pub(crate) trait SettingsPort {
 /// Callback passed through a parental/settings guard.
 pub(crate) type GuardedCallback = Rc<dyn Fn(Box<dyn FnOnce()>)>;
 /// Callback opening the parental PIN change flow.
-pub(crate) type ChangePinCallback = Rc<dyn Fn(Box<dyn Fn() -> bool>, Box<dyn Fn()>)>;
+pub(crate) type ChangePinCallback = Rc<dyn Fn(Box<dyn Fn() -> bool>)>;
 
 /// Root-wired hooks for cross-owner actions needed by [`SettingsStore`].
 #[derive(Clone)]
@@ -243,9 +243,7 @@ pub(crate) struct SettingsHooks {
     pub(crate) playlists_task_hint: Rc<dyn Fn() -> Option<&'static str>>,
     pub(crate) reset_watch_history: Rc<dyn Fn()>,
     pub(crate) pacing_so_far: Rc<dyn Fn() -> Vec<String>>,
-    pub(crate) favorites_changed: Rc<dyn Fn()>,
     pub(crate) format_timestamp: Rc<dyn Fn(i64) -> String>,
-    pub(crate) refresh_settings_ui: Rc<dyn Fn()>,
 }
 
 fn screen_key(action: Action) -> Option<Key> {
@@ -429,10 +427,6 @@ impl SettingsStore {
             }
             SaveError::Invalid(_) => port.notify_raw(&error.to_string()),
         }
-    }
-
-    pub(crate) fn save_setting(&self, key: &str, value: Value) -> Result<(), SaveError> {
-        self.port().set_setting(key, value)
     }
 
     pub(crate) fn on_external_changed(&self) {
@@ -1113,13 +1107,8 @@ impl SettingsStore {
                 let saved = port.clear_watch_history();
                 let port_done = Rc::clone(&port);
                 let notices = self.notices();
-                let favorites_changed = Rc::clone(&hooks.favorites_changed);
-                let owner = self.owner;
                 self.tasks().spawn(Box::pin(async move {
                     if saved.await {
-                        if owner.is_live() {
-                            favorites_changed();
-                        }
                         port_done.refresh_watch_order();
                     } else {
                         notices.notify(StoreNotice::RecentChannelChangesSaveFailed);
@@ -1128,11 +1117,7 @@ impl SettingsStore {
             }
             "search.clear_history" => (hooks.clear_search_history)(),
             "parental.change_pin" => {
-                let refresh = Rc::clone(&hooks.refresh_settings_ui);
-                (hooks.change_pin)(
-                    Box::new(move || store.is_open_untracked()),
-                    Box::new(move || refresh()),
-                );
+                (hooks.change_pin)(Box::new(move || store.is_open_untracked()));
             }
             "general.check_updates" => (hooks.open_updates)(),
             "about.privacy_policy" => {
@@ -1155,9 +1140,13 @@ impl SettingsStore {
                 port.run_diagnostics((hooks.backup_create_picker)(), (hooks.pacing_so_far)());
             }
             "epg.update_now" => {
-                let refresh = Rc::clone(&hooks.refresh_settings_ui);
-                if port.update_guide_now(Box::new(move || refresh())) {
-                    (hooks.refresh_settings_ui)();
+                let owner = self.owner;
+                if port.update_guide_now(Box::new(move || {
+                    if owner.is_live() {
+                        store.on_external_changed();
+                    }
+                })) {
+                    self.on_external_changed();
                 } else {
                     port.notify_raw(tr("This playlist has no guide source switched on"));
                 }
@@ -1167,14 +1156,16 @@ impl SettingsStore {
             }
             "epg.clear" => {
                 let notices = self.notices();
-                let refresh = Rc::clone(&hooks.refresh_settings_ui);
+                let owner = self.owner;
                 let cleared = port.clear_guide_data(Box::new(move |deleted| {
                     notices.notify(if deleted {
                         StoreNotice::GuideDataDeleted
                     } else {
                         StoreNotice::GuideDataDeleteFailed
                     });
-                    refresh();
+                    if owner.is_live() {
+                        store.on_external_changed();
+                    }
                 }));
                 if !cleared {
                     self.notices().notify(StoreNotice::NoPlaylistOnScreen);

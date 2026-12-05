@@ -3,8 +3,7 @@
 use std::rc::Rc;
 
 use iptv_runtime::Runtime;
-use iptv_runtime::model::{SaveFailure, SourceId};
-use iptv_settings::Value;
+use iptv_runtime::model::SaveFailure;
 use nsh_core::prelude::Owner;
 
 use crate::Ui;
@@ -14,7 +13,6 @@ use crate::stores::settings_screen::{
     BackupCommand, SettingsHooks, SettingsPlaylistAction, SettingsStore,
 };
 use crate::stores::window::WindowStores;
-use crate::wiring::settings::SaveError;
 
 fn store(owner: Owner) -> Option<SettingsStore> {
     WindowStores::of(owner).settings
@@ -38,9 +36,12 @@ pub(crate) fn build_settings_store(ui: Ui, rt: Rc<Runtime>) -> SettingsStore {
         settings_guarded: Rc::new(move |done| {
             crate::wiring::navigation::settings_guarded(ui.owner, done);
         }),
-        change_pin: Rc::new(move |still_open, on_done| {
+        change_pin: Rc::new(move |still_open| {
             if let Some(parental) = WindowStores::of(ui.owner).parental {
-                parental.change_pin(still_open, on_done);
+                parental.change_pin(
+                    still_open,
+                    Box::new(move || crate::wiring::settings_wiring::refresh(ui.app)),
+                );
             }
         }),
         backup_command: Rc::new(move |cmd| match cmd {
@@ -86,11 +87,9 @@ pub(crate) fn build_settings_store(ui: Ui, rt: Rc<Runtime>) -> SettingsStore {
                 .set(iptv_presentation::playback::ChannelHistory::default());
         }),
         pacing_so_far: Rc::new(move || crate::playback::pacing::so_far(ui.playback)),
-        favorites_changed: Rc::new(move || crate::guide::lists::favorites_changed(ui)),
         format_timestamp: Rc::new(|unix| {
             crate::guide::clock::label(unix, crate::guide::clock::wall_unix())
         }),
-        refresh_settings_ui: Rc::new(move || crate::wiring::settings_wiring::refresh(ui.app)),
     };
     let store = SettingsStore::new(
         LiveSettingsPort::new(rt),
@@ -142,58 +141,6 @@ pub(crate) fn key(owner: Owner, action: iptv_nav::Action) {
 
 pub(crate) fn focused_playlist(owner: Owner) -> Option<i64> {
     store(owner).and_then(|s| s.focused_playlist())
-}
-
-pub(crate) fn set_playlist_visibility(owner: Owner, id: SourceId, show: bool) {
-    if let Some(s) = store(owner) {
-        s.set_playlist_visibility(id, show);
-        return;
-    }
-    crate::wiring::navigation::settings_guarded(owner, move || {
-        crate::wiring::tasks::spawn_in_app(async move {
-            let rt = crate::wiring::runtime_owner::runtime();
-            if let Err(error) =
-                iptv_runtime::data::update_policy(&rt, id, move |policy| policy.enabled = show)
-                    .await
-            {
-                log::warn!("iptv settings: the store refused a playlist's check box: {error}");
-                if error.settings_locked() {
-                    notify_setting_error(owner, SaveError::ParentalLocked);
-                } else {
-                    crate::kit::toast::notify(crate::kit::i18n::tr(
-                        "The change could not be saved. Reopen the list and try again.",
-                    ));
-                }
-            }
-        });
-    });
-}
-
-pub(crate) fn save_setting(owner: Owner, key: &str, value: Value) -> Result<(), SaveError> {
-    if let Some(s) = store(owner) {
-        s.save_setting(key, value)
-    } else {
-        crate::wiring::settings::set(key, value)
-    }
-}
-
-pub(crate) fn notify_setting_error(owner: Owner, error: SaveError) {
-    if let Some(s) = store(owner) {
-        s.notify_setting_error(error);
-    } else {
-        match error {
-            SaveError::ParentalLocked => crate::kit::toast::notify(crate::kit::i18n::tr(
-                "Unlock parental controls before changing settings",
-            )),
-            SaveError::Storage(_) => crate::kit::toast::notify(
-                crate::kit::settings_words::save_failure(SaveFailure::NotPublished),
-            ),
-            SaveError::Durability(_) => crate::kit::toast::notify(
-                crate::kit::settings_words::save_failure(SaveFailure::DurabilityUnconfirmed),
-            ),
-            SaveError::Invalid(_) => crate::kit::toast::notify(&error.to_string()),
-        }
-    }
 }
 
 /// Reports a settings save failure from runtime events.

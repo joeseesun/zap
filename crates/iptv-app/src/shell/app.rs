@@ -260,9 +260,6 @@ fn ready_app(input: Stored<Option<input::InputScope>>) -> impl IntoElement {
                     store.open_on_demand(source);
                 }
             }),
-            refresh_playlist: std::rc::Rc::new(move |source| {
-                data::refresh(&runtime(), source);
-            }),
             source_vods: std::rc::Rc::new(move |kind| crate::root::vod::source_vods(ui.app, kind)),
             navigation_offered: std::rc::Rc::new(move || {
                 ui.app.library.version.get();
@@ -400,9 +397,6 @@ fn ready_app(input: Stored<Option<input::InputScope>>) -> impl IntoElement {
             }),
             open_inspect: std::rc::Rc::new(move |playlist| {
                 guide_inspect.open(playlist);
-            }),
-            bump_library_version: std::rc::Rc::new(move || {
-                ui.app.library.version.update(|v| *v += 1);
             }),
         },
     );

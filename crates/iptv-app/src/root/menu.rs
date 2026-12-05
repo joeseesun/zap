@@ -98,18 +98,6 @@ pub(crate) fn build_menu_store(ui: Ui, rt: Rc<Runtime>) -> MenuStore {
             crate::wiring::navigation::settings_guarded(ui.owner, done);
         }),
         open_settings: Rc::new(move || crate::root::settings_screen::open(ui.owner)),
-        save_playlist_sort: Rc::new(move |value| {
-            if let Err(error) = crate::root::settings_screen::save_setting(
-                ui.owner,
-                iptv_settings::keys::PLAYLIST_SORT.as_str(),
-                iptv_settings::Value::Enum(value.to_owned()),
-            ) {
-                crate::root::settings_screen::notify_setting_error(ui.owner, error);
-            }
-        }),
-        set_playlist_visibility: Rc::new(move |id, enabled| {
-            crate::root::settings_screen::set_playlist_visibility(ui.owner, id, enabled);
-        }),
         open_playlist_guide_actions: Rc::new(move |id| {
             crate::root::playlists::open_only(
                 ui.owner,

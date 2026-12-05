@@ -2314,12 +2314,15 @@ const KNOWN_NEED_OWNERS: &[&str] = &[
 /// line under the same owner; a line leaves only when the store stops needing it.
 /// Kept strictly sorted by `(store_name, need)` so parallel lanes do not collide.
 const CONVERTED_STORE_NEEDS: &[(&str, &str, &str)] = &[
-    // BackupStore (2)
     ("backup", "BackupHooks::on_settings_changed", "shared"),
     ("backup", "BackupHooks::request_settings_access", "parental"),
-    // CastStore (13)
     ("cast", "CastHooks::can_cast_playback", "playback"),
-    ("cast", "CastHooks::chooser", "shell"),
+    ("cast", "CastHooks::chooser::Close", "shell"),
+    ("cast", "CastHooks::chooser::CloseIfCastOrAirPlay", "shell"),
+    ("cast", "CastHooks::chooser::CloseIfCastOrEnded", "shell"),
+    ("cast", "CastHooks::chooser::OpenAirPlay", "shell"),
+    ("cast", "CastHooks::chooser::OpenCastEnded", "shell"),
+    ("cast", "CastHooks::chooser::ShowReceivers", "shell"),
     ("cast", "CastHooks::is_cast_chooser_open", "shell"),
     ("cast", "CastHooks::is_paused", "playback"),
     ("cast", "CastHooks::live_target", "root::live_tune"),
@@ -2331,11 +2334,16 @@ const CONVERTED_STORE_NEEDS: &[(&str, &str, &str)] = &[
     ("cast", "CastHooks::set_player_paused", "playback"),
     ("cast", "CastHooks::set_playing_channel", "playback"),
     ("cast", "CastHooks::stop_for_handoff", "playback"),
-    // ChooserStore (23)
     ("chooser", "ChooserHooks::audible_volume", "playback"),
     ("chooser", "ChooserHooks::audio_delay_ms", "playback"),
-    ("chooser", "ChooserHooks::cast_action", "cast"),
-    ("chooser", "ChooserHooks::cast_state", "cast"),
+    ("chooser", "ChooserHooks::cast_action::PlayHere", "cast"),
+    ("chooser", "ChooserHooks::cast_action::Select", "cast"),
+    (
+        "chooser",
+        "ChooserHooks::cast_state::DestinationSelected",
+        "cast",
+    ),
+    ("chooser", "ChooserHooks::cast_state::IsBusy", "cast"),
     ("chooser", "ChooserHooks::channel_number", "guide"),
     ("chooser", "ChooserHooks::choose_track", "playback"),
     ("chooser", "ChooserHooks::guide_now", "guide"),
@@ -2355,7 +2363,6 @@ const CONVERTED_STORE_NEEDS: &[(&str, &str, &str)] = &[
     ("chooser", "ChooserHooks::stream_key", "playback"),
     ("chooser", "ChooserHooks::touch_zap", "playback"),
     ("chooser", "ChooserHooks::tracks", "playback"),
-    // CustomGroupsStore (2)
     (
         "custom_groups",
         "CustomGroupsHooks::open_reorder",
@@ -2365,12 +2372,6 @@ const CONVERTED_STORE_NEEDS: &[(&str, &str, &str)] = &[
         "custom_groups",
         "CustomGroupsHooks::protected_settings",
         "parental",
-    ),
-    // EpgSourcesStore (5)
-    (
-        "epg_sources",
-        "EpgSourcesHooks::bump_library_version",
-        "shared",
     ),
     (
         "epg_sources",
@@ -2392,7 +2393,6 @@ const CONVERTED_STORE_NEEDS: &[(&str, &str, &str)] = &[
         "EpgSourcesHooks::settings_is_open",
         "settings",
     ),
-    // FavoritesEditorStore (2)
     (
         "favorites_editor",
         "FavoritesEditorHooks::current_guide_list",
@@ -2403,7 +2403,6 @@ const CONVERTED_STORE_NEEDS: &[(&str, &str, &str)] = &[
         "FavoritesEditorHooks::with_favorites",
         "shared",
     ),
-    // GuideInspectStore (3)
     (
         "guide_inspect",
         "GuideInspectHooks::add_repair",
@@ -2419,7 +2418,6 @@ const CONVERTED_STORE_NEEDS: &[(&str, &str, &str)] = &[
         "GuideInspectHooks::reopen_repair",
         "guide_repair",
     ),
-    // GuideRepairStore (3)
     (
         "guide_repair",
         "GuideRepairHooks::dismiss_inspection_input",
@@ -2435,7 +2433,6 @@ const CONVERTED_STORE_NEEDS: &[(&str, &str, &str)] = &[
         "GuideRepairHooks::protected_settings",
         "parental",
     ),
-    // MenuStore (35)
     ("menu", "MenuHooks::allow_guide_channel", "playback"),
     ("menu", "MenuHooks::can_open_player_window", "playback"),
     ("menu", "MenuHooks::clock_text", "guide"),
@@ -2470,24 +2467,79 @@ const CONVERTED_STORE_NEEDS: &[(&str, &str, &str)] = &[
     ),
     ("menu", "MenuHooks::open_search", "search"),
     ("menu", "MenuHooks::open_settings", "settings"),
-    ("menu", "MenuHooks::organization_action", "organization"),
+    (
+        "menu",
+        "MenuHooks::organization_action::OpenContextReorder",
+        "organization",
+    ),
+    (
+        "menu",
+        "MenuHooks::organization_action::OpenGroupReorder",
+        "organization",
+    ),
+    (
+        "menu",
+        "MenuHooks::organization_action::OpenGroups",
+        "organization",
+    ),
+    (
+        "menu",
+        "MenuHooks::organization_action::OpenMode",
+        "organization",
+    ),
+    (
+        "menu",
+        "MenuHooks::organization_action::OpenPlaylistReorder",
+        "organization",
+    ),
+    (
+        "menu",
+        "MenuHooks::organization_action::OpenSort",
+        "organization",
+    ),
+    (
+        "menu",
+        "MenuHooks::organization_action::RenameGroup",
+        "organization",
+    ),
+    (
+        "menu",
+        "MenuHooks::organization_action::SetBlock",
+        "organization",
+    ),
     ("menu", "MenuHooks::parental_block", "parental"),
     ("menu", "MenuHooks::parental_manage", "parental"),
     ("menu", "MenuHooks::playback_context", "playback"),
     ("menu", "MenuHooks::program_description", "guide"),
-    ("menu", "MenuHooks::recording_action", "recordings"),
+    (
+        "menu",
+        "MenuHooks::recording_action::PerformChannel",
+        "recordings",
+    ),
+    (
+        "menu",
+        "MenuHooks::recording_action::RecordDetails",
+        "recordings",
+    ),
+    (
+        "menu",
+        "MenuHooks::recording_action::RecordOrigin",
+        "recordings",
+    ),
+    (
+        "menu",
+        "MenuHooks::recording_action::Remember",
+        "recordings",
+    ),
     ("menu", "MenuHooks::recording_channel_action", "recordings"),
     (
         "menu",
         "MenuHooks::recording_details_can_record",
         "recordings",
     ),
-    ("menu", "MenuHooks::save_playlist_sort", "settings"),
     ("menu", "MenuHooks::select_archive", "playback"),
-    ("menu", "MenuHooks::set_playlist_visibility", "settings"),
     ("menu", "MenuHooks::settings_guarded", "parental"),
     ("menu", "MenuHooks::shown_source", "shared"),
-    // OrganizationStore (10)
     ("organization", "OrganizationHooks::entry_name", "guide"),
     (
         "organization",
@@ -2530,7 +2582,6 @@ const CONVERTED_STORE_NEEDS: &[(&str, &str, &str)] = &[
         "OrganizationHooks::settings_guarded",
         "parental",
     ),
-    // ParentalStore (3)
     ("parental", "ParentalHooks::on_abort", "playback"),
     (
         "parental",
@@ -2538,7 +2589,6 @@ const CONVERTED_STORE_NEEDS: &[(&str, &str, &str)] = &[
         "root::live_tune",
     ),
     ("parental", "ParentalHooks::on_settings_changed", "shared"),
-    // PlaylistsStore (10)
     ("playlists", "PlaylistsHooks::open_add_wizard", "wizard"),
     (
         "playlists",
@@ -2552,7 +2602,22 @@ const CONVERTED_STORE_NEEDS: &[(&str, &str, &str)] = &[
     ),
     (
         "playlists",
-        "PlaylistsHooks::open_organization",
+        "PlaylistsHooks::open_organization::Organize",
+        "organization",
+    ),
+    (
+        "playlists",
+        "PlaylistsHooks::open_organization::ReorderGroups",
+        "organization",
+    ),
+    (
+        "playlists",
+        "PlaylistsHooks::open_organization::ReorderPlaylists",
+        "organization",
+    ),
+    (
+        "playlists",
+        "PlaylistsHooks::open_organization::SortGroups",
         "organization",
     ),
     ("playlists", "PlaylistsHooks::open_playlist_order", "shell"),
@@ -2565,7 +2630,6 @@ const CONVERTED_STORE_NEEDS: &[(&str, &str, &str)] = &[
     ("playlists", "PlaylistsHooks::return_to_browse", "shell"),
     ("playlists", "PlaylistsHooks::settings_guarded", "parental"),
     ("playlists", "PlaylistsHooks::wizard_is_open", "wizard"),
-    // RecordingsStore (11)
     ("recordings", "RecordingsHooks::close_description", "shell"),
     ("recordings", "RecordingsHooks::flush_on_demand", "playback"),
     (
@@ -2597,7 +2661,6 @@ const CONVERTED_STORE_NEEDS: &[(&str, &str, &str)] = &[
         "playback",
     ),
     ("recordings", "RecordingsHooks::stop_playback", "playback"),
-    // SearchStore (10)
     ("search", "SearchHooks::data_version", "shared"),
     ("search", "SearchHooks::favorites", "shared"),
     ("search", "SearchHooks::multiview_list_closed", "playback"),
@@ -2608,13 +2671,25 @@ const CONVERTED_STORE_NEEDS: &[(&str, &str, &str)] = &[
     ("search", "SearchHooks::return_to_browse", "shell"),
     ("search", "SearchHooks::show_history", "shared"),
     ("search", "SearchHooks::watch", "playback"),
-    // SettingsStore (19)
     ("settings", "SettingsHooks::airplay_ports", "cast"),
-    ("settings", "SettingsHooks::backup_command", "backup"),
+    (
+        "settings",
+        "SettingsHooks::backup_command::Export",
+        "backup",
+    ),
+    (
+        "settings",
+        "SettingsHooks::backup_command::ProbePickers",
+        "backup",
+    ),
+    (
+        "settings",
+        "SettingsHooks::backup_command::RequestRestore",
+        "backup",
+    ),
     ("settings", "SettingsHooks::backup_create_picker", "backup"),
     ("settings", "SettingsHooks::change_pin", "parental"),
     ("settings", "SettingsHooks::clear_search_history", "search"),
-    ("settings", "SettingsHooks::favorites_changed", "guide"),
     ("settings", "SettingsHooks::format_timestamp", "guide"),
     (
         "settings",
@@ -2623,7 +2698,32 @@ const CONVERTED_STORE_NEEDS: &[(&str, &str, &str)] = &[
     ),
     ("settings", "SettingsHooks::open_updates", "updates"),
     ("settings", "SettingsHooks::pacing_so_far", "playback"),
-    ("settings", "SettingsHooks::playlist_action", "playlists"),
+    ("settings", "SettingsHooks::playlist_action::Add", "wizard"),
+    (
+        "settings",
+        "SettingsHooks::playlist_action::Delete",
+        "playlists",
+    ),
+    (
+        "settings",
+        "SettingsHooks::playlist_action::GuideSources",
+        "epg_sources",
+    ),
+    (
+        "settings",
+        "SettingsHooks::playlist_action::Manage",
+        "playlists",
+    ),
+    (
+        "settings",
+        "SettingsHooks::playlist_action::Options",
+        "playlists",
+    ),
+    (
+        "settings",
+        "SettingsHooks::playlist_action::Reorder",
+        "organization",
+    ),
     ("settings", "SettingsHooks::playlist_summary", "playlists"),
     (
         "settings",
@@ -2631,7 +2731,6 @@ const CONVERTED_STORE_NEEDS: &[(&str, &str, &str)] = &[
         "playlists",
     ),
     ("settings", "SettingsHooks::protected_settings", "parental"),
-    ("settings", "SettingsHooks::refresh_settings_ui", "shared"),
     (
         "settings",
         "SettingsHooks::request_parental_settings",
@@ -2640,7 +2739,6 @@ const CONVERTED_STORE_NEEDS: &[(&str, &str, &str)] = &[
     ("settings", "SettingsHooks::reset_watch_history", "playback"),
     ("settings", "SettingsHooks::settings_guarded", "parental"),
     ("settings", "SettingsHooks::show_airplay_setup", "cast"),
-    // UpdatesStore (7)
     ("updates", "UpdatesHooks::back_controls", "shell"),
     ("updates", "UpdatesHooks::close_after_shutdown", "playback"),
     ("updates", "UpdatesHooks::flush_bookmarks", "playback"),
@@ -2652,7 +2750,6 @@ const CONVERTED_STORE_NEEDS: &[(&str, &str, &str)] = &[
         "UpdatesHooks::top_overlay_is_app_update",
         "shell",
     ),
-    // VodStore (16)
     ("vod", "VodHooks::block_parental", "parental"),
     ("vod", "VodHooks::enforce_parental", "parental"),
     ("vod", "VodHooks::navigation_offered", "shared"),
@@ -2660,7 +2757,6 @@ const CONVERTED_STORE_NEEDS: &[(&str, &str, &str)] = &[
     ("vod", "VodHooks::open_playlist_on_demand", "playlists"),
     ("vod", "VodHooks::open_recordings", "recordings"),
     ("vod", "VodHooks::play_vod", "playback"),
-    ("vod", "VodHooks::refresh_playlist", "shared"),
     ("vod", "VodHooks::request_parental", "parental"),
     ("vod", "VodHooks::source_vods", "shared"),
     ("vod", "VodHooks::stop_playback", "playback"),
@@ -2669,7 +2765,6 @@ const CONVERTED_STORE_NEEDS: &[(&str, &str, &str)] = &[
     ("vod", "VodHooks::vod_playing_key_is", "playback"),
     ("vod", "VodHooks::vod_playing_none", "playback"),
     ("vod", "VodHooks::where_watched", "playback"),
-    // WizardStore (5)
     ("wizard", "WizardHooks::ask_before_leaving", "shell"),
     ("wizard", "WizardHooks::on_playlist_added", "shared"),
     ("wizard", "WizardHooks::request_restore", "backup"),
@@ -2677,25 +2772,27 @@ const CONVERTED_STORE_NEEDS: &[(&str, &str, &str)] = &[
     ("wizard", "WizardHooks::restore_availability", "backup"),
 ];
 
-/// Exact-match `(root_file, public_fn_count, ui_param_fn_count)` budget for
+/// Exact-match `(root_file, public_fn_count, ui_param_fn_count, forwarder_fn_count)` budget for
 /// every coordinator file under `src/root/`. Strictly sorted by file path.
-const ROOT_FILE_LIMITS: &[(&str, usize, usize)] = &[
-    ("root/backup.rs", 5, 3),
-    ("root/cast.rs", 31, 2),
-    ("root/chooser.rs", 15, 3),
-    ("root/epg_sources.rs", 1, 1),
-    ("root/favorites_editor.rs", 2, 2),
-    ("root/live_tune.rs", 12, 5),
-    ("root/menu.rs", 28, 1),
-    ("root/organization.rs", 22, 3),
-    ("root/playlists.rs", 7, 3),
-    ("root/recordings.rs", 19, 1),
-    ("root/remote_editor.rs", 2, 0),
-    ("root/search.rs", 11, 1),
-    ("root/settings_screen.rs", 12, 2),
-    ("root/updates.rs", 8, 1),
-    ("root/vod.rs", 5, 4),
-    ("root/wizard.rs", 3, 2),
+/// `forwarder_fn_count` is shrink-only and counts public functions that only look up
+/// the window's store and forward to it (no cross-store coordination).
+const ROOT_FILE_LIMITS: &[(&str, usize, usize, usize)] = &[
+    ("root/backup.rs", 5, 3, 3),
+    ("root/cast.rs", 31, 2, 25),
+    ("root/chooser.rs", 15, 3, 13),
+    ("root/epg_sources.rs", 1, 1, 1),
+    ("root/favorites_editor.rs", 2, 2, 1),
+    ("root/live_tune.rs", 12, 5, 0),
+    ("root/menu.rs", 28, 1, 25),
+    ("root/organization.rs", 22, 3, 19),
+    ("root/playlists.rs", 7, 3, 6),
+    ("root/recordings.rs", 19, 1, 18),
+    ("root/remote_editor.rs", 2, 0, 1),
+    ("root/search.rs", 11, 1, 9),
+    ("root/settings_screen.rs", 9, 2, 6),
+    ("root/updates.rs", 8, 1, 7),
+    ("root/vod.rs", 5, 4, 1),
+    ("root/wizard.rs", 3, 2, 3),
 ];
 /// Shrink-only list of shipped files outside `shell/`, `root/`, and `stores/`
 /// that name `WindowStores`. Features that need another feature's store call a
@@ -3867,16 +3964,7 @@ const STORE_ROOT_OPERATION_EDGES: &[(&str, &str)] = &[
     ("root/menu.rs", "root::recordings::remember"),
     ("root/menu.rs", "root::recordings::subscribe"),
     ("root/menu.rs", "root::search::open"),
-    (
-        "root/menu.rs",
-        "root::settings_screen::notify_setting_error",
-    ),
     ("root/menu.rs", "root::settings_screen::open"),
-    ("root/menu.rs", "root::settings_screen::save_setting"),
-    (
-        "root/menu.rs",
-        "root::settings_screen::set_playlist_visibility",
-    ),
     ("root/menu.rs", "stores::menu::MenuHooks"),
     ("root/menu.rs", "stores::menu::MenuOrgAction"),
     ("root/menu.rs", "stores::menu::MenuRecordingAction"),
@@ -3975,7 +4063,7 @@ const EXTERNAL_SIGNAL_WRITE_LIMITS: &[(&str, usize)] = &[
     ("playback", 156),
     ("root", 14),
     ("screens", 8),
-    ("shell", 45),
+    ("shell", 44),
     ("stores", 0),
     ("wiring", 31),
 ];
@@ -3987,7 +4075,7 @@ const VIEW_RUNTIME_SETTINGS_REF_LIMITS: &[(&str, usize)] = &[
     ("library_ui", 0),
     ("playback", 52),
     ("screens", 7),
-    ("shell", 39),
+    ("shell", 38),
 ];
 
 /// Resolve both `crate::...` and relative `super::...` paths to crate-rooted
@@ -4307,8 +4395,11 @@ fn store_needs(source: &str, raw_source: &str, file: &str) -> BTreeSet<String> {
     let mut needs = BTreeSet::new();
     let tokens = rust_tokens(raw_source);
 
-    // Collect local type aliases whose RHS mentions Fn/FnMut/FnOnce (e.g. `type ParentalRequestFn = ...`).
+    // Collect local type aliases (`type Foo = ...;`) and local enums (`enum Cmd { A, B }`)
+    // so command-enum hook parameters expand to one counted need per variant.
     let mut fn_aliases = BTreeSet::new();
+    let mut alias_rhs: BTreeMap<&str, &[&str]> = BTreeMap::new();
+    let mut local_enums: BTreeMap<&str, Vec<&str>> = BTreeMap::new();
     let mut idx = 0usize;
     while idx + 2 < tokens.len() {
         if tokens[idx] == "type" && tokens[idx + 1].chars().next().is_some_and(is_word) {
@@ -4320,17 +4411,83 @@ fn store_needs(source: &str, raw_source: &str, file: &str) -> BTreeSet<String> {
                 while j < tokens.len() && tokens[j] != ";" {
                     j += 1;
                 }
-                if tokens[rhs_start..j]
-                    .iter()
-                    .any(|t| matches!(*t, "Fn" | "FnMut" | "FnOnce"))
-                {
+                let rhs = &tokens[rhs_start..j];
+                alias_rhs.insert(alias, rhs);
+                if rhs.iter().any(|t| matches!(*t, "Fn" | "FnMut" | "FnOnce")) {
                     fn_aliases.insert(alias);
                 }
                 idx = j + 1;
                 continue;
             }
         }
+        if tokens[idx] == "enum" && tokens[idx + 1].chars().next().is_some_and(is_word) {
+            let enum_name = tokens[idx + 1];
+            let mut j = skip_balanced(&tokens, idx + 2, "<", ">");
+            while j < tokens.len() && !matches!(tokens[j], "{" | ";") {
+                j += 1;
+            }
+            if tokens.get(j) == Some(&"{") {
+                let end = skip_balanced(&tokens, j, "{", "}");
+                let mut variants = Vec::new();
+                let mut k = j + 1;
+                while k < end.saturating_sub(1) {
+                    if tokens[k] == "#" && tokens.get(k + 1) == Some(&"[") {
+                        k = skip_balanced(&tokens, k + 1, "[", "]");
+                        continue;
+                    }
+                    if tokens[k].chars().next().is_some_and(is_word) {
+                        variants.push(tokens[k]);
+                        k += 1;
+                        let mut d = 0usize;
+                        while k < end.saturating_sub(1) {
+                            match tokens[k] {
+                                "(" | "{" | "[" => d += 1,
+                                ")" | "}" | "]" => d = d.saturating_sub(1),
+                                "," if d == 0 => {
+                                    k += 1;
+                                    break;
+                                }
+                                _ => {}
+                            }
+                            k += 1;
+                        }
+                        continue;
+                    }
+                    k += 1;
+                }
+                if !variants.is_empty() {
+                    local_enums.insert(enum_name, variants);
+                }
+                idx = end;
+                continue;
+            }
+        }
         idx += 1;
+    }
+
+    fn hook_param_enums<'a>(
+        ty: &[&'a str],
+        alias_rhs: &BTreeMap<&'a str, &[&'a str]>,
+        local_enums: &BTreeMap<&'a str, Vec<&'a str>>,
+        out: &mut Vec<&'a str>,
+    ) {
+        let mut p = 0usize;
+        while p < ty.len() {
+            if matches!(ty[p], "Fn" | "FnMut" | "FnOnce") && ty.get(p + 1) == Some(&"(") {
+                let end = skip_balanced(ty, p + 1, "(", ")");
+                for &tok in &ty[p + 2..end.saturating_sub(1)] {
+                    if local_enums.contains_key(tok) && !out.contains(&tok) {
+                        out.push(tok);
+                    }
+                }
+                p = end;
+                continue;
+            }
+            if let Some(&rhs) = alias_rhs.get(ty[p]) {
+                hook_param_enums(rhs, alias_rhs, local_enums, out);
+            }
+            p += 1;
+        }
     }
 
     let mut i = 0usize;
@@ -4396,8 +4553,10 @@ fn store_needs(source: &str, raw_source: &str, file: &str) -> BTreeSet<String> {
                         && tokens[j].chars().next().is_some_and(is_word)
                         && tokens.get(j + 1) == Some(&":")
                     {
-                        needs.insert(format!("{name}::{}", tokens[j]));
+                        let field_name = tokens[j];
                         j += 2;
+                        let ty_start = j;
+                        let mut ty_end = j;
                         while j < tokens.len() {
                             match tokens[j] {
                                 "<" | "(" | "{" | "[" => depth += 1,
@@ -4407,6 +4566,7 @@ fn store_needs(source: &str, raw_source: &str, file: &str) -> BTreeSet<String> {
                                 ")" | "]" => depth = depth.saturating_sub(1),
                                 "}" if depth > 0 => depth -= 1,
                                 "}" | "," if depth == 0 => {
+                                    ty_end = j;
                                     if tokens[j] == "," {
                                         j += 1;
                                     }
@@ -4415,6 +4575,22 @@ fn store_needs(source: &str, raw_source: &str, file: &str) -> BTreeSet<String> {
                                 _ => {}
                             }
                             j += 1;
+                        }
+                        let mut param_enums = Vec::new();
+                        hook_param_enums(
+                            &tokens[ty_start..ty_end],
+                            &alias_rhs,
+                            &local_enums,
+                            &mut param_enums,
+                        );
+                        if param_enums.is_empty() {
+                            needs.insert(format!("{name}::{field_name}"));
+                        } else {
+                            for enum_name in param_enums {
+                                for variant in &local_enums[enum_name] {
+                                    needs.insert(format!("{name}::{field_name}::{variant}"));
+                                }
+                            }
                         }
                         continue;
                     }
@@ -4942,6 +5118,64 @@ fn converted_store_needs_match_checked_in_list() {
     );
 }
 
+/// Counts shipped `pub` / `pub(crate)` functions in a `src/root/*.rs` file
+/// that only look up the window's store and forward to it (no cross-store
+/// coordination, no `crate::` calls, no `effect`, no `match`/`for`).
+fn root_forwarder_functions(raw_source: &str) -> usize {
+    let tokens = rust_tokens(raw_source);
+    let mut count = 0usize;
+    let mut i = 0usize;
+    let mut brace_depth = 0usize;
+    while i < tokens.len() {
+        match tokens[i] {
+            "{" => {
+                brace_depth += 1;
+                i += 1;
+                continue;
+            }
+            "}" => {
+                brace_depth = brace_depth.saturating_sub(1);
+                i += 1;
+                continue;
+            }
+            _ => {}
+        }
+        if brace_depth == 0 && tokens[i] == "pub" {
+            let mut j = i + 1;
+            if tokens.get(j) == Some(&"(") {
+                j = skip_balanced(&tokens, j, "(", ")");
+            }
+            while matches!(tokens.get(j).copied(), Some("async" | "const" | "unsafe")) {
+                j += 1;
+            }
+            if tokens.get(j) == Some(&"fn") {
+                while j < tokens.len() && !matches!(tokens[j], "{" | ";") {
+                    j += 1;
+                }
+                if tokens.get(j) == Some(&"{") {
+                    let end = skip_balanced(&tokens, j, "{", "}");
+                    let body = &tokens[j + 1..end.saturating_sub(1)];
+                    let looks_up_store = body.windows(2).any(|w| {
+                        (w[0] == "store" && w[1] == "(") || (w[0] == "WindowStores" && w[1] == "::")
+                    });
+                    let has_coordination = body.iter().any(|&t| {
+                        matches!(t, "crate" | "effect" | "match" | "for" | "while" | "loop")
+                            || t.ends_with("Hooks")
+                            || t.starts_with("Live")
+                    });
+                    if looks_up_store && !has_coordination {
+                        count += 1;
+                    }
+                    i = end;
+                    continue;
+                }
+            }
+        }
+        i += 1;
+    }
+    count
+}
+
 #[test]
 fn root_file_budgets_match_checked_in_list() {
     assert!(
@@ -4960,9 +5194,10 @@ fn root_file_budgets_match_checked_in_list() {
             assert_eq!(
                 (
                     store_public_functions(&raw),
-                    ui_parameter_functions(&source)
+                    ui_parameter_functions(&source),
+                    root_forwarder_functions(&raw),
                 ),
-                (0, 0),
+                (0, 0, 0),
                 "root.rs should only declare submodules; put coordinator functions in src/root/<feature>.rs"
             );
             continue;
@@ -4977,16 +5212,17 @@ fn root_file_budgets_match_checked_in_list() {
             (
                 store_public_functions(&raw),
                 ui_parameter_functions(&source),
+                root_forwarder_functions(&raw),
             ),
         );
     }
-    let expected: BTreeMap<String, (usize, usize)> = ROOT_FILE_LIMITS
+    let expected: BTreeMap<String, (usize, usize, usize)> = ROOT_FILE_LIMITS
         .iter()
-        .map(|&(file, pub_fns, ui_fns)| (file.to_owned(), (pub_fns, ui_fns)))
+        .map(|&(file, pub_fns, ui_fns, fwd_fns)| (file.to_owned(), (pub_fns, ui_fns, fwd_fns)))
         .collect();
     assert_eq!(
         found, expected,
-        "root file (public_fns, ui_param_fns) counts changed; update ROOT_FILE_LIMITS with the exact counts"
+        "root file (public_fns, ui_param_fns, forwarder_fns) counts changed; update ROOT_FILE_LIMITS with the exact counts"
     );
 }
 
@@ -5118,6 +5354,23 @@ fn converted_store_detectors_catch_each_escape_hatch() {
             "private".to_owned()
         ])
     );
+    assert!(struct_fields("pub(crate) struct Empty {}", "pub(crate) struct Empty {").is_empty());
+    // store_needs expands command-enum hook parameters to one counted need per variant.
+    let enum_store = "pub(crate) enum Cmd { Alpha, Beta(u32), Gamma { x: bool } }\n\
+                      pub(crate) struct DemoHooks { pub(crate) run: Rc<dyn Fn(Cmd)>, pub(crate) plain: Rc<dyn Fn()> }";
+    assert_eq!(
+        store_needs(enum_store, enum_store, "stores/demo.rs"),
+        BTreeSet::from([
+            "DemoHooks::plain".to_owned(),
+            "DemoHooks::run::Alpha".to_owned(),
+            "DemoHooks::run::Beta".to_owned(),
+            "DemoHooks::run::Gamma".to_owned(),
+        ])
+    );
+    // root_forwarder_functions counts store-lookup forwarders but not multi-store workflows.
+    let root_sample = "pub(crate) fn fwd(owner: Owner) { if let Some(s) = store(owner) { s.open(); } }\n\
+                       pub(crate) fn workflow(ui: Ui) { if let Some(s) = store(ui.owner) { crate::root::other::go(ui); s.open(); } }";
+    assert_eq!(root_forwarder_functions(root_sample), 1);
     // visible_signal_fields catches multi-line fields, Memo, tuple structs, and getters.
     assert_eq!(
         visible_signal_fields(

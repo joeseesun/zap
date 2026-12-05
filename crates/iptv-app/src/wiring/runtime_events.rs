@@ -49,6 +49,7 @@ pub(crate) fn apply(ui: Ui, event: RuntimeEvent) {
             ui.app.favorites.set(channels);
             ui.app.has_vod.set(has_vod);
             ui.app.any_vod.set(any_vod);
+            crate::guide::lists::favorites_changed(ui);
             ui.app.list_version.update(|version| *version += 1);
         }
         RuntimeEvent::FavoriteOrderChanged => {

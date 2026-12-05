@@ -50,7 +50,6 @@ pub(crate) struct EpgSourcesHooks {
     pub(crate) protected_settings_if: Rc<dyn Fn(Box<dyn Fn() -> bool>, Box<dyn FnOnce()>)>,
     pub(crate) settings_is_open: Rc<dyn Fn() -> bool>,
     pub(crate) open_inspect: Rc<dyn Fn(SourceId)>,
-    pub(crate) bump_library_version: Rc<dyn Fn()>,
 }
 
 impl Default for EpgSourcesHooks {
@@ -64,7 +63,6 @@ impl Default for EpgSourcesHooks {
             }),
             settings_is_open: Rc::new(|| false),
             open_inspect: Rc::new(|_| {}),
-            bump_library_version: Rc::new(|| {}),
         }
     }
 }
@@ -416,15 +414,15 @@ impl EpgSourcesStore {
                     }),
                 );
                 if started {
-                    (deps.hooks.bump_library_version)();
+                    self.reload();
                 } else {
                     deps.notices.notify(StoreNotice::NoGuideSourceSwitchedOn);
                 }
             }
             Effect::Clear => {
                 let owner = self.owner;
+                let store = self;
                 let notices = Rc::clone(&deps.notices);
-                let bump = Rc::clone(&deps.hooks.bump_library_version);
                 deps.port.clear_source(
                     playlist,
                     Box::new(move |deleted| {
@@ -436,7 +434,7 @@ impl EpgSourcesStore {
                         } else {
                             StoreNotice::GuideDataDeleteFailed
                         });
-                        bump();
+                        store.reload();
                     }),
                 );
             }
