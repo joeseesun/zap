@@ -7,7 +7,7 @@
 //! everything as it was.
 
 use crate::kit::i18n::tr;
-use crate::{Ui, kit::ui_kit};
+use crate::kit::ui_kit;
 use iptv_nav::Action;
 use nsh_core::prelude::*;
 
@@ -19,51 +19,65 @@ pub(crate) enum Choice {
 }
 
 /// Asks, the window shown and in front (on macOS it may be hidden).
-pub(crate) fn open(chrome: crate::ChromeUi) {
+pub(crate) fn open(owner: Owner) {
     super::show_main();
-    chrome.quit_confirm.set(Some(Choice::Keep));
+    crate::root::chrome::apply(
+        owner,
+        crate::root::chrome::ChromeCommand::SetQuitConfirm(Some(Choice::Keep)),
+    );
 }
 
-pub(crate) fn is_open(chrome: crate::ChromeUi) -> bool {
-    chrome.quit_confirm.with(Option::is_some)
+pub(crate) fn is_open(owner: Owner) -> bool {
+    crate::root::chrome::quit_confirm(owner).is_some()
 }
 
 /// Back keeps recording.
-pub(crate) fn back(chrome: crate::ChromeUi) -> bool {
-    chrome.quit_confirm.set(None);
+pub(crate) fn back(owner: Owner) -> bool {
+    crate::root::chrome::apply(
+        owner,
+        crate::root::chrome::ChromeCommand::SetQuitConfirm(None),
+    );
     true
 }
 
-fn choose(ui: Ui, choice: Choice) {
-    ui.chrome.quit_confirm.set(None);
+fn choose(ui: nsh_core::prelude::Owner, choice: Choice) {
+    crate::root::chrome::apply(ui, crate::root::chrome::ChromeCommand::SetQuitConfirm(None));
     if choice == Choice::StopAndQuit {
         super::stop_recordings_and_quit(ui);
     }
 }
 
-pub(crate) fn key(ui: Ui, action: Action) {
+pub(crate) fn key(ui: nsh_core::prelude::Owner, action: Action) {
     match action {
-        Action::MoveLeft | Action::MoveUp => ui.chrome.quit_confirm.set(Some(Choice::StopAndQuit)),
-        Action::MoveRight | Action::MoveDown => ui.chrome.quit_confirm.set(Some(Choice::Keep)),
+        Action::MoveLeft | Action::MoveUp => crate::root::chrome::apply(
+            ui,
+            crate::root::chrome::ChromeCommand::SetQuitConfirm(Some(Choice::StopAndQuit)),
+        ),
+        Action::MoveRight | Action::MoveDown => crate::root::chrome::apply(
+            ui,
+            crate::root::chrome::ChromeCommand::SetQuitConfirm(Some(Choice::Keep)),
+        ),
         Action::Select => {
-            if let Some(choice) = ui.chrome.quit_confirm.get_untracked() {
+            if let Some(choice) = crate::root::chrome::quit_confirm_untracked(ui) {
                 choose(ui, choice);
             }
         }
         Action::Back => {
-            back(ui.chrome);
+            back(ui);
         }
         _ => {}
     }
 }
 
-pub(crate) fn layer(ui: Ui) -> impl IntoElement {
-    when(move || is_open(ui.chrome), move || sheet(ui))
+pub(crate) fn layer(ui: nsh_core::prelude::Owner) -> impl IntoElement {
+    when(move || is_open(ui), move || sheet(ui))
 }
 
-fn sheet(ui: Ui) -> View {
+fn sheet(ui: nsh_core::prelude::Owner) -> View {
+    let kit = crate::root::chrome::kit(ui);
+    let touch = crate::root::chrome::touch_hook(ui);
     let size = crate::kit::scale::Scale::new();
-    let focused = move |choice| move || ui.chrome.quit_confirm.get() == Some(choice);
+    let focused = move |choice| move || crate::root::chrome::quit_confirm(ui) == Some(choice);
     view()
         .absolute()
         .inset_0()
@@ -72,7 +86,7 @@ fn sheet(ui: Ui) -> View {
         .bg(crate::tint(0, 190))
         .test_id("quit-confirm")
         .child(
-            ui_kit::card(ui, size, 560.0)
+            ui_kit::dialog_card_kit(kit, size, 560.0)
                 .role(AccessibilityRole::Alert)
                 .child(ui_kit::title(size, move || tr("Patina is recording")))
                 .child(ui_kit::body(size, move || {
@@ -85,8 +99,9 @@ fn sheet(ui: Ui) -> View {
                         .gap(move || size.px(12.0))
                         .pt(move || size.px(8.0))
                         .child(
-                            ui_kit::button(
-                                ui,
+                            ui_kit::button_kit(
+                                kit,
+                                touch,
                                 size,
                                 move || tr("Stop recording and quit"),
                                 focused(Choice::StopAndQuit),
@@ -95,8 +110,9 @@ fn sheet(ui: Ui) -> View {
                             .test_id("quit-confirm-stop"),
                         )
                         .child(
-                            ui_kit::button(
-                                ui,
+                            ui_kit::button_kit(
+                                kit,
+                                touch,
                                 size,
                                 move || tr("Keep recording"),
                                 focused(Choice::Keep),

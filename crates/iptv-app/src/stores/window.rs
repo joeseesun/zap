@@ -11,8 +11,10 @@ use crate::stores::backup::BackupStore;
 use crate::stores::cast::CastStore;
 use crate::stores::channels_list::ChannelsListStore;
 use crate::stores::chooser::ChooserStore;
+use crate::stores::chrome::ChromeStore;
 use crate::stores::custom_groups::CustomGroupsStore;
 use crate::stores::epg_sources::EpgSourcesStore;
+use crate::stores::external_player::ExternalPlayerStore;
 use crate::stores::favorites_editor::FavoritesEditorStore;
 use crate::stores::guide::GuideStore;
 use crate::stores::guide_assign::GuideAssignStore;
@@ -34,6 +36,7 @@ use crate::stores::recordings::RecordingsStore;
 use crate::stores::remote_editor::RemoteEditorStore;
 use crate::stores::search::SearchStore;
 use crate::stores::settings_screen::SettingsStore;
+use crate::stores::shared::SharedStore;
 use crate::stores::updates::UpdatesStore;
 use crate::stores::vod::VodStore;
 use crate::stores::wizard::WizardStore;
@@ -45,8 +48,10 @@ pub(crate) struct WindowStores {
     pub(crate) cast: Option<CastStore>,
     pub(crate) channels_list: Option<ChannelsListStore>,
     pub(crate) chooser: Option<ChooserStore>,
+    pub(crate) chrome: Option<ChromeStore>,
     pub(crate) custom_groups: Option<CustomGroupsStore>,
     pub(crate) epg_sources: Option<EpgSourcesStore>,
+    pub(crate) external_player: Option<ExternalPlayerStore>,
     pub(crate) favorites_editor: Option<FavoritesEditorStore>,
     pub(crate) guide: Option<GuideStore>,
     pub(crate) guide_assign: Option<GuideAssignStore>,
@@ -68,6 +73,7 @@ pub(crate) struct WindowStores {
     pub(crate) remote_editor: Option<RemoteEditorStore>,
     pub(crate) search: Option<SearchStore>,
     pub(crate) settings: Option<SettingsStore>,
+    pub(crate) shared: Option<SharedStore>,
     pub(crate) updates: Option<UpdatesStore>,
     pub(crate) vod: Option<VodStore>,
     pub(crate) wizard: Option<WizardStore>,
@@ -78,6 +84,7 @@ pub(crate) struct WindowStores {
 pub(crate) struct SecondaryStores {
     pub(crate) channels_list: ChannelsListStore,
     pub(crate) chooser: ChooserStore,
+    pub(crate) chrome: ChromeStore,
     pub(crate) guide: GuideStore,
     pub(crate) media: MediaStore,
     pub(crate) menu: MenuStore,
@@ -89,6 +96,7 @@ pub(crate) struct SecondaryStores {
     pub(crate) player: PlayerStore,
     pub(crate) player_windows: PlayerWindowsStore,
     pub(crate) search: SearchStore,
+    pub(crate) shared: SharedStore,
 }
 
 impl WindowStores {

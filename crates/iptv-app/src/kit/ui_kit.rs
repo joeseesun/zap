@@ -19,7 +19,7 @@ use crate::kit::fonts::{CAPTION, LIST_ITEM, LIST_SECONDARY, MEDIUM, SANS, SECTIO
 use crate::kit::list_rows::{self, Mark, ROW};
 use crate::kit::scale::Scale;
 use crate::theme::{FOCUS_ALPHA, LIST_TEXT, RADIUS, RADIUS_LARGE, RESTING_ALPHA};
-use crate::{Ui, tint};
+use crate::tint;
 
 /// A round ‹ for pointer and touch navigation: out of the
 /// full-screen player, from the guide to its groups, from the groups to
@@ -210,41 +210,8 @@ pub fn detail(size: Scale, content: impl IntoReactive<SharedString>) -> Text {
     list_rows::second(size, content, SANS).text_color(secondary())
 }
 
-/// A button: the light pill while focused with the keys shown, a subtle
-/// fill otherwise; at least [`TOUCH`] tall.
-pub fn button(
-    ui: Ui,
-    size: Scale,
-    label: impl IntoReactive<SharedString>,
-    focused: impl Fn() -> bool + Copy + 'static,
-    on_press: impl Fn() + 'static,
-) -> View {
-    button_on(ui.chrome, size, label, focused, on_press)
-}
-
-pub(crate) fn button_on(
-    chrome: crate::ChromeUi,
-    size: Scale,
-    label: impl IntoReactive<SharedString>,
-    focused: impl Fn() -> bool + Copy + 'static,
-    on_press: impl Fn() + 'static,
-) -> View {
-    let mark = move || Mark::of(focused() && chrome.keys_shown(), false);
-    pill(
-        chrome,
-        size,
-        label,
-        move || match mark() {
-            Mark::Focused => Mark::Focused.bg(),
-            _ => tint(WHITE, BUTTON_ALPHA),
-        },
-        move || mark().text(),
-        on_press,
-    )
-}
-
-/// A button for converted views that hold read-only [`Kit`] and an explicit
-/// [`TouchHook`] instead of [`Ui`] or [`ChromeUi`].
+/// A button for views that hold read-only [`Kit`] and an explicit
+/// [`TouchHook`].
 pub(crate) fn button_kit(
     kit: crate::kit::facts::Kit,
     touch: crate::kit::facts::TouchHook,
@@ -283,7 +250,7 @@ pub(crate) fn button_kit(
         )
 }
 
-/// Pure-Kit version of [`primary_button`] for converted setup/review pages.
+/// Primary action button styled with the theme accent color.
 pub(crate) fn primary_button_kit(
     kit: crate::kit::facts::Kit,
     touch: crate::kit::facts::TouchHook,
@@ -317,62 +284,6 @@ pub(crate) fn primary_button_kit(
             styled(size, label, BUTTON)
                 .font_weight(MEDIUM)
                 .text_color(move || mark().text())
-                .max_w(percentage(1.0))
-                .text_center(),
-        )
-}
-
-/// The main action in a setup or recovery screen.
-pub(crate) fn primary_button(
-    ui: Ui,
-    size: Scale,
-    label: impl IntoReactive<SharedString>,
-    focused: impl Fn() -> bool + Copy + 'static,
-    on_press: impl Fn() + 'static,
-) -> View {
-    let mark = move || Mark::of(focused() && ui.keys_shown(), false);
-    pill(
-        ui.chrome,
-        size,
-        label,
-        move || match mark() {
-            Mark::Focused => Mark::Focused.bg(),
-            _ => rgb(ui.app.theme.with(|theme| theme.accent.main)),
-        },
-        move || mark().text(),
-        on_press,
-    )
-}
-
-fn pill(
-    chrome: crate::ChromeUi,
-    size: Scale,
-    label: impl IntoReactive<SharedString>,
-    bg: impl Fn() -> Rgba + 'static,
-    text: impl Fn() -> Rgba + 'static,
-    on_press: impl Fn() + 'static,
-) -> View {
-    let label = label.into_reactive();
-    let spoken = label.clone();
-    view()
-        .role(AccessibilityRole::Button)
-        .accessible(true)
-        .label(move || spoken.get().to_string())
-        .min_h(move || px(size.whole(TOUCH)))
-        .max_w(percentage(1.0))
-        .px(move || size.px(20.0))
-        .items_center()
-        .justify_center()
-        .rounded(px(RADIUS))
-        .bg(bg)
-        .on_press(move || {
-            chrome.touched();
-            on_press();
-        })
-        .child(
-            styled(size, label, BUTTON)
-                .font_weight(MEDIUM)
-                .text_color(text)
                 .max_w(percentage(1.0))
                 .text_center(),
         )
@@ -519,7 +430,7 @@ pub(crate) fn tab_kit(
         )
 }
 
-/// Pure-Kit version of [`action`] for converted feature pages.
+/// Action row styled with an explicit label color.
 pub(crate) fn action_kit(
     kit: crate::kit::facts::Kit,
     touch: crate::kit::facts::TouchHook,
@@ -554,7 +465,7 @@ pub const FIELD_PAD_Y: f32 = 13.0;
 
 /// A text field's type and box: the list item size, its padding making
 /// it a touch target (no fixed height: the type sets it). The caller adds
-/// its fill ([`field_fill`], or a sheet's border).
+/// its fill ([`field_fill_on`], or a sheet's border).
 pub fn field(size: Scale, input: Input) -> Input {
     input
         .font_family(SANS)
@@ -574,11 +485,6 @@ pub(crate) fn field_border_on(kit: crate::kit::facts::Kit, focused: bool) -> Rgb
     )
 }
 
-/// Thin wrapper for unmigrated callers that still pass whole `Ui`.
-pub fn field_border(ui: Ui, focused: bool) -> Rgba {
-    field_border_on(ui.kit(), focused)
-}
-
 /// Opaque dark accent for focused input, subtle resting fill otherwise.
 pub(crate) fn field_fill_on(kit: crate::kit::facts::Kit, focused: bool) -> Rgba {
     if focused && kit.keys_shown() {
@@ -588,14 +494,16 @@ pub(crate) fn field_fill_on(kit: crate::kit::facts::Kit, focused: bool) -> Rgba 
     }
 }
 
-/// Thin wrapper for unmigrated callers that still pass whole `Ui`.
-pub fn field_fill(ui: Ui, focused: bool) -> Rgba {
-    field_fill_on(ui.kit(), focused)
-}
-
 /// A dialog's or sheet's card, `width` dp wide at full size.
-pub fn card(ui: Ui, size: Scale, width: f32) -> View {
-    card_on(ui.app.theme, size, width)
+pub(crate) fn dialog_card_kit(kit: crate::kit::facts::Kit, size: Scale, width: f32) -> View {
+    view()
+        .w(move || size.px(width))
+        .max_w(percentage(0.95))
+        .px(move || size.px(28.0))
+        .py(move || size.px(24.0))
+        .gap(move || size.px(8.0))
+        .rounded(px(RADIUS_LARGE))
+        .bg(move || rgb(kit.with_theme(|t| t.background.panel)))
 }
 
 pub(crate) fn card_kit(kit: crate::kit::facts::Kit, size: Scale, width: f32) -> View {
@@ -605,23 +513,6 @@ pub(crate) fn card_kit(kit: crate::kit::facts::Kit, size: Scale, width: f32) -> 
         .p(move || size.px(24.0))
         .rounded(move || size.px(16.0))
         .bg(move || rgb(kit.with_theme(|t| t.background.panel)))
-}
-
-pub(crate) fn card_on(theme: Signal<crate::theme::Theme>, size: Scale, width: f32) -> View {
-    view()
-        .w(move || size.px(width))
-        .max_w(percentage(0.95))
-        .px(move || size.px(28.0))
-        .py(move || size.px(24.0))
-        .gap(move || size.px(8.0))
-        .rounded(px(RADIUS_LARGE))
-        .bg(move || rgb(theme.with(|t| t.background.panel)))
-}
-
-/// A full-screen screen (search, playlists, guide sources): the window's
-/// color, the safe area, the margins.
-pub fn screen(ui: Ui, size: Scale) -> View {
-    screen_kit(ui.kit(), size)
 }
 
 pub(crate) fn screen_kit(kit: crate::kit::facts::Kit, size: Scale) -> View {

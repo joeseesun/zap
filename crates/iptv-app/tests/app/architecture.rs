@@ -4,14 +4,16 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 
-const UI_TOP_LEVEL_FIELDS: usize = 7;
-
-/// Shrink-only sorted field list for `ScreensUi` and field count for `PlaybackUi`
-/// in `ui.rs`. New features belong in their own store rather than growing these
-/// handles; listing `ScreensUi` fields lets parallel lanes delete different lines.
-const SCREENS_UI_FIELDS: &[&str] = &[];
-const PLAYBACK_UI_FIELDS: usize = 0;
-const GUIDE_UI_FIELDS: usize = 0;
+/// Legacy handle struct names that must not be reintroduced anywhere in `src/`.
+const REMOVED_UI_STRUCTS: &[&str] = &[
+    "Ui",
+    "SharedUi",
+    "ChromeUi",
+    "CastUi",
+    "GuideUi",
+    "PlaybackUi",
+    "ScreensUi",
+];
 
 const ALL_TREES: &[&str] = &[
     "crate",
@@ -141,73 +143,21 @@ fn struct_fields(source: &str, header: &str) -> BTreeSet<String> {
 }
 
 #[test]
-fn legacy_handle_field_counts_only_shrink() {
-    let (root, _) = app_sources();
-    let source = code(&root.join("ui.rs"));
-    let screens = struct_fields(&source, "pub(crate) struct ScreensUi {");
-    let playback = struct_fields(&source, "pub(crate) struct PlaybackUi {");
-    let guide = struct_fields(&source, "pub(crate) struct GuideUi {");
-    assert!(
-        SCREENS_UI_FIELDS.windows(2).all(|pair| pair[0] < pair[1]),
-        "SCREENS_UI_FIELDS must stay strictly sorted so parallel lanes delete different lines"
-    );
-    let expected_screens: BTreeSet<String> = SCREENS_UI_FIELDS
-        .iter()
-        .map(|field| (*field).to_owned())
-        .collect();
-    assert_eq!(
-        screens,
-        expected_screens,
-        "ScreensUi fields changed (actual={}, listed={}); \
-         new features must be standalone stores and remove fields from SCREENS_UI_FIELDS as they carve out",
-        screens.len(),
-        SCREENS_UI_FIELDS.len()
-    );
-    assert_eq!(
-        playback.len(),
-        PLAYBACK_UI_FIELDS,
-        "PlaybackUi field count changed (actual={}, limit={PLAYBACK_UI_FIELDS}); \
-         new features must be standalone stores and lower PLAYBACK_UI_FIELDS as fields carve out",
-        playback.len()
-    );
-    assert_eq!(
-        guide.len(),
-        GUIDE_UI_FIELDS,
-        "GuideUi field count changed (actual={}, limit={GUIDE_UI_FIELDS}); \
-         new features must be standalone stores and lower GUIDE_UI_FIELDS as fields carve out",
-        guide.len()
-    );
-}
-
-#[test]
-fn ui_only_holds_domain_handles() {
-    let (root, _) = app_sources();
-    let source = code(&root.join("ui.rs"));
-    let (_, definition) = source.split_once("pub struct Ui {").expect("Ui definition");
-    let (fields, _) = definition.split_once("\n}").expect("end of Ui definition");
-    let fields: BTreeSet<_> = fields
-        .lines()
-        .filter_map(|line| {
-            let (field, kind) = line.split_once(':')?;
-            Some((
-                field.split_whitespace().last()?,
-                kind.trim().trim_end_matches(','),
-            ))
-        })
-        .collect();
-    assert_eq!(fields.len(), UI_TOP_LEVEL_FIELDS);
-    assert_eq!(
-        fields,
-        BTreeSet::from([
-            ("app", "SharedUi"),
-            ("owner", "Owner"),
-            ("guide", "GuideUi"),
-            ("playback", "PlaybackUi"),
-            ("cast", "CastUi"),
-            ("screens", "ScreensUi"),
-            ("chrome", "ChromeUi"),
-        ])
-    );
+fn legacy_ui_handles_are_removed() {
+    let (root, files) = app_sources();
+    for file in &files {
+        let name = file_name(&root, file);
+        let source = code(file);
+        let tokens = rust_tokens(&source);
+        for pair in tokens.windows(2) {
+            if pair[0] == "struct" && REMOVED_UI_STRUCTS.contains(&pair[1]) {
+                panic!(
+                    "{name} must not reintroduce `struct {}`; window state belongs in feature stores",
+                    pair[1]
+                );
+            }
+        }
+    }
 }
 
 const SHELL_STATICS: &[(&str, &str)] = &[
@@ -978,19 +928,54 @@ fn host_cannot_reach_views_through_root_imports() {
 /// tree's entry; the sum is the trend total.
 const UI_PARAMETER_LIMITS: &[(&str, usize)] = &[
     ("crate", 0),
-    ("guide", 55),
+    ("guide", 0),
     ("host", 0),
-    ("kit", 7),
+    ("kit", 0),
     ("library_ui", 0),
-    ("playback", 257),
-    ("root", 42),
+    ("playback", 0),
+    ("root", 0),
     ("screens", 0),
-    ("shell", 55),
+    ("shell", 0),
     ("stores", 0),
-    ("wiring", 14),
+    ("wiring", 0),
 ];
 
-fn ui_parameter_functions(source: &str) -> usize {
+/// Exact-match, shrink-only count of shipped functions taking an `Owner`
+/// parameter per top-level tree (including multi-line signatures and qualified
+/// paths). Tracks the handle that replaced `Ui` so unconverted pages shrink as
+/// they move to taking their own store.
+const OWNER_PARAMETER_LIMITS: &[(&str, usize)] = &[
+    ("crate", 0),
+    ("guide", 82),
+    ("host", 0),
+    ("kit", 0),
+    ("library_ui", 0),
+    ("playback", 352),
+    ("root", 438),
+    ("screens", 0),
+    ("shell", 82),
+    ("stores", 2),
+    ("wiring", 30),
+];
+
+/// Exact-match, shrink-only count of `root::…(` call sites from outside `root/`
+/// per top-level tree. Tracks forwarder reach so unconverted pages shrink as
+/// they talk directly to their own store.
+const ROOT_CALL_SITE_LIMITS: &[(&str, usize)] = &[
+    ("crate", 0),
+    ("guide", 235),
+    ("host", 0),
+    ("kit", 0),
+    ("library_ui", 0),
+    ("playback", 1001),
+    ("root", 0),
+    ("screens", 0),
+    ("shell", 366),
+    ("stores", 0),
+    ("wiring", 107),
+];
+
+fn parameter_type_functions(source: &str, target_type: &str, allow_any_path: bool) -> usize {
     let tokens: Vec<_> = tokens(source).collect();
     let mut count = 0usize;
     let mut i = 0usize;
@@ -1031,7 +1016,7 @@ fn ui_parameter_functions(source: &str) -> usize {
         }
         let mut paren = 0usize;
         let mut angle = 0usize;
-        let mut takes_ui = false;
+        let mut takes_target = false;
         while i < tokens.len() {
             match tokens[i] {
                 "(" => paren += 1,
@@ -1055,24 +1040,93 @@ fn ui_parameter_functions(source: &str) -> usize {
                             j += 1;
                         }
                     }
-                    while matches!(tokens.get(j), Some(&"crate" | &"super"))
-                        && tokens.get(j + 1) == Some(&"::")
-                    {
-                        j += 2;
+                    if allow_any_path {
+                        if tokens.get(j) == Some(&"::") {
+                            j += 1;
+                        }
+                        while tokens
+                            .get(j)
+                            .is_some_and(|t| t.chars().next().is_some_and(is_word))
+                            && tokens.get(j + 1) == Some(&"::")
+                        {
+                            j += 2;
+                        }
+                    } else {
+                        while matches!(tokens.get(j), Some(&"crate" | &"super"))
+                            && tokens.get(j + 1) == Some(&"::")
+                        {
+                            j += 2;
+                        }
                     }
-                    if tokens.get(j) == Some(&"Ui")
+                    if tokens.get(j) == Some(&target_type)
                         && matches!(tokens.get(j + 1), Some(&"," | &")"))
                     {
-                        takes_ui = true;
+                        takes_target = true;
                     }
                 }
                 _ => {}
             }
             i += 1;
         }
-        if takes_ui {
+        if takes_target {
             count += 1;
         }
+    }
+    count
+}
+
+fn ui_parameter_functions(source: &str) -> usize {
+    parameter_type_functions(source, "Ui", false)
+}
+
+fn owner_parameter_functions(source: &str) -> usize {
+    parameter_type_functions(source, "Owner", true)
+}
+
+fn root_call_sites(source: &str) -> usize {
+    let tokens: Vec<_> = tokens(source).collect();
+    let mut count = 0usize;
+    let mut i = 0usize;
+    while i < tokens.len() {
+        if tokens[i] == "root" && tokens.get(i + 1) == Some(&"::") {
+            let mut j = i + 2;
+            while tokens
+                .get(j)
+                .is_some_and(|t| t.chars().next().is_some_and(is_word))
+            {
+                j += 1;
+                if tokens.get(j) == Some(&"::") {
+                    j += 1;
+                    if tokens.get(j) == Some(&"<") {
+                        let mut angle = 0usize;
+                        while j < tokens.len() {
+                            match tokens[j] {
+                                "<" => angle += 1,
+                                ">" if tokens.get(j.saturating_sub(1)) != Some(&"-") => {
+                                    angle -= 1;
+                                    if angle == 0 {
+                                        j += 1;
+                                        break;
+                                    }
+                                }
+                                ";" | "{" => break,
+                                _ => {}
+                            }
+                            j += 1;
+                        }
+                        break;
+                    }
+                } else {
+                    break;
+                }
+            }
+            if tokens.get(j) == Some(&"(") {
+                count += 1;
+                i = j + 1;
+                continue;
+            }
+        }
+        i += 1;
     }
     count
 }
@@ -1094,6 +1148,45 @@ fn ui_parameter_count_only_shrinks() {
         actual,
         UI_PARAMETER_LIMITS,
         "shipped functions taking whole `Ui` (UI_PARAMETER_LIMITS)",
+    );
+}
+
+#[test]
+fn owner_parameter_count_only_shrinks() {
+    let (root, files) = app_sources();
+    let mut actual: BTreeMap<&'static str, usize> =
+        ALL_TREES.iter().map(|&tree| (tree, 0usize)).collect();
+    for file in &files {
+        let name = file_name(&root, file);
+        if name.ends_with("/tests.rs") {
+            continue;
+        }
+        *actual.entry(top_level_tree(&name)).or_default() +=
+            owner_parameter_functions(&shipped(&code(file)));
+    }
+    assert_tree_limits(
+        actual,
+        OWNER_PARAMETER_LIMITS,
+        "shipped functions taking `Owner` (OWNER_PARAMETER_LIMITS)",
+    );
+}
+
+#[test]
+fn root_call_site_count_only_shrinks() {
+    let (root, files) = app_sources();
+    let mut actual: BTreeMap<&'static str, usize> =
+        ALL_TREES.iter().map(|&tree| (tree, 0usize)).collect();
+    for file in &files {
+        let name = file_name(&root, file);
+        if name.ends_with("/tests.rs") || top_level_tree(&name) == "root" {
+            continue;
+        }
+        *actual.entry(top_level_tree(&name)).or_default() += root_call_sites(&shipped(&code(file)));
+    }
+    assert_tree_limits(
+        actual,
+        ROOT_CALL_SITE_LIMITS,
+        "shipped `root::` call sites outside `root/` (ROOT_CALL_SITE_LIMITS)",
     );
 }
 
@@ -2266,7 +2359,18 @@ const STORE_PUBLIC_FN_BUDGET: usize = 35;
 /// Shrink-only exact-match exceptions for converted stores currently over
 /// `STORE_PUBLIC_FN_BUDGET`. Counts may only go down; remove an entry once
 /// the store is at or below `STORE_PUBLIC_FN_BUDGET`.
-const CONVERTED_STORE_PUBLIC_FN_EXCEPTIONS: &[(&str, usize)] = &[("parental", 43), ("vod", 49)];
+const CONVERTED_STORE_PUBLIC_FN_EXCEPTIONS: &[(&str, usize)] = &[
+    ("cast", 48),
+    ("chrome", 38),
+    ("guide", 72),
+    ("multiview", 54),
+    ("parental", 43),
+    ("player", 40),
+    ("recordings", 40),
+    ("settings", 36),
+    ("shared", 43),
+    ("vod", 49),
+];
 
 /// Valid owner labels for `CONVERTED_STORE_NEEDS` so typos like `"playbak"`
 /// fail immediately. Add a new feature/store or `root::*` owner here when a
@@ -2830,32 +2934,35 @@ const CONVERTED_STORE_NEEDS: &[(&str, &str, &str)] = &[
 /// `forwarder_fn_count` is shrink-only and counts public functions that only look up
 /// the window's store and forward to it (no cross-store coordination).
 const ROOT_FILE_LIMITS: &[(&str, usize, usize, usize)] = &[
-    ("root/backup.rs", 5, 3, 3),
-    ("root/cast.rs", 31, 2, 25),
-    ("root/channels_list.rs", 13, 1, 11),
-    ("root/chooser.rs", 15, 1, 13),
-    ("root/epg_sources.rs", 1, 1, 1),
-    ("root/favorites_editor.rs", 2, 2, 1),
+    ("root/backup.rs", 5, 0, 3),
+    ("root/cast.rs", 31, 0, 25),
+    ("root/channels_list.rs", 13, 0, 11),
+    ("root/chooser.rs", 15, 0, 13),
+    ("root/chrome.rs", 30, 0, 23),
+    ("root/epg_sources.rs", 1, 0, 1),
+    ("root/external_player.rs", 12, 0, 11),
+    ("root/favorites_editor.rs", 2, 0, 1),
     ("root/guide.rs", 32, 0, 31),
-    ("root/live_tune.rs", 20, 13, 0),
-    ("root/media.rs", 15, 1, 14),
-    ("root/menu.rs", 28, 1, 25),
+    ("root/live_tune.rs", 20, 0, 0),
+    ("root/media.rs", 15, 0, 14),
+    ("root/menu.rs", 28, 0, 25),
     ("root/multiview.rs", 27, 0, 24),
-    ("root/organization.rs", 22, 3, 19),
-    ("root/panels.rs", 18, 0, 17),
+    ("root/organization.rs", 22, 0, 18),
+    ("root/panels.rs", 19, 0, 17),
     ("root/pip.rs", 16, 0, 15),
     ("root/play_bar.rs", 11, 0, 10),
     ("root/player.rs", 20, 0, 13),
     ("root/player_windows.rs", 16, 0, 15),
-    ("root/playlists.rs", 7, 3, 6),
-    ("root/rate_match.rs", 7, 1, 4),
-    ("root/recordings.rs", 19, 1, 18),
+    ("root/playlists.rs", 7, 0, 5),
+    ("root/rate_match.rs", 7, 0, 4),
+    ("root/recordings.rs", 19, 0, 18),
     ("root/remote_editor.rs", 2, 0, 1),
-    ("root/search.rs", 11, 1, 9),
-    ("root/settings_screen.rs", 9, 2, 6),
-    ("root/updates.rs", 8, 1, 7),
-    ("root/vod.rs", 5, 3, 0),
-    ("root/wizard.rs", 3, 2, 3),
+    ("root/search.rs", 11, 0, 9),
+    ("root/settings_screen.rs", 9, 0, 6),
+    ("root/shared.rs", 28, 0, 26),
+    ("root/updates.rs", 8, 0, 7),
+    ("root/vod.rs", 5, 0, 0),
+    ("root/wizard.rs", 3, 0, 3),
 ];
 /// Shrink-only list of shipped files outside `shell/`, `root/`, and `stores/`
 /// that name `WindowStores`. Features that need another feature's store call a
@@ -2888,6 +2995,12 @@ const CONVERTED_STORES: &[ConvertedStore] = &[
         port_files: &["shell/ports/chooser.rs"],
     },
     ConvertedStore {
+        name: "chrome",
+        store_files: &["stores/chrome.rs"],
+        page_files: &[],
+        port_files: &[],
+    },
+    ConvertedStore {
         name: "custom_groups",
         store_files: &["stores/custom_groups.rs"],
         page_files: &["library_ui/custom_groups.rs"],
@@ -2898,6 +3011,12 @@ const CONVERTED_STORES: &[ConvertedStore] = &[
         store_files: &["stores/epg_sources.rs"],
         page_files: &["library_ui/epg_sources_view.rs"],
         port_files: &["shell/ports/epg_sources.rs"],
+    },
+    ConvertedStore {
+        name: "external_player",
+        store_files: &["stores/external_player.rs"],
+        page_files: &[],
+        port_files: &[],
     },
     ConvertedStore {
         name: "favorites_editor",
@@ -3037,6 +3156,12 @@ const CONVERTED_STORES: &[ConvertedStore] = &[
         port_files: &["shell/ports/settings.rs"],
     },
     ConvertedStore {
+        name: "shared",
+        store_files: &["stores/shared.rs"],
+        page_files: &[],
+        port_files: &[],
+    },
+    ConvertedStore {
         name: "updates",
         store_files: &["stores/updates.rs"],
         page_files: &["screens/updates_view.rs"],
@@ -3071,6 +3196,13 @@ const STORE_ROOT_OPERATION_EDGES: &[(&str, &str)] = &[
         "guide/fav_editor.rs",
         "stores::favorites_editor::FavoritesEditorStore",
     ),
+    ("guide/grid.rs", "root::chrome::back_controls"),
+    ("guide/grid.rs", "root::chrome::keys_shown"),
+    ("guide/grid.rs", "root::chrome::kit"),
+    ("guide/grid.rs", "root::chrome::mode"),
+    ("guide/grid.rs", "root::chrome::surface"),
+    ("guide/grid.rs", "root::chrome::touch_hook"),
+    ("guide/grid.rs", "root::chrome::touched"),
     ("guide/grid.rs", "root::guide::GuideCommand"),
     ("guide/grid.rs", "root::guide::command"),
     ("guide/grid.rs", "root::guide::focus"),
@@ -3092,10 +3224,19 @@ const STORE_ROOT_OPERATION_EDGES: &[(&str, &str)] = &[
         "guide/grid.rs",
         "root::organization::invalidate_changed_guide_order",
     ),
+    ("guide/grid.rs", "root::shared::data_version"),
+    ("guide/grid.rs", "root::shared::guide_data"),
+    ("guide/grid.rs", "root::shared::theme"),
+    ("guide/grid/cell.rs", "root::chrome::keys_shown"),
+    ("guide/grid/cell.rs", "root::chrome::mode"),
+    ("guide/grid/cell.rs", "root::chrome::touched"),
     ("guide/grid/cell.rs", "root::guide::GuideCommand"),
     ("guide/grid/cell.rs", "root::guide::command"),
     ("guide/grid/cell.rs", "root::live_tune::watch_focused"),
     ("guide/grid/cell.rs", "root::recordings::badge"),
+    ("guide/grid/cell.rs", "root::shared::guide_data"),
+    ("guide/grid/cell.rs", "root::shared::theme"),
+    ("guide/grid/channel.rs", "root::chrome::touched"),
     ("guide/grid/channel.rs", "root::guide::GuideCommand"),
     ("guide/grid/channel.rs", "root::guide::command"),
     ("guide/grid/channel.rs", "root::guide::focus_channel"),
@@ -3110,8 +3251,12 @@ const STORE_ROOT_OPERATION_EDGES: &[(&str, &str)] = &[
         "root::organization::guide_order_open",
     ),
     ("guide/grid/channel.rs", "root::player::playing"),
+    ("guide/grid/channel.rs", "root::shared::favorites_contains"),
+    ("guide/grid/channel.rs", "root::shared::guide_data"),
+    ("guide/grid/channel.rs", "root::shared::theme"),
     ("guide/grid/keys.rs", "root::guide::GuideCommand"),
     ("guide/grid/keys.rs", "root::guide::command"),
+    ("guide/grid/pan.rs", "root::chrome::touched"),
     ("guide/grid/pan.rs", "root::guide::GuideCommand"),
     ("guide/grid/pan.rs", "root::guide::command"),
     ("guide/grid/pan.rs", "root::guide::focus"),
@@ -3119,22 +3264,47 @@ const STORE_ROOT_OPERATION_EDGES: &[(&str, &str)] = &[
     ("guide/grid/pan.rs", "root::guide::focus_untracked"),
     ("guide/grid/pan.rs", "root::guide::focus_visible"),
     ("guide/grid/pan.rs", "root::guide::pan_anchor_untracked"),
+    ("guide/grid/pan.rs", "root::shared::guide_data"),
     ("guide/grid/ruler.rs", "root::guide::focus_now"),
     (
         "guide/grid/ruler.rs",
         "root::organization::guide_order_open",
     ),
+    ("guide/grid/ruler.rs", "root::shared::guide_data"),
+    ("guide/grid/ruler.rs", "root::shared::theme"),
+    ("guide/grid/wheel.rs", "root::chrome::pointer_input"),
     ("guide/guide_clock.rs", "root::guide::GuideCommand"),
     ("guide/guide_clock.rs", "root::guide::command"),
     ("guide/guide_clock.rs", "root::guide::focus_now"),
+    ("guide/header.rs", "root::chrome::ChromeCommand"),
+    ("guide/header.rs", "root::chrome::apply"),
+    ("guide/header.rs", "root::chrome::back_controls"),
+    ("guide/header.rs", "root::chrome::keys_shown"),
+    ("guide/header.rs", "root::chrome::mode"),
+    ("guide/header.rs", "root::chrome::stats"),
+    ("guide/header.rs", "root::chrome::surface"),
+    ("guide/header.rs", "root::chrome::touched"),
     ("guide/header.rs", "root::guide::focus"),
     ("guide/header.rs", "root::guide::focus_pane"),
     ("guide/header.rs", "root::organization::guide_order_open"),
     ("guide/header.rs", "root::organization::inline_order_open"),
+    ("guide/header.rs", "root::panels::show_playing"),
     ("guide/header.rs", "root::player::facts"),
+    ("guide/header.rs", "root::shared::data_version"),
+    ("guide/header.rs", "root::shared::favorites_contains"),
+    ("guide/header.rs", "root::shared::guide_data"),
+    ("guide/header.rs", "root::shared::guide_pages"),
+    ("guide/header.rs", "root::shared::library_shown"),
+    ("guide/header.rs", "root::shared::library_version"),
+    ("guide/header.rs", "root::shared::now_ms"),
+    ("guide/header.rs", "root::shared::theme"),
     ("guide/lists.rs", "root::channels_list::set_state"),
     ("guide/lists.rs", "root::channels_list::state"),
     ("guide/lists.rs", "root::channels_list::state_untracked"),
+    ("guide/lists.rs", "root::chrome::ChromeCommand"),
+    ("guide/lists.rs", "root::chrome::apply"),
+    ("guide/lists.rs", "root::chrome::mode"),
+    ("guide/lists.rs", "root::chrome::mode_untracked"),
     ("guide/lists.rs", "root::guide::FocusStep"),
     ("guide/lists.rs", "root::guide::GuideCommand"),
     ("guide/lists.rs", "root::guide::bump_preview_wait"),
@@ -3155,11 +3325,19 @@ const STORE_ROOT_OPERATION_EDGES: &[(&str, &str)] = &[
     ("guide/lists.rs", "root::guide::preview_wait_matches"),
     ("guide/lists.rs", "root::guide::step_focus"),
     ("guide/lists.rs", "root::live_tune::watch_focused"),
+    ("guide/lists.rs", "root::panels::show_playing"),
     ("guide/lists.rs", "root::player::facts"),
     ("guide/lists.rs", "root::player::surface"),
     ("guide/lists.rs", "root::recordings::open"),
     ("guide/lists.rs", "root::search::open"),
     ("guide/lists.rs", "root::settings_screen::open"),
+    ("guide/lists.rs", "root::shared::any_vod"),
+    ("guide/lists.rs", "root::shared::any_vod_untracked"),
+    ("guide/lists.rs", "root::shared::data_version"),
+    ("guide/lists.rs", "root::shared::guide_data"),
+    ("guide/lists.rs", "root::shared::has_vod"),
+    ("guide/lists.rs", "root::shared::has_vod_untracked"),
+    ("guide/lists.rs", "root::shared::library_version"),
     ("guide/lists.rs", "stores::window::WindowStores"),
     ("guide/lists.rs", "stores::window::WindowStores.vod"),
     ("guide/missing_favorites.rs", "root::guide::list_entry"),
@@ -3168,10 +3346,18 @@ const STORE_ROOT_OPERATION_EDGES: &[(&str, &str)] = &[
         "guide/missing_favorites.rs",
         "root::organization::guide_order_open",
     ),
+    ("guide/missing_favorites.rs", "root::shared::SharedCommand"),
+    ("guide/missing_favorites.rs", "root::shared::apply"),
+    ("guide/missing_favorites.rs", "root::shared::guide_data"),
+    ("guide/missing_favorites.rs", "root::shared::list_version"),
+    ("guide/rail.rs", "root::chrome::keys_shown"),
+    ("guide/rail.rs", "root::chrome::surface"),
+    ("guide/rail.rs", "root::chrome::touched"),
     ("guide/rail.rs", "root::guide::GuideCommand"),
     ("guide/rail.rs", "root::guide::command"),
     ("guide/rail.rs", "root::guide::focus"),
     ("guide/rail.rs", "root::guide::focus_untracked"),
+    ("guide/rail.rs", "root::shared::theme"),
     ("library_ui/backup.rs", "stores::backup::BackupStore"),
     ("library_ui/backup.rs", "stores::backup::RestoreChoice"),
     (
@@ -3250,6 +3436,15 @@ const STORE_ROOT_OPERATION_EDGES: &[(&str, &str)] = &[
     ),
     (
         "playback/archive_playback.rs",
+        "root::chrome::ChromeCommand",
+    ),
+    ("playback/archive_playback.rs", "root::chrome::apply"),
+    (
+        "playback/archive_playback.rs",
+        "root::external_player::request_untracked",
+    ),
+    (
+        "playback/archive_playback.rs",
         "root::guide::focus_now_untracked",
     ),
     (
@@ -3260,6 +3455,7 @@ const STORE_ROOT_OPERATION_EDGES: &[(&str, &str)] = &[
         "playback/archive_playback.rs",
         "root::live_tune::live_target",
     ),
+    ("playback/archive_playback.rs", "root::panels::show_playing"),
     (
         "playback/archive_playback.rs",
         "root::player::playback_untracked",
@@ -3276,6 +3472,13 @@ const STORE_ROOT_OPERATION_EDGES: &[(&str, &str)] = &[
         "root::channels_list::is_open",
     ),
     ("playback/browse_playback.rs", "root::channels_list::state"),
+    ("playback/browse_playback.rs", "root::chrome::ChromeCommand"),
+    ("playback/browse_playback.rs", "root::chrome::apply"),
+    ("playback/browse_playback.rs", "root::chrome::mode"),
+    (
+        "playback/browse_playback.rs",
+        "root::chrome::mode_untracked",
+    ),
     ("playback/browse_playback.rs", "root::guide::GuideCommand"),
     ("playback/browse_playback.rs", "root::guide::autoplay_held"),
     (
@@ -3301,6 +3504,7 @@ const STORE_ROOT_OPERATION_EDGES: &[(&str, &str)] = &[
         "playback/browse_playback.rs",
         "root::guide::pan_anchor_untracked",
     ),
+    ("playback/browse_playback.rs", "root::panels::show_playing"),
     ("playback/browse_playback.rs", "root::player::PlayerCommand"),
     ("playback/browse_playback.rs", "root::player::command"),
     ("playback/browse_playback.rs", "root::player::pending_zap"),
@@ -3317,6 +3521,67 @@ const STORE_ROOT_OPERATION_EDGES: &[(&str, &str)] = &[
     (
         "playback/browse_playback.rs",
         "root::player::touch_zapped_untracked",
+    ),
+    ("playback/browse_playback.rs", "root::shared::guide_data"),
+    (
+        "playback/browse_playback.rs",
+        "root::shared::library_catalog_shown",
+    ),
+    ("playback/browse_playback.rs", "root::shared::library_shown"),
+    (
+        "playback/browse_playback.rs",
+        "root::shared::library_shown_untracked",
+    ),
+    ("playback/browse_playback.rs", "root::shared::now_ms"),
+    ("playback/external_player.rs", "root::chrome::ChromeCommand"),
+    ("playback/external_player.rs", "root::chrome::apply"),
+    (
+        "playback/external_player.rs",
+        "root::chrome::mode_untracked",
+    ),
+    (
+        "playback/external_player.rs",
+        "root::external_player::ExternalTransport",
+    ),
+    (
+        "playback/external_player.rs",
+        "root::external_player::activate",
+    ),
+    (
+        "playback/external_player.rs",
+        "root::external_player::active",
+    ),
+    (
+        "playback/external_player.rs",
+        "root::external_player::clear_active",
+    ),
+    (
+        "playback/external_player.rs",
+        "root::external_player::clear_pending",
+    ),
+    (
+        "playback/external_player.rs",
+        "root::external_player::is_active",
+    ),
+    (
+        "playback/external_player.rs",
+        "root::external_player::is_playing",
+    ),
+    (
+        "playback/external_player.rs",
+        "root::external_player::mark_pending",
+    ),
+    (
+        "playback/external_player.rs",
+        "root::external_player::pending_target",
+    ),
+    (
+        "playback/external_player.rs",
+        "root::external_player::request_untracked",
+    ),
+    (
+        "playback/external_player.rs",
+        "root::external_player::supersede",
     ),
     (
         "playback/external_player.rs",
@@ -3353,6 +3618,8 @@ const STORE_ROOT_OPERATION_EDGES: &[(&str, &str)] = &[
     ("playback/media.rs", "root::player::player"),
     ("playback/multiview.rs", "root::cast::is_remote"),
     ("playback/multiview.rs", "root::channels_list::close"),
+    ("playback/multiview.rs", "root::chrome::keys_shown"),
+    ("playback/multiview.rs", "root::chrome::mode_untracked"),
     ("playback/multiview.rs", "root::multiview::MultiviewCommand"),
     ("playback/multiview.rs", "root::multiview::MultiviewStep"),
     ("playback/multiview.rs", "root::multiview::audible_surface"),
@@ -3376,6 +3643,7 @@ const STORE_ROOT_OPERATION_EDGES: &[(&str, &str)] = &[
     ),
     ("playback/multiview.rs", "root::panels::PanelCommand"),
     ("playback/multiview.rs", "root::panels::command"),
+    ("playback/multiview.rs", "root::panels::show_playing"),
     ("playback/multiview.rs", "root::play_bar::hide"),
     ("playback/multiview.rs", "root::player::PlayerCommand"),
     ("playback/multiview.rs", "root::player::command"),
@@ -3397,6 +3665,18 @@ const STORE_ROOT_OPERATION_EDGES: &[(&str, &str)] = &[
     ("playback/multiview.rs", "root::player_windows::on_surface"),
     ("playback/multiview.rs", "root::player_windows::sessions"),
     ("playback/multiview.rs", "root::search::open_to_pick"),
+    ("playback/multiview.rs", "root::shared::account_streams"),
+    ("playback/multiview.rs", "root::shared::settings_version"),
+    (
+        "playback/multiview/lifecycle.rs",
+        "root::chrome::ChromeCommand",
+    ),
+    ("playback/multiview/lifecycle.rs", "root::chrome::apply"),
+    (
+        "playback/multiview/lifecycle.rs",
+        "root::chrome::keys_shown",
+    ),
+    ("playback/multiview/lifecycle.rs", "root::chrome::mode"),
     (
         "playback/multiview/lifecycle.rs",
         "root::multiview::MultiviewCommand",
@@ -3428,6 +3708,9 @@ const STORE_ROOT_OPERATION_EDGES: &[(&str, &str)] = &[
     ),
     ("playback/multiview/lifecycle.rs", "root::search::close"),
     ("playback/multiview/lifecycle.rs", "root::search::picking"),
+    ("playback/multiview/pointer.rs", "root::chrome::keys_shown"),
+    ("playback/multiview/pointer.rs", "root::chrome::mode"),
+    ("playback/multiview/pointer.rs", "root::chrome::touched"),
     (
         "playback/multiview/pointer.rs",
         "root::multiview::MultiviewStep",
@@ -3438,6 +3721,10 @@ const STORE_ROOT_OPERATION_EDGES: &[(&str, &str)] = &[
         "root::multiview::state_untracked",
     ),
     ("playback/multiview/pointer.rs", "root::play_bar::shown"),
+    ("playback/multiview_picker.rs", "root::chrome::keys_shown"),
+    ("playback/multiview_picker.rs", "root::chrome::kit"),
+    ("playback/multiview_picker.rs", "root::chrome::touch_hook"),
+    ("playback/multiview_picker.rs", "root::chrome::touched"),
     ("playback/multiview_picker.rs", "root::guide::focus_now"),
     (
         "playback/multiview_picker.rs",
@@ -3479,6 +3766,10 @@ const STORE_ROOT_OPERATION_EDGES: &[(&str, &str)] = &[
         "playback/multiview_picker.rs",
         "root::multiview::picking_tracked",
     ),
+    ("playback/multiview_picker.rs", "root::shared::data_version"),
+    ("playback/multiview_picker.rs", "root::shared::list_version"),
+    ("playback/multiview_view.rs", "root::chrome::keys_shown"),
+    ("playback/multiview_view.rs", "root::chrome::touched"),
     ("playback/multiview_view.rs", "root::media::is_local_muted"),
     ("playback/multiview_view.rs", "root::multiview::state"),
     ("playback/multiview_view.rs", "root::player::player"),
@@ -3486,20 +3777,45 @@ const STORE_ROOT_OPERATION_EDGES: &[(&str, &str)] = &[
         "playback/multiview_view.rs",
         "root::player_windows::audible",
     ),
+    ("playback/multiview_view.rs", "root::shared::guide_data"),
+    ("playback/multiview_view.rs", "root::shared::now_ms"),
+    ("playback/multiview_view.rs", "root::shared::theme"),
+    (
+        "playback/multiview_view/chrome.rs",
+        "root::chrome::keys_shown",
+    ),
     (
         "playback/multiview_view/chrome.rs",
         "root::player_windows::audible",
     ),
+    (
+        "playback/multiview_view/chrome.rs",
+        "root::shared::data_version",
+    ),
+    ("playback/multiview_view/chrome.rs", "root::shared::theme"),
+    (
+        "playback/multiview_view/menu.rs",
+        "root::chrome::keys_shown",
+    ),
+    ("playback/multiview_view/menu.rs", "root::shared::theme"),
     ("playback/on_demand.rs", "root::player::player"),
     ("playback/on_demand.rs", "root::player::try_player"),
     ("playback/on_demand.rs", "root::vod::observe"),
     ("playback/pacing.rs", "root::player::player"),
+    ("playback/panels.rs", "root::chrome::keys_shown"),
+    ("playback/panels.rs", "root::chrome::surface"),
+    ("playback/panels.rs", "root::chrome::touched"),
     ("playback/panels.rs", "root::guide::focus"),
     ("playback/panels.rs", "root::guide::focus_pane"),
     ("playback/panels.rs", "root::guide::list_entry"),
+    ("playback/panels.rs", "root::shared::guide_data"),
+    ("playback/panels.rs", "root::shared::theme"),
     ("playback/pip.rs", "root::cast::is_remote"),
     ("playback/pip.rs", "root::channels_list::close"),
     ("playback/pip.rs", "root::channels_list::is_open_untracked"),
+    ("playback/pip.rs", "root::chrome::ChromeCommand"),
+    ("playback/pip.rs", "root::chrome::apply"),
+    ("playback/pip.rs", "root::chrome::mode"),
     ("playback/pip.rs", "root::panels::PanelCommand"),
     ("playback/pip.rs", "root::panels::command"),
     ("playback/pip.rs", "root::pip::active"),
@@ -3518,11 +3834,14 @@ const STORE_ROOT_OPERATION_EDGES: &[(&str, &str)] = &[
     ("playback/pip.rs", "root::play_bar::hide"),
     ("playback/pip.rs", "root::player::playing"),
     ("playback/pip.rs", "root::player::surface"),
+    ("playback/pip.rs", "root::shared::settings_version"),
+    ("playback/pip_window.rs", "root::chrome::touched"),
     ("playback/pip_window.rs", "root::player::PlayerCommand"),
     ("playback/pip_window.rs", "root::player::command"),
     ("playback/pip_window.rs", "root::player::paused"),
     ("playback/pip_window.rs", "root::player::player"),
     ("playback/pip_window.rs", "root::player::surface"),
+    ("playback/pip_window.rs", "root::shared::now_ms"),
     ("playback/play_bar.rs", "root::cast::airplay_beside_cast"),
     ("playback/play_bar.rs", "root::cast::airplay_in_use"),
     ("playback/play_bar.rs", "root::cast::airplay_offered"),
@@ -3541,6 +3860,10 @@ const STORE_ROOT_OPERATION_EDGES: &[(&str, &str)] = &[
     ("playback/play_bar.rs", "root::chooser::is_any_open"),
     ("playback/play_bar.rs", "root::chooser::open_kind"),
     ("playback/play_bar.rs", "root::chooser::open_kind_untracked"),
+    ("playback/play_bar.rs", "root::chrome::back_controls"),
+    ("playback/play_bar.rs", "root::chrome::keys_shown"),
+    ("playback/play_bar.rs", "root::chrome::mode"),
+    ("playback/play_bar.rs", "root::chrome::touched"),
     ("playback/play_bar.rs", "root::media::audible_volume"),
     ("playback/play_bar.rs", "root::media::is_muted"),
     ("playback/play_bar.rs", "root::media::set_volume"),
@@ -3573,6 +3896,8 @@ const STORE_ROOT_OPERATION_EDGES: &[(&str, &str)] = &[
     ("playback/play_bar.rs", "root::recordings::remember"),
     ("playback/play_bar.rs", "root::recordings::toggle_current"),
     ("playback/play_bar.rs", "root::search::open"),
+    ("playback/play_bar.rs", "root::shared::favorites_contains"),
+    ("playback/play_bar.rs", "root::shared::theme"),
     ("playback/play_bar.rs", "root::vod::returns_to"),
     ("playback/play_bar/info.rs", "root::player::paused"),
     ("playback/play_bar/info.rs", "root::player::playback"),
@@ -3581,11 +3906,16 @@ const STORE_ROOT_OPERATION_EDGES: &[(&str, &str)] = &[
     ("playback/play_bar/progress.rs", "root::guide::focus_now"),
     ("playback/play_bar/progress.rs", "root::player::playback"),
     ("playback/play_bar/progress.rs", "root::player::playing"),
+    ("playback/play_bar/progress.rs", "root::shared::guide_data"),
+    ("playback/play_bar/progress.rs", "root::shared::theme"),
     ("playback/player.rs", "root::cast::hold_paused"),
     ("playback/player.rs", "root::cast::is_remote"),
     ("playback/player.rs", "root::cast::local_blocked"),
     ("playback/player.rs", "root::cast::paused_now"),
     ("playback/player.rs", "root::cast::set_paused"),
+    ("playback/player.rs", "root::chrome::ChromeCommand"),
+    ("playback/player.rs", "root::chrome::apply"),
+    ("playback/player.rs", "root::chrome::mode_untracked"),
     ("playback/player.rs", "root::guide::GuideCommand"),
     ("playback/player.rs", "root::guide::command"),
     (
@@ -3599,6 +3929,7 @@ const STORE_ROOT_OPERATION_EDGES: &[(&str, &str)] = &[
     ("playback/player.rs", "root::live_tune::tune_with_grant"),
     ("playback/player.rs", "root::multiview::MultiviewCommand"),
     ("playback/player.rs", "root::multiview::command"),
+    ("playback/player.rs", "root::panels::show_playing"),
     ("playback/player.rs", "root::player::PlayerCommand"),
     ("playback/player.rs", "root::player::command"),
     ("playback/player.rs", "root::player::paused"),
@@ -3610,6 +3941,14 @@ const STORE_ROOT_OPERATION_EDGES: &[(&str, &str)] = &[
     ("playback/player.rs", "root::player::try_player"),
     ("playback/player.rs", "root::player_windows::WindowCommand"),
     ("playback/player.rs", "root::player_windows::command"),
+    ("playback/player.rs", "root::shared::SharedCommand"),
+    ("playback/player.rs", "root::shared::apply"),
+    ("playback/player.rs", "root::shared::data_version"),
+    (
+        "playback/player.rs",
+        "root::shared::library_shown_untracked",
+    ),
+    ("playback/player.rs", "root::shared::now_ms"),
     ("playback/player.rs", "root::wizard::is_open_untracked"),
     ("playback/player/recover.rs", "root::player::PlayerCommand"),
     ("playback/player/recover.rs", "root::player::command"),
@@ -3624,6 +3963,11 @@ const STORE_ROOT_OPERATION_EDGES: &[(&str, &str)] = &[
     ),
     ("playback/player/recover.rs", "root::player::surface"),
     ("playback/player/recover.rs", "root::player::try_player"),
+    ("playback/player/recover.rs", "root::shared::now_ms"),
+    ("playback/player/resume.rs", "root::chrome::ChromeCommand"),
+    ("playback/player/resume.rs", "root::chrome::apply"),
+    ("playback/player/resume.rs", "root::chrome::mode_untracked"),
+    ("playback/player/resume.rs", "root::panels::show_playing"),
     ("playback/player/resume.rs", "root::player::PlayerCommand"),
     ("playback/player/resume.rs", "root::player::command"),
     ("playback/player/resume.rs", "root::player::player"),
@@ -3631,10 +3975,13 @@ const STORE_ROOT_OPERATION_EDGES: &[(&str, &str)] = &[
         "playback/player/resume.rs",
         "root::player::playing_untracked",
     ),
+    ("playback/player/resume.rs", "root::player::try_player"),
+    ("playback/player/resume.rs", "root::shared::now_ms"),
     (
         "playback/player/resume.rs",
         "root::wizard::is_open_untracked",
     ),
+    ("playback/player/watch_time.rs", "root::chrome::mode"),
     ("playback/player/watch_time.rs", "root::guide::focus"),
     ("playback/player/watch_time.rs", "root::player::paused"),
     ("playback/player/watch_time.rs", "root::player::playback"),
@@ -3642,9 +3989,14 @@ const STORE_ROOT_OPERATION_EDGES: &[(&str, &str)] = &[
     ("playback/player/watch_time.rs", "root::player::playing"),
     ("playback/player/watch_time.rs", "root::player::surface"),
     ("playback/player/watch_time.rs", "root::player::try_player"),
+    ("playback/player/watch_time.rs", "root::shared::now_ms"),
     ("playback/player_keys.rs", "root::cast::is_remote"),
     ("playback/player_keys.rs", "root::cast::stop"),
     ("playback/player_keys.rs", "root::channels_list::open"),
+    ("playback/player_keys.rs", "root::chrome::ChromeCommand"),
+    ("playback/player_keys.rs", "root::chrome::apply"),
+    ("playback/player_keys.rs", "root::chrome::mode"),
+    ("playback/player_keys.rs", "root::chrome::mode_untracked"),
     ("playback/player_keys.rs", "root::guide::focus_channel"),
     ("playback/player_keys.rs", "root::guide::list_rc"),
     ("playback/player_keys.rs", "root::panels::PanelCommand"),
@@ -3666,6 +4018,10 @@ const STORE_ROOT_OPERATION_EDGES: &[(&str, &str)] = &[
     ("playback/player_keys.rs", "root::recordings::current"),
     ("playback/player_keys.rs", "root::recordings::open"),
     ("playback/player_keys.rs", "root::search::open"),
+    ("playback/player_panels.rs", "root::chrome::keys_shown"),
+    ("playback/player_panels.rs", "root::chrome::kit"),
+    ("playback/player_panels.rs", "root::chrome::mode"),
+    ("playback/player_panels.rs", "root::chrome::touched"),
     ("playback/player_panels.rs", "root::guide::focus_now"),
     ("playback/player_panels.rs", "root::media::delay_ms"),
     (
@@ -3681,10 +4037,6 @@ const STORE_ROOT_OPERATION_EDGES: &[(&str, &str)] = &[
     ("playback/player_panels.rs", "root::pip::offered_in_strip"),
     ("playback/player_panels.rs", "root::player::paused"),
     ("playback/player_panels.rs", "root::player::playback"),
-    (
-        "playback/player_panels.rs",
-        "root::player::playback_untracked",
-    ),
     ("playback/player_panels.rs", "root::player::player"),
     ("playback/player_panels.rs", "root::player::playing"),
     ("playback/player_panels.rs", "root::player::surface"),
@@ -3697,6 +4049,16 @@ const STORE_ROOT_OPERATION_EDGES: &[(&str, &str)] = &[
         "playback/player_panels.rs",
         "root::recordings::recording_active",
     ),
+    (
+        "playback/player_panels.rs",
+        "root::shared::favorites_contains",
+    ),
+    ("playback/player_panels.rs", "root::shared::guide_data"),
+    (
+        "playback/player_panels.rs",
+        "root::shared::settings_version",
+    ),
+    ("playback/player_panels.rs", "root::shared::theme"),
     ("playback/player_panels/card.rs", "root::guide::focus_now"),
     ("playback/player_panels/card.rs", "root::panels::snapshot"),
     ("playback/player_panels/card.rs", "root::player::playback"),
@@ -3706,6 +4068,14 @@ const STORE_ROOT_OPERATION_EDGES: &[(&str, &str)] = &[
         "playback/player_panels/card.rs",
         "root::player::seek_target",
     ),
+    ("playback/player_panels/card.rs", "root::shared::guide_data"),
+    ("playback/player_panels/card.rs", "root::shared::theme"),
+    (
+        "playback/player_panels/status.rs",
+        "root::chrome::keys_shown",
+    ),
+    ("playback/player_panels/status.rs", "root::chrome::mode"),
+    ("playback/player_panels/status.rs", "root::chrome::touched"),
     (
         "playback/player_panels/status.rs",
         "root::panels::captures_input",
@@ -3713,8 +4083,16 @@ const STORE_ROOT_OPERATION_EDGES: &[(&str, &str)] = &[
     ("playback/player_panels/status.rs", "root::player::playback"),
     ("playback/player_panels/status.rs", "root::player::player"),
     ("playback/player_panels/status.rs", "root::player::playing"),
+    ("playback/player_panels/status.rs", "root::shared::now_ms"),
+    ("playback/player_panels/status.rs", "root::shared::theme"),
     ("playback/player_windows.rs", "root::cast::airplay_picker"),
     ("playback/player_windows.rs", "root::chooser::close_silent"),
+    ("playback/player_windows.rs", "root::chrome::ChromeCommand"),
+    ("playback/player_windows.rs", "root::chrome::apply"),
+    ("playback/player_windows.rs", "root::chrome::kit"),
+    ("playback/player_windows.rs", "root::chrome::mode"),
+    ("playback/player_windows.rs", "root::chrome::pointer_down"),
+    ("playback/player_windows.rs", "root::chrome::touched"),
     ("playback/player_windows.rs", "root::guide::GuideCommand"),
     ("playback/player_windows.rs", "root::guide::command"),
     (
@@ -3788,6 +4166,9 @@ const STORE_ROOT_OPERATION_EDGES: &[(&str, &str)] = &[
         "playback/player_windows.rs",
         "root::player_windows::sessions_untracked",
     ),
+    ("playback/player_windows.rs", "root::shared::data_version"),
+    ("playback/player_windows.rs", "root::shared::guide_data"),
+    ("playback/player_windows.rs", "root::shared::list_version"),
     (
         "playback/player_windows.rs",
         "stores::window::SecondaryStores",
@@ -3796,6 +4177,7 @@ const STORE_ROOT_OPERATION_EDGES: &[(&str, &str)] = &[
         "playback/rate_match.rs",
         "stores::rate_match::RateMatchStore",
     ),
+    ("playback/seek.rs", "root::chrome::keys_shown"),
     ("playback/seek.rs", "root::panels::PanelCommand"),
     ("playback/seek.rs", "root::panels::command"),
     ("playback/seek.rs", "root::player::PlayerCommand"),
@@ -3807,10 +4189,15 @@ const STORE_ROOT_OPERATION_EDGES: &[(&str, &str)] = &[
     ("playback/seek.rs", "root::player::playing_untracked"),
     ("playback/seek.rs", "root::player::seek_target"),
     ("playback/seek.rs", "root::player::seek_target_untracked"),
+    ("playback/seek.rs", "root::player::try_player"),
+    ("playback/seek.rs", "root::shared::now_ms"),
     (
         "playback/touch_zap.rs",
         "root::chooser::is_any_open_untracked",
     ),
+    ("playback/touch_zap.rs", "root::chrome::ChromeCommand"),
+    ("playback/touch_zap.rs", "root::chrome::apply"),
+    ("playback/touch_zap.rs", "root::chrome::mode"),
     ("playback/touch_zap.rs", "root::guide::facts"),
     ("playback/touch_zap.rs", "root::guide::focus_now"),
     ("playback/touch_zap.rs", "root::menu::close_description"),
@@ -3821,10 +4208,14 @@ const STORE_ROOT_OPERATION_EDGES: &[(&str, &str)] = &[
     ("playback/touch_zap.rs", "root::panels::SwipePreview"),
     ("playback/touch_zap.rs", "root::panels::clear_swipe"),
     ("playback/touch_zap.rs", "root::panels::set_swipe"),
+    ("playback/touch_zap.rs", "root::panels::show_playing"),
     ("playback/touch_zap.rs", "root::panels::swipe_preview"),
     ("playback/touch_zap.rs", "root::player::playback"),
     ("playback/touch_zap.rs", "root::player::playing"),
+    ("playback/touch_zap.rs", "root::shared::guide_data"),
+    ("playback/touch_zap.rs", "root::shared::theme"),
     ("playback/video.rs", "root::channels_list::preview_rect"),
+    ("playback/video.rs", "root::chrome::mode"),
     ("playback/video.rs", "root::media::delay_ms"),
     ("playback/video.rs", "root::media::is_local_muted"),
     ("playback/video.rs", "root::media::volume_level"),
@@ -3833,8 +4224,10 @@ const STORE_ROOT_OPERATION_EDGES: &[(&str, &str)] = &[
     ("playback/video.rs", "root::player::paused"),
     ("playback/video.rs", "root::player::player"),
     ("playback/video.rs", "root::player::playing"),
+    ("playback/video.rs", "root::player::try_player"),
     ("playback/video.rs", "root::player_windows::on_surface"),
     ("playback/video.rs", "root::rate_match::pacing"),
+    ("playback/video.rs", "root::shared::picture_for_channel"),
     ("root/backup.rs", "stores::backup::BackupStore"),
     ("root/backup.rs", "stores::backup::Pickers"),
     ("root/backup.rs", "stores::backup::test_pickers_override"),
@@ -3863,6 +4256,7 @@ const STORE_ROOT_OPERATION_EDGES: &[(&str, &str)] = &[
     ("root/cast.rs", "stores::cast::PairingAction"),
     ("root/cast.rs", "stores::window::WindowStores"),
     ("root/cast.rs", "stores::window::WindowStores.cast"),
+    ("root/channels_list.rs", "root::chrome::mode"),
     ("root/channels_list.rs", "root::guide::focus_now"),
     ("root/channels_list.rs", "root::guide::list_channel"),
     ("root/channels_list.rs", "root::guide::list_entry"),
@@ -3875,6 +4269,7 @@ const STORE_ROOT_OPERATION_EDGES: &[(&str, &str)] = &[
     ("root/channels_list.rs", "root::player::command"),
     ("root/channels_list.rs", "root::player::playing"),
     ("root/channels_list.rs", "root::player::playing_untracked"),
+    ("root/channels_list.rs", "root::shared::data_version"),
     (
         "root/channels_list.rs",
         "stores::channels_list::ChannelRowFact",
@@ -3917,18 +4312,51 @@ const STORE_ROOT_OPERATION_EDGES: &[(&str, &str)] = &[
     ("root/chooser.rs", "root::player::facts"),
     ("root/chooser.rs", "root::player::playing_untracked"),
     ("root/chooser.rs", "root::player::try_player"),
+    ("root/chooser.rs", "root::shared::SharedCommand"),
+    ("root/chooser.rs", "root::shared::apply"),
+    (
+        "root/chooser.rs",
+        "root::shared::picture_for_channel_untracked",
+    ),
     ("root/chooser.rs", "stores::chooser::CastAction"),
     ("root/chooser.rs", "stores::chooser::CastQuery"),
     ("root/chooser.rs", "stores::chooser::ChooserHooks"),
     ("root/chooser.rs", "stores::chooser::ChooserStore"),
     ("root/chooser.rs", "stores::window::WindowStores"),
     ("root/chooser.rs", "stores::window::WindowStores.chooser"),
+    ("root/chrome.rs", "root::guide::GuideCommand"),
+    ("root/chrome.rs", "root::guide::command"),
+    ("root/chrome.rs", "root::player::PlayerCommand"),
+    ("root/chrome.rs", "root::player::command"),
+    ("root/chrome.rs", "root::shared::theme_facts"),
+    ("root/chrome.rs", "stores::chrome::ChromeCommand"),
+    ("root/chrome.rs", "stores::chrome::ChromeStore"),
+    ("root/chrome.rs", "stores::window::WindowStores"),
+    ("root/chrome.rs", "stores::window::WindowStores.chrome"),
     ("root/epg_sources.rs", "stores::window::WindowStores"),
     (
         "root/epg_sources.rs",
         "stores::window::WindowStores.epg_sources",
     ),
+    (
+        "root/external_player.rs",
+        "stores::external_player::ActiveExternal",
+    ),
+    (
+        "root/external_player.rs",
+        "stores::external_player::ExternalPlayerStore",
+    ),
+    (
+        "root/external_player.rs",
+        "stores::external_player::ExternalTransport",
+    ),
+    ("root/external_player.rs", "stores::window::WindowStores"),
+    (
+        "root/external_player.rs",
+        "stores::window::WindowStores.external_player",
+    ),
     ("root/favorites_editor.rs", "root::guide::list_rc_untracked"),
+    ("root/favorites_editor.rs", "root::shared::with_favorites"),
     (
         "root/favorites_editor.rs",
         "stores::favorites_editor::FavoritesEditorHooks",
@@ -3951,6 +4379,8 @@ const STORE_ROOT_OPERATION_EDGES: &[(&str, &str)] = &[
     ("root/live_tune.rs", "root::cast::change"),
     ("root/live_tune.rs", "root::cast::is_busy"),
     ("root/live_tune.rs", "root::cast::local_blocked"),
+    ("root/live_tune.rs", "root::chrome::ChromeCommand"),
+    ("root/live_tune.rs", "root::chrome::apply"),
     ("root/live_tune.rs", "root::guide::GuideCommand"),
     ("root/live_tune.rs", "root::guide::command"),
     ("root/live_tune.rs", "root::guide::focus"),
@@ -3958,15 +4388,17 @@ const STORE_ROOT_OPERATION_EDGES: &[(&str, &str)] = &[
     ("root/live_tune.rs", "root::menu::open_description"),
     ("root/live_tune.rs", "root::panels::PanelCommand"),
     ("root/live_tune.rs", "root::panels::command"),
+    ("root/live_tune.rs", "root::panels::show_playing"),
     ("root/live_tune.rs", "root::player::PlayerCommand"),
     ("root/live_tune.rs", "root::player::command"),
     ("root/live_tune.rs", "root::player::facts"),
     ("root/live_tune.rs", "root::player::playback"),
-    ("root/live_tune.rs", "root::player::player"),
     ("root/live_tune.rs", "root::player::playing"),
     ("root/live_tune.rs", "root::player::playing_untracked"),
     ("root/live_tune.rs", "root::player::surface"),
+    ("root/live_tune.rs", "root::player::try_player"),
     ("root/live_tune.rs", "root::recordings::remember"),
+    ("root/live_tune.rs", "root::shared::library_shown_untracked"),
     ("root/live_tune.rs", "stores::window::WindowStores"),
     ("root/live_tune.rs", "stores::window::WindowStores.parental"),
     ("root/live_tune.rs", "stores::window::WindowStores.vod"),
@@ -3979,6 +4411,7 @@ const STORE_ROOT_OPERATION_EDGES: &[(&str, &str)] = &[
     ("root/media.rs", "stores::media::MediaStore"),
     ("root/media.rs", "stores::window::WindowStores"),
     ("root/media.rs", "stores::window::WindowStores.media"),
+    ("root/menu.rs", "root::chrome::mode_untracked"),
     ("root/menu.rs", "root::guide::focus"),
     ("root/menu.rs", "root::guide::focus_now"),
     ("root/menu.rs", "root::guide::list_rc"),
@@ -4004,6 +4437,12 @@ const STORE_ROOT_OPERATION_EDGES: &[(&str, &str)] = &[
     ("root/menu.rs", "root::recordings::subscribe"),
     ("root/menu.rs", "root::search::open"),
     ("root/menu.rs", "root::settings_screen::open"),
+    ("root/menu.rs", "root::shared::favorites_contains"),
+    ("root/menu.rs", "root::shared::guide_data"),
+    ("root/menu.rs", "root::shared::library_shown_untracked"),
+    ("root/menu.rs", "root::shared::library_version"),
+    ("root/menu.rs", "root::shared::settings_version"),
+    ("root/menu.rs", "root::shared::with_favorites"),
     ("root/menu.rs", "stores::menu::MenuHooks"),
     ("root/menu.rs", "stores::menu::MenuOrgAction"),
     ("root/menu.rs", "stores::menu::MenuRecordingAction"),
@@ -4030,6 +4469,9 @@ const STORE_ROOT_OPERATION_EDGES: &[(&str, &str)] = &[
         "stores::window::WindowStores.multiview",
     ),
     ("root/organization.rs", "root::channels_list::close"),
+    ("root/organization.rs", "root::chrome::ChromeCommand"),
+    ("root/organization.rs", "root::chrome::apply"),
+    ("root/organization.rs", "root::chrome::mode_untracked"),
     ("root/organization.rs", "root::guide::GuideCommand"),
     ("root/organization.rs", "root::guide::command"),
     ("root/organization.rs", "root::guide::focus_now_untracked"),
@@ -4040,6 +4482,8 @@ const STORE_ROOT_OPERATION_EDGES: &[(&str, &str)] = &[
     ("root/organization.rs", "root::panels::command"),
     ("root/organization.rs", "root::settings_screen::close"),
     ("root/organization.rs", "root::settings_screen::is_open"),
+    ("root/organization.rs", "root::shared::data_version"),
+    ("root/organization.rs", "root::shared::guide_data"),
     (
         "root/organization.rs",
         "stores::organization::OrganizationHooks",
@@ -4057,6 +4501,7 @@ const STORE_ROOT_OPERATION_EDGES: &[(&str, &str)] = &[
         "root/organization.rs",
         "stores::window::WindowStores.organization",
     ),
+    ("root/panels.rs", "root::player::playback_untracked"),
     ("root/panels.rs", "stores::panels::PanelCommand"),
     ("root/panels.rs", "stores::panels::PanelsPort"),
     ("root/panels.rs", "stores::panels::PanelsStore"),
@@ -4090,14 +4535,17 @@ const STORE_ROOT_OPERATION_EDGES: &[(&str, &str)] = &[
         "root/player_windows.rs",
         "stores::window::WindowStores.player_windows",
     ),
+    ("root/playlists.rs", "root::chrome::keys_shown"),
     ("root/playlists.rs", "stores::window::WindowStores"),
     (
         "root/playlists.rs",
         "stores::window::WindowStores.playlists",
     ),
+    ("root/rate_match.rs", "root::chrome::exit_deadline"),
+    ("root/rate_match.rs", "root::chrome::mode"),
     ("root/rate_match.rs", "root::panels::shown"),
     ("root/rate_match.rs", "root::player::playback"),
-    ("root/rate_match.rs", "root::player::player"),
+    ("root/rate_match.rs", "root::player::try_player"),
     ("root/rate_match.rs", "stores::rate_match::RateMatchPort"),
     ("root/rate_match.rs", "stores::rate_match::RateMatchStore"),
     ("root/rate_match.rs", "stores::window::WindowStores"),
@@ -4105,6 +4553,9 @@ const STORE_ROOT_OPERATION_EDGES: &[(&str, &str)] = &[
         "root/rate_match.rs",
         "stores::window::WindowStores.rate_match",
     ),
+    ("root/recordings.rs", "root::chrome::ChromeCommand"),
+    ("root/recordings.rs", "root::chrome::apply"),
+    ("root/recordings.rs", "root::chrome::mode_untracked"),
     ("root/recordings.rs", "root::guide::focus_untracked"),
     ("root/recordings.rs", "root::menu::close_description"),
     ("root/recordings.rs", "root::player::playback"),
@@ -4127,9 +4578,15 @@ const STORE_ROOT_OPERATION_EDGES: &[(&str, &str)] = &[
         "root/remote_editor.rs",
         "stores::window::WindowStores.remote_editor",
     ),
+    ("root/search.rs", "root::chrome::ChromeCommand"),
+    ("root/search.rs", "root::chrome::apply"),
+    ("root/search.rs", "root::chrome::mode_untracked"),
     ("root/search.rs", "root::guide::focus_now"),
     ("root/search.rs", "root::menu::open_description"),
+    ("root/search.rs", "root::panels::show_playing"),
     ("root/search.rs", "root::player::playing"),
+    ("root/search.rs", "root::shared::data_version"),
+    ("root/search.rs", "root::shared::favorites"),
     ("root/search.rs", "stores::ports::BoxFuture"),
     ("root/search.rs", "stores::search::SearchHooks"),
     ("root/search.rs", "stores::search::SearchStore"),
@@ -4149,6 +4606,9 @@ const STORE_ROOT_OPERATION_EDGES: &[(&str, &str)] = &[
     ("root/settings_screen.rs", "root::playlists::task_open"),
     ("root/settings_screen.rs", "root::remote_editor::open"),
     ("root/settings_screen.rs", "root::search::clear_history"),
+    ("root/settings_screen.rs", "root::shared::data_version"),
+    ("root/settings_screen.rs", "root::shared::library_version"),
+    ("root/settings_screen.rs", "root::shared::settings_version"),
     ("root/settings_screen.rs", "root::updates::open"),
     (
         "root/settings_screen.rs",
@@ -4175,11 +4635,21 @@ const STORE_ROOT_OPERATION_EDGES: &[(&str, &str)] = &[
         "root/settings_screen.rs",
         "stores::window::WindowStores.settings",
     ),
+    ("root/shared.rs", "stores::shared::SharedCommand"),
+    ("root/shared.rs", "stores::shared::SharedStore"),
+    ("root/shared.rs", "stores::window::WindowStores"),
+    ("root/shared.rs", "stores::window::WindowStores.shared"),
+    ("root/updates.rs", "root::chrome::back_controls"),
     ("root/updates.rs", "stores::updates::UpdatesHooks"),
     ("root/updates.rs", "stores::updates::UpdatesStore"),
     ("root/updates.rs", "stores::window::WindowStores"),
     ("root/updates.rs", "stores::window::WindowStores.updates"),
+    ("root/vod.rs", "root::chrome::ChromeCommand"),
+    ("root/vod.rs", "root::chrome::apply"),
+    ("root/vod.rs", "root::chrome::mode_untracked"),
     ("root/vod.rs", "root::player::player"),
+    ("root/vod.rs", "root::shared::library_activity"),
+    ("root/vod.rs", "root::shared::library_version"),
     ("root/vod.rs", "stores::vod::Watched"),
     ("root/vod.rs", "stores::window::WindowStores"),
     ("root/vod.rs", "stores::window::WindowStores.vod"),
@@ -4263,6 +4733,21 @@ const STORE_ROOT_OPERATION_EDGES: &[(&str, &str)] = &[
     ("shell/app.rs", "root::channels_list::close"),
     ("shell/app.rs", "root::channels_list::is_open"),
     ("shell/app.rs", "root::chooser::build_chooser_store"),
+    ("shell/app.rs", "root::chrome::ChromeCommand"),
+    ("shell/app.rs", "root::chrome::apply"),
+    ("shell/app.rs", "root::chrome::build_chrome_store"),
+    ("shell/app.rs", "root::chrome::input_untracked"),
+    ("shell/app.rs", "root::chrome::keys_shown"),
+    ("shell/app.rs", "root::chrome::kit"),
+    ("shell/app.rs", "root::chrome::mode"),
+    ("shell/app.rs", "root::chrome::mode_untracked"),
+    ("shell/app.rs", "root::chrome::pointer_down"),
+    ("shell/app.rs", "root::chrome::pointer_input"),
+    ("shell/app.rs", "root::chrome::touched"),
+    (
+        "shell/app.rs",
+        "root::external_player::build_external_player_store",
+    ),
     (
         "shell/app.rs",
         "root::favorites_editor::build_favorites_editor_store",
@@ -4321,6 +4806,12 @@ const STORE_ROOT_OPERATION_EDGES: &[(&str, &str)] = &[
     ),
     ("shell/app.rs", "root::settings_screen::close"),
     ("shell/app.rs", "root::settings_screen::is_open"),
+    ("shell/app.rs", "root::shared::build_shared_store"),
+    ("shell/app.rs", "root::shared::data_version"),
+    ("shell/app.rs", "root::shared::library_version"),
+    ("shell/app.rs", "root::shared::now_ms"),
+    ("shell/app.rs", "root::shared::share_from"),
+    ("shell/app.rs", "root::shared::theme"),
     ("shell/app.rs", "root::updates::hooks"),
     ("shell/app.rs", "root::vod::source_vods"),
     ("shell/app.rs", "root::vod::where_watched"),
@@ -4380,6 +4871,10 @@ const STORE_ROOT_OPERATION_EDGES: &[(&str, &str)] = &[
     ("shell/back.rs", "root::chooser::ask_to_leave"),
     ("shell/back.rs", "root::chooser::close"),
     ("shell/back.rs", "root::chooser::is_any_open"),
+    ("shell/back.rs", "root::chrome::ChromeCommand"),
+    ("shell/back.rs", "root::chrome::apply"),
+    ("shell/back.rs", "root::chrome::back_guard_armed_reactive"),
+    ("shell/back.rs", "root::chrome::mode"),
     ("shell/back.rs", "root::guide::focus"),
     ("shell/back.rs", "root::guide::focus_pane"),
     ("shell/back.rs", "root::menu::back"),
@@ -4436,7 +4931,37 @@ const STORE_ROOT_OPERATION_EDGES: &[(&str, &str)] = &[
     ("shell/desktop.rs", "root::settings_screen::open"),
     ("shell/desktop.rs", "stores::window::WindowStores"),
     ("shell/desktop.rs", "stores::window::WindowStores.parental"),
+    (
+        "shell/desktop/quit_confirm.rs",
+        "root::chrome::ChromeCommand",
+    ),
+    ("shell/desktop/quit_confirm.rs", "root::chrome::apply"),
+    ("shell/desktop/quit_confirm.rs", "root::chrome::kit"),
+    (
+        "shell/desktop/quit_confirm.rs",
+        "root::chrome::quit_confirm",
+    ),
+    (
+        "shell/desktop/quit_confirm.rs",
+        "root::chrome::quit_confirm_untracked",
+    ),
+    ("shell/desktop/quit_confirm.rs", "root::chrome::touch_hook"),
+    ("shell/exit_confirmation.rs", "root::chrome::ChromeCommand"),
+    ("shell/exit_confirmation.rs", "root::chrome::apply"),
+    ("shell/exit_confirmation.rs", "root::chrome::exit_deadline"),
+    (
+        "shell/exit_confirmation.rs",
+        "root::chrome::exit_deadline_untracked",
+    ),
+    ("shell/exit_confirmation.rs", "root::shared::now_ms"),
     ("shell/input.rs", "root::channels_list::pane"),
+    ("shell/input.rs", "root::chrome::ChromeCommand"),
+    ("shell/input.rs", "root::chrome::apply"),
+    ("shell/input.rs", "root::chrome::input"),
+    ("shell/input.rs", "root::chrome::is_alive"),
+    ("shell/input.rs", "root::chrome::mode"),
+    ("shell/input.rs", "root::chrome::mode_untracked"),
+    ("shell/input.rs", "root::chrome::stats"),
     ("shell/input.rs", "root::guide::GuideCommand"),
     ("shell/input.rs", "root::guide::command"),
     ("shell/input.rs", "root::guide::focus"),
@@ -4458,6 +4983,8 @@ const STORE_ROOT_OPERATION_EDGES: &[(&str, &str)] = &[
     ("shell/input.rs", "root::player::command"),
     ("shell/input.rs", "root::player::surface"),
     ("shell/input.rs", "root::settings_screen::focused_playlist"),
+    ("shell/input.rs", "root::shared::now_ms"),
+    ("shell/input.rs", "root::shared::settings_version"),
     ("shell/input.rs", "stores::parental::Prompt"),
     ("shell/input.rs", "stores::window::WindowStores"),
     ("shell/input.rs", "stores::window::WindowStores.parental"),
@@ -4465,6 +4992,18 @@ const STORE_ROOT_OPERATION_EDGES: &[(&str, &str)] = &[
         "shell/input.rs",
         "stores::window::WindowStores.remote_editor",
     ),
+    ("shell/input/back.rs", "root::chrome::ChromeCommand"),
+    ("shell/input/back.rs", "root::chrome::apply"),
+    ("shell/input/back.rs", "root::chrome::back_guard_armed"),
+    ("shell/input/back.rs", "root::chrome::expire_back_guard"),
+    ("shell/input/back.rs", "root::chrome::take_back_guard"),
+    ("shell/input/back.rs", "root::shared::now_ms"),
+    (
+        "shell/input/guide_actions.rs",
+        "root::chrome::ChromeCommand",
+    ),
+    ("shell/input/guide_actions.rs", "root::chrome::apply"),
+    ("shell/input/guide_actions.rs", "root::chrome::mode"),
     ("shell/input/guide_actions.rs", "root::guide::GuideCommand"),
     ("shell/input/guide_actions.rs", "root::guide::command"),
     ("shell/input/guide_actions.rs", "root::guide::focus_pane"),
@@ -4489,6 +5028,10 @@ const STORE_ROOT_OPERATION_EDGES: &[(&str, &str)] = &[
     ("shell/input/guide_actions.rs", "root::player::playing"),
     ("shell/input/guide_actions.rs", "root::recordings::current"),
     ("shell/input/guide_actions.rs", "root::search::open"),
+    (
+        "shell/input/guide_actions.rs",
+        "root::shared::library_shown_untracked",
+    ),
     (
         "shell/input/guide_actions.rs",
         "stores::window::WindowStores",
@@ -4573,6 +5116,8 @@ const STORE_ROOT_OPERATION_EDGES: &[(&str, &str)] = &[
         "shell/input/modal_actions.rs",
         "stores::window::WindowStores.wizard",
     ),
+    ("shell/input/number.rs", "root::chrome::ChromeCommand"),
+    ("shell/input/number.rs", "root::chrome::apply"),
     ("shell/input/number.rs", "root::guide::list_rc_untracked"),
     ("shell/input/number.rs", "root::panels::backspace_digit"),
     (
@@ -4588,10 +5133,17 @@ const STORE_ROOT_OPERATION_EDGES: &[(&str, &str)] = &[
         "root::panels::expire_channel_number",
     ),
     ("shell/input/number.rs", "root::panels::push_digit"),
+    ("shell/input/number.rs", "root::panels::show_playing"),
     ("shell/input/number.rs", "root::panels::take_channel_number"),
     ("shell/input/number.rs", "root::player::surface"),
     ("shell/input/player_actions.rs", "root::cast::is_busy"),
     ("shell/input/player_actions.rs", "root::cast::is_remote"),
+    (
+        "shell/input/player_actions.rs",
+        "root::chrome::ChromeCommand",
+    ),
+    ("shell/input/player_actions.rs", "root::chrome::apply"),
+    ("shell/input/player_actions.rs", "root::chrome::mode"),
     ("shell/input/player_actions.rs", "root::guide::focus_pane"),
     ("shell/input/player_actions.rs", "root::player::playing"),
     ("shell/input/player_actions.rs", "root::player::surface"),
@@ -4600,6 +5152,10 @@ const STORE_ROOT_OPERATION_EDGES: &[(&str, &str)] = &[
     ("shell/overlays.rs", "root::cast::pairing_open"),
     ("shell/overlays.rs", "root::channels_list::is_open"),
     ("shell/overlays.rs", "root::chooser::is_open"),
+    (
+        "shell/overlays.rs",
+        "root::chrome::has_store_startup_failure",
+    ),
     ("shell/overlays.rs", "root::menu::is_description_open"),
     ("shell/overlays.rs", "root::menu::is_menu_open"),
     ("shell/overlays.rs", "root::menu::is_playlist_popup_open"),
@@ -4792,6 +5348,24 @@ const STORE_ROOT_OPERATION_EDGES: &[(&str, &str)] = &[
         "stores::remote_editor::RemoteStatus",
     ),
     ("shell/startup_view.rs", "root::backup::pickers"),
+    ("shell/startup_view.rs", "root::chrome::ChromeCommand"),
+    ("shell/startup_view.rs", "root::chrome::apply"),
+    ("shell/startup_view.rs", "root::chrome::keys_shown"),
+    ("shell/startup_view.rs", "root::chrome::kit"),
+    (
+        "shell/startup_view.rs",
+        "root::chrome::store_failure_scroll",
+    ),
+    (
+        "shell/startup_view.rs",
+        "root::chrome::store_startup_failure",
+    ),
+    (
+        "shell/startup_view.rs",
+        "root::chrome::store_startup_failure_untracked",
+    ),
+    ("shell/startup_view.rs", "root::chrome::touch_hook"),
+    ("shell/startup_view.rs", "root::shared::theme"),
     ("stores/backup.rs", "stores::ports::BoxFuture"),
     ("stores/backup.rs", "stores::ports::NoticePort"),
     ("stores/backup.rs", "stores::ports::StoreNotice"),
@@ -4867,11 +5441,16 @@ const STORE_ROOT_OPERATION_EDGES: &[(&str, &str)] = &[
         "stores::channels_list::ChannelsListStore",
     ),
     ("stores/window.rs", "stores::chooser::ChooserStore"),
+    ("stores/window.rs", "stores::chrome::ChromeStore"),
     (
         "stores/window.rs",
         "stores::custom_groups::CustomGroupsStore",
     ),
     ("stores/window.rs", "stores::epg_sources::EpgSourcesStore"),
+    (
+        "stores/window.rs",
+        "stores::external_player::ExternalPlayerStore",
+    ),
     (
         "stores/window.rs",
         "stores::favorites_editor::FavoritesEditorStore",
@@ -4908,6 +5487,7 @@ const STORE_ROOT_OPERATION_EDGES: &[(&str, &str)] = &[
     ),
     ("stores/window.rs", "stores::search::SearchStore"),
     ("stores/window.rs", "stores::settings_screen::SettingsStore"),
+    ("stores/window.rs", "stores::shared::SharedStore"),
     ("stores/window.rs", "stores::updates::UpdatesStore"),
     ("stores/window.rs", "stores::vod::VodStore"),
     ("stores/window.rs", "stores::wizard::WizardStore"),
@@ -4917,10 +5497,6 @@ const STORE_ROOT_OPERATION_EDGES: &[(&str, &str)] = &[
     ("stores/wizard.rs", "stores::ports::NoticePort"),
     ("stores/wizard.rs", "stores::ports::StoreNotice"),
     ("stores/wizard.rs", "stores::ports::TaskPort"),
-    ("ui.rs", "root::guide::GuideCommand"),
-    ("ui.rs", "root::guide::command"),
-    ("ui.rs", "root::player::PlayerCommand"),
-    ("ui.rs", "root::player::command"),
     (
         "wiring/capabilities.rs",
         "root::recordings::library_offered",
@@ -4929,6 +5505,15 @@ const STORE_ROOT_OPERATION_EDGES: &[(&str, &str)] = &[
     ("wiring/data/pages.rs", "root::player::playback"),
     ("wiring/data/pages.rs", "root::player::playing"),
     ("wiring/data/pages.rs", "root::player::surface"),
+    ("wiring/data/pages.rs", "root::shared::data_version"),
+    ("wiring/data/stored.rs", "root::shared::data_version"),
+    ("wiring/data/stored.rs", "root::shared::library_version"),
+    (
+        "wiring/guide_window_walkthrough.rs",
+        "root::chrome::ChromeCommand",
+    ),
+    ("wiring/guide_window_walkthrough.rs", "root::chrome::apply"),
+    ("wiring/listen.rs", "root::chrome::touched"),
     ("wiring/listen.rs", "root::media::is_muted"),
     ("wiring/listen.rs", "root::media::unmute_if_muted"),
     ("wiring/listen.rs", "root::multiview::state"),
@@ -4982,11 +5567,22 @@ const STORE_ROOT_OPERATION_EDGES: &[(&str, &str)] = &[
         "root::playlists::choose_for_management",
     ),
     ("wiring/navigation.rs", "root::playlists::open"),
+    ("wiring/navigation.rs", "root::shared::picture_for_channel"),
     ("wiring/navigation.rs", "root::wizard::open_add"),
     ("wiring/navigation.rs", "stores::window::WindowStores"),
     (
         "wiring/navigation.rs",
         "stores::window::WindowStores.parental",
+    ),
+    ("wiring/performance_probe.rs", "root::chrome::ChromeCommand"),
+    ("wiring/performance_probe.rs", "root::chrome::apply"),
+    (
+        "wiring/performance_probe.rs",
+        "root::chrome::performance_untracked",
+    ),
+    (
+        "wiring/performance_probe.rs",
+        "root::chrome::record_performance_render",
     ),
     ("wiring/performance_probe.rs", "root::guide::GuideCommand"),
     ("wiring/performance_probe.rs", "root::guide::command"),
@@ -4994,11 +5590,17 @@ const STORE_ROOT_OPERATION_EDGES: &[(&str, &str)] = &[
         "wiring/performance_probe.rs",
         "root::guide::visible_rows_untracked",
     ),
-    ("wiring/performance_probe.rs", "root::player::player"),
     (
         "wiring/performance_probe.rs",
         "root::player::playing_untracked",
     ),
+    ("wiring/performance_probe.rs", "root::player::try_player"),
+    (
+        "wiring/performance_probe.rs",
+        "root::shared::library_shown_untracked",
+    ),
+    ("wiring/runtime_events.rs", "root::chrome::ChromeCommand"),
+    ("wiring/runtime_events.rs", "root::chrome::apply"),
     ("wiring/runtime_events.rs", "root::favorites_editor::close"),
     ("wiring/runtime_events.rs", "root::guide::GuideCommand"),
     ("wiring/runtime_events.rs", "root::guide::command"),
@@ -5009,6 +5611,7 @@ const STORE_ROOT_OPERATION_EDGES: &[(&str, &str)] = &[
         "wiring/runtime_events.rs",
         "root::menu::invalidate_shifted_context",
     ),
+    ("wiring/runtime_events.rs", "root::panels::show_playing"),
     (
         "wiring/runtime_events.rs",
         "root::player::playing_untracked",
@@ -5031,6 +5634,12 @@ const STORE_ROOT_OPERATION_EDGES: &[(&str, &str)] = &[
         "wiring/runtime_events.rs",
         "root::settings_screen::save_failed",
     ),
+    ("wiring/runtime_events.rs", "root::shared::SharedCommand"),
+    ("wiring/runtime_events.rs", "root::shared::apply"),
+    (
+        "wiring/runtime_events.rs",
+        "root::shared::library_catalog_shown_untracked",
+    ),
     ("wiring/runtime_events.rs", "root::wizard::open_first_run"),
     ("wiring/runtime_wiring.rs", "root::live_tune::bind"),
     (
@@ -5049,23 +5658,30 @@ const STORE_ROOT_OPERATION_EDGES: &[(&str, &str)] = &[
     ("wiring/settings_wiring.rs", "root::guide::focus_untracked"),
     ("wiring/settings_wiring.rs", "root::panels::PanelCommand"),
     ("wiring/settings_wiring.rs", "root::panels::command"),
+    ("wiring/settings_wiring.rs", "root::shared::SharedCommand"),
+    ("wiring/settings_wiring.rs", "root::shared::apply"),
+    ("wiring/settings_wiring.rs", "root::shared::settings_facts"),
+    (
+        "wiring/settings_wiring.rs",
+        "root::shared::settings_version",
+    ),
 ];
 
 /// Trend-only shrink-only per-tree counts: shipped `.set(` / `.update(` /
 /// `.try_set(` writes through legacy `Ui` sub-handle paths outside the owning
 /// module.
 const EXTERNAL_SIGNAL_WRITE_LIMITS: &[(&str, usize)] = &[
-    ("crate", 3),
-    ("guide", 1),
+    ("crate", 0),
+    ("guide", 0),
     ("host", 0),
     ("kit", 0),
     ("library_ui", 0),
-    ("playback", 6),
-    ("root", 2),
+    ("playback", 0),
+    ("root", 0),
     ("screens", 0),
-    ("shell", 25),
+    ("shell", 0),
     ("stores", 0),
-    ("wiring", 24),
+    ("wiring", 0),
 ];
 
 /// Trend-only shrink-only per-tree counts: shipped runtime and settings
@@ -5736,8 +6352,60 @@ fn names_window_stores(source: &str) -> bool {
     rust_tokens(source).contains(&"WindowStores")
 }
 
+fn local_enum_variants<'a>(tokens: &[&'a str]) -> BTreeMap<&'a str, Vec<&'a str>> {
+    let mut local_enums: BTreeMap<&'a str, Vec<&'a str>> = BTreeMap::new();
+    let mut idx = 0usize;
+    while idx + 2 < tokens.len() {
+        if tokens[idx] == "enum" && tokens[idx + 1].chars().next().is_some_and(is_word) {
+            let enum_name = tokens[idx + 1];
+            let mut j = skip_balanced(tokens, idx + 2, "<", ">");
+            while j < tokens.len() && !matches!(tokens[j], "{" | ";") {
+                j += 1;
+            }
+            if tokens.get(j) == Some(&"{") {
+                let end = skip_balanced(tokens, j, "{", "}");
+                let mut variants = Vec::new();
+                let mut k = j + 1;
+                while k < end.saturating_sub(1) {
+                    if tokens[k] == "#" && tokens.get(k + 1) == Some(&"[") {
+                        k = skip_balanced(tokens, k + 1, "[", "]");
+                        continue;
+                    }
+                    if tokens[k].chars().next().is_some_and(is_word) {
+                        variants.push(tokens[k]);
+                        k += 1;
+                        let mut d = 0usize;
+                        while k < end.saturating_sub(1) {
+                            match tokens[k] {
+                                "(" | "{" | "[" => d += 1,
+                                ")" | "}" | "]" => d = d.saturating_sub(1),
+                                "," if d == 0 => {
+                                    k += 1;
+                                    break;
+                                }
+                                _ => {}
+                            }
+                            k += 1;
+                        }
+                        continue;
+                    }
+                    k += 1;
+                }
+                if !variants.is_empty() {
+                    local_enums.insert(enum_name, variants);
+                }
+                idx = end;
+                continue;
+            }
+        }
+        idx += 1;
+    }
+    local_enums
+}
+
 fn store_public_functions(source: &str) -> usize {
     let tokens = rust_tokens(source);
+    let local_enums = local_enum_variants(&tokens);
     let mut count = 0usize;
     let mut i = 0usize;
     while i < tokens.len() {
@@ -5775,8 +6443,54 @@ fn store_public_functions(source: &str) -> usize {
                 .get(j + 1)
                 .is_some_and(|name| name.chars().next().is_some_and(is_word))
         {
-            count += 1;
-            i = j + 2;
+            let mut k = skip_balanced(&tokens, j + 2, "<", ">");
+            let mut enum_variant_sum = 0usize;
+            if tokens.get(k) == Some(&"(") {
+                let end = skip_balanced(&tokens, k, "(", ")");
+                let mut p = k + 1;
+                let mut depth = 0usize;
+                let mut seen_enums = BTreeSet::new();
+                while p < end.saturating_sub(1) {
+                    match tokens[p] {
+                        "(" | "<" | "[" | "{" => depth += 1,
+                        ")" | "]" | "}" => depth = depth.saturating_sub(1),
+                        ">" if tokens.get(p.saturating_sub(1)) != Some(&"-") => {
+                            depth = depth.saturating_sub(1);
+                        }
+                        ":" if depth == 0 => {
+                            let mut t = p + 1;
+                            if tokens.get(t) == Some(&"&") {
+                                t += 1;
+                                if tokens.get(t) == Some(&"'") {
+                                    t += 2;
+                                }
+                                if tokens.get(t) == Some(&"mut") {
+                                    t += 1;
+                                }
+                            }
+                            while tokens
+                                .get(t)
+                                .is_some_and(|w| w.chars().next().is_some_and(is_word))
+                                && tokens.get(t + 1) == Some(&"::")
+                            {
+                                t += 2;
+                            }
+                            if let Some(&ty_name) = tokens.get(t)
+                                && matches!(tokens.get(t + 1), Some(&"," | &")"))
+                                && let Some(variants) = local_enums.get(ty_name)
+                                && seen_enums.insert(ty_name)
+                            {
+                                enum_variant_sum += variants.len();
+                            }
+                        }
+                        _ => {}
+                    }
+                    p += 1;
+                }
+                k = end;
+            }
+            count += enum_variant_sum.max(1);
+            i = k;
             continue;
         }
         i += 1;
@@ -6367,6 +7081,24 @@ fn converted_store_detectors_catch_each_escape_hatch() {
             "DemoHooks::run::Gamma".to_owned(),
         ])
     );
+    // store_public_functions counts each variant of a local command-enum parameter.
+    let cmd_store = "pub(crate) enum DemoCmd { Alpha, Beta(u32), Gamma { x: bool } }\n\
+                     impl DemoStore {\n\
+                         pub(crate) fn apply(&self, cmd: DemoCmd) {}\n\
+                         pub(crate) fn open(&self) -> bool { false }\n\
+                     }";
+    assert_eq!(store_public_functions(cmd_store), 4);
+    // owner_parameter_functions handles multi-line signatures, refs, and qualified paths.
+    let owner_sample = "fn a(owner: Owner) {}\n\
+                        fn b(\n    ui: &nsh_core::prelude::Owner,\n) {}\n\
+                        fn c(f: fn(Owner)) {}\n\
+                        fn d(x: usize) {}";
+    assert_eq!(owner_parameter_functions(owner_sample), 2);
+    // root_call_sites counts root::...(...) calls including multi-line and turbofish calls.
+    let root_calls = "crate::root::chrome::mode(ui);\n\
+                      root::shared::with_favorites::<bool>(\n    ui,\n    |_| true,\n);\n\
+                      let _ = crate::root::chrome::ChromeCommand::ApplyLastPress;";
+    assert_eq!(root_call_sites(root_calls), 2);
     // root_forwarder_functions counts store-lookup forwarders but not multi-store workflows.
     let root_sample = "pub(crate) fn fwd(owner: Owner) { if let Some(s) = store(owner) { s.open(); } }\n\
                        pub(crate) fn workflow(ui: Ui) { if let Some(s) = store(ui.owner) { crate::root::other::go(ui); s.open(); } }";

@@ -11,15 +11,79 @@ use nsh_core::prelude::{Signal, Stored, stored};
 
 use crate::{Input, theme::Theme};
 
-/// Read-only presentation facts for a window.
+/// Read-only projection of the app-wide theme signal.
 #[derive(Clone, Copy)]
-pub(crate) struct Kit {
+pub(crate) struct ThemeFacts {
     theme: Signal<Theme>,
+}
+
+impl ThemeFacts {
+    pub(crate) fn new(theme: Signal<Theme>) -> Self {
+        Self { theme }
+    }
+
+    pub(crate) fn with<R>(self, read: impl FnOnce(&Theme) -> R) -> R {
+        self.theme.with(read)
+    }
+}
+
+/// Read-only projection of the app-wide settings revision signal.
+#[derive(Clone, Copy)]
+pub(crate) struct SettingsFacts {
+    revision: Signal<u64>,
+}
+
+impl SettingsFacts {
+    pub(crate) fn new(revision: Signal<u64>) -> Self {
+        Self { revision }
+    }
+
+    pub(crate) fn version(self) -> u64 {
+        self.revision.get()
+    }
+}
+
+/// Read-only projection of the app-wide favorites set signal.
+#[derive(Clone, Copy)]
+pub(crate) struct FavoritesFacts {
+    favorites: Signal<std::collections::BTreeSet<usize>>,
+}
+
+impl FavoritesFacts {
+    pub(crate) fn new(favorites: Signal<std::collections::BTreeSet<usize>>) -> Self {
+        Self { favorites }
+    }
+
+    pub(crate) fn with<R>(self, read: impl FnOnce(&std::collections::BTreeSet<usize>) -> R) -> R {
+        self.favorites.with(read)
+    }
+}
+
+/// Read-only projection of a window's input mode signal.
+#[derive(Clone, Copy)]
+pub(crate) struct InputFacts {
     input: Signal<Input>,
 }
 
+impl InputFacts {
+    pub(crate) fn new(input: Signal<Input>) -> Self {
+        Self { input }
+    }
+
+    pub(crate) fn get(self) -> Input {
+        self.input.get()
+    }
+}
+
+/// Read-only presentation facts for a window.
+#[derive(Clone, Copy)]
+pub(crate) struct Kit {
+    theme: ThemeFacts,
+    input: InputFacts,
+}
+
 impl Kit {
-    pub(crate) fn new(theme: Signal<Theme>, input: Signal<Input>) -> Self {
+    pub(crate) fn new(theme: ThemeFacts, input: InputFacts) -> Self {
         Self { theme, input }
     }
 
@@ -75,7 +139,7 @@ mod tests {
         let (owner, result) = create_root(|| {
             let theme = signal(Theme::default());
             let input = signal(Input::Keys);
-            let kit = Kit::new(theme, input);
+            let kit = Kit::new(ThemeFacts::new(theme), InputFacts::new(input));
             assert!(kit.keys_shown());
             assert_eq!(
                 kit.with_theme(|t| t.background.panel),

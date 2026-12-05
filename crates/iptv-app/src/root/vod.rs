@@ -6,7 +6,6 @@ use iptv_presentation::vod::{ImportProblem, SourceVod};
 use iptv_runtime::model::ImportErrorKind;
 use nsh_core::prelude::Owner;
 
-use crate::Ui;
 use crate::kit::overlay::Overlay;
 use crate::stores::vod::Watched;
 use crate::stores::window::WindowStores;
@@ -14,35 +13,32 @@ use crate::wiring::data::Activity;
 
 /// Back from a movie or episode playing full screen: its details reopen over
 /// the same player, with the played episode chosen.
-pub(crate) fn return_from_player(ui: Ui) -> bool {
-    let Some(vod) = WindowStores::of(ui.owner).vod else {
+pub(crate) fn return_from_player(ui: nsh_core::prelude::Owner) -> bool {
+    let Some(vod) = WindowStores::of(ui).vod else {
         return false;
     };
-    let Some((details, played, saved)) =
-        crate::root::player::player(ui.owner)
-            .vod
-            .with_untracked(|p| {
-                p.as_ref()
-                    .map(|(p, _)| (p.details.clone(), p.key.clone(), p.last_saved_ms.is_some()))
-            })
-    else {
+    let Some((details, played, saved)) = crate::root::player::player(ui).vod.with_untracked(|p| {
+        p.as_ref()
+            .map(|(p, _)| (p.details.clone(), p.key.clone(), p.last_saved_ms.is_some()))
+    }) else {
         return false;
     };
     if !vod.returns_to_untracked(&details.item.key) {
         return false;
     }
     vod.return_from_player(details, &played, saved);
-    ui.chrome
-        .mode
-        .apply(crate::kit::mode::Action::ReturnToBrowse);
+    crate::root::chrome::apply(
+        ui,
+        crate::root::chrome::ChromeCommand::ApplyMode(crate::kit::mode::Action::ReturnToBrowse),
+    );
     true
 }
 
 /// Whether Back from the title playing full screen returns to its details, and
 /// to which library (for the visible back button's label).
-pub(crate) fn returns_to(ui: Ui) -> Option<Kind> {
-    let vod = WindowStores::of(ui.owner).vod?;
-    crate::root::player::player(ui.owner).vod.with(|p| {
+pub(crate) fn returns_to(ui: nsh_core::prelude::Owner) -> Option<Kind> {
+    let vod = WindowStores::of(ui).vod?;
+    crate::root::player::player(ui).vod.with(|p| {
         p.as_ref().and_then(|(p, _)| {
             let item = &p.details.item.key;
             vod.returns_to(item).then_some(item.kind)
@@ -51,15 +47,15 @@ pub(crate) fn returns_to(ui: Ui) -> Option<Kind> {
 }
 
 /// Where the viewer is as a playing episode of `series` ends.
-pub(crate) fn where_watched(ui: Ui, series: &Key) -> Watched {
-    let details = ui.top_overlay() == Some(Overlay::Vod)
-        && WindowStores::of(ui.owner)
+pub(crate) fn where_watched(ui: nsh_core::prelude::Owner, series: &Key) -> Watched {
+    let details = crate::wiring::navigation::top_overlay(ui) == Some(Overlay::Vod)
+        && WindowStores::of(ui)
             .vod
             .is_some_and(|vod| vod.details_item_is(series));
     if details {
         Watched::Details
-    } else if ui.chrome.mode.get_untracked() == crate::ViewMode::Fullscreen
-        && !ui.overlay_open(Overlay::covers_video)
+    } else if crate::root::chrome::mode_untracked(ui) == crate::ViewMode::Fullscreen
+        && !crate::wiring::navigation::overlay_open(ui, Overlay::covers_video)
     {
         Watched::FullScreen
     } else {
@@ -164,23 +160,22 @@ fn problem(kind: ImportErrorKind) -> ImportProblem {
 }
 
 /// Every enabled playlist as the VOD empty-state model reads them for `kind`.
-pub(crate) fn source_vods(app: crate::SharedUi, kind: Kind) -> Vec<SourceVod> {
-    app.library.version.get();
-    let settings = crate::wiring::settings_wiring::read(app);
+pub(crate) fn source_vods(owner: Owner, kind: Kind) -> Vec<SourceVod> {
+    crate::root::shared::library_version(owner);
+    let settings = crate::wiring::settings_wiring::read(owner);
     let playlists = crate::wiring::runtime_owner::runtime()
         .playlists()
         .unwrap_or_default();
-    app.library.activity.with(|activity| {
-        playlists
-            .iter()
-            .filter(|p| p.policy.enabled)
-            .map(|p| {
-                let target = iptv_settings::Target::playlist(p.id.0.to_string());
-                let imports = settings.bool(iptv_settings::keys::PLAYLISTS_INCLUDE_VOD, &target);
-                source_vod(p, kind, imports, activity.get(&p.id))
-            })
-            .collect()
-    })
+    let activity = crate::root::shared::library_activity(owner);
+    playlists
+        .iter()
+        .filter(|p| p.policy.enabled)
+        .map(|p| {
+            let target = iptv_settings::Target::playlist(p.id.0.to_string());
+            let imports = settings.bool(iptv_settings::keys::PLAYLISTS_INCLUDE_VOD, &target);
+            source_vod(p, kind, imports, activity.get(&p.id))
+        })
+        .collect()
 }
 
 fn source_vod(

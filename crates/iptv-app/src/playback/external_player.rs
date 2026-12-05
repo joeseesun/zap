@@ -1,67 +1,23 @@
 //! Handoff for an explicit channel choice in a group with external playback.
-use crate::{Playback, Ui, ViewMode, host, kit::i18n::tr};
+use crate::{Playback, ViewMode, host, kit::i18n::tr};
 use iptv_core::guide::{Program, Schedule};
 use iptv_core::parental::Target;
 use iptv_guide::playback::ResolutionAuthority;
-use iptv_presentation::external_player::{Handoff, State};
+use iptv_presentation::external_player::Handoff;
 use iptv_presentation::lists::{Entry, ListId};
 use iptv_runtime::Runtime;
 use iptv_runtime::model::{ResolveFailure, StreamPurpose};
-use nsh_core::prelude::{Memo, Signal, Stored, computed, signal, stored, untracked};
+use nsh_core::prelude::Owner;
 use std::rc::Rc;
 
-#[derive(Clone, Copy)]
-pub(crate) struct ExternalUi {
-    state: Signal<State>,
-    pub(crate) request: Memo<u64>,
-    session: Stored<Option<Transport>>,
-}
+use crate::root::external_player::ExternalTransport;
 
-impl ExternalUi {
-    pub(crate) fn new() -> Self {
-        let state = signal(State::default());
-        Self {
-            state,
-            request: computed(move || state.with(State::request)),
-            session: stored(None),
-        }
-    }
-
-    fn active(self) -> Option<Active> {
-        let handoff = self.state.with_untracked(|state| state.active().cloned())?;
-        let transport = self.session.get()?;
-        Some(Active { handoff, transport })
-    }
-
-    fn activate(self, handoff: Handoff, transport: Transport) -> bool {
-        if self.request.get_untracked() != handoff.ticket {
-            return false;
-        }
-        self.session.replace(Some(transport));
-        self.state.update(|state| state.activate(handoff));
-        true
-    }
-}
-
-#[derive(Clone)]
-struct Active {
-    handoff: Handoff,
-    transport: Transport,
-}
-
-#[derive(Clone)]
-struct Transport {
-    authority: ResolutionAuthority,
-    group: String,
-    session: host::ExternalSession,
-}
-
-pub fn enforce(cast: crate::CastUi) {
-    let Some(active) = cast.external.active() else {
+pub fn enforce(owner: Owner) {
+    let Some(active) = crate::root::external_player::active(owner) else {
         return;
     };
     if active.transport.session.is_retired() {
-        clear_retired(cast, &active.handoff);
+        clear_retired(owner, &active.handoff);
         return;
     }
     if !active.transport.session.is_open() {
@@ -71,83 +27,61 @@ pub fn enforce(cast: crate::CastUi) {
         active.transport.session.close();
         return;
     }
-    let owner = crate::wiring::runtime_owner::runtime();
+    let runtime = crate::wiring::runtime_owner::runtime();
     crate::wiring::tasks::spawn_in_app(async move {
-        let allowed = owner
+        let allowed = runtime
             .external_playback_allowed(active.transport.authority, active.transport.group)
             .await;
-        if !matches!(allowed, Ok(true)) && active_ticket(cast, active.handoff.ticket) {
+        if !matches!(allowed, Ok(true))
+            && crate::root::external_player::is_active(owner, active.handoff.ticket)
+        {
             active.transport.session.close();
         }
     });
 }
 
-fn active_ticket(cast: crate::CastUi, ticket: u64) -> bool {
-    cast.external
-        .state
-        .with_untracked(|state| state.is_active(ticket))
-}
-
-fn clear_retired(cast: crate::CastUi, handoff: &Handoff) {
-    if active_ticket(cast, handoff.ticket) {
-        cast.external.session.replace(None);
-        cast.external
-            .state
-            .update(|state| state.clear_active(handoff.ticket));
-        if pending_target(cast).as_ref() != Some(&handoff.target) {
-            crate::wiring::runtime_owner::runtime().parental_end_transfer(&handoff.target);
-        }
+fn clear_retired(owner: Owner, handoff: &Handoff) {
+    if crate::root::external_player::clear_active(owner, handoff.ticket)
+        && pending_target(owner).as_ref() != Some(&handoff.target)
+    {
+        crate::wiring::runtime_owner::runtime().parental_end_transfer(&handoff.target);
     }
 }
 
-pub(crate) fn pending_target(cast: crate::CastUi) -> Option<Target> {
-    cast.external
-        .state
-        .with_untracked(|state| state.pending_target().cloned())
+pub(crate) fn pending_target(owner: Owner) -> Option<Target> {
+    crate::root::external_player::pending_target(owner)
 }
 
-pub(crate) fn handoff_target(ui: Ui) -> Option<Target> {
-    pending_target(ui.cast).or_else(|| {
-        ui.cast
-            .external
-            .active()
+pub(crate) fn handoff_target(ui: nsh_core::prelude::Owner) -> Option<Target> {
+    pending_target(ui).or_else(|| {
+        crate::root::external_player::active(ui)
             .filter(|active| active.transport.session.is_open())
             .map(|active| active.handoff.target)
     })
 }
 
-pub(crate) fn is_playing(cast: crate::CastUi) -> bool {
-    cast.external.session.with(|transport| {
-        transport
-            .as_ref()
-            .is_some_and(|transport| transport.session.is_open())
-    })
+pub(crate) fn is_playing(owner: Owner) -> bool {
+    crate::root::external_player::is_playing(owner)
 }
 
-pub(crate) fn returned(cast: crate::CastUi) {
-    stop(cast);
+pub(crate) fn returned(owner: Owner) {
+    stop(owner);
     host::external_player_returned();
 }
 
-pub(crate) fn stop(cast: crate::CastUi) {
-    cancel_pending(cast);
-    if let Some(active) = cast.external.active() {
+pub(crate) fn stop(owner: Owner) {
+    cancel_pending(owner);
+    if let Some(active) = crate::root::external_player::active(owner) {
         active.transport.session.close();
         crate::wiring::runtime_owner::runtime().parental_end_transfer(&active.handoff.target);
     }
 }
 
-fn clear_pending_target(cast: crate::CastUi, ticket: Option<u64>) {
-    let external = cast.external;
-    let Some(mut state) = untracked(|| external.state.try_get()) else {
+fn clear_pending_target(owner: Owner, ticket: Option<u64>) {
+    let Some(target) = crate::root::external_player::clear_pending(owner, ticket) else {
         return;
     };
-    let Some(target) = state.clear_pending(ticket) else {
-        return;
-    };
-    external.state.set(state);
-    if !external
-        .active()
+    if !crate::root::external_player::active(owner)
         .is_some_and(|active| active.handoff.target == target && active.transport.session.is_open())
     {
         crate::wiring::runtime_owner::runtime().parental_end_transfer(&target);
@@ -155,31 +89,25 @@ fn clear_pending_target(cast: crate::CastUi, ticket: Option<u64>) {
 }
 
 struct PendingHandoff {
-    ui: Ui,
+    ui: nsh_core::prelude::Owner,
     ticket: u64,
     owner: Rc<iptv_runtime::Runtime>,
 }
 
 impl PendingHandoff {
-    fn new(ui: Ui, ticket: u64, owner: Rc<iptv_runtime::Runtime>) -> Self {
+    fn new(ui: nsh_core::prelude::Owner, ticket: u64, owner: Rc<iptv_runtime::Runtime>) -> Self {
         Self { ui, ticket, owner }
     }
 
     fn mark(&self, target: Target) {
-        self.ui
-            .cast
-            .external
-            .state
-            .update(|state| state.mark_pending(self.ticket, target));
+        crate::root::external_player::mark_pending(self.ui, self.ticket, target);
     }
 
     fn return_to_internal(&self, target: &Target) {
-        if pending_target(self.ui.cast).as_ref() == Some(target) {
+        if pending_target(self.ui).as_ref() == Some(target) {
             // The existing per-use grant follows the same content back to
             // the native player. Ui::play still checks its ordinary gates.
-            self.ui.cast.external.state.update(|state| {
-                state.clear_pending(Some(self.ticket));
-            });
+            let _ = crate::root::external_player::clear_pending(self.ui, Some(self.ticket));
         }
     }
 }
@@ -187,7 +115,7 @@ impl PendingHandoff {
 impl Drop for PendingHandoff {
     fn drop(&mut self) {
         crate::wiring::runtime_owner::with_runtime(self.owner.clone(), || {
-            clear_pending_target(self.ui.cast, Some(self.ticket))
+            clear_pending_target(self.ui, Some(self.ticket))
         });
     }
 }
@@ -200,11 +128,11 @@ struct PreviousPlayback {
 }
 
 impl PreviousPlayback {
-    fn capture(ui: Ui) -> Option<Self> {
-        let channel = crate::root::player::playing_untracked(ui.owner)?;
+    fn capture(ui: nsh_core::prelude::Owner) -> Option<Self> {
+        let channel = crate::root::player::playing_untracked(ui)?;
         let schedule = crate::wiring::runtime_owner::schedule();
         let authority = Runtime::playback_authority(&*schedule, channel)?;
-        let archive = match crate::root::player::playback_untracked(ui.owner) {
+        let archive = match crate::root::player::playback_untracked(ui) {
             Playback::Live => None,
             Playback::CatchUp { start, offset } => {
                 Some(crate::playback::player::PendingArchive::capture(
@@ -216,7 +144,7 @@ impl PreviousPlayback {
             key: schedule.channel_key(channel)?,
             authority,
             archive,
-            mode: ui.chrome.mode.get_untracked(),
+            mode: crate::root::chrome::mode_untracked(ui),
         })
     }
 
@@ -245,9 +173,9 @@ impl PreviousPlayback {
         }
         let ui = pending.ui;
         if !current()
-            || crate::root::player::playing_untracked(ui.owner).is_some()
-            || crate::playback::on_demand::active(ui.owner)
-            || ui.cast.external.active().is_some()
+            || crate::root::player::playing_untracked(ui).is_some()
+            || crate::playback::on_demand::active(ui)
+            || crate::root::external_player::active(ui).is_some()
         {
             return;
         }
@@ -258,18 +186,21 @@ impl PreviousPlayback {
         if !crate::playback::player::allow_guide_channel(channel) {
             return;
         }
-        let Some(target) = crate::root::live_tune::live_target(ui.app, channel) else {
+        let Some(target) = crate::root::live_tune::live_target(ui, channel) else {
             return;
         };
         if !pending.owner.parental_allowed(&target) {
             return;
         }
         pending.return_to_internal(&target);
-        ui.play(channel, playback);
-        if crate::root::player::playing_untracked(ui.owner) == Some(channel) {
-            ui.chrome
-                .mode
-                .apply(crate::kit::mode::Action::Restore(self.mode));
+        crate::playback::player::play(ui, channel, playback);
+        if crate::root::player::playing_untracked(ui) == Some(channel) {
+            crate::root::chrome::apply(
+                ui,
+                crate::root::chrome::ChromeCommand::ApplyMode(crate::kit::mode::Action::Restore(
+                    self.mode,
+                )),
+            );
         } else {
             pending.owner.parental_end_transfer(&target);
         }
@@ -288,18 +219,18 @@ fn group(owner: nsh_core::prelude::Owner) -> Option<(ListId, usize)> {
         .then(|| (ListId::of(entry, &*schedule), group))
 }
 
-pub fn cancel_pending(cast: crate::CastUi) {
+pub fn cancel_pending(owner: Owner) {
     crate::wiring::runtime_owner::runtime().cancel_stream_resolution(StreamPurpose::External);
-    cast.external.state.update(State::supersede);
-    clear_pending_target(cast, None);
-    if let Some(active) = cast.external.active()
+    crate::root::external_player::supersede(owner);
+    clear_pending_target(owner, None);
+    if let Some(active) = crate::root::external_player::active(owner)
         && active.transport.session.is_retired()
     {
-        clear_retired(cast, &active.handoff);
+        clear_retired(owner, &active.handoff);
     }
 }
 
-pub fn maybe_open(ui: Ui, channel: usize, archive: Option<Program>) -> bool {
+pub fn maybe_open(ui: nsh_core::prelude::Owner, channel: usize, archive: Option<Program>) -> bool {
     matches!(open_from(ui, channel, archive, None), Outcome::Handled)
 }
 
@@ -310,7 +241,7 @@ pub(crate) enum Outcome {
 }
 
 pub(crate) fn open_archive(
-    ui: Ui,
+    ui: nsh_core::prelude::Owner,
     choice: Rc<crate::playback::archive_playback::Choice>,
 ) -> Outcome {
     let Some((channel, program)) = choice.resolve(ui) else {
@@ -331,15 +262,15 @@ pub(crate) fn missing_handler(owner: nsh_core::prelude::Owner, list: ListId) {
 }
 
 fn open_from(
-    ui: Ui,
+    ui: nsh_core::prelude::Owner,
     channel: usize,
     archive: Option<Program>,
     choice: Option<Rc<crate::playback::archive_playback::Choice>>,
 ) -> Outcome {
-    if !host::EXTERNAL_PLAYER || crate::root::player::surface(ui.owner) != 0 {
+    if !host::EXTERNAL_PLAYER || crate::root::player::surface(ui) != 0 {
         return Outcome::Internal;
     }
-    let Some((list, group_index)) = group(ui.owner) else {
+    let Some((list, group_index)) = group(ui) else {
         return Outcome::Internal;
     };
     let schedule = crate::wiring::runtime_owner::schedule();
@@ -355,11 +286,11 @@ fn open_from(
     // group's preference off.
     let available = host::external_player_available();
     if !available && choice.is_none() {
-        missing_handler(ui.owner, list);
+        missing_handler(ui, list);
         return Outcome::Internal;
     }
     let owner = crate::wiring::runtime_owner::runtime();
-    let Some(target) = crate::root::live_tune::live_target(ui.app, channel) else {
+    let Some(target) = crate::root::live_tune::live_target(ui, channel) else {
         return if choice.is_some() {
             Outcome::Handled
         } else {
@@ -449,12 +380,12 @@ fn open_from(
         };
         Some((epg.resolve(local, archive, clock), epg.shared_playback()))
     };
-    cancel_pending(ui.cast);
-    let ticket = ui.cast.external.request.get_untracked();
+    cancel_pending(ui);
+    let ticket = crate::root::external_player::request_untracked(ui);
     crate::playback::browse_playback::hold(ui);
     let current = move || {
-        ui.cast.external.request.get_untracked() == ticket
-            && group(ui.owner).is_some_and(|(now, _)| now == list)
+        crate::root::external_player::request_untracked(ui) == ticket
+            && group(ui).is_some_and(|(now, _)| now == list)
             && guarded
                 .as_ref()
                 .is_none_or(|choice| choice.resolve_handoff(ui).is_some())
@@ -494,7 +425,7 @@ fn open_from(
         });
     };
     crate::wiring::navigation::request_if(
-        ui.owner,
+        ui,
         protected,
         move || !archive_choice || before_prompt(),
         admitted,
@@ -504,7 +435,7 @@ fn open_from(
 
 #[allow(clippy::too_many_arguments)]
 async fn connect_handoff(
-    ui: Ui,
+    ui: nsh_core::prelude::Owner,
     owner: Rc<Runtime>,
     ticket: u64,
     target: Target,
@@ -549,9 +480,9 @@ async fn connect_handoff(
         unavailable();
         return;
     }
-    if let Some(previous) = ui.cast.external.active() {
+    if let Some(previous) = crate::root::external_player::active(ui) {
         previous.transport.session.close_and_wait().await;
-        clear_retired(ui.cast, &previous.handoff);
+        clear_retired(ui, &previous.handoff);
         if !current() {
             return;
         }
@@ -567,7 +498,7 @@ async fn connect_handoff(
         return;
     };
     let previous = PreviousPlayback::capture(ui);
-    crate::playback::interruption::viewer_acted(ui.owner);
+    crate::playback::interruption::viewer_acted(ui);
     crate::playback::player_keys::stopped_for_external(ui, &target);
     owner.retire_viewing_inputs(0).await;
     if !current() {
@@ -592,23 +523,19 @@ async fn connect_handoff(
         _ => None,
     };
     if let Some(session) = session {
-        let transport = Transport {
+        let transport = ExternalTransport {
             authority: expected,
             group: group_id,
             session,
         };
         let handoff = Handoff { ticket, target };
-        if !ui
-            .cast
-            .external
-            .activate(handoff.clone(), transport.clone())
-        {
+        if !crate::root::external_player::activate(ui, handoff.clone(), transport.clone()) {
             transport.session.close();
             return;
         }
         crate::wiring::tasks::spawn_in_app(async move {
             transport.session.wait_retired().await;
-            clear_retired(ui.cast, &handoff);
+            clear_retired(ui, &handoff);
         });
     } else {
         unavailable();

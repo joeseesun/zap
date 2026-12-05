@@ -6,7 +6,7 @@ use iptv_core::capabilities::Host;
 use iptv_settings::{Target, keys};
 use nsh_core::prelude::*;
 
-use crate::{Ui, kit::i18n::tr};
+use crate::kit::i18n::tr;
 
 const WINDOW_MS: u64 = 2_000;
 fn prompt() -> &'static str {
@@ -17,22 +17,21 @@ pub(crate) fn offered(host: Host) -> bool {
     crate::kit::input::double_back_offered(host)
 }
 
-pub(crate) fn enabled(app: crate::SharedUi) -> bool {
+pub(crate) fn enabled(owner: Owner) -> bool {
     offered(crate::wiring::device::host())
-        && crate::wiring::settings_wiring::read(app)
+        && crate::wiring::settings_wiring::read(owner)
             .bool(keys::DOUBLE_BACK_TO_EXIT, &Target::Global)
 }
 
 /// Consume the first Back. A second Back in the window falls through the
 /// platform handler so Android returns to the launcher normally.
-pub(crate) fn press(ui: Ui) -> bool {
-    let now = ui.now_ms();
-    if ui
-        .chrome
-        .exit_deadline
-        .with_untracked(|at| at.is_some_and(|at| now < at))
-    {
-        ui.chrome.exit_deadline.set(None);
+pub(crate) fn press(ui: nsh_core::prelude::Owner) -> bool {
+    let now = crate::root::shared::now_ms(ui);
+    if crate::root::chrome::exit_deadline_untracked(ui).is_some_and(|at| now < at) {
+        crate::root::chrome::apply(
+            ui,
+            crate::root::chrome::ChromeCommand::SetExitDeadline(None),
+        );
         return false;
     }
 
@@ -41,23 +40,28 @@ pub(crate) fn press(ui: Ui) -> bool {
         .max(recommended.controls_ms)
         .max(recommended.text_ms);
     let deadline = now.saturating_add(window);
-    ui.chrome.exit_deadline.set(Some(deadline));
+    crate::root::chrome::apply(
+        ui,
+        crate::root::chrome::ChromeCommand::SetExitDeadline(Some(deadline)),
+    );
     announce_for_accessibility(prompt());
-    ui.owner.run(|| {
+    ui.run(|| {
         let _timer = set_timeout(Duration::from_millis(window), move || {
-            if ui.chrome.exit_deadline.get_untracked() == Some(deadline) {
-                ui.chrome.exit_deadline.set(None);
+            if crate::root::chrome::exit_deadline_untracked(ui) == Some(deadline) {
+                crate::root::chrome::apply(
+                    ui,
+                    crate::root::chrome::ChromeCommand::SetExitDeadline(None),
+                );
             }
         });
     });
     true
 }
 
-pub(crate) fn layer(chrome: crate::ChromeUi) -> impl IntoElement {
+pub(crate) fn layer(owner: Owner) -> impl IntoElement {
     crate::kit::toast::line("exit-confirmation", move || {
-        chrome
-            .exit_deadline
-            .with(Option::is_some)
+        crate::root::chrome::exit_deadline(owner)
+            .is_some()
             .then(|| prompt().to_owned())
     })
 }

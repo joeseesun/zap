@@ -16,7 +16,7 @@ use crate::kit::i18n::tr;
 use crate::kit::overlay::Overlay;
 use crate::stores::rate_match::{RateMatchPort, RateMatchStore};
 use crate::stores::window::WindowStores;
-use crate::{Playback, SharedUi, Ui, ViewMode};
+use crate::{Playback, ViewMode};
 
 const FILE: &str = "display_modes";
 
@@ -76,8 +76,8 @@ fn store(owner: Owner) -> Option<RateMatchStore> {
     WindowStores::of(owner).rate_match
 }
 
-fn enabled(app: SharedUi) -> bool {
-    let on = crate::wiring::settings_wiring::read(app).bool(keys::AFR, &Target::Global);
+fn enabled(owner: Owner) -> bool {
+    let on = crate::wiring::settings_wiring::read(owner).bool(keys::AFR, &Target::Global);
     on && crate::wiring::settings_offer::offer(crate::wiring::device::current(), keys::AFR.as_str())
         != Offer::Hidden
 }
@@ -120,7 +120,7 @@ fn display(display: &iptv_player_mpv::Display) -> Display {
 }
 
 fn source(owner: Owner) -> Option<Source> {
-    let player = crate::root::player::player(owner);
+    let player = crate::root::player::try_player(owner)?;
     let stream = player.main();
     if stream.source.with(Option::is_none) {
         return None;
@@ -155,13 +155,12 @@ pub(crate) fn build_rate_match_store(owner: Owner, epoch: Instant) -> RateMatchS
 }
 
 /// Binds reactive display, source, scene, and mode-report feeds to [`RateMatchStore`].
-pub(crate) fn bind(ui: Ui, store: RateMatchStore) {
-    let app = ui.app;
+pub(crate) fn bind(ui: nsh_core::prelude::Owner, store: RateMatchStore) {
     effect(move || {
         store.set_timeouts(stretched(TRIAL_MS), stretched(NOTICE_MS));
     });
     effect(move || {
-        let on = enabled(app);
+        let on = enabled(ui);
         untracked(|| store.set_enabled(on));
     });
     effect(move || {
@@ -169,24 +168,24 @@ pub(crate) fn bind(ui: Ui, store: RateMatchStore) {
         untracked(|| store.set_display(facts));
     });
     effect(move || {
-        let source = source(ui.owner);
+        let source = source(ui);
         untracked(|| store.set_source(source));
     });
     effect(move || {
-        let mode = ui.chrome.mode.get();
-        let top = ui.top_overlay();
+        let mode = crate::root::chrome::mode(ui);
+        let top = crate::wiring::navigation::top_overlay(ui);
         let panels = matches!(
-            crate::root::panels::shown(ui.owner),
+            crate::root::panels::shown(ui),
             iptv_presentation::panels::Shown::Card | iptv_presentation::panels::Shown::Controls
         );
         let scene = Scene {
-            full_screen: mode != ViewMode::Guide && !crate::playback::pip::fills_app(ui.owner),
-            multiview: crate::playback::multiview::session(ui.owner),
+            full_screen: mode != ViewMode::Guide && !crate::playback::pip::fills_app(ui),
+            multiview: crate::playback::multiview::session(ui),
             focused_overlay: mode == ViewMode::Overlay
                 || top.is_some_and(|o| o != Overlay::KeepPictureMode)
                 || panels
                 || crate::playback::play_bar::shows(ui)
-                || ui.chrome.exit_deadline.with(Option::is_some),
+                || crate::root::chrome::exit_deadline(ui).is_some(),
             foreground: lifecycle() != Lifecycle::Background,
         };
         untracked(|| store.set_scene(scene));
