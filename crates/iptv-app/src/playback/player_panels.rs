@@ -12,7 +12,6 @@
 //! states of `player.rs`.
 
 use crate::kit::i18n::{tr, trf};
-use std::time::Duration;
 
 use iptv_core::tracks::Kind as Track;
 use iptv_presentation::capabilities::Device;
@@ -39,13 +38,14 @@ impl Ui {
     pub fn show_playing(&self) {
         let live = self.playback.playback.get_untracked() == Playback::Live
             && !crate::playback::on_demand::active(self.playback);
-        self.update_panels(|p, now| {
+        crate::root::panels::command(
+            self.owner,
             if live {
-                p.show_banner(now);
+                crate::root::panels::PanelCommand::ShowBanner
             } else {
-                p.show_info(now);
-            }
-        });
+                crate::root::panels::PanelCommand::ShowInfo
+            },
+        );
     }
 }
 
@@ -224,7 +224,7 @@ fn shown(ui: Ui) -> Shown {
     if ui.chrome.mode.get() == ViewMode::Fullscreen
         && !crate::playback::multiview::is_open(ui.playback)
     {
-        ui.playback.panels.with(|p| p.shown)
+        crate::root::panels::shown(ui.owner)
     } else {
         Shown::Hidden
     }
@@ -235,39 +235,6 @@ fn shown(ui: Ui) -> Shown {
 /// would take presses through it).
 fn events(hidden: bool, open: PointerEvents) -> PointerEvents {
     if hidden { PointerEvents::None } else { open }
-}
-
-pub(crate) fn bind_auto_hide(app: crate::SharedUi, playback: crate::PlaybackUi) {
-    // A screen reader's or switch user moves through the panels at their
-    // own pace: while one runs they stay until hidden (WCAG 2.2.1); the
-    // play bar does the same (`play_bar::bind`).
-    effect(move || {
-        let on = crate::wiring::device::assistive();
-        if untracked(|| playback.panels.with(|p| p.waits_for_assistive() != on)) {
-            let now = app.now_ms();
-            untracked(|| playback.panels.update(|p| p.assistive(on, now)));
-        }
-    });
-    // A channel change can publish the deadline from a debounce whose
-    // owner is disposed when playback updates the focused target. Bind
-    // to the window so the deadline remains armed through that change.
-    let deadline = computed(move || playback.panels.with(|p| p.hide_at_ms()));
-    effect(move || {
-        if let Some(at) = deadline.get() {
-            drop(spawn(async move {
-                timer_until(app.epoch + Duration::from_millis(at)).await;
-                let now = app.now_ms();
-                if playback.panels.with_untracked(|p| p.hide_at_ms()) != Some(at) {
-                    return;
-                }
-                playback.panels.update(|p| {
-                    if p.tick(now) {
-                        log::info!("iptv panels auto-hide now={now} at={at}");
-                    }
-                });
-            }));
-        }
-    });
 }
 
 pub fn layer(ui: Ui) -> impl IntoElement {
@@ -496,7 +463,7 @@ fn quick_row(ui: Ui, panel: impl Fn() -> Rgba + Copy + 'static) -> impl IntoElem
         .children(QUICK_ACTIONS.iter().enumerate().map(move |(i, action)| {
             let action = *action;
             // Multiview only where the strip offers it (`offered`).
-            let offered = move || ui.playback.panels.with(|p| p.offers_quick(action));
+            let offered = move || crate::root::panels::snapshot(ui.owner).offers_quick(action);
             when(offered, move || quick_card(ui, i, action))
         }))
         .self_start()
@@ -505,11 +472,8 @@ fn quick_row(ui: Ui, panel: impl Fn() -> Rgba + Copy + 'static) -> impl IntoElem
 /// Action card `i` of [`QUICK_ACTIONS`].
 fn quick_card(ui: Ui, i: usize, action: QuickAction) -> impl IntoElement {
     let focused = move || {
-        ui.keys_shown()
-            && ui
-                .playback
-                .panels
-                .with(|p| p.shown == Shown::Card && p.quick == Some(i))
+        let p = crate::root::panels::snapshot(ui.owner);
+        ui.keys_shown() && p.shown == Shown::Card && p.quick == Some(i)
     };
     pill(
         ui,
@@ -523,7 +487,10 @@ fn quick_card(ui: Ui, i: usize, action: QuickAction) -> impl IntoElement {
                 && !crate::playback::multiview::availability(ui).available()
         },
         move || {
-            ui.playback.panels.update(|p| p.quick = Some(i));
+            crate::root::panels::command(
+                ui.owner,
+                crate::root::panels::PanelCommand::FocusQuick(i),
+            );
             crate::playback::player_keys::press_quick(ui, action);
         },
     )
@@ -542,7 +509,7 @@ fn hint_line(ui: Ui, shown: Memo<Shown>) -> impl IntoElement {
         if !ui.keys_shown() {
             return "";
         }
-        let focused = ui.playback.panels.with(|p| p.quick.is_some());
+        let focused = crate::root::panels::snapshot(ui.owner).quick.is_some();
         let replay = matches!(ui.playback.playback.get(), Playback::CatchUp { .. });
         let seek = replay.then(|| {
             ui.app.settings.get();
@@ -574,25 +541,11 @@ fn strip(ui: Ui, open: impl Fn() -> bool + Copy + 'static) -> VirtualList {
             .into_iter()
             .filter(|&control| offered(ui, device, control))
             .collect();
-        // A resize or a report that leaves the strip as it is does not
-        // touch the panels, whose readers would otherwise all run again.
-        if ui
-            .playback
-            .panels
-            .with_untracked(|p| p.controls().eq(shown.iter().copied()))
-        {
-            return;
-        }
-        untracked(|| {
-            ui.playback
-                .panels
-                .update(|p| p.offer(|control| shown.contains(&control)))
-        });
+        crate::root::panels::offer_controls(ui.owner, &shown);
     });
     let focus = computed(move || {
-        ui.playback
-            .panels
-            .with(|p| p.controls().position(|c| c == p.focused()).unwrap_or(0))
+        let p = crate::root::panels::snapshot(ui.owner);
+        p.controls().position(|c| c == p.focused()).unwrap_or(0)
     });
     effect(move || {
         let at = focus.get();
@@ -600,19 +553,18 @@ fn strip(ui: Ui, open: impl Fn() -> bool + Copy + 'static) -> VirtualList {
             list.scroll_to_index(at as u32, percentage(0.5), px(0.0), true);
         }
     });
-    let count = computed(move || ui.playback.panels.with(|p| p.controls().count()));
+    let count = computed(move || crate::root::panels::snapshot(ui.owner).controls().count());
     virtual_list(count, move |at| {
         // A recycled cell takes another row: read its index each time.
         let control = computed(move || {
             let index = at.index();
-            ui.playback.panels.with(|p| p.controls().nth(index))
+            crate::root::panels::snapshot(ui.owner)
+                .controls()
+                .nth(index)
         });
         let focused = move || {
-            ui.keys_shown()
-                && ui
-                    .playback
-                    .panels
-                    .with(|p| p.shown == Shown::Controls && control.get() == Some(p.focused()))
+            let p = crate::root::panels::snapshot(ui.owner);
+            ui.keys_shown() && p.shown == Shown::Controls && control.get() == Some(p.focused())
         };
         pill(
             ui,
@@ -623,7 +575,10 @@ fn strip(ui: Ui, open: impl Fn() -> bool + Copy + 'static) -> VirtualList {
                 let Some(control) = control.get_untracked() else {
                     return;
                 };
-                ui.playback.panels.update(|p| p.focus_control(control));
+                crate::root::panels::command(
+                    ui.owner,
+                    crate::root::panels::PanelCommand::FocusControl(control),
+                );
                 crate::playback::player_keys::press_control(ui, control);
             },
         )

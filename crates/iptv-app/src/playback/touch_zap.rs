@@ -93,14 +93,7 @@ impl Gesture {
 }
 
 /// The banner a swipe under way drags: the channel it would change to.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub(crate) struct Preview {
-    pub channel: usize,
-    /// The finger's height in the window (dp).
-    pub y: f32,
-    /// Released now, the swipe would change channel.
-    pub committing: bool,
-}
+pub(crate) use crate::root::panels::SwipePreview as Preview;
 
 /// Whether full-screen video plays a live channel that a channel change
 /// applies to: not a replay, a recording or an on-demand title, and not
@@ -180,9 +173,7 @@ pub(crate) fn watch<E: Interactive>(video: E, ui: Ui, gesture: Gesture) -> E {
         if !takes_swipes(ui) {
             untracked(|| {
                 swipe.with(Swipe::reset);
-                if ui.playback.swipe.get_untracked().is_some() {
-                    ui.playback.swipe.set(None);
-                }
+                crate::root::panels::clear_swipe(ui.owner);
             });
         }
     });
@@ -191,12 +182,7 @@ pub(crate) fn watch<E: Interactive>(video: E, ui: Ui, gesture: Gesture) -> E {
     cleanup(move || {
         swipe.with(Swipe::reset);
         swiped.with(|swiped| *swiped = false);
-        if untracked(|| ui.playback.swipe.try_get())
-            .flatten()
-            .is_some()
-        {
-            ui.playback.swipe.set(None);
-        }
+        crate::root::panels::clear_swipe(ui.owner);
     });
     video.on_touch(move |e: &nsh_core::TouchEvent| {
         for p in e.points.iter().filter(|p| p.changed) {
@@ -268,20 +254,18 @@ fn apply(ui: Ui, outcome: Outcome, y: f32) {
                         committing,
                     },
                 );
-            if ui.playback.swipe.get_untracked() != preview {
-                ui.playback.swipe.set(preview);
-            }
+            crate::root::panels::set_swipe(ui.owner, preview);
         }
         Outcome::Commit(direction) => {
             log::info!("iptv swipe: {direction:?}");
-            ui.playback.swipe.set(None);
+            crate::root::panels::set_swipe(ui.owner, None);
             touched(ui);
             haptic(Haptic::Impact(HapticImpact::Light));
             zap(ui, direction);
         }
         Outcome::Cancel => {
             log::info!("iptv swipe: cancelled");
-            ui.playback.swipe.set(None);
+            crate::root::panels::set_swipe(ui.owner, None);
         }
     }
 }
@@ -328,7 +312,8 @@ pub(crate) fn act(ui: Ui, action: &str) {
 pub(crate) fn layer(ui: Ui) -> impl IntoElement {
     // Only while the video takes swipes: one held as the video leaves full
     // screen (or a dialog opens over it) shows nothing until it ends.
-    let preview = computed(move || ui.playback.swipe.get().filter(|_| takes_swipes(ui)));
+    let preview =
+        computed(move || crate::root::panels::swipe_preview(ui.owner).filter(|_| takes_swipes(ui)));
     when(
         move || preview.with(Option::is_some),
         move || {

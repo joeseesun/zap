@@ -208,8 +208,8 @@ fn update(ui: Ui, f: impl FnOnce(&mut PlayBar, u64)) {
 
 /// The bar replaces the remote's panels while a pointer is used.
 fn show(ui: Ui, f: impl FnOnce(&mut PlayBar, u64)) {
-    if ui.playback.panels.with_untracked(|p| p.shown) != iptv_presentation::panels::Shown::Hidden {
-        ui.playback.panels.update(|p| p.hide());
+    if crate::root::panels::shown_untracked(ui.owner) != iptv_presentation::panels::Shown::Hidden {
+        crate::root::panels::command(ui.owner, crate::root::panels::PanelCommand::Hide);
     }
     update(ui, f);
 }
@@ -317,7 +317,7 @@ fn back(ui: Ui, back_action: fn(Ui) -> bool) -> impl IntoElement {
                 move || {
                     ui.touched();
                     log::info!("iptv play bar: back");
-                    ui.playback.panels.update(|p| p.hide());
+                    crate::root::panels::command(ui.owner, crate::root::panels::PanelCommand::Hide);
                     ui.playback.play_bar.update(PlayBar::hide);
                     back_action(ui);
                 },

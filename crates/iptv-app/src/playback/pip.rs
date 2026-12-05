@@ -265,7 +265,7 @@ pub fn on_state(ui: Ui, supported: bool, tv: bool, active: bool) {
 /// The window opened: one stream, the full-screen player's.
 fn entered(ui: Ui) {
     log::info!("iptv pip: entered");
-    ui.playback.panels.update(|p| p.hide());
+    crate::root::panels::command(ui.owner, crate::root::panels::PanelCommand::Hide);
     ui.playback
         .play_bar
         .update(iptv_presentation::play_bar::PlayBar::hide);

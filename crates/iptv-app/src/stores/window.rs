@@ -20,6 +20,7 @@ use crate::stores::guide_repair::GuideRepairStore;
 use crate::stores::media::MediaStore;
 use crate::stores::menu::MenuStore;
 use crate::stores::organization::OrganizationStore;
+use crate::stores::panels::PanelsStore;
 use crate::stores::parental::ParentalStore;
 use crate::stores::playlists::PlaylistsStore;
 use crate::stores::recordings::RecordingsStore;
@@ -46,6 +47,7 @@ pub(crate) struct WindowStores {
     pub(crate) media: Option<MediaStore>,
     pub(crate) menu: Option<MenuStore>,
     pub(crate) organization: Option<OrganizationStore>,
+    pub(crate) panels: Option<PanelsStore>,
     pub(crate) parental: Option<ParentalStore>,
     pub(crate) playlists: Option<PlaylistsStore>,
     pub(crate) recordings: Option<RecordingsStore>,
@@ -65,6 +67,7 @@ pub(crate) struct SecondaryStores {
     pub(crate) media: MediaStore,
     pub(crate) menu: MenuStore,
     pub(crate) organization: OrganizationStore,
+    pub(crate) panels: PanelsStore,
     pub(crate) parental: ParentalStore,
     pub(crate) search: SearchStore,
 }

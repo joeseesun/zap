@@ -123,7 +123,9 @@ pub(crate) fn build_channels_list_store(ui: Ui) -> ChannelsListStore {
         is_accessibility_hidden: Rc::new(move || {
             crate::kit::overlay::Overlay::ChannelList.accessibility_hidden(ui)
         }),
-        hide_panels: Rc::new(move || ui.playback.panels.update(|p| p.hide())),
+        hide_panels: Rc::new(move || {
+            crate::root::panels::command(ui.owner, crate::root::panels::PanelCommand::Hide);
+        }),
         pick_from: Rc::new(move || crate::playback::multiview::pick_from(ui.playback)),
         playing_channel: Rc::new(move || pb_facts.playing_channel_untracked()),
         is_picking_multiview: Rc::new(move || crate::playback::multiview::picking(ui.playback)),

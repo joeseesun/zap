@@ -207,7 +207,7 @@ pub(crate) fn hooks(ui: Ui) -> crate::stores::organization::OrganizationHooks {
         let from_player = ui.chrome.mode.get_untracked() == crate::ViewMode::Fullscreen;
         if from_player {
             crate::root::channels_list::close(ui.owner);
-            ui.playback.panels.update(|p| p.hide());
+            crate::root::panels::command(ui.owner, crate::root::panels::PanelCommand::Hide);
             ui.chrome
                 .mode
                 .apply(crate::kit::mode::Action::ReturnToBrowse);
@@ -242,7 +242,7 @@ pub(crate) fn hooks(ui: Ui) -> crate::stores::organization::OrganizationHooks {
                 crate::root::settings_screen::close(ui.owner);
             }
             crate::root::channels_list::close(ui.owner);
-            ui.playback.panels.update(|p| p.hide());
+            crate::root::panels::command(ui.owner, crate::root::panels::PanelCommand::Hide);
             ui.chrome
                 .mode
                 .apply(crate::kit::mode::Action::Restore(crate::ViewMode::Guide));

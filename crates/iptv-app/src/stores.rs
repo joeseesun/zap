@@ -17,6 +17,7 @@ pub(crate) mod guide_repair;
 pub(crate) mod media;
 pub(crate) mod menu;
 pub(crate) mod organization;
+pub(crate) mod panels;
 pub(crate) mod parental;
 pub(crate) mod playlists;
 pub(crate) mod ports;

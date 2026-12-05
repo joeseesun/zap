@@ -283,7 +283,7 @@ pub fn open(ui: Ui) {
         ui.play(channel, Playback::Live);
     }
     ui.playback.paused.set(false);
-    ui.playback.panels.update(|p| p.hide());
+    crate::root::panels::command(ui.owner, crate::root::panels::PanelCommand::Hide);
     crate::root::channels_list::close(ui.owner);
     let limits = Limits {
         decoders: untracked(|| tiles(ui)),
@@ -359,7 +359,7 @@ pub fn back(ui: Ui) -> bool {
 /// tile stays paused (the grid's pause is the tile's own).
 pub fn resume(ui: Ui) -> bool {
     log::info!("iptv multiview: back to the grid");
-    ui.playback.panels.update(|p| p.hide());
+    crate::root::panels::command(ui.owner, crate::root::panels::PanelCommand::Hide);
     let paused = ui.playback.paused.get_untracked();
     ui.playback.paused.set(false);
     ui.playback.multiview.update(|m| {

@@ -9,9 +9,7 @@ pub(super) fn bind(ui: Ui) {
         // A modal may open and close before the digit timer fires. Cancel on
         // opening so its keys can never resume an abandoned channel number.
         if ui.top_overlay().is_some() || crate::playback::multiview::is_open(ui.playback) {
-            ui.playback.channel_number.update(|entry| {
-                entry.take();
-            });
+            crate::root::panels::take_channel_number(ui.owner);
         }
     });
 }
@@ -64,24 +62,16 @@ fn commit(ui: Ui, identity: Option<iptv_search::ChannelId>) {
     ui.show_playing();
 }
 fn arm(ui: Ui) {
-    let digits = ui
-        .playback
-        .channel_number
-        .with(|entry| entry.digits().to_owned());
+    let digits = crate::root::panels::channel_number_digits(ui.owner);
     if !digits.is_empty() {
         crate::kit::toast::notify_on(ui.playback.player_surface, &digits);
     }
     let _task = set_timeout(Duration::from_millis(timeout()), move || {
         if ui.top_overlay().is_some() || crate::playback::multiview::is_open(ui.playback) {
-            ui.playback.channel_number.update(|entry| {
-                entry.take();
-            });
+            crate::root::panels::take_channel_number(ui.owner);
             return;
         }
-        let mut target = None;
-        ui.playback
-            .channel_number
-            .update(|entry| target = entry.expire(ui.now_ms()));
+        let target = crate::root::panels::expire_channel_number(ui.owner);
         commit(ui, target);
     });
 }
@@ -90,37 +80,28 @@ pub(super) fn apply(ui: Ui, action: Action) -> bool {
     // digits show in its own notice line (`arm`).
     match action {
         Action::Digit(digit) => {
-            ui.playback.channel_number.update(|entry| {
-                entry.push(digit, ui.now_ms(), timeout(), |number| {
-                    resolve(ui.guide, number)
-                })
+            crate::root::panels::push_digit(ui.owner, digit, timeout(), |number| {
+                resolve(ui.guide, number)
             });
             arm(ui);
             true
         }
-        Action::Select if ui.playback.channel_number.with(|entry| entry.active()) => {
-            let mut target = None;
-            ui.playback
-                .channel_number
-                .update(|entry| target = entry.take());
+        Action::Select if crate::root::panels::channel_number_active(ui.owner) => {
+            let target = crate::root::panels::take_channel_number(ui.owner);
             commit(ui, target);
             true
         }
         _ => {
-            ui.playback.channel_number.update(|entry| {
-                entry.take();
-            });
+            crate::root::panels::take_channel_number(ui.owner);
             false
         }
     }
 }
 pub(super) fn backspace(ui: Ui) -> bool {
-    if !ui.playback.channel_number.with(|entry| entry.active()) {
+    if !crate::root::panels::channel_number_active(ui.owner) {
         return false;
     }
-    ui.playback.channel_number.update(|entry| {
-        entry.backspace(ui.now_ms(), timeout(), |number| resolve(ui.guide, number))
-    });
+    crate::root::panels::backspace_digit(ui.owner, timeout(), |number| resolve(ui.guide, number));
     arm(ui);
     true
 }

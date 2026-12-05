@@ -43,10 +43,10 @@ pub fn bind(ui: Ui) {
                 let view = crate::guide::lists::view(ui.guide);
                 ui.guide.focus.update(|f| f.set_visible(span, &view));
             }
-            if ui.playback.panels.with(|p| p.timeouts) != timeouts {
-                let now = ui.now_ms();
-                ui.playback.panels.update(|p| p.set_timeouts(timeouts, now));
-            }
+            crate::root::panels::command(
+                ui.owner,
+                crate::root::panels::PanelCommand::SetTimeouts(timeouts),
+            );
         });
     });
 }

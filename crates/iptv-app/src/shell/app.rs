@@ -515,6 +515,7 @@ fn ready_app(input: Stored<Option<input::InputScope>>) -> impl IntoElement {
     let favorites_editor =
         crate::root::favorites_editor::build_favorites_editor_store(ui, Rc::clone(&rt));
     let media = crate::root::media::build_media_store(ui);
+    let panels = crate::root::panels::build_panels_store(ui.app.epoch);
     let channels_list = crate::root::channels_list::build_channels_list_store(ui);
     let chooser = crate::root::chooser::build_chooser_store(ui, Rc::clone(&rt));
     effect(move || {
@@ -551,6 +552,7 @@ fn ready_app(input: Stored<Option<input::InputScope>>) -> impl IntoElement {
         media: Some(media),
         menu: Some(menu),
         organization: Some(organization),
+        panels: Some(panels),
         parental: Some(parental),
         playlists: Some(playlists),
         recordings: Some(recordings),
@@ -575,7 +577,7 @@ fn ready_app(input: Stored<Option<input::InputScope>>) -> impl IntoElement {
     effect(move || {
         if ui.chrome.mode.get() != ViewMode::Fullscreen {
             log::info!("iptv panels hidden: left full screen");
-            ui.playback.panels.update(|p| p.hide());
+            crate::root::panels::command(ui.owner, crate::root::panels::PanelCommand::Hide);
             search.on_left_fullscreen();
         }
     });
@@ -767,6 +769,7 @@ fn install_secondary_window_stores(
         crate::root::search::hooks(local),
     );
     let local_media = crate::root::media::build_media_store(local);
+    let local_panels = crate::root::panels::build_panels_store(local.app.epoch);
     let local_channels_list = crate::root::channels_list::build_channels_list_store(local);
     let local_chooser = crate::root::chooser::build_chooser_store(local, Rc::clone(&rt));
     let local_menu = crate::root::menu::build_menu_store(local, rt);
@@ -788,6 +791,7 @@ fn install_secondary_window_stores(
         media: Some(local_media),
         menu: Some(local_menu),
         organization: Some(local_organization),
+        panels: Some(local_panels),
         parental: Some(local_parental),
         playlists: None,
         recordings: None,
@@ -822,6 +826,7 @@ fn install_secondary_window_stores(
         media: local_media,
         menu: local_menu,
         organization: local_organization,
+        panels: local_panels,
         parental: local_parental,
         search: local_search,
     }
@@ -1265,11 +1270,11 @@ pub(crate) fn toggle_panels(ui: Ui) {
         play_bar::tapped(ui);
         return;
     }
-    if ui.playback.panels.with(|p| p.shown) == iptv_presentation::panels::Shown::Hidden {
-        ui.update_panels(|p, now| p.show_card(now));
+    if crate::root::panels::shown(ui.owner) == iptv_presentation::panels::Shown::Hidden {
+        crate::root::panels::command(ui.owner, crate::root::panels::PanelCommand::ShowCard);
     } else {
         log::info!("iptv panels hidden by a tap");
-        ui.playback.panels.update(|p| p.hide());
+        crate::root::panels::command(ui.owner, crate::root::panels::PanelCommand::Hide);
     }
 }
 

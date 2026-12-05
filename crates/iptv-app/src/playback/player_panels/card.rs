@@ -89,9 +89,8 @@ fn progress(ui: Ui) -> f32 {
 fn line_kind(ui: Ui) -> Line {
     let replay = matches!(ui.playback.playback.get(), Playback::CatchUp { .. })
         || crate::playback::on_demand::active(ui.playback);
-    ui.playback
-        .panels
-        .with(|p| p.line(replay))
+    crate::root::panels::snapshot(ui.owner)
+        .line(replay)
         .unwrap_or(if replay { Line::Seek } else { Line::Progress })
 }
 

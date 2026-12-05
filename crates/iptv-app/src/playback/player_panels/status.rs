@@ -102,7 +102,7 @@ pub fn status(ui: Ui) -> impl IntoElement {
     let retry_active = move || {
         !ui.any_overlay_open()
             && !crate::playback::play_bar::captures(ui)
-            && !ui.playback.panels.with(|p| p.captures_input())
+            && !crate::root::panels::captures_input(ui.owner)
     };
     let retry_keys = move || ui.keys_shown() && retry_active();
     view()

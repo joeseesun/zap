@@ -5,16 +5,13 @@ use std::collections::BTreeSet;
 use std::rc::Rc;
 
 use iptv_presentation::lists::ChannelList;
-use iptv_presentation::panels::Panels;
 use iptv_presentation::player_options::PictureSettings;
 use nsh_core::prelude::*;
 use nsh_core::time::Instant;
 
 use crate::guide::{Focus, Program};
 use crate::kit::{mode, overlay::Overlay, ui_kit};
-use crate::playback::{
-    browse_playback, external_player, multiview, multiview_picker, player, player_panels, touch_zap,
-};
+use crate::playback::{browse_playback, external_player, multiview, multiview_picker, player};
 use crate::shell::{desktop, startup_view};
 use crate::theme::{self, Theme};
 #[cfg(feature = "test-support")]
@@ -170,16 +167,11 @@ pub(crate) struct PlaybackUi {
     /// buttons, a screen reader's action): its banner shows when it tunes,
     /// whatever `player.info_on_switch` says (`touch_zap.rs`).
     pub(crate) touch_zapped: Signal<bool>,
-    /// A swipe over full-screen video under way: the banner of the channel
-    /// it would change to, following the finger (`touch_zap.rs`).
-    pub(crate) swipe: Signal<Option<touch_zap::Preview>>,
     /// The host's audio interruptions' policy (`interruption.rs`).
     pub interruptions: Signal<iptv_presentation::interruption::Interruptions>,
     /// The playing channel (catalog).
     pub playing: Signal<Option<usize>>,
     pub player_status: Signal<String>,
-    /// Player panels over full-screen video.
-    pub panels: Signal<Panels>,
     /// The pointer's play bar over full-screen video (`play_bar.rs`).
     pub play_bar: Signal<iptv_presentation::play_bar::PlayBar>,
     /// Outer bounds of this player window's bar, including margins and safe area.
@@ -190,8 +182,6 @@ pub(crate) struct PlaybackUi {
     pub seek_target: Signal<Option<i32>>,
     /// Live or catch-up for the playing channel.
     pub playback: Signal<Playback>,
-    pub channel_number:
-        Signal<iptv_presentation::channel_number::ChannelNumber<iptv_search::ChannelId>>,
     /// Each player surface's stream, health, position, size and tracks;
     /// the channel history (`player.rs`).
     pub player: player::Player,
@@ -346,17 +336,14 @@ impl Ui {
             playback: PlaybackUi {
                 pending_zap: signal(None),
                 touch_zapped: signal(false),
-                swipe: signal(None),
                 interruptions: signal(Default::default()),
                 playing: signal(None),
                 player_status: signal("idle".to_owned()),
-                panels: signal(Panels::default()),
                 play_bar: signal(Default::default()),
                 play_bar_size: signal(None),
                 paused: signal(false),
                 seek_target: signal(None),
                 playback: signal(Playback::Live),
-                channel_number: signal(Default::default()),
                 player,
                 player_surface: 0,
                 multiview: signal(None),
@@ -411,7 +398,6 @@ impl Ui {
                 crate::guide::lists::claim_row(ui.guide);
             }));
         });
-        player_panels::bind_auto_hide(app, ui.playback);
         ui
     }
 
@@ -471,12 +457,6 @@ impl Ui {
     /// test's manual clock moves it with the timers).
     pub fn now_ms(&self) -> u64 {
         self.app.now_ms()
-    }
-
-    /// Changes the panels at the current point in the app's clock.
-    pub fn update_panels(&self, f: impl FnOnce(&mut Panels, u64)) {
-        let now = self.now_ms();
-        self.playback.panels.update(|p| f(p, now));
     }
 }
 

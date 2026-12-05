@@ -561,6 +561,7 @@ fn player_content(
         media: local_media,
         menu: local_menu,
         organization: local_organization,
+        panels: _local_panels,
         parental: local_parental,
         search: local_search,
     } = install_stores(local, parent);
@@ -718,7 +719,7 @@ fn player_content(
     // window.
     effect(move || {
         if local.chrome.mode.get() != crate::ViewMode::Fullscreen {
-            local.playback.panels.update(|p| p.hide());
+            crate::root::panels::command(local.owner, crate::root::panels::PanelCommand::Hide);
         }
     });
     crate::playback::browse_playback::bind(local);
