@@ -10,6 +10,7 @@ mod on_demand;
 mod pip;
 mod recover;
 mod resume;
+mod seeded;
 mod watch_time;
 
 use std::any::Any;
@@ -48,6 +49,10 @@ use crate::stores::{
     wizard::WizardStore,
 };
 use crate::wiring::runtime_owner::with_runtime;
+
+/// Upper bound for waiting on background runtime/SQLite setup inside a
+/// `Headless` host; large enough for instrumented (`llvm-cov`) CI builds.
+pub(super) const HOST_WAIT: Duration = Duration::from_secs(60);
 
 /// Silent `NoticePort` + `KeyboardPort` for controller tests.
 pub(crate) struct QuietUi;
@@ -380,7 +385,8 @@ pub(crate) fn run_headless_async(
     );
     config.clock = nsh_core::time::Clock::manual(SystemTime::UNIX_EPOCH);
     let mut app = nsh_testing::Headless::start(config).unwrap();
-    app.wait_for("text:AsyncHost ready").unwrap();
+    app.wait_for_within("text:AsyncHost ready", HOST_WAIT)
+        .unwrap();
     if let Some(payload) = lock(&ASYNC_PANIC).take() {
         *lock(&ASYNC_DIR) = None;
         resume_unwind(payload);
@@ -412,7 +418,8 @@ pub(crate) fn run_headless_timer(
     );
     config.clock = nsh_core::time::Clock::manual(SystemTime::UNIX_EPOCH);
     let mut app = nsh_testing::Headless::start(config).unwrap();
-    app.wait_for("text:TimerHost ready").unwrap();
+    app.wait_for_within("text:TimerHost ready", HOST_WAIT)
+        .unwrap();
     if let Some(payload) = lock(&TIMER_PANIC).take() {
         *lock(&TIMER_DIR) = None;
         resume_unwind(payload);

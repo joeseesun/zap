@@ -18,7 +18,7 @@ use iptv_runtime::model::DatabaseKey;
 use nsh_core::element::Root;
 use nsh_core::prelude::*;
 
-use super::FixtureStores;
+use super::{FixtureStores, HOST_WAIT};
 use crate::Playback;
 use crate::playback::player::watch_time;
 use crate::root::{self, chrome::ChromeCommand, player::PlayerCommand};
@@ -273,15 +273,15 @@ fn run_watch_time_scenario(scenario: Scenario) -> Vec<String> {
     );
     config.clock = nsh_core::time::Clock::manual(SystemTime::UNIX_EPOCH);
     let mut app = nsh_testing::Headless::start(config).unwrap();
-    app.wait_for("text:armed").unwrap();
+    app.wait_for_within("text:armed", HOST_WAIT).unwrap();
     app.fast_forward(Duration::from_secs(2)).unwrap();
     if matches!(scenario, Scenario::IgnoredPaths) {
-        app.wait_for("text:step2").unwrap();
+        app.wait_for_within("text:step2", HOST_WAIT).unwrap();
         app.fast_forward(Duration::from_secs(2)).unwrap();
-        app.wait_for("text:step3").unwrap();
+        app.wait_for_within("text:step3", HOST_WAIT).unwrap();
         app.fast_forward(Duration::from_secs(2)).unwrap();
     }
-    app.wait_for("text:done").unwrap();
+    app.wait_for_within("text:done", HOST_WAIT).unwrap();
     if let Some(payload) = lock(&PANIC).take() {
         resume_unwind(payload);
     }

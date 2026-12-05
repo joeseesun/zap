@@ -1,14 +1,19 @@
 //! Baseline pins for `playback/player/resume.rs`.
 
+use std::rc::Rc;
 use std::task::{Context, Poll, Waker};
 
 use iptv_library::{SourceId, StoredSource};
+use iptv_presentation::panels::Shown;
 use iptv_providers::model::{M3uSourceConfig, Source, SourceConfig};
 use iptv_providers::secret::SecretUrl;
 
-use super::{record_effect, with_fixture};
+use super::seeded::{SEEDED_DB_KEY, SeedOptions, run_seeded_async};
+use super::{FixtureStores, record_effect, with_fixture};
 use crate::playback::player::resume;
 use crate::root::{self, player::PlayerCommand};
+use crate::wiring::runtime_owner::with_runtime;
+use crate::{Playback, ViewMode};
 
 fn dummy_stored_source() -> StoredSource {
     StoredSource {
@@ -64,5 +69,149 @@ fn resume_early_returns_false_immediately_when_already_playing() {
         assert_eq!(resume::source(ui), None);
 
         fx.dispose();
+    });
+}
+
+#[test]
+fn resume_early_resolves_seeded_last_channel_and_enters_fullscreen() {
+    run_seeded_async(SeedOptions::default(), |env| {
+        Box::pin(async move {
+            env.runtime
+                .save_last_channel(Some(env.source_id), &env.beta_key);
+            let fx = FixtureStores::new(Rc::clone(&env.runtime));
+            let ui = fx.owner;
+            // Start from CatchUp so SetPlayback(Live) is also observed in the trace.
+            root::player::command(
+                ui,
+                PlayerCommand::SetPlayback(Playback::CatchUp {
+                    start: 60,
+                    offset: 0,
+                }),
+            );
+            assert_eq!(root::chrome::mode_untracked(ui), ViewMode::Guide);
+
+            let trace = record_effect(ui, move || {
+                (
+                    root::player::playback(ui),
+                    resume::playing(ui),
+                    root::chrome::mode(ui),
+                )
+            });
+            trace.borrow_mut().clear();
+
+            let started = resume::early(ui, &env.stored).await;
+            assert!(
+                started,
+                "expected resume::early to start seeded Beta channel"
+            );
+
+            // Expected unbatched write order in resume::early:
+            // 1. SetPlayback(Playback::Live)
+            // 2. early.set(Some(...))
+            // 3. ChromeCommand::ApplyMode(EnterFullscreen)
+            assert_eq!(
+                *trace.borrow(),
+                vec![
+                    (Playback::Live, false, ViewMode::Guide),
+                    (Playback::Live, true, ViewMode::Guide),
+                    (Playback::Live, true, ViewMode::Fullscreen),
+                ]
+            );
+            let early = resume::source(ui).expect("early stream populated");
+            assert_eq!(early.key, env.beta_key);
+            assert_eq!(early.source_id, env.source_id.0);
+            assert!(fx.player.main().health.with_untracked(|h| h.session()) > 0);
+            assert!(fx.player.main().health.with_untracked(|h| {
+                matches!(
+                    h.phase(),
+                    iptv_presentation::playback_health::Phase::Resolving
+                        | iptv_presentation::playback_health::Phase::Loading
+                )
+            }));
+
+            // Second call returns false because resume flag was cleared.
+            assert!(!resume::early(ui, &env.stored).await);
+
+            fx.dispose();
+        })
+    });
+}
+
+#[test]
+fn resume_adopt_batches_key_history_playing_and_early_clear_then_shows_banner() {
+    run_seeded_async(SeedOptions::default(), |env| {
+        Box::pin(async move {
+            env.runtime
+                .save_last_channel(Some(env.source_id), &env.beta_key);
+            let fx = FixtureStores::new(Rc::clone(&env.runtime));
+            let ui = fx.owner;
+            assert!(resume::early(ui, &env.stored).await);
+            assert!(resume::playing(ui));
+            assert_eq!(root::chrome::mode_untracked(ui), ViewMode::Fullscreen);
+
+            let main = fx.player.main();
+            let trace = record_effect(ui, move || {
+                (
+                    main.key.get(),
+                    root::player::playing(ui),
+                    resume::playing(ui),
+                    root::panels::shown(ui) != Shown::Hidden,
+                )
+            });
+            trace.borrow_mut().clear();
+
+            assert!(resume::adopt(ui));
+
+            // Expected grouping in resume::adopt:
+            // 1. One atomic batch(|| ...) updating main.key, history, SetPlaying(Some(1)), early=None
+            // 2. Separate panels::show_playing(ui) showing the banner in fullscreen
+            assert_eq!(
+                *trace.borrow(),
+                vec![
+                    (Some(env.beta_key.clone()), Some(1), false, false),
+                    (Some(env.beta_key.clone()), Some(1), false, true),
+                ]
+            );
+            assert_eq!(root::panels::shown(ui), Shown::Banner);
+            assert_eq!(
+                fx.player.history.with_untracked(|h| h.recent().to_vec()),
+                vec![env.beta_key]
+            );
+
+            fx.dispose();
+        })
+    });
+}
+
+#[test]
+fn resume_adopt_missing_channel_clears_early_stops_and_returns_to_browse() {
+    run_seeded_async(SeedOptions::default(), |env| {
+        Box::pin(async move {
+            env.runtime
+                .save_last_channel(Some(env.source_id), &env.beta_key);
+            let fx = FixtureStores::new(Rc::clone(&env.runtime));
+            let ui = fx.owner;
+            assert!(resume::early(ui, &env.stored).await);
+            assert!(resume::playing(ui));
+            assert_eq!(root::chrome::mode_untracked(ui), ViewMode::Fullscreen);
+
+            // Switch to an empty schedule so the early channel is no longer in the guide.
+            let empty_dir = tempfile::tempdir().unwrap();
+            let empty_rt = Rc::new(iptv_runtime::Runtime::new(iptv_runtime::Ports::new(
+                empty_dir.path().to_path_buf(),
+                |_| Ok(iptv_runtime::model::DatabaseKey::from_bytes(SEEDED_DB_KEY)),
+            )));
+            let adopted = with_runtime(empty_rt, || resume::adopt(ui));
+            assert!(adopted);
+            assert!(!resume::playing(ui));
+            assert_eq!(resume::source(ui), None);
+            assert_eq!(fx.player.main().source.get_untracked(), None);
+            assert!(fx.player.main().health.with_untracked(|h| {
+                matches!(h.phase(), iptv_presentation::playback_health::Phase::Idle)
+            }));
+            assert_eq!(root::chrome::mode_untracked(ui), ViewMode::Guide);
+
+            fx.dispose();
+        })
     });
 }
