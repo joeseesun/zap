@@ -15,7 +15,7 @@ use super::{later, open, target};
 use crate::{Playback, Ui};
 
 pub(super) fn fail(ui: Ui, surface: usize, session: u64, kind: ErrorKind, detail: String) {
-    let health = ui.playback.player.stream(surface).health;
+    let health = crate::root::player::player(ui.owner).stream(surface).health;
     if health.with_untracked(|h| h.session()) != session {
         return;
     }
@@ -40,7 +40,7 @@ fn schedule_retry(ui: Ui, surface: usize, retry: Retry) {
     let wait = retry.at_ms.saturating_sub(ui.now_ms());
     log::info!("iptv player {surface} retry {} in {wait} ms", retry.attempt);
     watch_indicator(ui, surface);
-    later(ui.playback, Duration::from_millis(wait), move || {
+    later(ui.owner, Duration::from_millis(wait), move || {
         run_retry(ui, surface, retry)
     });
 }
@@ -48,7 +48,10 @@ fn schedule_retry(ui: Ui, surface: usize, retry: Retry) {
 /// A retry's time came: it reopens the stream, unless the app is away
 /// (then it waits for [`resume`]).
 fn run_retry(ui: Ui, surface: usize, retry: Retry) {
-    let stream = ui.playback.player.stream(surface);
+    let Some(player) = crate::root::player::try_player(ui.owner) else {
+        return;
+    };
+    let stream = player.stream(surface);
     if super::stopped_in_background(lifecycle()) {
         log::info!(
             "iptv player {surface}: retry {} waits for the app",
@@ -62,7 +65,7 @@ fn run_retry(ui: Ui, surface: usize, retry: Retry) {
     stream.health.update(|h| due = h.due(retry, now));
     if due {
         if surface == 0 {
-            resume_position(ui.playback);
+            resume_position(ui.owner);
         }
         open(ui, surface, retry.session);
     }
@@ -70,7 +73,7 @@ fn run_retry(ui: Ui, surface: usize, retry: Retry) {
 
 /// The app came back: retries that came due while it was away run now.
 pub(super) fn resume(ui: Ui, surface: usize) {
-    let stream = ui.playback.player.stream(surface);
+    let stream = crate::root::player::player(ui.owner).stream(surface);
     if let Some(retry) = stream.parked.get_untracked() {
         stream.parked.set(None);
         run_retry(ui, surface, retry);
@@ -79,26 +82,33 @@ pub(super) fn resume(ui: Ui, surface: usize) {
 
 /// A catch-up program that played reopens where it was, not where it
 /// was last opened.
-pub(super) fn resume_position(ui: crate::PlaybackUi) {
-    let Playback::CatchUp { start, offset } = ui.playback.get_untracked() else {
+pub(super) fn resume_position(owner: Owner) {
+    let Playback::CatchUp { start, offset } = crate::root::player::playback_untracked(owner) else {
         return;
     };
-    let played = ui.player.main().position_ms.get_untracked() / 1000;
+    let played = crate::root::player::player(owner)
+        .main()
+        .position_ms
+        .get_untracked()
+        / 1000;
     if played > 0 {
         let offset = offset.saturating_add(i32::try_from(played).unwrap_or(i32::MAX));
-        ui.playback.set(Playback::CatchUp { start, offset });
+        crate::root::player::command(
+            owner,
+            crate::root::player::PlayerCommand::SetPlayback(Playback::CatchUp { start, offset }),
+        );
     }
 }
 
 /// Shows the waiting indicator once a quiet reconnect has taken long
 /// enough (`Health::indicator`).
 fn watch_indicator(ui: Ui, surface: usize) {
-    let health = ui.playback.player.stream(surface).health;
+    let health = crate::root::player::player(ui.owner).stream(surface).health;
     let Some(at) = health.with_untracked(|h| h.indicator_due()) else {
         return;
     };
     let wait = at.saturating_sub(ui.now_ms());
-    later(ui.playback, Duration::from_millis(wait), move || {
+    later(ui.owner, Duration::from_millis(wait), move || {
         if health.with_untracked(|h| h.indicator_due()) == Some(at) {
             // Nothing changed but the time: the overlays read it again.
             health.update(|_| {});
@@ -117,12 +127,15 @@ pub(super) fn watch_stall(ui: Ui, surface: usize) {
     if crate::host::is_tui_mode() {
         return;
     }
-    let health = ui.playback.player.stream(surface).health;
+    let health = crate::root::player::player(ui.owner).stream(surface).health;
     let Some(at) = health.with_untracked(|h| h.stall_deadline()) else {
         return;
     };
     let wait = at.saturating_sub(ui.now_ms());
-    later(ui.playback, Duration::from_millis(wait), move || {
+    later(ui.owner, Duration::from_millis(wait), move || {
+        if crate::root::player::try_player(ui.owner).is_none() {
+            return;
+        }
         let now = ui.now_ms();
         let mut retry = None;
         health.update(|h| retry = h.tick(now));
@@ -136,10 +149,13 @@ pub(super) fn watch_stall(ui: Ui, surface: usize) {
 /// The host's `state` event from `surface`.
 pub fn on_state(ui: Ui, surface: usize, state: PlayerState) {
     if surface == 0 && state == PlayerState::Ended {
-        ui.playback.player.main().finished.set(true);
+        crate::root::player::player(ui.owner)
+            .main()
+            .finished
+            .set(true);
         crate::playback::on_demand::flush(ui, true);
     }
-    let health = ui.playback.player.stream(surface).health;
+    let health = crate::root::player::player(ui.owner).stream(surface).health;
     let now = ui.now_ms();
     let before = health.with_untracked(|h| h.stall_deadline());
     let mut retry = None;
@@ -155,9 +171,7 @@ pub fn on_state(ui: Ui, surface: usize, state: PlayerState) {
 /// HTTP status.
 pub fn on_error(ui: Ui, surface: usize, code: &str, http: Option<u16>) {
     let kind = ErrorKind::from_player_code(code, http);
-    let session = ui
-        .playback
-        .player
+    let session = crate::root::player::player(ui.owner)
         .stream(surface)
         .health
         .with_untracked(|h| h.session());
@@ -170,15 +184,15 @@ pub fn on_error(ui: Ui, surface: usize, code: &str, http: Option<u16>) {
 
 /// The full-screen player shows its failure card (retries may go on
 /// behind it).
-pub fn failed(ui: crate::PlaybackUi) -> bool {
-    (ui.playing.get_untracked().is_some() || crate::playback::on_demand::active(ui))
-        && surface_failed(ui, 0)
+pub fn failed(owner: Owner) -> bool {
+    (crate::root::player::playing_untracked(owner).is_some()
+        || crate::playback::on_demand::active(owner))
+        && surface_failed(owner, 0)
 }
 
 /// `surface` shows its failure card.
-pub fn surface_failed(playback: crate::PlaybackUi, surface: usize) -> bool {
-    playback
-        .player
+pub fn surface_failed(owner: Owner, surface: usize) -> bool {
+    crate::root::player::player(owner)
         .stream(surface)
         .health
         .with_untracked(|h| h.failure().is_some())
@@ -186,19 +200,19 @@ pub fn surface_failed(playback: crate::PlaybackUi, surface: usize) -> bool {
 
 /// The viewer's "Try again": at once, with the backoff reset.
 pub fn retry(ui: Ui) {
-    retry_surface(ui, ui.playback.player_surface);
+    retry_surface(ui, crate::root::player::surface(ui.owner));
 }
 
 /// "Try again" on `surface`.
 pub fn retry_surface(ui: Ui, surface: usize) {
-    if target(ui.playback, surface).is_none()
-        && !(surface == 0 && crate::playback::on_demand::active(ui.playback))
+    if target(ui.owner, surface).is_none()
+        && !(surface == 0 && crate::playback::on_demand::active(ui.owner))
     {
         return;
     }
     let now = ui.now_ms();
     let mut session = 0;
-    let stream = ui.playback.player.stream(surface);
+    let stream = crate::root::player::player(ui.owner).stream(surface);
     stream.parked.set(None);
     stream.health.update(|h| session = h.retry_now(now));
     open(ui, surface, session);

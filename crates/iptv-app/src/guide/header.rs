@@ -60,7 +60,8 @@ fn left(now: i32, p: Program) -> String {
 fn preview(ui: Ui, size: Scale) -> impl IntoElement {
     // Transparent while something plays: the video layer sits under this
     // rectangle in guide mode. A tap opens full screen.
-    let idle = move || !ui.playback.facts().has_active_playback();
+    let idle =
+        move || !crate::root::player::facts(ui.owner).is_some_and(|f| f.has_active_playback());
     let focused = move || ui.keys_shown() && ui.guide.focus.with(|f| f.pane == Pane::Preview);
     view()
         .test_id("guide-preview")
@@ -122,7 +123,7 @@ fn preview_ring(ui: Ui) -> impl IntoElement {
         .border_color(move || rgb(ui.app.theme.with(|t| t.background.window)))
         .opacity(move || {
             let shown = ui.chrome.mode.get() == ViewMode::Guide
-                && ui.playback.facts().has_active_playback();
+                && crate::root::player::facts(ui.owner).is_some_and(|f| f.has_active_playback());
             if shown { 1.0_f32 } else { 0.0 }
         })
         .pointer_events(PointerEvents::None)

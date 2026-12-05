@@ -64,7 +64,7 @@ fn commit(ui: Ui, identity: Option<iptv_search::ChannelId>) {
 fn arm(ui: Ui) {
     let digits = crate::root::panels::channel_number_digits(ui.owner);
     if !digits.is_empty() {
-        crate::kit::toast::notify_on(ui.playback.player_surface, &digits);
+        crate::kit::toast::notify_on(crate::root::player::surface(ui.owner), &digits);
     }
     let _task = set_timeout(Duration::from_millis(timeout()), move || {
         if ui.top_overlay().is_some() || crate::playback::multiview::is_open(ui.owner) {

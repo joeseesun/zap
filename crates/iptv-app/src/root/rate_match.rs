@@ -16,7 +16,7 @@ use crate::kit::i18n::tr;
 use crate::kit::overlay::Overlay;
 use crate::stores::rate_match::{RateMatchPort, RateMatchStore};
 use crate::stores::window::WindowStores;
-use crate::{Playback, PlaybackUi, SharedUi, Ui, ViewMode};
+use crate::{Playback, SharedUi, Ui, ViewMode};
 
 const FILE: &str = "display_modes";
 
@@ -119,15 +119,16 @@ fn display(display: &iptv_player_mpv::Display) -> Display {
     }
 }
 
-fn source(playback: PlaybackUi) -> Option<Source> {
-    let stream = playback.player.main();
+fn source(owner: Owner) -> Option<Source> {
+    let player = crate::root::player::player(owner);
+    let stream = player.main();
     if stream.source.with(Option::is_none) {
         return None;
     }
     let live = stream.live.get()
-        && playback.playback.get() == Playback::Live
-        && playback.player.recorded.with(Option::is_none)
-        && playback.player.vod.with(Option::is_none);
+        && crate::root::player::playback(owner) == Playback::Live
+        && player.recorded.with(Option::is_none)
+        && player.vod.with(Option::is_none);
     let token = stream.token.get();
     Some(Source {
         token,
@@ -155,7 +156,7 @@ pub(crate) fn build_rate_match_store(owner: Owner, epoch: Instant) -> RateMatchS
 
 /// Binds reactive display, source, scene, and mode-report feeds to [`RateMatchStore`].
 pub(crate) fn bind(ui: Ui, store: RateMatchStore) {
-    let (app, playback) = (ui.app, ui.playback);
+    let app = ui.app;
     effect(move || {
         store.set_timeouts(stretched(TRIAL_MS), stretched(NOTICE_MS));
     });
@@ -168,7 +169,7 @@ pub(crate) fn bind(ui: Ui, store: RateMatchStore) {
         untracked(|| store.set_display(facts));
     });
     effect(move || {
-        let source = source(playback);
+        let source = source(ui.owner);
         untracked(|| store.set_source(source));
     });
     effect(move || {

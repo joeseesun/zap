@@ -35,24 +35,27 @@ fn heard(ui: Ui) -> Heard {
 fn paused(ui: Ui, heard: Heard) -> bool {
     match heard.tile {
         Some(_) => crate::playback::multiview::paused(ui, heard.surface),
-        None => ui.playback.paused.get(),
+        None => crate::root::player::paused(ui.owner),
     }
 }
 
-fn set_paused(owner: Owner, playback: crate::PlaybackUi, heard: Heard, paused: bool) {
+fn set_paused(owner: Owner, heard: Heard, paused: bool) {
     match heard.tile {
         Some(index) => crate::root::multiview::command(
             owner,
             crate::root::multiview::MultiviewCommand::SetTilePaused { index, paused },
         ),
-        None => playback.paused.set(paused),
+        None => crate::root::player::command(
+            owner,
+            crate::root::player::PlayerCommand::SetPaused(paused),
+        ),
     }
 }
 
 /// The policy's identity for what `heard` plays: its surface and its
 /// stream's token (0: nothing open).
-fn stream(playback: crate::PlaybackUi, heard: Heard) -> u64 {
-    let s = playback.player.stream(heard.surface);
+fn stream(owner: Owner, heard: Heard) -> u64 {
+    let s = crate::root::player::player(owner).stream(heard.surface);
     if s.source.with(Option::is_none) {
         return 0;
     }
@@ -67,20 +70,18 @@ pub fn on_change(ui: Ui, surface: usize, change: AudioChange) {
     }
     untracked(|| {
         let heard = heard(ui);
-        let id = stream(ui.playback, heard);
+        let id = stream(ui.owner, heard);
         let playing = id != 0 && !paused(ui, heard);
-        let mut response = None;
-        ui.playback
-            .interruptions
-            .update(|p| response = p.report(change.interruption(), id, playing));
+        let response =
+            crate::root::player::report_interruption(ui.owner, change.interruption(), id, playing);
         log::info!(
             "iptv audio: {} on surface {} -> {response:?}",
             change.wire(),
             heard.surface
         );
         match response {
-            Some(Response::Pause) => set_paused(ui.owner, ui.playback, heard, true),
-            Some(Response::Resume) => set_paused(ui.owner, ui.playback, heard, false),
+            Some(Response::Pause) => set_paused(ui.owner, heard, true),
+            Some(Response::Resume) => set_paused(ui.owner, heard, false),
             None => {}
         }
     });
@@ -90,8 +91,8 @@ pub fn on_change(ui: Ui, surface: usize, change: AudioChange) {
 /// something, stopped): a call's pause is theirs now, and the audio focus
 /// coming back leaves playback as it is. Called as each explicit action is
 /// accepted, before any delayed work it starts.
-pub fn viewer_acted(playback: crate::PlaybackUi) {
-    playback.interruptions.update(|p| p.viewer_acted());
+pub fn viewer_acted(owner: Owner) {
+    crate::root::player::command(owner, crate::root::player::PlayerCommand::ViewerActed);
 }
 
 /// Changes nobody reported (a tile's own pause, another stream, the heard
@@ -100,10 +101,16 @@ pub fn bind(ui: Ui) {
     // Only a change of what is heard or its pause: not every grid move.
     let now = computed(move || {
         let heard = heard(ui);
-        (paused(ui, heard), stream(ui.playback, heard))
+        (paused(ui, heard), stream(ui.owner, heard))
     });
     effect(move || {
         let (paused, id) = now.get();
-        ui.playback.interruptions.update(|p| p.observed(paused, id));
+        crate::root::player::command(
+            ui.owner,
+            crate::root::player::PlayerCommand::ObservedInterruption {
+                paused,
+                stream_id: id,
+            },
+        );
     });
 }

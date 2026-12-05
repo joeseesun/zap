@@ -36,8 +36,8 @@ impl Ui {
     /// What just started playing over full-screen video: the banner for
     /// a live channel, the card with its seek bar for a replay.
     pub fn show_playing(&self) {
-        let live = self.playback.playback.get_untracked() == Playback::Live
-            && !crate::playback::on_demand::active(self.playback);
+        let live = crate::root::player::playback_untracked(self.owner) == Playback::Live
+            && !crate::playback::on_demand::active(self.owner);
         crate::root::panels::command(
             self.owner,
             if live {
@@ -65,7 +65,7 @@ fn with(name: &str, value: Option<String>) -> String {
 /// reference shows one.
 fn label(ui: Ui, control: Control) -> String {
     use Control::*;
-    let main = ui.playback.player.main();
+    let main = crate::root::player::player(ui.owner).main();
     let tracks = main.tracks;
     match control {
         Search => tr("Search").to_owned(),
@@ -131,7 +131,7 @@ fn label(ui: Ui, control: Control) -> String {
         ),
         Scaling => with(
             tr("Picture size"),
-            Some(crate::wiring::navigation::picture_name(ui.app, ui.playback).into()),
+            Some(crate::wiring::navigation::picture_name(ui.app, ui.owner).into()),
         ),
         SleepTimer => with(
             tr("Sleep timer"),
@@ -148,9 +148,7 @@ fn label(ui: Ui, control: Control) -> String {
 }
 
 fn is_favorite(ui: Ui) -> bool {
-    ui.playback
-        .playing
-        .get()
+    crate::root::player::playing(ui.owner)
         .is_some_and(|ch| ui.app.favorites.with(|f| f.contains(&ch)))
 }
 
@@ -161,7 +159,7 @@ fn is_favorite(ui: Ui) -> bool {
 /// viewer can change its condition. The features that follow the
 /// device's form factor and input are left out here.
 pub(crate) fn offered(ui: Ui, device: Device, control: Control) -> bool {
-    let main = ui.playback.player_surface == 0;
+    let main = crate::root::player::surface(ui.owner) == 0;
     match control {
         // Where the device offers them (`capabilities::record_now` and
         // `recordings_library`).
@@ -183,32 +181,34 @@ pub(crate) fn offered(ui: Ui, device: Device, control: Control) -> bool {
 
 /// Whether a control can act now; the rest show disabled.
 pub fn enabled(ui: Ui, control: Control) -> bool {
-    let choice = |k| ui.playback.player.main().tracks.with(|t| t.has_choice(k));
+    let choice = |k| {
+        crate::root::player::player(ui.owner)
+            .main()
+            .tracks
+            .with(|t| t.has_choice(k))
+    };
     match control {
         Control::Multiview => crate::playback::multiview::availability(ui).available(),
         Control::Record => {
-            ui.playback.player_surface == 0
-                && ui.playback.playback.get() == crate::Playback::Live
+            crate::root::player::surface(ui.owner) == 0
+                && crate::root::player::playback(ui.owner) == crate::Playback::Live
                 && !crate::root::recordings::is_busy_or_starting(ui.owner)
                 && (crate::root::recordings::recording_active(ui.owner)
                     || (crate::wiring::capabilities::record_now().offered()
-                        && ui
-                            .playback
-                            .playing
-                            .get()
+                        && crate::root::player::playing(ui.owner)
                             .is_some_and(|ch| crate::root::recordings::available(ui.owner, ch))))
         }
         Control::Recordings => {
-            ui.playback.player_surface == 0
+            crate::root::player::surface(ui.owner) == 0
                 && crate::wiring::capabilities::recordings_library(ui.owner)
         }
-        Control::Search => ui.playback.player_surface == 0,
+        Control::Search => crate::root::player::surface(ui.owner) == 0,
         Control::ChannelList | Control::Favorite | Control::Scaling | Control::SleepTimer => true,
         Control::VideoTracks => choice(Track::Video),
         Control::AudioTracks => choice(Track::Audio),
         Control::Captions => choice(Track::Text),
         Control::AudioOffset => {
-            crate::playback::media::AUDIO_DELAY && ui.playback.playing.get().is_some()
+            crate::playback::media::AUDIO_DELAY && crate::root::player::playing(ui.owner).is_some()
         }
         Control::PictureInPicture => crate::playback::pip::can_enter(ui),
     }
@@ -266,34 +266,41 @@ pub fn layer(ui: Ui) -> impl IntoElement {
                 .child(when(
                     move || {
                         card()
-                            && ui.playback.player.recorded.with(Option::is_none)
-                            && ui.playback.player.vod.with(Option::is_none)
+                            && crate::root::player::player(ui.owner)
+                                .recorded
+                                .with(Option::is_none)
+                            && crate::root::player::player(ui.owner)
+                                .vod
+                                .with(Option::is_none)
                     },
                     move || card::info_card(ui, panel),
                 ))
                 .child(when(
                     move || {
                         card()
-                            && (ui.playback.player.recorded.with(Option::is_some)
-                                || ui.playback.player.vod.with(Option::is_some))
+                            && (crate::root::player::player(ui.owner)
+                                .recorded
+                                .with(Option::is_some)
+                                || crate::root::player::player(ui.owner)
+                                    .vod
+                                    .with(Option::is_some))
                     },
                     move || {
                         let size = crate::kit::scale::Scale::new();
                         crate::kit::ui_kit::card(ui, size, 620.0)
                             .child(crate::kit::ui_kit::title(size, move || {
-                                if let Some(title) =
-                                    crate::playback::on_demand::vod_title(ui.playback)
+                                if let Some(title) = crate::playback::on_demand::vod_title(ui.owner)
                                 {
                                     return title;
                                 }
-                                ui.playback.player.recorded.with(|r| {
+                                crate::root::player::player(ui.owner).recorded.with(|r| {
                                     r.as_ref()
                                         .map(|(job, _)| job.request.title.clone())
                                         .unwrap_or_default()
                                 })
                             }))
                             .child(crate::kit::ui_kit::body(size, move || {
-                                ui.playback.player.recorded.with(|r| {
+                                crate::root::player::player(ui.owner).recorded.with(|r| {
                                     r.as_ref()
                                         .map(|(job, _)| job.request.channel_name.clone())
                                         .unwrap_or_default()
@@ -325,7 +332,7 @@ pub fn layer(ui: Ui) -> impl IntoElement {
 /// The playing channel's group at the left; live state, sleep timer, date
 /// and time at the right.
 fn top_bar(ui: Ui, panel: impl Fn() -> Rgba + Copy + 'static) -> View {
-    let live = move || !ui.playback.paused.get();
+    let live = move || !crate::root::player::paused(ui.owner);
     view()
         .mt(px(16.0))
         .flex_row()
@@ -338,10 +345,7 @@ fn top_bar(ui: Ui, panel: impl Fn() -> Rgba + Copy + 'static) -> View {
         .child(
             text(move || {
                 ui.guide_data();
-                ui.playback
-                    .playing
-                    .get()
-                    .map_or(String::new(), card::group_of)
+                crate::root::player::playing(ui.owner).map_or(String::new(), card::group_of)
             })
             .flex_1()
             .number_of_lines(1)
@@ -350,12 +354,18 @@ fn top_bar(ui: Ui, panel: impl Fn() -> Rgba + Copy + 'static) -> View {
         )
         .child(
             text(move || {
-                if ui.playback.player.vod.with(Option::is_some) {
+                if crate::root::player::player(ui.owner)
+                    .vod
+                    .with(Option::is_some)
+                {
                     if live() { tr("Video") } else { tr("Paused") }
-                } else if ui.playback.player.recorded.with(Option::is_some) {
+                } else if crate::root::player::player(ui.owner)
+                    .recorded
+                    .with(Option::is_some)
+                {
                     if live() { tr("Recorded") } else { tr("PAUSED") }
                 } else {
-                    match (ui.playback.playback.get(), live()) {
+                    match (crate::root::player::playback(ui.owner), live()) {
                         (Playback::CatchUp { .. }, true) => tr("CATCH-UP"),
                         (_, true) => tr("LIVE"),
                         (_, false) => tr("PAUSED"),
@@ -505,7 +515,10 @@ fn hint_line(ui: Ui, shown: Memo<Shown>) -> impl IntoElement {
             return "";
         }
         let focused = crate::root::panels::snapshot(ui.owner).quick.is_some();
-        let replay = matches!(ui.playback.playback.get(), Playback::CatchUp { .. });
+        let replay = matches!(
+            crate::root::player::playback(ui.owner),
+            Playback::CatchUp { .. }
+        );
         let seek = replay.then(|| {
             ui.app.settings.get();
             crate::wiring::settings::choice(iptv_settings::keys::SEEK_KEYS)

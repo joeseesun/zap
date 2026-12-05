@@ -50,14 +50,14 @@ pub(super) fn apply(ui: Ui, key: RemoteKey, action: Action) {
         | Action::DayBack
         | Action::DayForward
         | Action::ToggleGroups) => crate::guide::grid::keys::apply(ui.guide, a),
-        Action::ReturnToPlayer if ui.playback.playing.get().is_some() => {
+        Action::ReturnToPlayer if crate::root::player::playing(ui.owner).is_some() => {
             ui.chrome
                 .mode
                 .apply(crate::kit::mode::Action::ReturnToPlayer);
         }
         Action::ToggleFavorite => {
             if let Some(channel) = if ui.chrome.mode.get() == ViewMode::Fullscreen {
-                ui.playback.playing.get()
+                crate::root::player::playing(ui.owner)
             } else {
                 crate::guide::lists::focused_channel(ui.guide)
             } {

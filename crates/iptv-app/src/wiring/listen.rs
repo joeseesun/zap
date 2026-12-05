@@ -28,12 +28,12 @@ pub fn choice(owner: Owner, _playback: crate::PlaybackUi) -> bool {
 /// Whether `ui`'s own player (the main one, or a window's) is the heard
 /// one, its own Mute aside.
 pub fn heard(ui: Ui) -> bool {
-    crate::playback::multiview::audible(ui, ui.playback.player_surface)
+    crate::playback::multiview::audible(ui, crate::root::player::surface(ui.owner))
 }
 
 /// Whether `ui`'s own player sounds: heard and not muted by its Mute.
 pub fn sounding(ui: Ui) -> bool {
-    match ui.playback.player_surface {
+    match crate::root::player::surface(ui.owner) {
         0 => heard(ui) && !crate::root::media::is_muted(ui.owner),
         surface => crate::root::player_windows::is_surface_sounding(ui.owner, surface),
     }
@@ -42,7 +42,7 @@ pub fn sounding(ui: Ui) -> bool {
 /// Listen to this on `ui`'s own player (a window's, or the main one): its
 /// sound plays, every other player's is muted.
 pub fn listen(ui: Ui) {
-    let surface = ui.playback.player_surface;
+    let surface = crate::root::player::surface(ui.owner);
     log::info!("iptv sound: listening to surface {surface}");
     ui.touched();
     if surface == 0 {

@@ -81,11 +81,14 @@ pub(crate) use crate::shell::chooser::layer as chooser_layer;
 pub(crate) use iptv_presentation::chooser::Kind as ChooserKind;
 
 /// Stable source-scoped identity; on-demand content uses the global size.
-pub(crate) fn picture_identity(ui: crate::PlaybackUi, surface: usize) -> Option<String> {
-    if surface == 0 && crate::playback::on_demand::active(ui) {
+pub(crate) fn picture_identity(owner: Owner, surface: usize) -> Option<String> {
+    if surface == 0 && crate::playback::on_demand::active(owner) {
         return None;
     }
-    let key = ui.player.stream(surface).key.get()?;
+    let key = crate::root::player::player(owner)
+        .stream(surface)
+        .key
+        .get()?;
     let schedule = crate::wiring::runtime_owner::schedule();
     let channel = schedule.find_channel(&key)?;
     let identity =
@@ -94,8 +97,8 @@ pub(crate) fn picture_identity(ui: crate::PlaybackUi, surface: usize) -> Option<
 }
 
 /// The current picture size's name (the control row shows it).
-pub(crate) fn picture_name(app: crate::SharedUi, playback: crate::PlaybackUi) -> &'static str {
-    let ch = picture_identity(playback, playback.player_surface);
+pub(crate) fn picture_name(app: crate::SharedUi, owner: Owner) -> &'static str {
+    let ch = picture_identity(owner, crate::root::player::surface(owner));
     crate::kit::i18n::picture_label(app.picture.with(|p| p.for_channel(ch.as_deref())))
 }
 #[cfg(feature = "test-support")]

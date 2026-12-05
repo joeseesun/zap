@@ -176,7 +176,7 @@ pub(crate) fn backdrop_clear(ui: Ui) -> bool {
     if !crate::host::video_under_page() {
         return false;
     }
-    let stream = ui.playback.player.main();
+    let stream = crate::root::player::player(ui.owner).main();
     plays(ui, 0)
         && stream.source.with(Option::is_some)
         && stream.rendered.get() == Some(stream.token.get())
@@ -185,19 +185,27 @@ pub(crate) fn backdrop_clear(ui: Ui) -> bool {
 /// Whether surface `surface` has something to play (reactive).
 fn plays(ui: Ui, surface: usize) -> bool {
     if surface == 0 {
-        ui.playback.playing.get().is_some()
-            || crate::playback::player::resume::playing(ui.playback)
-            || ui.playback.player.recorded.with(Option::is_some)
-            || ui.playback.player.vod.with(Option::is_some)
+        crate::root::player::playing(ui.owner).is_some()
+            || crate::playback::player::resume::playing(ui.owner)
+            || crate::root::player::player(ui.owner)
+                .recorded
+                .with(Option::is_some)
+            || crate::root::player::player(ui.owner)
+                .vod
+                .with(Option::is_some)
     } else {
-        ui.playback.player.stream(surface).channel.get().is_some()
+        crate::root::player::player(ui.owner)
+            .stream(surface)
+            .channel
+            .get()
+            .is_some()
     }
 }
 
 /// The stream as the host's `source` prop: `{url, headers, token, live,
 /// reconnect}`, or null when nothing plays.
 fn source_prop(ui: Ui, surface: usize) -> Option<SourceProps> {
-    let stream = ui.playback.player.stream(surface);
+    let stream = crate::root::player::player(ui.owner).stream(surface);
     if !plays(ui, surface) {
         return None;
     }
@@ -219,7 +227,7 @@ fn source_prop(ui: Ui, surface: usize) -> Option<SourceProps> {
 
 /// Player surface `surface` (0: the full-screen one).
 pub fn layer(ui: Ui, surface: usize) -> impl IntoElement {
-    let stream = ui.playback.player.stream(surface);
+    let stream = crate::root::player::player(ui.owner).stream(surface);
     let sent = RefCell::new(None);
     let props = PlayerBindings {
         source: Box::new(move || {
@@ -228,12 +236,12 @@ pub fn layer(ui: Ui, surface: usize) -> impl IntoElement {
             source
         }),
         paused: Box::new(move || {
-            (surface == 0 && ui.playback.paused.get())
+            (surface == 0 && crate::root::player::paused(ui.owner))
                 || crate::playback::multiview::paused(ui, surface)
         }),
         seek: Box::new(move || stream.seek.get()),
         picture_size: Box::new(move || {
-            let identity = crate::wiring::navigation::picture_identity(ui.playback, surface);
+            let identity = crate::wiring::navigation::picture_identity(ui.owner, surface);
             ui.app
                 .picture
                 .with(|p| p.for_channel(identity.as_deref()))
@@ -284,7 +292,7 @@ pub fn layer(ui: Ui, surface: usize) -> impl IntoElement {
         }
         match PlayerEvent::decode(&e.name, &e.data) {
             Ok(event) => on_event(ui, surface, event),
-            Err(error) => on_unread(ui.playback, surface, error),
+            Err(error) => on_unread(ui.owner, surface, error),
         }
     })
 }
@@ -294,8 +302,11 @@ pub fn layer(ui: Ui, surface: usize) -> impl IntoElement {
 /// the four names shows on the status line and changes nothing else, a
 /// `size` without its two numbers still marks reported size (the
 /// stream's size stays), and the rest sets nothing.
-fn on_unread(playback: crate::PlaybackUi, surface: usize, error: PlayerEventError) {
-    if !playback.player.stream(surface).accepts_native(None) {
+fn on_unread(owner: Owner, surface: usize, error: PlayerEventError) {
+    if !crate::root::player::player(owner)
+        .stream(surface)
+        .accepts_native(None)
+    {
         return;
     }
     let (kind, status) = match error {
@@ -305,7 +316,7 @@ fn on_unread(playback: crate::PlaybackUi, surface: usize, error: PlayerEventErro
         | PlayerEventError::NoPosition
         | PlayerEventError::NoRenderToken => return,
         PlayerEventError::NoPacing(field) => {
-            crate::playback::pacing::on_malformed(playback, surface, field);
+            crate::playback::pacing::on_malformed(owner, surface, field);
             return;
         }
         // The window has no such button: logged as every action is.
@@ -326,21 +337,21 @@ fn on_unread(playback: crate::PlaybackUi, surface: usize, error: PlayerEventErro
             (PlayerEventKind::Size, format!("{width}×{height}"))
         }
     };
-    report(playback, surface, kind, status);
+    report(owner, surface, kind, status);
 }
 
 /// Logs `status`, what the `kind` event from `surface` said, and shows
 /// surface 0's on the status line.
-fn report(playback: crate::PlaybackUi, surface: usize, kind: PlayerEventKind, status: String) {
+fn report(owner: Owner, surface: usize, kind: PlayerEventKind, status: String) {
     log::info!("iptv player {surface} {}: {status}", kind.wire());
     if surface == 0 {
-        playback.player_status.set(status);
+        crate::root::player::command(owner, crate::root::player::PlayerCommand::SetStatus(status));
     }
 }
 
 /// One event from surface `surface`'s player.
 fn on_event(ui: Ui, surface: usize, event: PlayerEvent) {
-    let stream = ui.playback.player.stream(surface);
+    let stream = crate::root::player::player(ui.owner).stream(surface);
     let accepts = match &event {
         // Replacement preparation withdraws callback admission while the old
         // source stays mounted. It can still lose its picture in that window.
@@ -388,10 +399,10 @@ fn on_event(ui: Ui, surface: usize, event: PlayerEvent) {
             return;
         }
         PlayerEvent::Tracks(tracks) => {
-            return crate::playback::media::on_tracks(ui.playback, surface, tracks);
+            return crate::playback::media::on_tracks(ui.owner, surface, tracks);
         }
         PlayerEvent::Format { fps, channels } => {
-            return crate::playback::media::on_format(ui.playback, surface, fps, channels);
+            return crate::playback::media::on_format(ui.owner, surface, fps, channels);
         }
         PlayerEvent::Pip {
             supported,
@@ -408,7 +419,7 @@ fn on_event(ui: Ui, surface: usize, event: PlayerEvent) {
             if surface == 0 && stream.accepts_native(Some(pacing.token)) {
                 crate::root::rate_match::pacing(ui.owner, &pacing);
             }
-            return crate::playback::pacing::on_pacing(ui.playback, surface, pacing);
+            return crate::playback::pacing::on_pacing(ui.owner, surface, pacing);
         }
         PlayerEvent::FirstRender { token } => {
             #[cfg(feature = "test-support")]
@@ -456,5 +467,5 @@ fn on_event(ui: Ui, surface: usize, event: PlayerEvent) {
             format!("error {code}")
         }
     };
-    report(ui.playback, surface, kind, status);
+    report(ui.owner, surface, kind, status);
 }

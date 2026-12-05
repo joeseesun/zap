@@ -78,7 +78,7 @@ impl Choice {
             return None;
         }
         let now = ui.guide.focus.with_untracked(|focus| focus.now);
-        let mut playing = ui.playback.playing.get_untracked();
+        let mut playing = crate::root::player::playing_untracked(ui.owner);
         if handoff
             && self.playing_context
             && playing.is_none()
@@ -177,9 +177,7 @@ pub(crate) fn select(
         let Some((channel, program)) = choice.resolve(ui) else {
             return;
         };
-        let session = ui
-            .playback
-            .player
+        let session = crate::root::player::player(ui.owner)
             .main()
             .health
             .with_untracked(|health| health.session());
@@ -190,15 +188,13 @@ pub(crate) fn select(
                 offset: 0,
             },
         );
-        if ui
-            .playback
-            .player
+        if crate::root::player::player(ui.owner)
             .main()
             .health
             .with_untracked(|health| health.session())
             != session
-            && ui.playback.playing.get_untracked() == Some(channel)
-            && ui.playback.playback.get_untracked()
+            && crate::root::player::playing_untracked(ui.owner) == Some(channel)
+            && crate::root::player::playback_untracked(ui.owner)
                 == (Playback::CatchUp {
                     start: program.start,
                     offset: 0,

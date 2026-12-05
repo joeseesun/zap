@@ -75,8 +75,11 @@ fn target() -> f32 {
 /// Whether the bar shows the full interactive timeline row: catch-up and
 /// on-demand playback (including while a title is still preparing). Live TV
 /// uses a slim hairline progress bar at the top of the panel instead.
-fn show_timeline(ui: crate::PlaybackUi) -> bool {
-    matches!(ui.playback.get(), Playback::CatchUp { .. }) || crate::playback::on_demand::active(ui)
+fn show_timeline(owner: Owner) -> bool {
+    matches!(
+        crate::root::player::playback(owner),
+        Playback::CatchUp { .. }
+    ) || crate::playback::on_demand::active(owner)
 }
 
 /// Whether the bar has the desktop's own controls (the volume slider, the
@@ -165,12 +168,12 @@ pub fn bind(ui: Ui) {
 /// The bar's height above the window's bottom (with its margin and the
 /// safe area): popups over the video keep clear of it. Until the first
 /// layout use an estimate.
-pub fn height(owner: Owner, playback: crate::PlaybackUi) -> f32 {
+pub fn height(owner: Owner, _playback: crate::PlaybackUi) -> f32 {
     if let Some(size) = crate::root::play_bar::size(owner) {
         return size.height.0;
     }
     let row = target();
-    let extra = if show_timeline(playback) {
+    let extra = if show_timeline(owner) {
         PANEL_GAP + progress::TIMELINE_HEIGHT
     } else {
         0.0
@@ -284,7 +287,10 @@ fn back(ui: Ui, back_action: fn(Ui) -> bool) -> impl IntoElement {
                 move || {
                     if crate::playback::multiview::detour(ui.owner) {
                         tr("Multiview")
-                    } else if ui.playback.player.recorded.with(Option::is_some) {
+                    } else if crate::root::player::player(ui.owner)
+                        .recorded
+                        .with(Option::is_some)
+                    {
                         tr("Recordings")
                     } else if let Some(kind) = crate::root::vod::returns_to(ui) {
                         if kind == iptv_core::vod::Kind::Movie {
@@ -407,7 +413,7 @@ fn bar_now(ui: Ui) -> impl IntoElement {
         let focus = crate::root::play_bar::focus(ui.owner);
         let invalid = focus.is_some_and(|c| {
             if c == Control::Timeline {
-                !show_timeline(ui.playback) || !enabled(ui, Control::Timeline)
+                !show_timeline(ui.owner) || !enabled(ui, Control::Timeline)
             } else {
                 !controls.with(|l| l.row.contains(&c))
             }
@@ -473,7 +479,7 @@ fn bar_now(ui: Ui) -> impl IntoElement {
                         )),
                 )
                 .child(when(
-                    move || show_timeline(ui.playback),
+                    move || show_timeline(ui.owner),
                     move || progress::line(ui),
                 )),
         )
@@ -516,7 +522,7 @@ fn button(ui: Ui, control: Control, size: f32) -> View {
                     == Some(crate::wiring::navigation::ChooserKind::More)
             }),
             pressed: match control {
-                Control::PlayPause => Some(if crate::root::cast::paused(ui.owner, ui.playback) {
+                Control::PlayPause => Some(if crate::root::cast::paused(ui.owner) {
                     Checked::False
                 } else {
                     Checked::True
@@ -706,18 +712,23 @@ fn enabled(ui: Ui, control: Control) -> bool {
             pointer_available() && crate::playback::touch_zap::live(ui)
         }
         Control::Rewind | Control::Forward | Control::Timeline => {
-            matches!(ui.playback.playback.get(), Playback::CatchUp { .. })
-                || crate::playback::on_demand::seekable(ui.playback)
+            matches!(
+                crate::root::player::playback(ui.owner),
+                Playback::CatchUp { .. }
+            ) || crate::playback::on_demand::seekable(ui.owner)
         }
         Control::Record => {
             crate::playback::player_panels::enabled(ui, iptv_presentation::panels::Control::Record)
         }
-        Control::Favorite | Control::Details => ui.playback.playing.get().is_some(),
+        Control::Favorite | Control::Details => crate::root::player::playing(ui.owner).is_some(),
         // Kept whenever this device plays a stream, so the bar does not
         // shift and the chooser can say there are no subtitles (#486).
         Control::Tracks => {
             !crate::root::cast::is_remote(ui.owner)
-                && ui.playback.player.main().source.with(Option::is_some)
+                && crate::root::player::player(ui.owner)
+                    .main()
+                    .source
+                    .with(Option::is_some)
         }
         Control::Multiview => {
             !crate::root::cast::is_remote(ui.owner)
@@ -740,7 +751,7 @@ fn enabled(ui: Ui, control: Control) -> bool {
         }
         Control::PlayPause => crate::root::cast::supports(
             ui.owner,
-            if crate::root::cast::paused(ui.owner, ui.playback) {
+            if crate::root::cast::paused(ui.owner) {
                 Command::Play
             } else {
                 Command::Pause
@@ -843,7 +854,7 @@ pub(crate) fn activate(
         Control::PlayPause => crate::playback::player::toggle_pause(ui),
         Control::Record => crate::root::recordings::toggle_current(ui.owner),
         Control::Favorite => {
-            if let Some(ch) = ui.playback.playing.get_untracked() {
+            if let Some(ch) = crate::root::player::playing_untracked(ui.owner) {
                 crate::guide::favorites::toggle(ui, ch);
             }
         }
@@ -897,7 +908,7 @@ pub(crate) fn activate(
             });
         }
         Control::Timeline => {
-            if crate::playback::seek::pending(ui.playback) {
+            if crate::playback::seek::pending(ui.owner) {
                 crate::playback::seek::commit_now(ui);
             }
             crate::root::play_bar::command(
@@ -1064,10 +1075,11 @@ fn group(ui: Ui, controls: Memo<Layout>, candidates: &'static [Control]) -> View
 }
 
 /// The center action reopens a completed on-demand title from the beginning.
-fn play_again(ui: crate::PlaybackUi) -> bool {
-    crate::playback::on_demand::active(ui)
-        && ui.player.main().finished.get()
-        && ui.player.main().native_published()
+fn play_again(owner: Owner) -> bool {
+    let player = crate::root::player::player(owner);
+    crate::playback::on_demand::active(owner)
+        && player.main().finished.get()
+        && player.main().native_published()
 }
 
 fn icon(ui: Ui, c: Control, window: Option<&nsh_core::element::desktop::WindowRef>) -> Icon {
@@ -1084,19 +1096,14 @@ fn icon(ui: Ui, c: Control, window: Option<&nsh_core::element::desktop::WindowRe
         Control::Guide => Icon::Guide,
         Control::PreviousChannel => Icon::ChannelPrevious,
         Control::Rewind => Icon::Rewind,
-        Control::PlayPause
-            if crate::root::cast::paused(ui.owner, ui.playback) || play_again(ui.playback) =>
-        {
+        Control::PlayPause if crate::root::cast::paused(ui.owner) || play_again(ui.owner) => {
             Icon::Play
         }
         Control::PlayPause => Icon::Pause,
         Control::Forward => Icon::Forward,
         Control::NextChannel => Icon::ChannelNext,
         Control::Favorite
-            if ui
-                .playback
-                .playing
-                .get()
+            if crate::root::player::playing(ui.owner)
                 .is_some_and(|ch| ui.app.favorites.with(|f| f.contains(&ch))) =>
         {
             Icon::StarFilled
@@ -1132,7 +1139,7 @@ pub(crate) fn label(ui: Ui, c: Control) -> &'static str {
         Control::Multiview if crate::playback::multiview::detour(ui.owner) => {
             tr("Back to multiview")
         }
-        Control::PlayPause if play_again(ui.playback) => tr("Play again"),
+        Control::PlayPause if play_again(ui.owner) => tr("Play again"),
         _ => tr(control_label(c)),
     }
 }

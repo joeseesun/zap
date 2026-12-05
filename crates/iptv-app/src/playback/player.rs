@@ -60,28 +60,29 @@ impl Ui {
 
     /// Starts an already-admitted channel on a secondary player window's surface.
     pub(crate) fn start_secondary_admitted(&self, channel: usize) {
-        self.playback.pending_zap.set(None);
-        if start_surface_admitted(*self, self.playback.player_surface, channel) {
+        crate::root::player::command(
+            self.owner,
+            crate::root::player::PlayerCommand::SetPendingZap(None),
+        );
+        if start_surface_admitted(*self, crate::root::player::surface(self.owner), channel) {
             // Accepted: the viewer's playback now (`interruption.rs`).
-            crate::playback::interruption::viewer_acted(self.playback);
-            self.playback.playback.set(Playback::Live);
-            self.playback.paused.set(false);
+            crate::root::player::command(
+                self.owner,
+                crate::root::player::PlayerCommand::StartSecondaryAdmitted,
+            );
         }
     }
 
     /// Starts an already-admitted channel on the main player surface.
     pub(crate) fn start_main_admitted(&self, channel: usize, playback: Playback) {
         // Accepted: the viewer's playback now (`interruption.rs`).
-        crate::playback::interruption::viewer_acted(self.playback);
-        seek::cancel(self.playback);
+        seek::cancel(self.owner);
         crate::playback::on_demand::flush(*self, false);
-        self.playback.player.vod.set(None);
-        self.playback.player.recorded.set(None);
+        crate::root::player::command(
+            self.owner,
+            crate::root::player::PlayerCommand::StartMainAdmitted { channel, playback },
+        );
         runtime().close_recording_playback();
-        self.playback.pending_zap.set(None);
-        self.playback.playback.set(playback);
-        self.playback.playing.set(Some(channel));
-        self.playback.paused.set(false);
         start(self, channel);
     }
 }
@@ -247,18 +248,24 @@ impl Player {
 
 /// What `surface` plays: surface 0 the playing channel as `playback`
 /// says, the others their channel live.
-pub fn target(ui: crate::PlaybackUi, surface: usize) -> Option<(usize, Playback)> {
+pub fn target(owner: Owner, surface: usize) -> Option<(usize, Playback)> {
     if surface == 0 {
-        Some((ui.playing.get_untracked()?, ui.playback.get_untracked()))
+        Some((
+            crate::root::player::playing_untracked(owner)?,
+            crate::root::player::playback_untracked(owner),
+        ))
     } else {
-        let channel = ui.player.stream(surface).channel.get_untracked()?;
+        let channel = crate::root::player::player(owner)
+            .stream(surface)
+            .channel
+            .get_untracked()?;
         Some((channel, Playback::Live))
     }
 }
 
 /// `f` after `delay`, under the app's owner.
-fn later(playback: crate::PlaybackUi, delay: Duration, f: impl FnOnce() + 'static) {
-    playback.player.owner.run(|| {
+fn later(owner: Owner, delay: Duration, f: impl FnOnce() + 'static) {
+    crate::root::player::player(owner).owner.run(|| {
         let _task = set_timeout(delay, f);
     });
 }
@@ -331,12 +338,16 @@ pub(crate) fn guide_offset(schedule: &dyn Schedule, channel: usize) -> i32 {
 /// clock correction, including on seek and health retries.
 pub(crate) fn stop_archive_after_clock_edit(ui: Ui, before: &dyn Schedule, after: &dyn Schedule) {
     if !matches!(
-        ui.playback.playback.get_untracked(),
+        crate::root::player::playback_untracked(ui.owner),
         Playback::CatchUp { .. }
     ) {
         return;
     }
-    let Some(key) = ui.playback.player.main().key.get_untracked() else {
+    let Some(key) = crate::root::player::player(ui.owner)
+        .main()
+        .key
+        .get_untracked()
+    else {
         return;
     };
     if let (Some(old), Some(new)) = (before.find_channel(&key), after.find_channel(&key))
@@ -354,21 +365,21 @@ fn real_schedule(s: &Rc<dyn Schedule>) -> Option<&EpgSchedule> {
 /// opens the stream with a fresh health session.
 pub fn start(ui: &Ui, channel: usize) {
     let ui = *ui;
-    let live = ui.playback.playback.get_untracked() == Playback::Live;
+    let live = crate::root::player::playback_untracked(ui.owner) == Playback::Live;
     let now = ui.now_ms();
     let mut session = 0;
-    let main = ui.playback.player.main();
+    let main = crate::root::player::player(ui.owner).main();
     main.health.update(|h| session = h.start(live, now));
-    ui.playback.player.resume.set(false);
+    crate::root::player::player(ui.owner).resume.set(false);
     let key = crate::wiring::runtime_owner::schedule().channel_key(channel);
     main.key.set(key.clone());
     if live && let Some(key) = key {
-        let changed = ui
-            .playback
-            .player
+        let changed = crate::root::player::player(ui.owner)
             .history
             .with_untracked(|h| h.current() != Some(&key));
-        ui.playback.player.history.update(|h| h.played(&key));
+        crate::root::player::player(ui.owner)
+            .history
+            .update(|h| h.played(&key));
         if changed {
             if crate::wiring::data::combined::active(&crate::wiring::runtime_owner::runtime()) {
                 if let Some((source, local)) = crate::wiring::data::combined::owner(
@@ -391,34 +402,47 @@ pub fn start(ui: &Ui, channel: usize) {
 /// An explicit Play or Pause is idempotent on every host. The play bar uses
 /// toggle_pause; dedicated media keys use this same local/remote dispatch.
 pub(crate) fn set_paused(ui: Ui, paused: bool) {
-    crate::playback::interruption::viewer_acted(ui.playback);
+    crate::playback::interruption::viewer_acted(ui.owner);
     if crate::root::cast::hold_paused(ui.owner, paused) {
         return;
     }
     if untracked(|| crate::root::cast::is_remote(ui.owner)) {
         crate::root::cast::set_paused(ui.owner, paused);
     } else if !paused
-        && crate::playback::on_demand::active(ui.playback)
-        && ui.playback.player.main().finished.get_untracked()
-        && ui.playback.player.main().accepts_native(None)
+        && crate::playback::on_demand::active(ui.owner)
+        && crate::root::player::player(ui.owner)
+            .main()
+            .finished
+            .get_untracked()
+        && crate::root::player::player(ui.owner)
+            .main()
+            .accepts_native(None)
     {
-        ui.playback.paused.set(false);
+        crate::root::player::command(
+            ui.owner,
+            crate::root::player::PlayerCommand::SetPaused(false),
+        );
         retry_surface(ui, 0);
-    } else if ui.playback.paused.get_untracked() != paused {
-        ui.playback.paused.set(paused);
+    } else if crate::root::player::paused_untracked(ui.owner) != paused {
+        crate::root::player::command(
+            ui.owner,
+            crate::root::player::PlayerCommand::SetPaused(paused),
+        );
         crate::playback::on_demand::flush(ui, false);
     }
 }
 
 pub fn toggle_pause(ui: Ui) {
     let replay = !untracked(|| crate::root::cast::is_remote(ui.owner))
-        && crate::playback::on_demand::active(ui.playback)
-        && ui.playback.player.main().finished.get_untracked()
-        && ui.playback.player.main().accepts_native(None);
-    set_paused(
-        ui,
-        !replay && !crate::root::cast::paused_now(ui.owner, ui.playback),
-    );
+        && crate::playback::on_demand::active(ui.owner)
+        && crate::root::player::player(ui.owner)
+            .main()
+            .finished
+            .get_untracked()
+        && crate::root::player::player(ui.owner)
+            .main()
+            .accepts_native(None);
+    set_paused(ui, !replay && !crate::root::cast::paused_now(ui.owner));
 }
 
 /// Applies the guide's user-controlled playback block before any PIN check.
@@ -441,7 +465,7 @@ pub fn allow_guide_channel(channel: usize) -> bool {
 
 /// Applies newly published guide blocks to live and catch-up sessions.
 pub(crate) fn enforce_guide_blocks(ui: Ui, schedule: &dyn Schedule) {
-    if let Some(early) = resume::source(ui.playback)
+    if let Some(early) = resume::source(ui.owner)
         && early_guide_blocked(&early)
     {
         stop_surface(ui, 0);
@@ -451,9 +475,7 @@ pub(crate) fn enforce_guide_blocks(ui: Ui, schedule: &dyn Schedule) {
     }
     let mut stopped = false;
     for surface in 0..SURFACES {
-        let channel = ui
-            .playback
-            .player
+        let channel = crate::root::player::player(ui.owner)
             .stream(surface)
             .key
             .get_untracked()
@@ -503,12 +525,15 @@ pub(crate) fn start_surface_with_grant(
 ) -> bool {
     if surface == 0 {
         crate::root::live_tune::tune_with_grant(ui, channel, Playback::Live, grant);
-        return ui.playback.playing.get_untracked() == Some(channel);
+        return crate::root::player::playing_untracked(ui.owner) == Some(channel);
     }
     if !allow_guide_channel(channel)
         || !admit_and_reserve_for_play(ui, surface, channel, Playback::Live, grant)
     {
-        let previous = ui.playback.player.stream(surface).channel.get_untracked();
+        let previous = crate::root::player::player(ui.owner)
+            .stream(surface)
+            .channel
+            .get_untracked();
         crate::root::multiview::command(
             ui.owner,
             crate::root::multiview::MultiviewCommand::RollbackSurface { surface, previous },
@@ -519,7 +544,7 @@ pub(crate) fn start_surface_with_grant(
 }
 
 fn start_surface_admitted(ui: Ui, surface: usize, channel: usize) -> bool {
-    let stream = ui.playback.player.stream(surface);
+    let stream = crate::root::player::player(ui.owner).stream(surface);
     let now = ui.now_ms();
     let mut session = 0;
     stream.health.update(|h| session = h.start(true, now));
@@ -541,27 +566,14 @@ pub(crate) fn stop_for_handoff(ui: Ui, target: &iptv_core::parental::Target) {
     stop_current(ui, Some(target));
 }
 
-impl crate::PlaybackUi {
-    pub(crate) fn set_cast_remote_active(self, key: String, channel: Option<usize>, paused: bool) {
-        self.player.main().key.set(Some(key));
-        self.playing.set(channel);
-        self.paused.set(paused);
-    }
-
-    pub(crate) fn set_paused_signal(self, paused: bool) {
-        self.paused.set(paused);
-    }
-
-    pub(crate) fn clear_playing(self) {
-        self.playing.set(None);
-    }
-}
-
 fn stop_current(ui: Ui, handoff: Option<&iptv_core::parental::Target>) {
-    crate::playback::seek::cancel(ui.playback);
-    ui.playback.player.resume.set(false);
-    ui.playback.player.early.set(None);
-    ui.playback.pending_zap.set(None);
+    crate::playback::seek::cancel(ui.owner);
+    crate::root::player::player(ui.owner).resume.set(false);
+    crate::root::player::player(ui.owner).early.set(None);
+    crate::root::player::command(
+        ui.owner,
+        crate::root::player::PlayerCommand::SetPendingZap(None),
+    );
     ui.guide.browse_playback.set(Default::default());
     crate::playback::on_demand::flush(ui, false);
     if let Some(target) = handoff {
@@ -569,34 +581,47 @@ fn stop_current(ui: Ui, handoff: Option<&iptv_core::parental::Target>) {
     } else {
         crate::wiring::runtime_owner::runtime().parental_content_closed();
     }
-    ui.playback.player.vod.set(None);
-    ui.playback.player.recorded.set(None);
+    crate::root::player::player(ui.owner).vod.set(None);
+    crate::root::player::player(ui.owner).recorded.set(None);
     crate::wiring::runtime_owner::runtime().close_recording_playback();
-    close(ui.playback, 0);
+    close(ui.owner, 0);
 }
 
 pub fn play_recording(ui: Ui, job: iptv_core::recording::Job, source: PlaySource) {
     if crate::root::cast::local_blocked(ui.owner) {
         return;
     }
-    crate::playback::seek::cancel(ui.playback);
+    crate::playback::seek::cancel(ui.owner);
     crate::playback::on_demand::flush(ui, false);
-    ui.playback.player.vod.set(None);
+    crate::root::player::player(ui.owner).vod.set(None);
     crate::playback::multiview::close(ui);
     cancel_resolve(0);
-    ui.playback.pending_zap.set(None);
+    crate::root::player::command(
+        ui.owner,
+        crate::root::player::PlayerCommand::SetPendingZap(None),
+    );
     ui.guide.browse_playback.set(Default::default());
-    ui.playback.player.resume.set(false);
-    ui.playback.player.early.set(None);
-    ui.playback.playing.set(None);
-    ui.playback.player.main().key.set(None);
-    ui.playback.playback.set(Playback::Live);
-    ui.playback.player.recorded.set(Some((job, source.clone())));
-    ui.playback.paused.set(false);
+    crate::root::player::player(ui.owner).resume.set(false);
+    crate::root::player::player(ui.owner).early.set(None);
+    crate::root::player::command(
+        ui.owner,
+        crate::root::player::PlayerCommand::SetPlaying(None),
+    );
+    crate::root::player::player(ui.owner).main().key.set(None);
+    crate::root::player::command(
+        ui.owner,
+        crate::root::player::PlayerCommand::SetPlayback(Playback::Live),
+    );
+    crate::root::player::player(ui.owner)
+        .recorded
+        .set(Some((job, source.clone())));
+    crate::root::player::command(
+        ui.owner,
+        crate::root::player::PlayerCommand::SetPaused(false),
+    );
     crate::wiring::runtime_owner::runtime().release_viewing(0);
     let mut session = 0;
-    ui.playback
-        .player
+    crate::root::player::player(ui.owner)
         .main()
         .health
         .update(|h| session = h.start(false, ui.now_ms()));
@@ -613,32 +638,48 @@ pub fn play_vod(ui: Ui, playing: iptv_core::vod::Playing, source: PlaySource, fu
     if crate::root::cast::local_blocked(ui.owner) {
         return;
     }
-    crate::playback::interruption::viewer_acted(ui.playback);
-    crate::playback::seek::cancel(ui.playback);
+    crate::playback::interruption::viewer_acted(ui.owner);
+    crate::playback::seek::cancel(ui.owner);
     crate::playback::on_demand::flush(ui, false);
     let resume = playing.progress.resume_ms();
     crate::playback::multiview::close(ui);
     cancel_resolve(0);
     crate::wiring::runtime_owner::runtime().close_recording_playback();
-    ui.playback.pending_zap.set(None);
+    crate::root::player::command(
+        ui.owner,
+        crate::root::player::PlayerCommand::SetPendingZap(None),
+    );
     ui.guide.browse_playback.set(Default::default());
-    ui.playback.player.resume.set(false);
-    ui.playback.player.early.set(None);
-    ui.playback.playing.set(None);
-    ui.playback.player.main().key.set(None);
-    ui.playback.playback.set(Playback::Live);
-    ui.playback.player.recorded.set(None);
-    ui.playback.player.vod.set(Some((playing, source.clone())));
-    ui.playback.paused.set(false);
+    crate::root::player::player(ui.owner).resume.set(false);
+    crate::root::player::player(ui.owner).early.set(None);
+    crate::root::player::command(
+        ui.owner,
+        crate::root::player::PlayerCommand::SetPlaying(None),
+    );
+    crate::root::player::player(ui.owner).main().key.set(None);
+    crate::root::player::command(
+        ui.owner,
+        crate::root::player::PlayerCommand::SetPlayback(Playback::Live),
+    );
+    crate::root::player::player(ui.owner).recorded.set(None);
+    crate::root::player::player(ui.owner)
+        .vod
+        .set(Some((playing, source.clone())));
+    crate::root::player::command(
+        ui.owner,
+        crate::root::player::PlayerCommand::SetPaused(false),
+    );
     let mut session = 0;
-    ui.playback
-        .player
+    crate::root::player::player(ui.owner)
         .main()
         .health
         .update(|h| session = h.start(false, ui.now_ms()));
     load(ui, 0, session, source);
     if resume > 0 {
-        ui.playback.player.main().resume_ms.set(Some(resume));
+        crate::root::player::player(ui.owner)
+            .main()
+            .resume_ms
+            .set(Some(resume));
     }
     if full_screen {
         ui.chrome
@@ -651,14 +692,17 @@ pub fn play_vod(ui: Ui, playing: iptv_core::vod::Playing, source: PlaySource, fu
 /// [`stop`] is its own).
 pub fn stop_surface(ui: Ui, surface: usize) {
     if surface == 0 {
-        ui.playback.playing.set(None);
+        crate::root::player::command(
+            ui.owner,
+            crate::root::player::PlayerCommand::SetPlaying(None),
+        );
         stop(ui);
         return;
     }
-    let stream = ui.playback.player.stream(surface);
+    let stream = crate::root::player::player(ui.owner).stream(surface);
     stream.channel.set(None);
     stream.key.set(None);
-    close(ui.playback, surface);
+    close(ui.owner, surface);
     // A player window's stream ended (Stop, a refused or locked channel):
     // the window stays, playing nothing.
     if let Some(id) = crate::playback::player_windows::session_on(ui.owner, surface) {
@@ -669,10 +713,10 @@ pub fn stop_surface(ui: Ui, surface: usize) {
     }
 }
 
-fn close(ui: crate::PlaybackUi, surface: usize) {
+fn close(owner: Owner, surface: usize) {
     crate::wiring::runtime_owner::runtime().release_viewing(surface);
     cancel_resolve(surface);
-    let stream = ui.player.stream(surface);
+    let stream = crate::root::player::player(owner).stream(surface);
     stream.publication.update(|publication| publication.clear());
     stream.health.update(Health::stop);
     stream.parked.set(None);
@@ -683,12 +727,12 @@ fn close(ui: crate::PlaybackUi, surface: usize) {
     if stream.size.with_untracked(Option::is_some) {
         stream.size.set(None);
     }
-    crate::playback::media::reset(ui, surface);
+    crate::playback::media::reset(owner, surface);
 }
 
 /// Resume through fresh authorization, separate from transport recovery/backoff.
 pub(crate) fn reauthorize(ui: Ui, surface: usize, allowed: bool) {
-    let stream = ui.playback.player.stream(surface);
+    let stream = crate::root::player::player(ui.owner).stream(surface);
     if !allowed {
         stop_surface(ui, surface);
         // Said in the window whose stream stopped.
@@ -705,7 +749,7 @@ pub(crate) fn reauthorize(ui: Ui, surface: usize, allowed: bool) {
     if let Some(session) = session {
         stream.parked.set(None);
         if surface == 0 {
-            recover::resume_position(ui.playback);
+            recover::resume_position(ui.owner);
         }
         #[cfg(feature = "test-support")]
         let _prep_hint = iptv_runtime::Runtime::source_preparation_hint(surface, "reauthorize");
@@ -715,7 +759,7 @@ pub(crate) fn reauthorize(ui: Ui, surface: usize, allowed: bool) {
 
 /// Resolves what `surface` plays and hands the stream to its player.
 fn open(ui: Ui, surface: usize, session: u64) {
-    let stream = ui.playback.player.stream(surface);
+    let stream = crate::root::player::player(ui.owner).stream(surface);
     if stream.health.with_untracked(|health| health.session()) != session {
         return;
     }
@@ -723,19 +767,21 @@ fn open(ui: Ui, surface: usize, session: u64) {
     iptv_runtime::Runtime::bind_source_preparation_session(surface, session);
     stream.publication.update(|publication| publication.clear());
     if surface == 0
-        && let Some((playing, _)) = ui.playback.player.vod.get_untracked()
+        && let Some((playing, _)) = crate::root::player::player(ui.owner).vod.get_untracked()
     {
-        let position = if ui.playback.player.main().finished.get_untracked() {
+        let position = if crate::root::player::player(ui.owner)
+            .main()
+            .finished
+            .get_untracked()
+        {
             0
         } else {
-            ui.playback
-                .player
+            crate::root::player::player(ui.owner)
                 .main()
                 .resume_ms
                 .get_untracked()
                 .unwrap_or_else(|| {
-                    ui.playback
-                        .player
+                    crate::root::player::player(ui.owner)
                         .main()
                         .timeline
                         .get_untracked()
@@ -746,16 +792,12 @@ fn open(ui: Ui, surface: usize, session: u64) {
         crate::wiring::tasks::spawn_in_app(async move {
             let owner = crate::wiring::runtime_owner::runtime();
             let resolved = owner.vod_play(playing.details, key.clone(), false).await;
-            if ui
-                .playback
-                .player
+            if crate::root::player::player(ui.owner)
                 .main()
                 .health
                 .with_untracked(|h| h.session())
                 != session
-                || !ui
-                    .playback
-                    .player
+                || !crate::root::player::player(ui.owner)
                     .vod
                     .with_untracked(|p| p.as_ref().is_some_and(|(p, _)| p.key == key))
             {
@@ -766,10 +808,15 @@ fn open(ui: Ui, surface: usize, session: u64) {
                     if owner.reserve_viewing(0, iptv_library::SourceId(key.source)) =>
                 {
                     playing.progress.position_ms = position;
-                    ui.playback.player.vod.set(Some((playing, source.clone())));
+                    crate::root::player::player(ui.owner)
+                        .vod
+                        .set(Some((playing, source.clone())));
                     load(ui, 0, session, source);
                     if position > 0 {
-                        ui.playback.player.main().resume_ms.set(Some(position));
+                        crate::root::player::player(ui.owner)
+                            .main()
+                            .resume_ms
+                            .set(Some(position));
                     }
                 }
                 Ok(_) => fail(
@@ -780,14 +827,16 @@ fn open(ui: Ui, surface: usize, session: u64) {
                     crate::kit::i18n::tr("Provider connection reserved for recording").into(),
                 ),
                 Err(_) => {
-                    let allowed = ui.playback.player.vod.with_untracked(|p| {
-                        p.as_ref().is_some_and(|(p, _)| {
-                            owner.parental_allowed(&Runtime::vod_target(&p.key))
-                                && p.parent.as_ref().is_none_or(|key| {
-                                    owner.parental_allowed(&Runtime::vod_target(key))
-                                })
-                        })
-                    });
+                    let allowed = crate::root::player::player(ui.owner)
+                        .vod
+                        .with_untracked(|p| {
+                            p.as_ref().is_some_and(|(p, _)| {
+                                owner.parental_allowed(&Runtime::vod_target(&p.key))
+                                    && p.parent.as_ref().is_none_or(|key| {
+                                        owner.parental_allowed(&Runtime::vod_target(key))
+                                    })
+                            })
+                        });
                     if allowed {
                         fail(
                             ui,
@@ -805,7 +854,7 @@ fn open(ui: Ui, surface: usize, session: u64) {
         return;
     }
 
-    if let Some((channel, _)) = target(ui.playback, surface)
+    if let Some((channel, _)) = target(ui.owner, surface)
         && let Some(target) = live_target(ui.app, channel)
     {
         crate::wiring::tasks::spawn_in_app(async move {
@@ -814,9 +863,10 @@ fn open(ui: Ui, surface: usize, session: u64) {
                 .live_channel_allowed(iptv_library::SourceId(target.source), target.id)
                 .await
                 .unwrap_or(false);
-            if ui
-                .playback
-                .player
+            let Some(player) = crate::root::player::try_player(ui.owner) else {
+                return;
+            };
+            if player
                 .stream(surface)
                 .health
                 .with_untracked(|h| h.session())
@@ -835,16 +885,14 @@ fn open(ui: Ui, surface: usize, session: u64) {
     }
 }
 fn open_recorded(ui: Ui, surface: usize, session: u64) -> bool {
-    let Some((job, source)) = ui
-        .playback
-        .player
+    let Some((job, source)) = crate::root::player::player(ui.owner)
         .recorded
         .get_untracked()
         .filter(|_| surface == 0)
     else {
         return false;
     };
-    let main = ui.playback.player.main();
+    let main = crate::root::player::player(ui.owner).main();
     let position = if main.finished.get_untracked() {
         0
     } else {
@@ -856,9 +904,7 @@ fn open_recorded(ui: Ui, surface: usize, session: u64) -> bool {
     crate::wiring::tasks::spawn_in_app(async move {
         let target = iptv_core::parental::Target::live(job.request.source, job.request.channel);
         let allowed = owner.parental_check(&target).await.is_ok();
-        if ui
-            .playback
-            .player
+        if crate::root::player::player(ui.owner)
             .main()
             .health
             .with_untracked(|h| h.session())
@@ -868,7 +914,10 @@ fn open_recorded(ui: Ui, surface: usize, session: u64) -> bool {
         }
         if allowed {
             load(ui, surface, session, source);
-            ui.playback.player.main().resume_ms.set(Some(position));
+            crate::root::player::player(ui.owner)
+                .main()
+                .resume_ms
+                .set(Some(position));
         } else {
             stop(ui);
         }
@@ -877,8 +926,8 @@ fn open_recorded(ui: Ui, surface: usize, session: u64) -> bool {
 }
 
 fn open_early_resume(ui: Ui, surface: usize, session: u64) {
-    let Some(early) = resume::source(ui.playback).filter(|_| surface == 0) else {
-        close(ui.playback, surface);
+    let Some(early) = resume::source(ui.owner).filter(|_| surface == 0) else {
+        close(ui.owner, surface);
         return;
     };
     crate::wiring::tasks::spawn_in_app(async move {
@@ -888,9 +937,7 @@ fn open_early_resume(ui: Ui, surface: usize, session: u64) {
         let allowed = iptv_runtime::commands::channel(&owner, source, channel)
             .await
             .is_ok_and(|row| row.is_some_and(|r| !r.blocked));
-        if ui
-            .playback
-            .player
+        if crate::root::player::player(ui.owner)
             .main()
             .health
             .with_untracked(|h| h.session())
@@ -922,7 +969,7 @@ fn open_allowed(ui: Ui, surface: usize, session: u64) {
     }
     // What the surface asked for before is no longer wanted.
     cancel_resolve(surface);
-    let Some((channel, playback)) = target(ui.playback, surface) else {
+    let Some((channel, playback)) = target(ui.owner, surface) else {
         open_early_resume(ui, surface, session);
         return;
     };
@@ -952,14 +999,13 @@ fn open_allowed(ui: Ui, surface: usize, session: u64) {
             channel,
             crate::guide::unix_of(&*schedule, start),
             move |result| {
-                if ui
-                    .playback
-                    .player
+                if crate::root::player::player(ui.owner)
                     .stream(surface)
                     .health
                     .with_untracked(|h| h.session())
                     != session
-                    || (surface == 0 && ui.playback.playback.get_untracked() != playback)
+                    || (surface == 0
+                        && crate::root::player::playback_untracked(ui.owner) != playback)
                 {
                     return;
                 }
@@ -971,11 +1017,16 @@ fn open_allowed(ui: Ui, surface: usize, session: u64) {
                 if let Some((channel, playback)) = target {
                     batch(|| {
                         if surface == 0 {
-                            ui.playback.playing.set(Some(channel));
-                            ui.playback.playback.set(playback);
+                            crate::root::player::command(
+                                ui.owner,
+                                crate::root::player::PlayerCommand::SetPlaying(Some(channel)),
+                            );
+                            crate::root::player::command(
+                                ui.owner,
+                                crate::root::player::PlayerCommand::SetPlayback(playback),
+                            );
                         } else {
-                            ui.playback
-                                .player
+                            crate::root::player::player(ui.owner)
                                 .stream(surface)
                                 .channel
                                 .set(Some(channel));
@@ -1052,7 +1103,7 @@ fn open_allowed(ui: Ui, surface: usize, session: u64) {
 fn source_allowed(ui: Ui, surface: usize) -> bool {
     let owner = crate::wiring::runtime_owner::runtime();
     if surface == 0
-        && let Some((playing, _)) = ui.playback.player.vod.get_untracked()
+        && let Some((playing, _)) = crate::root::player::player(ui.owner).vod.get_untracked()
     {
         owner.parental_allowed(&Runtime::vod_target(&playing.key))
             && playing
@@ -1060,17 +1111,19 @@ fn source_allowed(ui: Ui, surface: usize) -> bool {
                 .as_ref()
                 .is_none_or(|p| owner.parental_allowed(&Runtime::vod_target(p)))
     } else if surface == 0
-        && let Some((job, _)) = ui.playback.player.recorded.get_untracked()
+        && let Some((job, _)) = crate::root::player::player(ui.owner)
+            .recorded
+            .get_untracked()
     {
         owner.parental_allowed(&iptv_core::parental::Target::live(
             job.request.source,
             job.request.channel,
         ))
-    } else if let Some((channel, _)) = target(ui.playback, surface) {
+    } else if let Some((channel, _)) = target(ui.owner, surface) {
         crate::wiring::runtime_owner::schedule().channel_block(channel)
             == iptv_core::organization::Block::None
             && live_target(ui.app, channel).is_none_or(|t| owner.parental_allowed(&t))
-    } else if let Some(early) = resume::source(ui.playback) {
+    } else if let Some(early) = resume::source(ui.owner) {
         !early_guide_blocked(&early)
             && owner.parental_allowed(&iptv_core::parental::Target::live(
                 early.source_id,
@@ -1092,9 +1145,7 @@ fn fail_capacity(ui: Ui, surface: usize, session: u64, error: &iptv_runtime::Err
     // Patina's own refusal only reconnects forever. Say so, as the check
     // before playing does, and leave the window on its guide.
     if surface != 0 && crate::playback::player_windows::mounted(ui.owner, surface) {
-        if ui
-            .playback
-            .player
+        if crate::root::player::player(ui.owner)
             .stream(surface)
             .health
             .with_untracked(|h| h.session())
@@ -1132,11 +1183,11 @@ fn resolution_authority(
 }
 
 fn load(ui: Ui, surface: usize, session: u64, source: PlaySource) {
-    let authority = target(ui.playback, surface)
+    let authority = target(ui.owner, surface)
         .and_then(|(channel, _)| {
             resolution_authority(&*crate::wiring::runtime_owner::schedule(), channel)
         })
-        .or_else(|| resume::source(ui.playback).map(|early| early.authority));
+        .or_else(|| resume::source(ui.owner).map(|early| early.authority));
     load_authorized(ui, surface, session, source, authority);
 }
 
@@ -1147,7 +1198,7 @@ fn load_authorized(
     mut source: PlaySource,
     authority: Option<iptv_guide::playback::ResolutionAuthority>,
 ) {
-    let stream = ui.playback.player.stream(surface);
+    let stream = crate::root::player::player(ui.owner).stream(surface);
     if stream.health.with_untracked(|h| h.session()) != session {
         return; // the viewer moved on
     }
@@ -1169,14 +1220,14 @@ fn load_authorized(
     // finish later, so clear the previous session before that request is set.
     stream.resume_ms.set(None);
     let identity = if stream.health.with_untracked(|h| h.live()) {
-        target(ui.playback, surface)
+        target(ui.owner, surface)
             .and_then(|(channel, _)| {
                 crate::wiring::runtime_owner::schedule()
                     .channel_key(channel)
                     .and_then(|key| crate::wiring::data::combined::owner(&owner, &key))
             })
             .or_else(|| {
-                resume::source(ui.playback)
+                resume::source(ui.owner)
                     .map(|early| (iptv_library::SourceId(early.source_id), early.key))
             })
     } else {
@@ -1222,7 +1273,7 @@ fn load_authorized(
         });
     } else {
         let vod_authority = if surface == 0
-            && let Some((playing, _)) = ui.playback.player.vod.get_untracked()
+            && let Some((playing, _)) = crate::root::player::player(ui.owner).vod.get_untracked()
         {
             match owner.vod_publication_authority(&playing) {
                 Ok(authority) => Some(owner.validate_vod_publication(authority)),
@@ -1236,14 +1287,18 @@ fn load_authorized(
         };
         let provider = identity.or_else(|| {
             if surface == 0
-                && let Some((playing, _)) = ui.playback.player.vod.get_untracked()
+                && let Some((playing, _)) =
+                    crate::root::player::player(ui.owner).vod.get_untracked()
             {
                 Some((
                     iptv_library::SourceId(playing.key.source),
                     format!("vod:{:?}:{}", playing.key.kind, playing.key.id),
                 ))
-            } else if ui.playback.player.recorded.with_untracked(Option::is_none) {
-                target(ui.playback, surface)
+            } else if crate::root::player::player(ui.owner)
+                .recorded
+                .with_untracked(Option::is_none)
+            {
+                target(ui.owner, surface)
                     .and_then(|(channel, _)| {
                         crate::wiring::runtime_owner::schedule().channel_key(channel)
                     })
@@ -1289,7 +1344,7 @@ fn load_authorized(
 }
 
 fn publish_source(ui: Ui, surface: usize, session: u64, source: PlaySource) {
-    let stream = ui.playback.player.stream(surface);
+    let stream = crate::root::player::player(ui.owner).stream(surface);
     if stream.health.with_untracked(|h| h.session()) != session {
         log::debug!(target: "iptv_app::source_publication", "prepared source superseded");
         return;
@@ -1312,7 +1367,11 @@ fn publish_source(ui: Ui, surface: usize, session: u64, source: PlaySource) {
         source.headers.len(),
         if reconnect { ", reconnecting" } else { "" }
     );
-    let ownership = if surface == 0 && ui.playback.player.recorded.with_untracked(Option::is_some) {
+    let ownership = if surface == 0
+        && crate::root::player::player(ui.owner)
+            .recorded
+            .with_untracked(Option::is_some)
+    {
         iptv_core::playback::SourceOwnership::Local
     } else if crate::wiring::runtime_owner::runtime().owns_viewing_source(surface, &source) {
         iptv_core::playback::SourceOwnership::RuntimeProvider
@@ -1334,7 +1393,7 @@ fn publish_source(ui: Ui, surface: usize, session: u64, source: PlaySource) {
         stream.timeline.set(Default::default());
         stream.seek.set(None);
         // A new stream: its own tracks, from the default choices.
-        crate::playback::media::reset(ui.playback, surface);
+        crate::playback::media::reset(ui.owner, surface);
         stream.source.set(Some(source));
     });
     log::debug!(target: "iptv_app::source_publication", "published source to player");
@@ -1380,16 +1439,17 @@ fn resolve_link(
     schedule: Rc<dyn Schedule>,
     authority: Option<iptv_guide::playback::ResolutionAuthority>,
 ) {
-    let context = target(ui.playback, surface)
+    let context = target(ui.owner, surface)
         .and_then(|(channel, _)| Runtime::playback_context(&*schedule, channel));
     let owner = crate::wiring::runtime_owner::runtime();
     let request = owner.resolve_stream(StreamPurpose::Surface(surface), resolution, context);
-    let _task = ui.playback.player.owner.run(|| {
+    let _task = crate::root::player::player(ui.owner).owner.run(|| {
         spawn(crate::wiring::runtime_owner::in_runtime(async move {
             let resolved = request.await;
-            if ui
-                .playback
-                .player
+            let Some(player) = crate::root::player::try_player(ui.owner) else {
+                return;
+            };
+            if player
                 .stream(surface)
                 .health
                 .with_untracked(|h| h.session())
@@ -1411,9 +1471,7 @@ fn resolve_link(
 
 /// Plays the channel before the current one (again: back).
 pub fn previous_channel(ui: Ui) {
-    let Some(key) = ui
-        .playback
-        .player
+    let Some(key) = crate::root::player::player(ui.owner)
         .history
         .with_untracked(|h| h.previous().map(str::to_owned))
     else {
@@ -1434,8 +1492,8 @@ pub fn previous_channel(ui: Ui) {
 /// From catch-up back to the live stream of the playing channel.
 pub fn go_live(ui: Ui) {
     if let (Some(channel), Playback::CatchUp { .. }) = (
-        ui.playback.playing.get_untracked(),
-        ui.playback.playback.get_untracked(),
+        crate::root::player::playing_untracked(ui.owner),
+        crate::root::player::playback_untracked(ui.owner),
     ) {
         ui.play(channel, Playback::Live);
         if ui.chrome.mode.get_untracked() == ViewMode::Fullscreen {
@@ -1469,33 +1527,39 @@ fn save_last_channel(source: Option<iptv_runtime::model::SourceId>, key: &str) {
 pub fn source_changed(ui: Ui) {
     crate::playback::player_windows::close_all(ui);
     crate::playback::multiview::close(ui);
-    if ui.playback.playing.get_untracked().is_some() {
+    if crate::root::player::playing_untracked(ui.owner).is_some() {
         log::info!("iptv player: another playlist is shown; stopping");
-        ui.playback.playing.set(None);
+        crate::root::player::command(
+            ui.owner,
+            crate::root::player::PlayerCommand::SetPlaying(None),
+        );
         stop(ui);
         ui.chrome
             .mode
             .apply(crate::kit::mode::Action::ReturnToBrowse);
     }
-    ui.playback.player.main().key.set(None);
-    ui.playback.player.history.set(ChannelHistory::default());
+    crate::root::player::player(ui.owner).main().key.set(None);
+    crate::root::player::player(ui.owner)
+        .history
+        .set(ChannelHistory::default());
 }
 
 /// Data changes keep the playing channel (found again by key); stall
 /// checks pause while paused (full screen's pause, or a multiview tile's).
 pub fn bind(ui: Ui) {
-    cleanup(move || crate::playback::on_demand::flush(ui, false));
+    let player = crate::root::player::player(ui.owner);
+    cleanup(move || crate::playback::on_demand::flush_player(ui.owner, player, false));
     effect(move || {
         ui.app.data_version.get();
         // Out of the effect: following the row writes signals.
-        later(ui.playback, Duration::ZERO, move || follow_playing(ui));
+        later(ui.owner, Duration::ZERO, move || follow_playing(ui));
     });
     // Changes only when a tile's pause does, not on every multiview step.
     let tiles_paused = computed(move || {
         std::array::from_fn::<bool, SURFACES, _>(|s| crate::playback::multiview::paused(ui, s))
     });
     effect(move || {
-        let paused = ui.playback.paused.get();
+        let paused = crate::root::player::paused(ui.owner);
         let tiles_paused = tiles_paused.get();
         let away = stopped_in_background(lifecycle());
         let now = ui.now_ms();
@@ -1505,8 +1569,7 @@ pub fn bind(ui: Ui) {
             }
             for (surface, tile_paused) in tiles_paused.into_iter().enumerate() {
                 let held = away || (surface == 0 && paused) || tile_paused;
-                ui.playback
-                    .player
+                crate::root::player::player(ui.owner)
                     .stream(surface)
                     .health
                     .update(|h| h.set_paused(held, now));
@@ -1515,7 +1578,7 @@ pub fn bind(ui: Ui) {
                 }
                 if !away {
                     // Out of the effect: a retry opens the stream.
-                    later(ui.playback, Duration::ZERO, move || {
+                    later(ui.owner, Duration::ZERO, move || {
                         recover::resume(ui, surface)
                     });
                 }
@@ -1536,15 +1599,21 @@ fn follow_playing(ui: Ui) {
     if crate::playback::multiview::follow(ui) {
         return; // multiview follows its tiles, surface 0's too
     }
-    let Some(playing) = ui.playback.playing.get_untracked() else {
+    let Some(playing) = crate::root::player::playing_untracked(ui.owner) else {
         return;
     };
-    let key = ui.playback.player.main().key.get_untracked();
+    let key = crate::root::player::player(ui.owner)
+        .main()
+        .key
+        .get_untracked();
     match key.and_then(|k| crate::wiring::runtime_owner::schedule().find_channel(&k)) {
         // The guide keeps its own focus by identity (`lists::restore`).
         Some(row) => {
             if row != playing {
-                ui.playback.playing.set(Some(row));
+                crate::root::player::command(
+                    ui.owner,
+                    crate::root::player::PlayerCommand::SetPlaying(Some(row)),
+                );
             }
         }
         // Another source (or the channel left it): its row now means
@@ -1557,8 +1626,11 @@ fn follow_playing(ui: Ui) {
 /// shows.
 fn gone(ui: Ui) {
     log::info!("iptv player: the playing channel is not in the new guide; stopping");
-    ui.playback.playing.set(None);
-    ui.playback.player.main().key.set(None);
+    crate::root::player::command(
+        ui.owner,
+        crate::root::player::PlayerCommand::SetPlaying(None),
+    );
+    crate::root::player::player(ui.owner).main().key.set(None);
     stop(ui);
     ui.chrome
         .mode
@@ -1569,10 +1641,19 @@ fn gone(ui: Ui) {
 /// channel's: it is found again by key, as [`follow_playing`] finds it,
 /// else nothing plays (multiview follows its tiles itself).
 pub(crate) fn row_dropped(ui: Ui, schedule: &dyn Schedule) {
-    let key = ui.playback.player.main().key.get_untracked();
+    let key = crate::root::player::player(ui.owner)
+        .main()
+        .key
+        .get_untracked();
     match key.and_then(|k| schedule.find_channel(&k)) {
-        Some(row) => ui.playback.playing.set(Some(row)),
-        None if crate::playback::multiview::session(ui.owner) => ui.playback.playing.set(None),
+        Some(row) => crate::root::player::command(
+            ui.owner,
+            crate::root::player::PlayerCommand::SetPlaying(Some(row)),
+        ),
+        None if crate::playback::multiview::session(ui.owner) => crate::root::player::command(
+            ui.owner,
+            crate::root::player::PlayerCommand::SetPlaying(None),
+        ),
         None => gone(ui),
     }
 }
@@ -1582,8 +1663,12 @@ pub(crate) fn row_dropped(ui: Ui, schedule: &dyn Schedule) {
 /// the last channel starts once (`general.resume_last_channel`), unless
 /// something already plays.
 pub fn source_ready(ui: Ui, refresh: bool) {
-    if ui.playback.player.recorded.with_untracked(Option::is_some)
-        || ui.playback.player.vod.with_untracked(Option::is_some)
+    if crate::root::player::player(ui.owner)
+        .recorded
+        .with_untracked(Option::is_some)
+        || crate::root::player::player(ui.owner)
+            .vod
+            .with_untracked(Option::is_some)
     {
         return;
     }
@@ -1592,8 +1677,8 @@ pub fn source_ready(ui: Ui, refresh: bool) {
     }
     if !refresh
         || !crate::wiring::settings::flag(iptv_settings::keys::RESUME_LAST_CHANNEL)
-        || !ui.playback.player.resume.get_untracked()
-        || ui.playback.playing.get_untracked().is_some()
+        || !crate::root::player::player(ui.owner).resume.get_untracked()
+        || crate::root::player::playing_untracked(ui.owner).is_some()
         || crate::root::wizard::is_open_untracked(ui.owner)
     {
         return;
@@ -1616,7 +1701,7 @@ pub fn source_ready(ui: Ui, refresh: bool) {
     // was.
     live_admitted(ui, channel, move || {
         ui.play(channel, Playback::Live);
-        if ui.playback.playing.get_untracked() != Some(channel) {
+        if crate::root::player::playing_untracked(ui.owner) != Some(channel) {
             return;
         }
         crate::guide::lists::show_resumed(ui, channel);

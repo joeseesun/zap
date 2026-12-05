@@ -66,10 +66,10 @@ pub(crate) fn hooks(ui: Ui) -> UpdatesHooks {
             crate::wiring::navigation::settings_guarded(ui.owner, then);
         }),
         close_after_shutdown: Rc::new(move || {
-            crate::wiring::navigation::close_after_shutdown(ui.playback);
+            crate::wiring::navigation::close_after_shutdown(ui.owner);
         }),
         flush_bookmarks: Rc::new(move || {
-            crate::playback::player::watch_time::flush(ui.playback);
+            crate::playback::player::watch_time::flush(ui.owner);
         }),
         format_timestamp: Rc::new(|time| {
             format!(

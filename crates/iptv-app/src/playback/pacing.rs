@@ -10,8 +10,6 @@ use std::fmt::Write as _;
 
 use iptv_player_mpv::{Hdr, Pacing};
 
-use crate::PlaybackUi;
-
 /// One stream session's reports on one surface, summed for its log line.
 #[derive(Clone, Debug, Default, PartialEq)]
 struct Session {
@@ -192,8 +190,8 @@ fn log_lines(surface: usize, lines: Vec<String>) {
 /// its session's log line, a late one too; only the current source's
 /// becomes the surface's latest and moves the badge. A rate once known for
 /// the source stays when a later report has none.
-pub(crate) fn on_pacing(playback: PlaybackUi, surface: usize, mut pacing: Pacing) {
-    let stream = playback.player.stream(surface);
+pub(crate) fn on_pacing(owner: nsh_core::prelude::Owner, surface: usize, mut pacing: Pacing) {
+    let stream = crate::root::player::player(owner).stream(surface);
     let current = stream.token.get_untracked();
     log_lines(
         surface,
@@ -225,8 +223,8 @@ pub(crate) fn on_pacing(playback: PlaybackUi, surface: usize, mut pacing: Pacing
 /// A `pacing` report that could not be read: logged once per source, with
 /// the field it lacked, so a host out of step shows in "Send logs". Keyed
 /// by the surface's current token (the report's own could not be read).
-pub(crate) fn on_malformed(playback: PlaybackUi, surface: usize, field: &str) {
-    let stream = playback.player.stream(surface);
+pub(crate) fn on_malformed(owner: nsh_core::prelude::Owner, surface: usize, field: &str) {
+    let stream = crate::root::player::player(owner).stream(surface);
     let token = stream.token.get_untracked();
     if stream
         .pacing_log
@@ -238,8 +236,8 @@ pub(crate) fn on_malformed(playback: PlaybackUi, surface: usize, field: &str) {
 
 /// Whether `format`'s declared rate is ignored for `surface`'s current
 /// source: `pacing` has folded a rate for it.
-pub(crate) fn has_rate(playback: PlaybackUi, surface: usize) -> bool {
-    let stream = playback.player.stream(surface);
+pub(crate) fn has_rate(owner: nsh_core::prelude::Owner, surface: usize) -> bool {
+    let stream = crate::root::player::player(owner).stream(surface);
     let token = stream.token.get_untracked();
     stream.pacing.with_untracked(|p| {
         p.as_ref()
@@ -249,8 +247,8 @@ pub(crate) fn has_rate(playback: PlaybackUi, surface: usize) -> bool {
 
 /// `surface`'s stream closed or another opened: its session waits for its
 /// closing report, and its latest report is forgotten.
-pub(crate) fn reset(playback: PlaybackUi, surface: usize) {
-    let stream = playback.player.stream(surface);
+pub(crate) fn reset(owner: nsh_core::prelude::Owner, surface: usize) {
+    let stream = crate::root::player::player(owner).stream(surface);
     log_lines(surface, stream.pacing_log.with(Log::end));
     if stream.pacing.with_untracked(Option::is_some) {
         stream.pacing.set(None);
@@ -260,9 +258,13 @@ pub(crate) fn reset(playback: PlaybackUi, surface: usize) {
 /// Every session not yet written, as far as it got, by surface: what a
 /// diagnostic export taken while a stream plays adds to the log (rendered
 /// into the export, not logged, so repeated exports do not pile up).
-pub(crate) fn so_far(playback: PlaybackUi) -> Vec<String> {
+pub(crate) fn so_far(owner: nsh_core::prelude::Owner) -> Vec<String> {
     let mut lines = Vec::new();
-    for (surface, stream) in playback.player.streams.iter().enumerate() {
+    for (surface, stream) in crate::root::player::player(owner)
+        .streams
+        .iter()
+        .enumerate()
+    {
         for line in stream.pacing_log.with(|log| log.so_far()) {
             lines.push(format!("iptv player {surface} pacing so far: {line}"));
         }

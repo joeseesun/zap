@@ -201,10 +201,10 @@ struct PreviousPlayback {
 
 impl PreviousPlayback {
     fn capture(ui: Ui) -> Option<Self> {
-        let channel = ui.playback.playing.get_untracked()?;
+        let channel = crate::root::player::playing_untracked(ui.owner)?;
         let schedule = crate::wiring::runtime_owner::schedule();
         let authority = Runtime::playback_authority(&*schedule, channel)?;
-        let archive = match ui.playback.playback.get_untracked() {
+        let archive = match crate::root::player::playback_untracked(ui.owner) {
             Playback::Live => None,
             Playback::CatchUp { start, offset } => {
                 Some(crate::playback::player::PendingArchive::capture(
@@ -245,8 +245,8 @@ impl PreviousPlayback {
         }
         let ui = pending.ui;
         if !current()
-            || ui.playback.playing.get_untracked().is_some()
-            || crate::playback::on_demand::active(ui.playback)
+            || crate::root::player::playing_untracked(ui.owner).is_some()
+            || crate::playback::on_demand::active(ui.owner)
             || ui.cast.external.active().is_some()
         {
             return;
@@ -266,7 +266,7 @@ impl PreviousPlayback {
         }
         pending.return_to_internal(&target);
         ui.play(channel, playback);
-        if ui.playback.playing.get_untracked() == Some(channel) {
+        if crate::root::player::playing_untracked(ui.owner) == Some(channel) {
             ui.chrome
                 .mode
                 .apply(crate::kit::mode::Action::Restore(self.mode));
@@ -336,7 +336,7 @@ fn open_from(
     archive: Option<Program>,
     choice: Option<Rc<crate::playback::archive_playback::Choice>>,
 ) -> Outcome {
-    if !host::EXTERNAL_PLAYER || ui.playback.player_surface != 0 {
+    if !host::EXTERNAL_PLAYER || crate::root::player::surface(ui.owner) != 0 {
         return Outcome::Internal;
     }
     let Some((list, group_index)) = group(ui.guide) else {
@@ -567,7 +567,7 @@ async fn connect_handoff(
         return;
     };
     let previous = PreviousPlayback::capture(ui);
-    crate::playback::interruption::viewer_acted(ui.playback);
+    crate::playback::interruption::viewer_acted(ui.owner);
     crate::playback::player_keys::stopped_for_external(ui, &target);
     owner.retire_viewing_inputs(0).await;
     if !current() {

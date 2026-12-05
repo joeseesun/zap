@@ -66,8 +66,7 @@ enum TileStatus {
 
 fn tile_status(ui: Ui, surface: usize) -> TileStatus {
     let now = ui.now_ms();
-    ui.playback
-        .player
+    crate::root::player::player(ui.owner)
         .stream(surface)
         .health
         .with(|h| match h.failure() {

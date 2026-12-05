@@ -66,7 +66,7 @@ pub(crate) fn number(guide: crate::GuideUi, channel: usize) -> u32 {
 /// Catalogs stay visible unless every enabled playlist is M3U; discovery
 /// shelves follow enabled playlists with imported movies or shows.
 pub fn rail(ui: Ui) -> Vec<RailItem> {
-    if ui.playback.facts().is_secondary_window() {
+    if crate::root::player::surface(ui.owner) != 0 {
         return PLAYER_WINDOW_RAIL.to_vec();
     }
     ui.app.library.version.get();
@@ -87,10 +87,10 @@ const PLAYER_WINDOW_RAIL: [RailItem; 2] = [RailItem::Search, RailItem::Tv];
 
 fn rail_untracked(
     app: crate::SharedUi,
-    playback: crate::PlaybackUi,
+    _playback: crate::PlaybackUi,
     owner: Owner,
 ) -> Vec<RailItem> {
-    if playback.player_surface != 0 {
+    if crate::root::player::surface(owner) != 0 {
         return PLAYER_WINDOW_RAIL.to_vec();
     }
     rail_of(
@@ -526,7 +526,8 @@ pub(crate) fn bind_categories(ui: Ui) {
 pub fn bind(ui: Ui) {
     bind_categories(ui);
     effect(move || {
-        let available = ui.playback.facts().has_active_playback()
+        let available = crate::root::player::facts(ui.owner)
+            .is_some_and(|f| f.has_active_playback())
             && matches!(
                 ui.chrome.mode.get(),
                 crate::ViewMode::Guide | crate::ViewMode::Fullscreen
@@ -552,7 +553,10 @@ pub fn navigate(ui: Ui, m: Move) {
     {
         let mut moved = false;
         ui.guide.focus.update(|f| {
-            moved = f.focus_preview(ui.playback.facts().has_active_playback_untracked());
+            moved = f.focus_preview(
+                crate::root::player::facts(ui.owner)
+                    .is_some_and(|f| f.has_active_playback_untracked()),
+            );
         });
         if moved {
             return;
@@ -705,7 +709,10 @@ fn follow(ui: Ui, outcome: Outcome) {
         Outcome::Preview => rebuild(ui, false),
         Outcome::Committed if ui.guide.focus.with_untracked(|f| f.hint) => arm_hint(ui),
         Outcome::Watch => crate::root::live_tune::watch_focused(ui),
-        Outcome::ReturnToPlayer if ui.playback.facts().has_active_playback_untracked() => {
+        Outcome::ReturnToPlayer
+            if crate::root::player::facts(ui.owner)
+                .is_some_and(|f| f.has_active_playback_untracked()) =>
+        {
             ui.chrome
                 .mode
                 .apply(crate::kit::mode::Action::EnterFullscreen);

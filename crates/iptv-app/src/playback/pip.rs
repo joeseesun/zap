@@ -60,7 +60,7 @@ use crate::{Ui, ViewMode};
 
 /// A channel plays full screen: what the window would show.
 pub(crate) fn playing(ui: Ui) -> bool {
-    ui.chrome.mode.get() == ViewMode::Fullscreen && ui.playback.playing.get().is_some()
+    ui.chrome.mode.get() == ViewMode::Fullscreen && crate::root::player::playing(ui.owner).is_some()
 }
 
 /// Whether the player shows in the desktops' window of its own now
@@ -122,8 +122,8 @@ pub fn bind(ui: Ui) {
     // leaves to its tile.
     let was = std::cell::Cell::new(false);
     effect(move || {
-        let gone =
-            ui.playback.playing.get().is_none() || crate::playback::multiview::is_open(ui.owner);
+        let gone = crate::root::player::playing(ui.owner).is_none()
+            || crate::playback::multiview::is_open(ui.owner);
         let became = !was.replace(gone) && gone;
         if became && crate::root::pip::in_window_untracked(ui.owner) {
             log::info!("iptv pip: nothing for the window to show");
@@ -167,14 +167,16 @@ pub fn exit(ui: Ui, how: Exit) -> bool {
         return false;
     }
     log::info!("iptv pip: {how:?}");
-    if ui.playback.player_surface != 0 {
+    if crate::root::player::surface(ui.owner) != 0 {
         // Auxiliary PiP is a presentation of its own player window. It
         // never returns to, focuses or stops the main player's surface.
         // Its close closes that window as it is: nothing is restored on a
         // window going away.
         if how == Exit::Close
-            && let Some(id) =
-                crate::playback::player_windows::session_on(ui.owner, ui.playback.player_surface)
+            && let Some(id) = crate::playback::player_windows::session_on(
+                ui.owner,
+                crate::root::player::surface(ui.owner),
+            )
         {
             crate::playback::player_windows::close(ui, id);
         } else {

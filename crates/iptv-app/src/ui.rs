@@ -11,7 +11,7 @@ use nsh_core::time::Instant;
 
 use crate::guide::{Focus, Program};
 use crate::kit::{mode, overlay::Overlay, ui_kit};
-use crate::playback::{browse_playback, external_player, player};
+use crate::playback::{browse_playback, external_player};
 use crate::shell::{desktop, startup_view};
 use crate::theme::{self, Theme};
 #[cfg(feature = "test-support")]
@@ -161,49 +161,12 @@ pub(crate) struct GuideUi {
 }
 
 #[derive(Clone, Copy)]
-pub(crate) struct PlaybackUi {
-    pub pending_zap: Signal<Option<iptv_presentation::browse_playback::Target>>,
-    /// The pending zap is a touch's (a swipe, the play bar's channel
-    /// buttons, a screen reader's action): its banner shows when it tunes,
-    /// whatever `player.info_on_switch` says (`touch_zap.rs`).
-    pub(crate) touch_zapped: Signal<bool>,
-    /// The host's audio interruptions' policy (`interruption.rs`).
-    pub interruptions: Signal<iptv_presentation::interruption::Interruptions>,
-    /// The playing channel (catalog).
-    pub playing: Signal<Option<usize>>,
-    pub player_status: Signal<String>,
-    pub paused: Signal<bool>,
-    /// A catch-up seek being chosen: the target, in seconds into the
-    /// program, opened once the keys pause (`seek.rs`).
-    pub seek_target: Signal<Option<i32>>,
-    /// Live or catch-up for the playing channel.
-    pub playback: Signal<Playback>,
-    /// Each player surface's stream, health, position, size and tracks;
-    /// the channel history (`player.rs`).
-    pub player: player::Player,
-    pub player_surface: usize,
-}
+pub(crate) struct PlaybackUi {}
 
 impl GuideUi {
     /// Read-only per-window guide facts for other features.
     pub(crate) fn facts(self) -> crate::guide::facts::GuideFacts {
         crate::guide::facts::GuideFacts::of(self)
-    }
-}
-
-impl PlaybackUi {
-    /// Read-only per-window playback facts for other features.
-    pub(crate) fn facts(self) -> crate::playback::facts::PlaybackFacts {
-        crate::playback::facts::PlaybackFacts::of(self)
-    }
-
-    /// Bind a fresh window to an already-mounted auxiliary player surface.
-    pub(crate) fn for_secondary_window(self, parent: Self, surface: usize) -> Self {
-        Self {
-            player_surface: surface,
-            playing: parent.player.stream(surface).channel,
-            ..self
-        }
     }
 }
 
@@ -297,7 +260,7 @@ impl ChromeUi {
 impl Ui {
     /// Allocate all presentation state afresh; shared signals and native stream
     /// ownership are supplied explicitly, never inherited from another window.
-    pub(crate) fn new(app: SharedUi, player: player::Player) -> Self {
+    pub(crate) fn new(app: SharedUi) -> Self {
         let ui = Self {
             app,
             owner: Owner::current(),
@@ -317,18 +280,7 @@ impl Ui {
                 ))),
                 visible_rows: signal(None),
             },
-            playback: PlaybackUi {
-                pending_zap: signal(None),
-                touch_zapped: signal(false),
-                interruptions: signal(Default::default()),
-                playing: signal(None),
-                player_status: signal("idle".to_owned()),
-                paused: signal(false),
-                seek_target: signal(None),
-                playback: signal(Playback::Live),
-                player,
-                player_surface: 0,
-            },
+            playback: PlaybackUi {},
             screens: ScreensUi {},
             chrome: ChromeUi {
                 // Until a press reports its pointer: a finger on phones and
@@ -370,7 +322,10 @@ impl Ui {
                 if ui.top_overlay() != Some(Overlay::Parental) {
                     external_player::cancel_pending(ui.cast);
                 }
-                ui.playback.pending_zap.set(None);
+                crate::root::player::command(
+                    ui.owner,
+                    crate::root::player::PlayerCommand::SetPendingZap(None),
+                );
                 browse_playback::activity(ui);
                 crate::guide::lists::claim_row(ui.guide);
             }));

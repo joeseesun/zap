@@ -16,7 +16,10 @@ thread_local! {
 pub fn bind(ui: Ui) {
     effect(move || {
         ui.app.data_version.get();
-        let archive = match (ui.playback.playing.get(), ui.playback.playback.get()) {
+        let archive = match (
+            crate::root::player::playing(ui.owner),
+            crate::root::player::playback(ui.owner),
+        ) {
             (Some(channel), Playback::CatchUp { start, .. }) => Some((channel, start)),
             _ => None,
         };
@@ -30,7 +33,7 @@ pub fn bind(ui: Ui) {
             );
         });
     });
-    bind_window(ui.app, ui.guide, ui.playback.player_surface);
+    bind_window(ui.app, ui.guide, crate::root::player::surface(ui.owner));
 }
 
 /// The guide of the window on `surface` (the main window's, or a player

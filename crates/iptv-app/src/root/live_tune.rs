@@ -72,9 +72,8 @@ pub(crate) fn watch_focused(ui: Ui) {
     let Some(channel) = view.channel(row) else {
         return;
     };
-    let facts = ui.playback.facts();
-    let live = (ui.playback.playback.get() == Playback::Live)
-        .then(|| facts.playing_channel())
+    let live = (crate::root::player::playback(ui.owner) == Playback::Live)
+        .then(|| crate::root::player::playing(ui.owner))
         .flatten();
     let mut selection = crate::guide::ProgramSelection::for_program(
         &program,
@@ -84,7 +83,9 @@ pub(crate) fn watch_focused(ui: Ui) {
         live,
     );
     // A player window plays live only: a past program shows its details.
-    if facts.is_secondary_window() && selection == crate::guide::ProgramSelection::Replay {
+    if crate::root::player::surface(ui.owner) != 0
+        && selection == crate::guide::ProgramSelection::Replay
+    {
         selection = crate::guide::ProgramSelection::Unavailable;
     }
     match selection {
@@ -145,16 +146,22 @@ pub(crate) fn tune_with_grant(
     if !crate::playback::player::allow_guide_channel(channel) {
         return;
     }
-    if !admit_and_reserve_for_play(ui, ui.playback.player_surface, channel, playback, grant) {
+    if !admit_and_reserve_for_play(
+        ui,
+        crate::root::player::surface(ui.owner),
+        channel,
+        playback,
+        grant,
+    ) {
         return;
     }
-    if ui.playback.player_surface == 0
+    if crate::root::player::surface(ui.owner) == 0
         && playback == Playback::Live
         && crate::root::cast::change(ui.owner, channel)
     {
         return;
     }
-    if ui.playback.player_surface != 0 {
+    if crate::root::player::surface(ui.owner) != 0 {
         ui.start_secondary_admitted(channel);
         return;
     }
@@ -170,7 +177,14 @@ pub(crate) fn cast_stop_local(ui: Ui, target: &Target) {
 
 /// Records that remote cast playback is now active on `key` / `channel`.
 pub(crate) fn cast_remote_active(ui: Ui, key: String, channel: Option<usize>, paused: bool) {
-    ui.playback.set_cast_remote_active(key, channel, paused);
+    crate::root::player::command(
+        ui.owner,
+        crate::root::player::PlayerCommand::SetCastRemoteActive {
+            key,
+            channel,
+            paused,
+        },
+    );
 }
 
 /// Applies a pause-state change during cast or local playback handoff.
@@ -178,24 +192,36 @@ pub(crate) fn cast_set_paused(ui: Ui, paused: bool, local_player: bool) {
     if local_player {
         crate::playback::player::set_paused(ui, paused);
     } else {
-        ui.playback.set_paused_signal(paused);
+        crate::root::player::command(
+            ui.owner,
+            crate::root::player::PlayerCommand::SetPaused(paused),
+        );
     }
 }
 
 /// Ends remote cast playback on surface 0 and optionally returns to local live playback.
 pub(crate) fn cast_end(ui: Ui, return_channel: Option<usize>, restore_paused: Option<bool>) {
     if let Some(old_paused) = restore_paused {
-        ui.playback.set_paused_signal(old_paused);
+        crate::root::player::command(
+            ui.owner,
+            crate::root::player::PlayerCommand::SetPaused(old_paused),
+        );
     }
-    ui.playback.clear_playing();
+    crate::root::player::command(
+        ui.owner,
+        crate::root::player::PlayerCommand::SetPlaying(None),
+    );
     if let Some(channel) = return_channel {
         #[cfg(feature = "test-support")]
         let _prep_hint = iptv_runtime::Runtime::source_preparation_hint(0, "cast_return");
         tune(ui, channel, Playback::Live);
         if let Some(old_paused) = restore_paused
-            && ui.playback.facts().playing_channel_untracked() == Some(channel)
+            && crate::root::player::playing_untracked(ui.owner) == Some(channel)
         {
-            ui.playback.set_paused_signal(old_paused);
+            crate::root::player::command(
+                ui.owner,
+                crate::root::player::PlayerCommand::SetPaused(old_paused),
+            );
         }
     }
 }
@@ -203,7 +229,7 @@ pub(crate) fn cast_end(ui: Ui, return_channel: Option<usize>, restore_paused: Op
 /// Plays a recent channel live, full screen, focusing it in the guide and showing its banner.
 pub(crate) fn play_recent(ui: Ui, channel: usize) {
     crate::guide::lists::show_channel(ui, channel);
-    if !ui.playback.facts().is_playing_live_untracked(channel) {
+    if !crate::root::player::facts(ui.owner).is_some_and(|f| f.is_playing_live_untracked(channel)) {
         tune(ui, channel, Playback::Live);
     }
     ui.chrome
@@ -279,8 +305,8 @@ pub(crate) fn admit_and_reserve_for_play(
     // Secondary player windows check their stream budget before consuming any
     // VerifiedGrant so a capacity-full secondary window never unlocks content.
     if surface != 0
-        && ui.playback.player_surface == surface
-        && !crate::playback::player_windows::stream_fits(ui.playback, channel)
+        && crate::root::player::surface(ui.owner) == surface
+        && !crate::playback::player_windows::stream_fits(ui.owner, channel)
     {
         crate::kit::toast::notify_on(
             surface,
@@ -293,9 +319,7 @@ pub(crate) fn admit_and_reserve_for_play(
 
     let casting_live = surface == 0 && playback == Playback::Live && owner.cast_target().is_some();
     let leaving = if surface == 0 {
-        ui.playback
-            .playing
-            .get_untracked()
+        crate::root::player::playing_untracked(ui.owner)
             .filter(|old| *old != channel)
             .and_then(|old| live_target(ui.app, old))
     } else {
@@ -373,7 +397,7 @@ fn prompt_for_tune(
                 let Some(channel) = resolved else {
                     return;
                 };
-                if surface == ui.playback.player_surface {
+                if surface == crate::root::player::surface(ui.owner) {
                     tune_with_grant(ui, channel, playback, grant);
                 } else {
                     crate::playback::player::start_surface_with_grant(ui, surface, channel, grant);
@@ -392,7 +416,7 @@ pub(crate) fn enforce(ui: Ui) {
         vod.enforce_parental(|key| owner.parental_allowed(&Runtime::vod_target(key)));
     }
 
-    if let Some((playing, _)) = ui.playback.player.vod.get_untracked()
+    if let Some((playing, _)) = crate::root::player::player(ui.owner).vod.get_untracked()
         && (!owner.parental_allowed(&Runtime::vod_target(&playing.key))
             || playing
                 .parent
@@ -401,14 +425,17 @@ pub(crate) fn enforce(ui: Ui) {
     {
         crate::playback::player::stop(ui);
     }
-    if let Some((job, _)) = ui.playback.player.recorded.get_untracked() {
+    if let Some((job, _)) = crate::root::player::player(ui.owner)
+        .recorded
+        .get_untracked()
+    {
         let target = Target::live(job.request.source, job.request.channel.as_str());
         if !owner.parental_allowed(&target) {
             crate::playback::player::stop(ui);
         }
     }
     for surface in 0..crate::playback::player::SURFACES {
-        if let Some((channel, _)) = crate::playback::player::target(ui.playback, surface)
+        if let Some((channel, _)) = crate::playback::player::target(ui.owner, surface)
             && let Some(target) = live_target(ui.app, channel)
             && !owner.parental_allowed(&target)
         {

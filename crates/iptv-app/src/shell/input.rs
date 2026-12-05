@@ -505,7 +505,7 @@ fn key_event(
     source: Option<SourceTime>,
 ) {
     // A key in a window: what it says shows in that window's notice line.
-    crate::kit::toast::set_active(ui.playback.player_surface);
+    crate::kit::toast::set_active(crate::root::player::surface(ui.owner));
     // A compact window (any window's picture in picture) takes only the
     // transport keys, and Back (Escape on a keyboard), which brings it back
     // as it was.
@@ -658,7 +658,7 @@ fn key_event(
         let has_long = long_press()
             && nav.keymap.has_long(ctx, key)
             && (crate::shell::keymap::overridden(ctx, key)
-                || !crate::playback::player_keys::seeks(ui.playback, ctx, key));
+                || !crate::playback::player_keys::seeks(ui.owner, ctx, key));
         let decision = nav
             .presses
             .feed_timed(here, key, phase, now, source, has_long);
@@ -908,7 +908,10 @@ fn apply(ui: Ui, key: RemoteKey, press: Press, action: Action, repeat: bool) {
         return;
     }
     if !matches!(action, Action::ChannelUp | Action::ChannelDown) {
-        ui.playback.pending_zap.set(None);
+        crate::root::player::command(
+            ui.owner,
+            crate::root::player::PlayerCommand::SetPendingZap(None),
+        );
     }
     crate::playback::browse_playback::activity(ui);
     // The first key after touch or a pointer starts from a row on screen.
@@ -966,12 +969,8 @@ mod tests {
         let runtime = Rc::new(crate::wiring::runtime_owner::new_runtime(
             directory.path().to_owned(),
         ));
-        let ui = crate::wiring::runtime_owner::with_runtime(runtime, || {
-            Ui::new(
-                crate::SharedUi::new(),
-                crate::playback::player::Player::new(),
-            )
-        });
+        let ui =
+            crate::wiring::runtime_owner::with_runtime(runtime, || Ui::new(crate::SharedUi::new()));
         crate::playback::external_player::cancel_pending(ui.cast);
         view()
             .child(text(move || {

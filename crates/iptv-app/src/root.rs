@@ -19,6 +19,7 @@ pub(crate) mod organization;
 pub(crate) mod panels;
 pub(crate) mod pip;
 pub(crate) mod play_bar;
+pub(crate) mod player;
 pub(crate) mod player_windows;
 pub(crate) mod playlists;
 pub(crate) mod rate_match;

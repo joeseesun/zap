@@ -20,16 +20,22 @@ pub fn follow(ui: Ui) -> bool {
     }
     let schedule = crate::wiring::runtime_owner::schedule();
     let resolved = std::array::from_fn(|surface| {
-        let key = ui.playback.player.stream(surface).key.get_untracked()?;
+        let key = crate::root::player::player(ui.owner)
+            .stream(surface)
+            .key
+            .get_untracked()?;
         let row = schedule.find_channel(&key)?;
         (schedule.channel_block(row) == iptv_core::organization::Block::None).then_some(row)
     });
     let retained = crate::root::multiview::retain_surfaces(ui.owner, resolved);
     for (surface, row) in retained.moved {
         if surface == 0 {
-            ui.playback.playing.set(Some(row));
+            crate::root::player::command(
+                ui.owner,
+                crate::root::player::PlayerCommand::SetPlaying(Some(row)),
+            );
         } else {
-            ui.playback.player.stream(surface).channel.set(Some(row));
+            crate::root::player::set_surface_channel(ui.owner, surface, Some(row));
         }
     }
     for surface in retained.gone {
@@ -51,8 +57,8 @@ pub fn follow(ui: Ui) -> bool {
 pub fn bind(ui: Ui) {
     effect(move || {
         let mode = ui.chrome.mode.get();
-        let playing = ui.playback.playing.get();
-        let live = ui.playback.playback.get() == Playback::Live;
+        let playing = crate::root::player::playing(ui.owner);
+        let live = crate::root::player::playback(ui.owner) == Playback::Live;
         untracked(|| {
             let state = crate::root::multiview::state(ui.owner).map(|m| {
                 let watched = m.detour().and_then(|d| m.tiles().get(d)).map(|t| t.channel);

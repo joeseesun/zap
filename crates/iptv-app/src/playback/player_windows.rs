@@ -27,8 +27,11 @@ fn multiview_open(owner: Owner) -> bool {
         || MAIN.get().is_some_and(crate::root::multiview::try_session)
 }
 
-pub fn can_open(owner: Owner, playback: crate::PlaybackUi, channel: usize) -> bool {
-    if playback.player_surface != 0 || !crate::host::PLAYER_POPUPS || multiview_open(owner) {
+pub fn can_open(owner: Owner, _playback: crate::PlaybackUi, channel: usize) -> bool {
+    if crate::root::player::surface(owner) != 0
+        || !crate::host::PLAYER_POPUPS
+        || multiview_open(owner)
+    {
         return false;
     }
     let Some(key) = crate::wiring::runtime_owner::schedule().channel_key(channel) else {
@@ -132,7 +135,7 @@ pub fn open_window(owner: Owner, playback: crate::PlaybackUi, guide: crate::Guid
     // shown): the new window's guide opens in that channel's own group
     // (`player_content`), never on an empty one.
     let schedule = crate::wiring::runtime_owner::schedule();
-    let channel = playback.playing.get_untracked().or_else(|| {
+    let channel = crate::root::player::playing_untracked(owner).or_else(|| {
         let row = guide.focus.with_untracked(|f| f.channel);
         let view = untracked(|| crate::guide::lists::view(guide));
         view.channel(row)
@@ -142,7 +145,7 @@ pub fn open_window(owner: Owner, playback: crate::PlaybackUi, guide: crate::Guid
     let Some(key) = channel.and_then(|ch| schedule.channel_key(ch)) else {
         return;
     };
-    opening_from(playback.player_surface);
+    opening_from(crate::root::player::surface(owner));
     crate::root::player_windows::command(
         owner,
         crate::root::player_windows::WindowCommand::OpenIdle(key),
@@ -159,7 +162,7 @@ pub fn open(ui: Ui, channel: usize) {
     if crate::root::player_windows::is_playing_channel_untracked(ui.owner, &key) {
         return;
     }
-    opening_from(ui.playback.player_surface);
+    opening_from(crate::root::player::surface(ui.owner));
     crate::root::player_windows::admit_auxiliary(ui.owner, key, |surface| {
         crate::playback::player::start_surface(ui, surface, channel)
     });
@@ -262,8 +265,8 @@ pub fn any_open(owner: Owner) -> bool {
 /// replacing the window's own, fits the playlist's streams at once as the
 /// runtime counts them (`live_stream_fits`), so a refusal is said here
 /// rather than met as a provider error the player retries.
-pub fn stream_fits(playback: crate::PlaybackUi, channel: usize) -> bool {
-    untracked(|| live_stream_fits(Some(playback.player_surface), channel))
+pub fn stream_fits(owner: Owner, channel: usize) -> bool {
+    untracked(|| live_stream_fits(Some(crate::root::player::surface(owner)), channel))
 }
 
 /// The session of the player window on `surface`, if one is open.
@@ -297,9 +300,7 @@ pub fn bind(ui: Ui) {
             let schedule = crate::wiring::runtime_owner::schedule();
             for session in sessions.into_iter().filter(|s| s.playing) {
                 match schedule.find_channel(&session.channel) {
-                    Some(channel) => ui
-                        .playback
-                        .player
+                    Some(channel) => crate::root::player::player(ui.owner)
                         .stream(session.surface)
                         .channel
                         .set(Some(channel)),
@@ -315,7 +316,7 @@ pub fn bind(ui: Ui) {
 pub fn windows(
     ui: Ui,
     back_action: fn(Ui) -> bool,
-    install_stores: fn(Ui, Ui) -> crate::stores::window::SecondaryStores,
+    install_stores: fn(Ui, Ui, usize) -> crate::stores::window::SecondaryStores,
 ) -> impl IntoElement {
     view().children((1..crate::playback::player::SURFACES).map(move |surface| {
         when(
@@ -329,7 +330,7 @@ fn player_window(
     ui: Ui,
     surface: usize,
     back_action: fn(Ui) -> bool,
-    install_stores: fn(Ui, Ui) -> crate::stores::window::SecondaryStores,
+    install_stores: fn(Ui, Ui, usize) -> crate::stores::window::SecondaryStores,
 ) -> impl IntoElement {
     let session = crate::root::player_windows::on_surface_untracked(ui.owner, surface).unwrap();
     let id = session.id;
@@ -349,9 +350,7 @@ fn player_window(
                 return iptv_player_mpv::pip_window::TITLE.to_owned();
             }
             ui.guide_data();
-            let Some(channel) = ui
-                .playback
-                .player
+            let Some(channel) = crate::root::player::player(ui.owner)
                 .stream(surface)
                 .channel
                 .get()
@@ -477,8 +476,9 @@ fn bind_pip(
             );
             if compact {
                 saved.set(window.state().map(|s| s.placement));
-                let (w, h) =
-                    crate::playback::pip_window::size_for(local.playback.player.main().size.get());
+                let (w, h) = crate::playback::pip_window::size_for(
+                    crate::root::player::player(local.owner).main().size.get(),
+                );
                 compacting.enter(
                     &window,
                     window_attributes(true),
@@ -520,18 +520,15 @@ fn player_content(
     id: SessionId,
     size: nsh_core::Size<nsh_core::Points>,
     back_action: fn(Ui) -> bool,
-    install_stores: fn(Ui, Ui) -> crate::stores::window::SecondaryStores,
+    install_stores: fn(Ui, Ui, usize) -> crate::stores::window::SecondaryStores,
 ) -> impl IntoElement {
     let initial = crate::root::player_windows::on_surface_untracked(parent.owner, surface).unwrap();
     // Before anything reads a size: this window's guide, controls and video
     // lay out in it, not in the main window.
     let viewport = crate::kit::viewport::provide(size);
-    let mut local = Ui::new(parent.app, parent.playback.player.for_window(surface));
+    let local = Ui::new(parent.app);
     // This presentation controls the already-mounted native surface. The
     // catalog and settings are shared; overlays and input state are fresh.
-    local.playback = local
-        .playback
-        .for_secondary_window(parent.playback, surface);
     let local_touch = crate::kit::facts::TouchHook::new(move || local.touched());
     let crate::stores::window::SecondaryStores {
         channels_list: local_channels_list,
@@ -543,9 +540,10 @@ fn player_content(
         parental: local_parental,
         pip: _local_pip,
         play_bar: _local_play_bar,
+        player: _local_player,
         player_windows: _local_player_windows,
         search: local_search,
-    } = install_stores(local, parent);
+    } = install_stores(local, parent, surface);
     // A window opened on a channel plays it full screen; New window's opens
     // on its guide.
     if initial.playing {
@@ -556,7 +554,10 @@ fn player_content(
     }
     local.chrome.input.set(crate::Input::Pointer);
     local.chrome.last_press.set(crate::Input::Pointer);
-    local.playback.paused.set(initial.paused);
+    crate::root::player::command(
+        local.owner,
+        crate::root::player::PlayerCommand::SetPaused(initial.paused),
+    );
     // The main window's channel focus, at now: its guide scrolled to an
     // older day must not hold that day for a window that opens elsewhere
     // (`pages::bind_window`).
@@ -583,7 +584,7 @@ fn player_content(
     });
     local_media.seed(initial.volume, initial.audio_delay);
     effect(move || {
-        let paused = local.playback.paused.get();
+        let paused = crate::root::player::paused(local.owner);
         untracked(|| {
             crate::root::player_windows::command(
                 parent.owner,
@@ -614,7 +615,11 @@ fn player_content(
         untracked(|| local_media.set_local_muted(muted));
     });
     effect(move || {
-        if let Some(key) = parent.playback.player.stream(surface).key.get() {
+        if let Some(key) = crate::root::player::player(parent.owner)
+            .stream(surface)
+            .key
+            .get()
+        {
             untracked(|| {
                 crate::root::player_windows::command(
                     parent.owner,
@@ -646,9 +651,15 @@ fn player_content(
             untracked(|| {
                 crate::playback::pip::exit(local, iptv_presentation::pip_window::Exit::BackToApp);
                 batch(|| {
-                    local.playback.pending_zap.set(None);
+                    crate::root::player::command(
+                        local.owner,
+                        crate::root::player::PlayerCommand::SetPendingZap(None),
+                    );
                     local.guide.browse_playback.set(Default::default());
-                    local.playback.paused.set(false);
+                    crate::root::player::command(
+                        local.owner,
+                        crate::root::player::PlayerCommand::SetPaused(false),
+                    );
                     local
                         .chrome
                         .mode

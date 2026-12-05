@@ -100,15 +100,16 @@ pub(crate) use crate::root::panels::SwipePreview as Preview;
 /// multiview's tiles.
 pub(crate) fn live(ui: Ui) -> bool {
     ui.chrome.mode.get() == ViewMode::Fullscreen
-        && ui.playback.playing.get().is_some()
-        && changes_channel(ui.playback)
+        && crate::root::player::playing(ui.owner).is_some()
+        && changes_channel(ui.owner)
         && !crate::playback::multiview::is_open(ui.owner)
 }
 
 /// Whether what plays is a live channel, which Ch± changes (not a replay
 /// or an on-demand title): the video then has the channel actions.
-pub(crate) fn changes_channel(ui: crate::PlaybackUi) -> bool {
-    ui.playback.get() == Playback::Live && !crate::playback::on_demand::active(ui)
+pub(crate) fn changes_channel(owner: Owner) -> bool {
+    crate::root::player::playback(owner) == Playback::Live
+        && !crate::playback::on_demand::active(owner)
 }
 
 /// Whether a swipe on the video may change channel now: live video with

@@ -93,7 +93,7 @@ fn account_streams(ui: Ui) -> Option<u32> {
         let chosen = chosen.clamp(1, 20) as u32;
         return Some(reported.map_or(chosen, |reported| reported.min(chosen)));
     }
-    reported.or_else(|| streams_for(ui.playback.playing.get()?))
+    reported.or_else(|| streams_for(crate::root::player::playing(ui.owner)?))
 }
 
 /// The streams at once `channel`'s playlist allows now (#482): Settings'
@@ -130,8 +130,8 @@ pub fn availability(ui: Ui) -> Availability {
     }
     iptv_presentation::capabilities::multiview(
         offer,
-        ui.playback.player_surface == 0,
-        ui.playback.playing.get().is_some(),
+        crate::root::player::surface(ui.owner) == 0,
+        crate::root::player::playing(ui.owner).is_some(),
         // Player windows leave multiview the other surfaces (`open`); with
         // every one taken there is no second tile.
         window_surfaces(ui.owner).len() >= MAX_SURFACES - 1,
@@ -252,16 +252,19 @@ pub fn open(ui: Ui) {
         resume(ui);
         return;
     }
-    let Some(channel) = ui.playback.playing.get_untracked() else {
+    let Some(channel) = crate::root::player::playing_untracked(ui.owner) else {
         return;
     };
     if untracked(|| session(ui.owner)) {
         return;
     }
-    if ui.playback.playback.get_untracked() != Playback::Live {
+    if crate::root::player::playback_untracked(ui.owner) != Playback::Live {
         ui.play(channel, Playback::Live);
     }
-    ui.playback.paused.set(false);
+    crate::root::player::command(
+        ui.owner,
+        crate::root::player::PlayerCommand::SetPaused(false),
+    );
     crate::root::panels::command(ui.owner, crate::root::panels::PanelCommand::Hide);
     crate::root::channels_list::close(ui.owner);
     let limits = Limits {
@@ -337,8 +340,11 @@ pub fn back(ui: Ui) -> bool {
 pub fn resume(ui: Ui) -> bool {
     log::info!("iptv multiview: back to the grid");
     crate::root::panels::command(ui.owner, crate::root::panels::PanelCommand::Hide);
-    let paused = ui.playback.paused.get_untracked();
-    ui.playback.paused.set(false);
+    let paused = crate::root::player::paused_untracked(ui.owner);
+    crate::root::player::command(
+        ui.owner,
+        crate::root::player::PlayerCommand::SetPaused(false),
+    );
     crate::root::multiview::command(ui.owner, MultiviewCommand::Resume { paused });
     true
 }
@@ -383,9 +389,8 @@ pub fn list_closed(owner: Owner) {
 /// Runs a step, starts and stops the surfaces whose channel changed, and
 /// does what the step asks.
 fn apply_step(ui: Ui, step: MultiviewStep) {
-    let failed = std::array::from_fn(|surface| {
-        crate::playback::player::surface_failed(ui.playback, surface)
-    });
+    let failed =
+        std::array::from_fn(|surface| crate::playback::player::surface_failed(ui.owner, surface));
     // Read at each step, so a change in the settings applies at the next
     // focus move, also in a session already open.
     // Not offered on a phone: there a stored value is kept, unused.
@@ -449,14 +454,17 @@ fn leave(ui: Ui, channel: usize, surface: usize) {
     // The stream surface 0 keeps takes its tile's pause (a call's or
     // unplugged headphones' included: the interruption policy still owns
     // it, as the same stream's pause).
-    let kept = surface == 0 && ui.playback.playing.get_untracked() == Some(channel);
+    let kept = surface == 0 && crate::root::player::playing_untracked(ui.owner) == Some(channel);
     // Set before the session ends, so the pause never lapses between.
     let paused = kept && paused(ui, 0);
-    if kept && paused != ui.playback.paused.get_untracked() {
-        ui.playback.paused.set(paused);
+    if kept && paused != crate::root::player::paused_untracked(ui.owner) {
+        crate::root::player::command(
+            ui.owner,
+            crate::root::player::PlayerCommand::SetPaused(paused),
+        );
     }
     end(ui);
-    if surface != 0 || ui.playback.playing.get_untracked() != Some(channel) {
+    if surface != 0 || crate::root::player::playing_untracked(ui.owner) != Some(channel) {
         crate::guide::lists::show_channel(ui, channel);
         ui.play(channel, Playback::Live);
     }

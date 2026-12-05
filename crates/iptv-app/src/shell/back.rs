@@ -70,7 +70,9 @@ pub(crate) fn bind_back(ui: Ui) {
             && !desktop::fullscreen()
             && match back_target.get() {
                 (ViewMode::Guide, Pane::Rail, false) => true,
-                (ViewMode::Overlay, Pane::Rail, false) => ui.playback.playing.with(Option::is_none),
+                (ViewMode::Overlay, Pane::Rail, false) => {
+                    crate::root::player::playing(ui.owner).is_none()
+                }
                 _ => false,
             };
         let double_back = rail_root
@@ -120,7 +122,10 @@ pub(crate) fn go_back(ui: Ui) -> bool {
         crate::root::panels::take_channel_number(ui.owner);
         return true;
     }
-    ui.playback.pending_zap.set(None);
+    crate::root::player::command(
+        ui.owner,
+        crate::root::player::PlayerCommand::SetPendingZap(None),
+    );
     browse_playback::activity(ui);
     untracked(|| {
         let top = ui.top_overlay();
@@ -274,12 +279,14 @@ pub(crate) fn go_back(ui: Ui) -> bool {
             }
             // The operating system's full screen is restored first; the
             // next Back leaves the video for where it was chosen.
-            _ if ui.playback.player_surface == 0 && desktop::fullscreen() => {
+            _ if crate::root::player::surface(ui.owner) == 0 && desktop::fullscreen() => {
                 desktop::set_fullscreen(false);
                 true
             }
             (ViewMode::Fullscreen, _, false)
-                if ui.playback.player.recorded.with(Option::is_some) =>
+                if crate::root::player::player(ui.owner)
+                    .recorded
+                    .with(Option::is_some) =>
             {
                 crate::root::recordings::open(ui.owner);
                 true
@@ -296,7 +303,9 @@ pub(crate) fn go_back(ui: Ui) -> bool {
                 true
             }
             // Hint, past program → now, guide → groups → rail → leave.
-            (ViewMode::Overlay, _, _) if ui.playback.playing.get_untracked().is_some() => {
+            (ViewMode::Overlay, _, _)
+                if crate::root::player::playing_untracked(ui.owner).is_some() =>
+            {
                 ui.chrome.mode.apply(mode::Action::Back);
                 true
             }

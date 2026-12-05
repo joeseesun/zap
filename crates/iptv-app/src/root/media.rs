@@ -31,8 +31,8 @@ fn store(owner: Owner) -> Option<MediaStore> {
 }
 
 /// Creates a window's [`MediaStore`] bound to its surface and audio-ownership hooks.
-pub(crate) fn build_media_store(ui: Ui) -> MediaStore {
-    let is_main = ui.playback.player_surface == 0;
+pub(crate) fn build_media_store(ui: Ui, surface: usize) -> MediaStore {
+    let is_main = surface == 0;
     let hooks = MediaHooks {
         cast_volume: Rc::new(move |cmd| crate::root::cast::volume(ui.owner, cmd)),
         other_window_audible: Rc::new(move || {

@@ -8,10 +8,10 @@ use std::rc::Rc;
 pub(crate) fn apply(ui: Ui, event: RuntimeEvent) {
     match event {
         RuntimeEvent::ResumeChannel(channel) => {
-            if ui.playback.playing.get_untracked().is_none() {
+            if crate::root::player::playing_untracked(ui.owner).is_none() {
                 crate::root::live_tune::admitted(ui, channel, move || {
                     ui.play(channel, crate::Playback::Live);
-                    if ui.playback.playing.get_untracked() == Some(channel) {
+                    if crate::root::player::playing_untracked(ui.owner) == Some(channel) {
                         crate::guide::lists::resumed(ui, channel);
                     }
                 });
@@ -96,7 +96,7 @@ pub(crate) fn apply(ui: Ui, event: RuntimeEvent) {
         }
         RuntimeEvent::Notify(message) => crate::kit::toast::notify(crate::kit::i18n::tr(message)),
         RuntimeEvent::ResumeFullscreen => {
-            if ui.playback.playing.get_untracked().is_some() {
+            if crate::root::player::playing_untracked(ui.owner).is_some() {
                 ui.chrome
                     .mode
                     .apply(crate::kit::mode::Action::EnterFullscreen);
@@ -139,10 +139,7 @@ fn schedule_changed(
             if !ui.app.library.catalog_shown.get_untracked() {
                 ui.app.library.catalog_shown.set(true);
             }
-            if ui
-                .playback
-                .playing
-                .get_untracked()
+            if crate::root::player::playing_untracked(ui.owner)
                 .is_some_and(|ch| ch >= current.channel_count())
             {
                 crate::playback::player::row_dropped(ui, &*current);

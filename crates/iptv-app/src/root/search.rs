@@ -79,7 +79,7 @@ pub(crate) fn hooks(ui: Ui) -> SearchHooks {
             crate::wiring::settings::flag(iptv_settings::keys::SEARCH_SHOW_HISTORY)
         }),
         favorites: Rc::new(move || ui.app.favorites.get()),
-        playing_channel: Rc::new(move || ui.playback.playing.get()),
+        playing_channel: Rc::new(move || crate::root::player::playing(ui.owner)),
         now_minute: Rc::new(crate::guide::clock::now_minute),
         return_to_browse: Rc::new(move || {
             if ui.chrome.mode.get_untracked() == crate::ViewMode::Fullscreen {
