@@ -38,13 +38,6 @@ pub fn played(key: &str) {
     crate::wiring::runtime_owner::runtime().record_played(key);
 }
 /// Ordered keys of the displayed source.
-pub fn ordered_keys() -> Vec<String> {
-    crate::wiring::runtime_owner::runtime().ordered_favorite_keys()
-}
-/// Resolves once the edits made so far are saved; false when they could not be.
-pub fn flush() -> impl std::future::Future<Output = bool> {
-    crate::wiring::runtime_owner::runtime().flush_favorites()
-}
 /// Root teardown only: queued edits outlive their UI owner and drain first.
 pub fn flush_on_shutdown() -> bool {
     crate::wiring::runtime_owner::runtime().flush_favorites_on_shutdown()

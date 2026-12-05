@@ -105,7 +105,7 @@ pub(crate) struct StoreFailure {
 }
 
 fn can_restore_backup() -> bool {
-    crate::host::HAS_WORKERS && crate::library_ui::backup::pickers().open
+    crate::host::HAS_WORKERS && crate::root::backup::pickers().open
 }
 
 pub(crate) fn set_restore_available(chrome: crate::ChromeUi, available: bool) {
@@ -387,7 +387,7 @@ pub(crate) fn store_failure_key(ui: crate::Ui, action: iptv_nav::Action) {
 pub(crate) fn store_failure_layer(ui: crate::Ui) -> impl nsh_core::prelude::IntoElement {
     use crate::kit::fonts::MEDIUM;
     use crate::kit::i18n::tr;
-    use crate::{kit::scale::Scale, kit::ui_kit, library_ui::setup_view};
+    use crate::{kit::scale::Scale, kit::setup_view, kit::ui_kit};
     use nsh_core::prelude::*;
 
     let size = Scale::new();
@@ -582,7 +582,7 @@ fn action_buttons(
     focus_at: impl Fn(RecoveryAction) -> bool + Copy + 'static,
 ) -> nsh_core::prelude::View {
     use crate::kit::i18n::tr;
-    use crate::{kit::ui_kit, library_ui::setup_view};
+    use crate::{kit::setup_view, kit::ui_kit};
     use nsh_core::prelude::*;
 
     let chrome = ui.chrome;
@@ -718,7 +718,7 @@ fn failure_notice(
             let message = match notice {
                 Notice::Message(reason) => crate::kit::i18n::tr(reason).to_owned(),
                 Notice::Rejection(rejection) => {
-                    crate::library_ui::backup::recovery_rejection_description(rejection)
+                    crate::kit::backup_words::recovery_rejection_description(rejection)
                 }
             };
             Some(

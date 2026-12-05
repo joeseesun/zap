@@ -271,16 +271,11 @@ pub fn offer(device: Device, key: &str) -> Offer {
     if !crate::host::HAS_WORKERS && key.starts_with("recordings.") {
         return Offer::Hidden;
     }
-    if matches!(key, "general.backup" | "general.restore")
-        && !crate::library_ui::backup::offered(key)
-    {
+    if matches!(key, "general.backup" | "general.restore") && !crate::root::backup::offered(key) {
         return Offer::Hidden;
     }
     if key == "general.send_logs"
-        && !crate::host::diagnostics::export_offered(
-            host,
-            crate::library_ui::backup::pickers().create,
-        )
+        && !crate::host::diagnostics::export_offered(host, crate::root::backup::pickers().create)
     {
         return Offer::Hidden;
     }

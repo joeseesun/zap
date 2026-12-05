@@ -1,0 +1,339 @@
+//! Cross-feature root operations for channel, group, and playlist organization.
+
+use std::collections::HashMap;
+use std::rc::Rc;
+
+use iptv_core::organization::BlockKind;
+use iptv_library::{OrganizationScope as Kind, SourceId};
+use iptv_presentation::lists::ListId;
+use iptv_presentation::organization::{Mode, Placement, Scope};
+use nsh_core::prelude::Owner;
+
+use crate::Ui;
+use crate::kit::reorder_drag::DragCallbacks;
+use crate::stores::organization::{OrganizationStore, is_contents_hidden};
+use crate::stores::window::WindowStores;
+
+fn store(owner: Owner) -> Option<OrganizationStore> {
+    WindowStores::of(owner).organization
+}
+
+pub(crate) fn open(owner: Owner, source: SourceId, kind: Kind, focus: Option<String>) {
+    if let Some(s) = store(owner) {
+        s.open(source, kind, focus);
+    }
+}
+
+pub(crate) fn open_mode(
+    owner: Owner,
+    source: SourceId,
+    kind: Kind,
+    focus: Option<String>,
+    mode: Mode,
+) {
+    if let Some(s) = store(owner) {
+        s.open_mode(source, kind, focus, mode);
+    }
+}
+
+pub(crate) fn rename_group(owner: Owner, source: SourceId, id: String) {
+    if let Some(s) = store(owner) {
+        s.rename_group(source, id);
+    }
+}
+
+pub(crate) fn open_playlist_reorder(owner: Owner, preferred: Option<SourceId>) {
+    if let Some(s) = store(owner) {
+        s.open_playlist_reorder(preferred);
+    }
+}
+
+pub(crate) fn open_group_reorder(
+    owner: Owner,
+    source: SourceId,
+    focus: Option<String>,
+    list: ListId,
+) {
+    if let Some(s) = store(owner) {
+        s.open_group_reorder(source, focus, list);
+    }
+}
+
+pub(crate) fn open_context_reorder(
+    owner: Owner,
+    scope: Scope,
+    focus: Option<String>,
+    list: ListId,
+) {
+    if let Some(s) = store(owner) {
+        s.open_context_reorder(scope, focus, list);
+    }
+}
+
+pub(crate) fn open_sort(owner: Owner, source: SourceId, kind: Kind, list: Option<ListId>) {
+    if let Some(s) = store(owner) {
+        s.open_sort(source, kind, list);
+    }
+}
+
+pub(crate) fn set_block(
+    owner: Owner,
+    source: SourceId,
+    kind: BlockKind,
+    id: String,
+    blocked: bool,
+) {
+    if let Some(s) = store(owner) {
+        s.set_block(source, kind, id, blocked);
+    }
+}
+
+pub(crate) fn is_open(owner: Owner) -> bool {
+    store(owner).is_some_and(|s| s.is_open())
+}
+
+pub(crate) fn guide_order_open(owner: Owner) -> bool {
+    store(owner)
+        .and_then(|s| s.read_screen(|o| matches!(o.placement, Placement::Guide { .. })))
+        .unwrap_or(false)
+}
+
+pub(crate) fn group_column_order_open(owner: Owner) -> bool {
+    store(owner)
+        .and_then(|s| s.read_screen(|o| o.placement == Placement::Groups))
+        .unwrap_or(false)
+}
+
+pub(crate) fn inline_order_open(owner: Owner) -> bool {
+    store(owner)
+        .and_then(|s| {
+            s.read_screen(|o| matches!(o.placement, Placement::Groups | Placement::Guide { .. }))
+        })
+        .unwrap_or(false)
+}
+
+pub(crate) fn guide_order_accessible(ui: Ui) -> bool {
+    store(ui.owner)
+        .and_then(|s| {
+            s.read_screen(|o| {
+                matches!(o.placement, Placement::Guide { .. })
+                    && ui.top_overlay() == Some(crate::kit::overlay::Overlay::Organization)
+                    && !is_contents_hidden(o)
+            })
+        })
+        .unwrap_or(false)
+}
+
+pub(crate) fn guide_order_focus(owner: Owner) -> Option<(usize, bool)> {
+    store(owner)?.read_screen(|s| {
+        if !matches!(s.placement, Placement::Guide { .. }) {
+            return None;
+        }
+        let order = s.editor.reorder.as_ref()?;
+        Some((order.focus_index()?, order.selected().is_some()))
+    })?
+}
+
+pub(crate) fn guide_order_scope(owner: Owner) -> Option<(Scope, ListId)> {
+    store(owner)?.read_screen(|s| {
+        let Placement::Guide { list, .. } = &s.placement else {
+            return None;
+        };
+        Some((s.scope.clone()?, list.clone()))
+    })?
+}
+
+pub(crate) fn guide_order_keys(
+    owner: Owner,
+    scope: &Scope,
+    list: &ListId,
+) -> HashMap<String, usize> {
+    store(owner)
+        .map(|s| s.guide_order_keys(scope, list))
+        .unwrap_or_default()
+}
+
+pub(crate) fn guide_order(owner: Owner, keys: &HashMap<String, usize>) -> Option<Vec<usize>> {
+    store(owner)?.guide_order(keys)
+}
+
+pub(crate) fn invalidate_changed_guide_order(owner: Owner, keys: &HashMap<String, usize>) {
+    if let Some(s) = store(owner) {
+        s.invalidate_changed_guide_order(keys);
+    }
+}
+
+pub(crate) fn draft_playlist(owner: Owner, channel: usize) -> Option<String> {
+    store(owner)?.draft_playlist(channel)
+}
+
+pub(crate) fn inline_layout(guide: crate::GuideUi) -> (f32, f32, f32) {
+    (
+        crate::playback::panels::header_now().0,
+        crate::guide::rail::width(guide),
+        crate::playback::panels::groups_width(guide),
+    )
+}
+
+pub(crate) fn hooks(ui: Ui) -> crate::stores::organization::OrganizationHooks {
+    let guide_order_keys_fn = move |scope: &Scope, list: &ListId| {
+        ui.app.data_version.get();
+        let catalog = crate::wiring::runtime_owner::schedule();
+        ui.guide.list.with(|channels| {
+            let combined =
+                crate::wiring::data::combined::active(&crate::wiring::runtime_owner::runtime());
+            let view_gone = match scope {
+                Scope::AllFavorites => !combined,
+                Scope::Playlist(_, Kind::Favorites) => combined,
+                Scope::Playlist(..) => false,
+            };
+            if view_gone || &ListId::of(channels.entry(), &*catalog) != list {
+                return HashMap::new();
+            }
+            channels
+                .channels()
+                .iter()
+                .filter_map(|&ch| match scope {
+                    Scope::Playlist(source, _) => {
+                        let target = crate::root::live_tune::live_target(ui.app, ch)?;
+                        (target.source == source.0).then_some((target.id, ch))
+                    }
+                    Scope::AllFavorites => Some((catalog.channel_key(ch)?, ch)),
+                })
+                .collect()
+        })
+    };
+    let leave_fullscreen = move || {
+        let from_player = ui.chrome.mode.get_untracked() == crate::ViewMode::Fullscreen;
+        if from_player {
+            crate::screens::channels_view::close(ui.playback);
+            ui.playback.panels.update(|p| p.hide());
+            ui.chrome
+                .mode
+                .apply(crate::kit::mode::Action::ReturnToBrowse);
+        }
+        from_player
+    };
+    let guide_placement = move |list: ListId| {
+        let return_to_groups = ui
+            .guide
+            .focus
+            .with_untracked(|f| f.pane == iptv_presentation::guide::Pane::Groups);
+        let entry = list.find(&*crate::wiring::runtime_owner::schedule());
+        crate::guide::lists::preview(ui, entry);
+        ui.guide.focus.update(|f| {
+            f.close_columns();
+            f.hint = false;
+        });
+        Placement::Guide {
+            list,
+            return_to_groups,
+        }
+    };
+    crate::stores::organization::OrganizationHooks {
+        settings_guarded: Rc::new(move |done| {
+            crate::wiring::navigation::settings_guarded(ui.owner, done);
+        }),
+        reorder_favorite: Rc::new(move |id, to| {
+            crate::guide::favorites::reorder(ui, id, to);
+        }),
+        prepare_playlist_reorder: Rc::new(move || {
+            if crate::screens::settings_view::is_open(ui.screens) {
+                crate::screens::settings_view::close(ui.screens);
+            }
+            crate::screens::channels_view::close(ui.playback);
+            ui.playback.panels.update(|p| p.hide());
+            ui.chrome
+                .mode
+                .apply(crate::kit::mode::Action::Restore(crate::ViewMode::Guide));
+            crate::guide::lists::open_groups(ui.guide);
+            crate::playback::browse_playback::hold(ui);
+        }),
+        prepare_group_reorder: Rc::new(move |list| {
+            leave_fullscreen();
+            if let Some(entry) = list.resolve(&*crate::wiring::runtime_owner::schedule()) {
+                crate::guide::lists::preview(ui, entry);
+            }
+            crate::guide::lists::open_groups(ui.guide);
+            crate::playback::browse_playback::hold(ui);
+        }),
+        prepare_context_reorder: Rc::new(move |scope, list, focus| {
+            let from_player = leave_fullscreen();
+            let placement = guide_placement(list.clone());
+            let keys = guide_order_keys_fn(scope, list);
+            if from_player
+                && let Some(id) = focus
+                && let Some(&channel) = keys.get(id)
+            {
+                let now = ui.guide.focus.with_untracked(|f| f.now);
+                crate::guide::lists::tap(ui, channel, now);
+            }
+            crate::playback::browse_playback::hold(ui);
+            (placement, keys)
+        }),
+        guide_order_keys: Rc::new(guide_order_keys_fn),
+        reorder_placement: Rc::new(move |kind, list| {
+            if nsh_core::prelude::idiom() != nsh_core::platform::Idiom::Tv
+                || ui.chrome.mode.get_untracked() == crate::ViewMode::Fullscreen
+            {
+                Placement::Panel(list)
+            } else if *kind == Kind::Groups {
+                crate::guide::lists::open_groups(ui.guide);
+                Placement::Groups
+            } else {
+                guide_placement(list)
+            }
+        }),
+        open_groups_on_close: Rc::new(move || {
+            crate::guide::lists::open_groups(ui.guide);
+        }),
+        entry_name: Rc::new(move |list| {
+            ui.guide_data();
+            let catalog = crate::wiring::runtime_owner::schedule();
+            crate::guide::lists::entry_name(list.find(&*catalog), &*catalog)
+        }),
+        is_top_overlay: Rc::new(move || {
+            ui.top_overlay() == Some(crate::kit::overlay::Overlay::Organization)
+        }),
+    }
+}
+
+pub(crate) fn drag_callbacks(ui: Ui, for_guide: bool) -> DragCallbacks {
+    let owner = ui.owner;
+    DragCallbacks {
+        can_grab: Rc::new(move || {
+            let Some(s) = store(owner) else {
+                return false;
+            };
+            s.read_screen(|open| {
+                ui.drag_editing()
+                    && open.editor.reorder.is_some()
+                    && !is_contents_hidden(open)
+                    && (!for_guide || guide_order_accessible(ui))
+            })
+            .unwrap_or(false)
+        }),
+        guide_closed: Rc::new(move || for_guide && !guide_order_accessible(ui)),
+        contents_hidden: Rc::new(move || {
+            store(owner)
+                .and_then(|s| s.read_screen(is_contents_hidden))
+                .unwrap_or(false)
+        }),
+        rows_len: Rc::new(move || {
+            store(owner)
+                .and_then(|s| s.read_screen(|o| o.editor.rows().len()))
+                .unwrap_or(0)
+        }),
+        start: Rc::new(move |from| store(owner).and_then(|s| s.drag_start(from))),
+        move_to: Rc::new(move |id, to| {
+            if let Some(s) = store(owner) {
+                s.drag_move(id, to);
+            }
+        }),
+        finish: Rc::new(move |id, from, canceled| {
+            if let Some(s) = store(owner) {
+                s.drag_finish(id, from, canceled);
+            }
+        }),
+    }
+}

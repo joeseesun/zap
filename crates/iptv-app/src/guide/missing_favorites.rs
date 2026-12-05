@@ -184,10 +184,10 @@ pub(crate) fn open_from_empty(
 pub(crate) fn banner_missing(
     app: crate::SharedUi,
     guide: crate::GuideUi,
-    screens: crate::ScreensUi,
+    _screens: crate::ScreensUi,
 ) -> Option<Vec<Key>> {
     let missing = shown_missing(app, guide);
-    let draft = crate::library_ui::organization_view::guide_order_open(screens);
+    let draft = crate::root::organization::guide_order_open(Owner::current());
     let empty = guide.list.with(|list| list.is_empty());
     let dismissed = crate::wiring::runtime_owner::runtime().missing_favorites_dismissed();
     (!missing.is_empty() && !draft && !empty && !dismissed).then_some(missing)

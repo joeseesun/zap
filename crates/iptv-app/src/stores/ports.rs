@@ -24,6 +24,24 @@ pub(crate) enum StoreNotice {
     ParentalUnblocked,
     ParentalBlockFailed,
     ParentalLocked,
+    RecentChannelChangesSaveFailed,
+    BackupWriting,
+    BackupSaved,
+    BackupCanceled,
+    BackupChecking,
+    BackupRestoreCanceled,
+    BackupRestoreScheduled,
+    GuideUpdated,
+    NoGuideSourceSwitchedOn,
+    GuideDataDeleted,
+    GuideDataDeleteFailed,
+    ImportsUnavailable,
+    GuideChangesSaveFailed,
+    FinishCurrentGuideChangesFirst,
+    ChangeSaveFailed,
+    ListReloadFailed,
+    ChannelBlockedByGroup,
+    EnterGroupName,
 }
 
 /// Spawns local async work bound to the app's UI task owner.
@@ -39,4 +57,9 @@ pub(crate) trait NoticePort {
 /// Dismisses the on-screen keyboard / IME when text entry ends.
 pub(crate) trait KeyboardPort {
     fn dismiss_keyboard(&self);
+}
+
+/// Reads plain text from the platform clipboard.
+pub(crate) trait ClipboardPort {
+    fn read_text(&self) -> BoxFuture<String>;
 }

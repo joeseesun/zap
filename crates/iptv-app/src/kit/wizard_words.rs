@@ -3,8 +3,7 @@
 use crate::kit::i18n::{tr, trf};
 
 use iptv_presentation::wizard::{
-    FailureKind, Field, FieldError, ImportFailure, ImportInput, ImportProgress, ImportStage,
-    PlaylistKind,
+    FailureKind, Field, ImportFailure, ImportInput, ImportProgress, ImportStage, PlaylistKind,
 };
 
 pub fn kind_title(kind: PlaylistKind) -> &'static str {
@@ -53,17 +52,7 @@ pub fn placeholder(field: Field) -> &'static str {
     }
 }
 
-pub fn field_error(error: FieldError) -> &'static str {
-    match error {
-        FieldError::Required => tr("Fill this in"),
-        FieldError::ContainsWhitespace => tr("Remove the spaces"),
-        FieldError::MissingScheme => tr("Start with http:// or https://"),
-        FieldError::UnsupportedScheme => tr("Only http:// and https:// links work"),
-        FieldError::InvalidHost => tr("Check the server name"),
-        FieldError::InvalidPort => tr("The port is a number from 1 to 65535"),
-        FieldError::InvalidMac => tr("A MAC address has 12 hexadecimal digits"),
-    }
-}
+pub(crate) use crate::kit::guide_source::field_error;
 
 /// Why the last import did not add the playlist.
 pub fn failure(kind: PlaylistKind, failure: ImportFailure) -> &'static str {
@@ -151,7 +140,7 @@ pub fn counts(c: iptv_presentation::wizard::ImportCounts) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use iptv_presentation::wizard::ImportCounts;
+    use iptv_presentation::wizard::{FieldError, ImportCounts};
 
     #[test]
     fn every_failure_kind_has_its_own_message() {

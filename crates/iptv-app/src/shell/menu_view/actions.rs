@@ -182,7 +182,13 @@ fn dispatch(ui: Ui, item: MenuItem, selection: Selection) {
                     BlockKind::Channel
                 };
                 let blocked = !directly_blocked(&list, item, channel);
-                organization_view::set_block(ui, SourceId(target.source), kind, target.id, blocked);
+                crate::root::organization::set_block(
+                    ui.owner,
+                    SourceId(target.source),
+                    kind,
+                    target.id,
+                    blocked,
+                );
             }
         }
         MenuItem::ProtectChannel | MenuItem::ProtectGroup => {
@@ -200,9 +206,9 @@ fn dispatch(ui: Ui, item: MenuItem, selection: Selection) {
         MenuItem::ReorderChannels if scope.is_none() && super::all_favorites(&list) => {
             let focus =
                 channel.and_then(|ch| crate::wiring::runtime_owner::schedule().channel_key(ch));
-            organization_view::open_context_reorder(
-                ui,
-                organization_view::Scope::AllFavorites,
+            crate::root::organization::open_context_reorder(
+                ui.owner,
+                Scope::AllFavorites,
                 focus,
                 list,
             );
@@ -217,9 +223,9 @@ fn dispatch(ui: Ui, item: MenuItem, selection: Selection) {
                     .and_then(|ch| crate::root::live_tune::live_target(ui.app, ch))
                     .filter(|target| target.source == source.0)
                     .map(|target| target.id);
-                organization_view::open_context_reorder(
-                    ui,
-                    organization_view::Scope::Playlist(source, kind),
+                crate::root::organization::open_context_reorder(
+                    ui.owner,
+                    Scope::Playlist(source, kind),
                     focus,
                     list,
                 );
@@ -234,7 +240,7 @@ fn dispatch(ui: Ui, item: MenuItem, selection: Selection) {
             if let Some(channel) = channel {
                 open_channel_editor(ui, channel, mode, scope);
             } else if let Some((source, kind)) = scope {
-                organization_view::open_mode(ui, source, kind, None, mode);
+                crate::root::organization::open_mode(ui.owner, source, kind, None, mode);
             }
         }
         MenuItem::Record
@@ -261,13 +267,17 @@ fn dispatch(ui: Ui, item: MenuItem, selection: Selection) {
         }
         MenuItem::HideChannel => hide_channel(ui.app, channel),
         MenuItem::CreateGroup => {
-            if let Some(source) = management_source(ui.app, &list, scope.as_ref()) {
-                crate::library_ui::custom_groups::open(ui, source);
+            if let Some(source) = management_source(ui.app, &list, scope.as_ref())
+                && let Some(store) = crate::stores::window::WindowStores::of(ui.owner).custom_groups
+            {
+                store.open(source);
             }
         }
         MenuItem::CopyChannels => {
-            if let Some((source, channels)) = copy_scope(ui.app, &list, scope.as_ref()) {
-                crate::library_ui::custom_groups::open_copy(ui, source, channels);
+            if let Some((source, channels)) = copy_scope(ui.app, &list, scope.as_ref())
+                && let Some(store) = crate::stores::window::WindowStores::of(ui.owner).custom_groups
+            {
+                store.open_copy(source, channels);
             }
         }
         MenuItem::ChannelOptions => {
@@ -277,7 +287,7 @@ fn dispatch(ui: Ui, item: MenuItem, selection: Selection) {
         }
         MenuItem::SortChannels => {
             if let Some((source, kind)) = scope {
-                organization_view::open_sort(ui, source, kind, Some(list));
+                crate::root::organization::open_sort(ui.owner, source, kind, Some(list));
             }
         }
         MenuItem::GroupOptions
@@ -457,12 +467,16 @@ fn group(
         MenuItem::ReorderPlaylists => {
             let preferred = heading_playlist(&list);
             crate::wiring::navigation::settings_guarded(ui.owner, move || {
-                organization_view::open_playlist_reorder(ui, preferred);
+                crate::root::organization::open_playlist_reorder(ui.owner, preferred);
             });
         }
         MenuItem::RenameGroup => {
             if let Some(target) = group_target(scope.as_ref()) {
-                organization_view::rename_group(ui, SourceId(target.source), target.id);
+                crate::root::organization::rename_group(
+                    ui.owner,
+                    SourceId(target.source),
+                    target.id,
+                );
             }
         }
         MenuItem::ResetGroupName => {
@@ -491,12 +505,19 @@ fn group(
                 let focus = group_target(scope.as_ref()).map(|target| target.id);
                 match item {
                     MenuItem::SortGroups => {
-                        organization_view::open_sort(ui, *source, Kind::Groups, Some(list));
+                        crate::root::organization::open_sort(
+                            ui.owner,
+                            *source,
+                            Kind::Groups,
+                            Some(list),
+                        );
                     }
                     MenuItem::ReorderGroups => {
-                        organization_view::open_group_reorder(ui, *source, focus, list);
+                        crate::root::organization::open_group_reorder(
+                            ui.owner, *source, focus, list,
+                        );
                     }
-                    _ => organization_view::open(ui, *source, Kind::Groups, focus),
+                    _ => crate::root::organization::open(ui.owner, *source, Kind::Groups, focus),
                 }
             }
         }

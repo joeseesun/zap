@@ -1,14 +1,34 @@
 //! The playlists screen's wording (iptv-rs's own).
 
-use crate::kit::i18n::{tr, trf};
+use crate::kit::i18n::{clock_style, tr, trf};
 
-use iptv_presentation::wizard::{FailureKind, ImportFailure};
+use iptv_library::{ImportErrorKind, Playlist};
+use iptv_presentation::library::details::{Form, Param};
+use iptv_presentation::library::playlists::{Act, Layer, Notice};
+use iptv_presentation::wizard::{FailureKind, ImportFailure, ImportProgress};
 use iptv_providers::model::SourceKind;
-use iptv_runtime::model::ImportErrorKind;
 
-use super::details::{Form, Param};
-use super::state::{Act, Notice};
-use crate::wiring::data::{Activity, Playlist};
+/// Portable view of a playlist's in-flight or last-completed activity.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum PlaylistActivity {
+    Running(Option<ImportProgress>),
+    Checking(Option<ImportProgress>),
+    Rejected(ImportFailure),
+    Succeeded,
+    Failed(ImportFailure),
+}
+
+pub(crate) fn hint(keys_shown: bool, layer: Layer) -> &'static str {
+    match (keys_shown, layer) {
+        (true, Layer::List) => tr("▲▼ choose   OK actions   Back close"),
+        (true, Layer::Actions { .. }) => tr("▲▼ choose   OK do it   Back close the sheet"),
+        (true, Layer::Confirm { .. }) => tr("▲▼ choose   OK confirm   Back keep it"),
+        (true, Layer::Details { .. }) => {
+            tr("▲▼ choose   OK change or check   Back leave unchanged")
+        }
+        (false, _) => tr("Tap a playlist for what you can do with it"),
+    }
+}
 
 pub fn kind(kind: SourceKind) -> &'static str {
     match kind {
@@ -26,8 +46,8 @@ pub fn channels(n: u32) -> String {
 }
 
 /// A time as the guide shows it: today's as `14:05`, others with the day.
-fn when(at: i64, now: i64) -> String {
-    crate::guide::clock::label(at, now)
+fn when(at: i64, now: i64, offset_minutes: impl Fn(i64) -> i32) -> String {
+    iptv_presentation::clock::label(at, now, offset_minutes, clock_style())
 }
 
 /// Why a refresh recorded in the store failed (kind only).
@@ -79,13 +99,18 @@ pub fn summary(p: &Playlist) -> String {
 
 /// The row's status: a refresh running or just finished, else what the
 /// store has. A failure keeps the channels from the last success.
-pub fn status(p: &Playlist, activity: Option<&Activity>, now: i64) -> (String, bool) {
+pub(crate) fn status(
+    p: &Playlist,
+    activity: Option<PlaylistActivity>,
+    now: i64,
+    offset_minutes: impl Fn(i64) -> i32 + Copy,
+) -> (String, bool) {
     // A failure, and since when the channels still shown are.
     let failed = |failure: String| {
         let kept = p.updated_at.map(|at| {
             trf(
                 "showing the channels from {when}",
-                &[("when", (&when(at, now)).into())],
+                &[("when", (&when(at, now, offset_minutes)).into())],
             )
         });
         match kept {
@@ -94,26 +119,22 @@ pub fn status(p: &Playlist, activity: Option<&Activity>, now: i64) -> (String, b
         }
     };
     match activity {
-        Some(Activity::Running(progress)) => (
-            crate::library_ui::wizard_view::words::stage(*progress),
-            false,
-        ),
-        Some(Activity::Checking(progress)) => (
+        Some(PlaylistActivity::Running(progress)) => {
+            (crate::kit::wizard_words::stage(progress), false)
+        }
+        Some(PlaylistActivity::Checking(progress)) => (
             trf(
                 "Checking the new details: {stage}",
-                &[(
-                    "stage",
-                    (&crate::library_ui::wizard_view::words::stage(*progress)).into(),
-                )],
+                &[("stage", (&crate::kit::wizard_words::stage(progress)).into())],
             ),
             false,
         ),
-        Some(Activity::Rejected(f)) => (rejected(*f), true),
+        Some(PlaylistActivity::Rejected(f)) => (rejected(f), true),
         // The store's kind is the more precise one, once recorded.
-        Some(Activity::Done(Err(f))) => {
+        Some(PlaylistActivity::Failed(f)) => {
             let why = match p.failed {
                 Some((kind, _)) if kind != ImportErrorKind::Other => stored_failure(kind),
-                _ => failure(*f),
+                _ => failure(f),
             };
             (
                 failed(trf("Refresh failed: {reason}", &[("reason", why.into())])),
@@ -129,7 +150,10 @@ pub fn status(p: &Playlist, activity: Option<&Activity>, now: i64) -> (String, b
                 true,
             ),
             (None, Some(at)) => (
-                trf("Updated {when}", &[("when", (&when(at, now)).into())]),
+                trf(
+                    "Updated {when}",
+                    &[("when", (&when(at, now, offset_minutes)).into())],
+                ),
                 false,
             ),
             (None, None) => (String::new(), false),
@@ -245,14 +269,14 @@ pub fn details_title(kind: SourceKind) -> &'static str {
 }
 
 pub fn param(p: Param) -> &'static str {
-    crate::library_ui::wizard_view::words::label(p.field())
+    crate::kit::wizard_words::label(p.field())
 }
 
 /// Text entry's placeholder: a value that is not shown stays when the
 /// field is left empty.
 pub fn param_placeholder(p: Param, prefilled: bool) -> &'static str {
     if prefilled {
-        crate::library_ui::wizard_view::words::placeholder(p.field())
+        crate::kit::wizard_words::placeholder(p.field())
     } else {
         tr("Type the new value; left empty, the current one stays")
     }
@@ -293,9 +317,13 @@ pub fn delete_consequences(p: &Playlist, next: Option<&str>, has_other_playlists
 
 #[cfg(test)]
 mod tests {
-    use iptv_runtime::model::SourceId;
+    use iptv_library::SourceId;
 
     use super::*;
+
+    fn status_utc(p: &Playlist, activity: Option<PlaylistActivity>, now: i64) -> (String, bool) {
+        status(p, activity, now, |_| 0)
+    }
 
     fn playlist() -> Playlist {
         Playlist {
@@ -342,24 +370,24 @@ mod tests {
     fn statuses() {
         let mut p = playlist();
         assert_eq!(summary(&p), "Xtream Codes · 1 channel");
-        assert_eq!(status(&p, None, 0), (String::new(), false));
+        assert_eq!(status_utc(&p, None, 0), (String::new(), false));
         p.failed = Some((ImportErrorKind::Timeout, Some(5)));
-        let (text, error) = status(&p, None, 0);
+        let (text, error) = status_utc(&p, None, 0);
         assert!(error && text.contains("took too long"));
-        let done = Activity::Done(Err(ImportFailure::new(FailureKind::Network)));
+        let done = PlaylistActivity::Failed(ImportFailure::new(FailureKind::Network));
         // The kind the store recorded is the more precise one.
-        let (text, error) = status(&p, Some(&done), 0);
+        let (text, error) = status_utc(&p, Some(done), 0);
         assert!(error && text.starts_with("Refresh failed: the server took too long"));
         p.failed = None;
-        let (text, _) = status(&p, Some(&done), 0);
+        let (text, _) = status_utc(&p, Some(done), 0);
         assert!(text.starts_with("Refresh failed: no answer"));
-        let (text, error) = status(&p, Some(&Activity::Running(None)), 0);
+        let (text, error) = status_utc(&p, Some(PlaylistActivity::Running(None)), 0);
         assert!(!error && text == "Starting…");
     }
 
     #[test]
     fn the_guide_line_names_its_sources_and_a_failure() {
-        use crate::wiring::data::guides;
+        use iptv_library::guides;
         use iptv_providers::SecretUrl;
         let mut p = playlist();
         assert_eq!(guide_line(&p), "Guide: none");
@@ -436,27 +464,27 @@ mod tests {
     #[test]
     fn checks_rejections_and_updates_read_in_the_status() {
         let mut p = playlist();
-        let checking = Activity::Checking(None);
-        let (text, error) = status(&p, Some(&checking), 0);
+        let checking = PlaylistActivity::Checking(None);
+        let (text, error) = status_utc(&p, Some(checking), 0);
         assert!(!error && text.starts_with("Checking the new details: "));
-        let rejected = Activity::Rejected(ImportFailure::new(FailureKind::Auth));
-        let (text, error) = status(&p, Some(&rejected), 0);
+        let rejected = PlaylistActivity::Rejected(ImportFailure::new(FailureKind::Auth));
+        let (text, error) = status_utc(&p, Some(rejected), 0);
         assert!(error && text.contains("access was refused"));
         // A failure keeps the channels of the last success.
         p.updated_at = Some(1_800_000_000);
         p.failed = Some((ImportErrorKind::Other, None));
-        let done = Activity::Done(Err(ImportFailure::new(FailureKind::Parse)));
-        let (text, error) = status(&p, Some(&done), 1_800_000_000);
+        let done = PlaylistActivity::Failed(ImportFailure::new(FailureKind::Parse));
+        let (text, error) = status_utc(&p, Some(done), 1_800_000_000);
         assert!(error && text.starts_with("Refresh failed: the answer was not a playlist"));
         assert!(text.contains(" · showing the channels from "), "{text}");
         p.failed = None;
-        let (text, error) = status(&p, None, 1_800_000_000);
+        let (text, error) = status_utc(&p, None, 1_800_000_000);
         assert!(!error && text.starts_with("Updated "), "{text}");
     }
 
     #[test]
     fn actions_notices_and_details() {
-        use super::super::details::Form;
+        use iptv_presentation::library::details::Form;
         use iptv_providers::Secret;
         use iptv_providers::model::{Source, SourceConfig, XtreamCredentials};
         assert_eq!(kind(SourceKind::M3u), "M3U playlist");
@@ -549,21 +577,21 @@ mod tests {
             in_language("ru", || summary(&p)),
             "Плейлист M3U · 3 канала · Выключен"
         );
-        let done = Activity::Done(Err(ImportFailure::new(FailureKind::Network)));
+        let done = PlaylistActivity::Failed(ImportFailure::new(FailureKind::Network));
         assert_eq!(
-            in_language("de", || status(&p, Some(&done), 0)),
+            in_language("de", || status_utc(&p, Some(done), 0)),
             (
                 "Aktualisierung fehlgeschlagen: keine Antwort vom Server".to_owned(),
                 true
             )
         );
         assert_eq!(
-            in_language("ja", || status(&p, Some(&done), 0).0),
+            in_language("ja", || status_utc(&p, Some(done), 0).0),
             "更新に失敗しました：サーバーから応答がありません"
         );
         p.failed = Some((ImportErrorKind::HttpStatus, Some(5)));
         assert_eq!(
-            in_language("ru", || status(&p, None, 0).0),
+            in_language("ru", || status_utc(&p, None, 0).0),
             "Последнее обновление не удалось: сервер отклонил запрос"
         );
         assert_eq!(refreshing(0), "");

@@ -156,7 +156,7 @@ const MESSAGE_FILES: &[&str] = &[
 /// The same for single calls of a file: the backup errors the view makes
 /// itself are the literals of its `context` and `Err`.
 const MESSAGE_CALLS_IN: &[(&str, &[&str])] = &[
-    ("iptv-app/src/library_ui/backup.rs", &["context", "Err"]),
+    ("iptv-app/src/shell/ports/backup.rs", &["context", "Err"]),
     ("iptv-app/src/host/backup_documents.rs", &["context", "Err"]),
     ("iptv-runtime/src/settings.rs", &["write_str"]),
 ];
@@ -207,13 +207,13 @@ const CARRIED_MESSAGES: &[(&str, &str)] = &[
     // What `tr` and `trf` hand to the presentation is what they were given.
     ("iptv-app/src/kit/i18n.rs", "source"),
     // `key(…)` constants.
-    ("iptv-app/src/library_ui/backup.rs", "EXPORT_NOTE"),
-    ("iptv-app/src/library_ui/backup.rs", "PENDING_NOTE"),
-    ("iptv-app/src/library_ui/backup.rs", "RESTART_NOTE"),
+    ("iptv-app/src/shell/ports/backup.rs", "EXPORT_NOTE"),
+    ("iptv-app/src/shell/ports/backup.rs", "PENDING_NOTE"),
+    ("iptv-app/src/shell/ports/backup.rs", "RESTART_NOTE"),
     ("iptv-app/src/library_ui/custom_groups.rs", "CAPTION"),
     ("iptv-app/src/shell/remote_editor.rs", "CAPTION"),
     // A backup error's text (MESSAGE_FILES, MESSAGE_CALLS_IN).
-    ("iptv-app/src/library_ui/backup.rs", "report"),
+    ("iptv-app/src/shell/ports/backup.rs", "report"),
     ("iptv-app/src/shell/app.rs", "message"),
     // `RuntimeEvent::Notify` (MESSAGE_TYPES).
     ("iptv-app/src/wiring/runtime_events.rs", "message"),
@@ -226,7 +226,6 @@ const CARRIED_MESSAGES: &[(&str, &str)] = &[
     ("iptv-app/src/screens/search_view/view.rs", "label"),
     ("iptv-app/src/screens/settings_view/editors.rs", "label"),
     ("iptv-app/src/screens/settings_view/words.rs", "message"),
-    ("iptv-app/src/library_ui/wizard_view.rs", "label"),
     ("iptv-app/src/kit/ui_kit/entry.rs", "label"),
 ];
 
@@ -2307,7 +2306,7 @@ fn the_verdicts_tell_messages_from_text_and_from_the_rest() {
     );
     assert_eq!(
         verdict(
-            "iptv-app/src/library_ui/backup.rs",
+            "iptv-app/src/shell/ports/backup.rs",
             &literal("Not readable", Some("context"), 0)
         ),
         Verdict::Message
@@ -2333,7 +2332,7 @@ fn extracted_runtime_messages_and_shell_failures_remain_checked() {
             "The list could not be reloaded. Reopen it and try again.",
         ),
         (
-            "iptv-app/src/library_ui/organization_view.rs",
+            "iptv-app/src/shell/ports.rs",
             "The change could not be saved. Reopen the list and try again.",
         ),
         (

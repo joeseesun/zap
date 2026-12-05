@@ -4,10 +4,6 @@ use nsh_core::prelude::*;
 
 use crate::guide::{Pane, fav_editor, lists};
 use crate::kit::{mode, overlay::Overlay};
-use crate::library_ui::{
-    backup, custom_groups, epg_sources_view, guide_inspect_view, guide_repair_view,
-    organization_view, playlists_view, wizard_view,
-};
 use crate::playback::{browse_playback, external_player, multiview, multiview_picker, play_bar};
 use crate::screens::{cast_pairing, channels_view, recordings_view, search_view, settings_view};
 use crate::shell::{
@@ -86,7 +82,9 @@ pub(crate) fn bind_back(ui: Ui) {
             ui.chrome.exit_deadline.set(None);
         }
         let leaves = match top {
-            Some(Overlay::Wizard) => wizard_view::back_leaves(ui.screens),
+            Some(Overlay::Wizard) => crate::stores::window::WindowStores::of(ui.owner)
+                .wizard
+                .is_some_and(|store| store.back_leaves()),
             Some(Overlay::StoreStartupFailure) => {
                 startup_view::store_failure_back_leaves(ui.chrome)
             }
@@ -163,7 +161,11 @@ pub(crate) fn go_back(ui: Ui) -> bool {
                 cast_pairing::close(ui.cast);
                 true
             }
-            _ if top == Some(Overlay::RestoreReview) => backup::back(ui.screens),
+            _ if top == Some(Overlay::RestoreReview) => {
+                crate::stores::window::WindowStores::of(ui.owner)
+                    .backup
+                    .is_some_and(|store| store.back())
+            }
             _ if top == Some(Overlay::AppUpdateNotice) => {
                 settings_view::updates::dismiss_notice(ui.screens);
                 true
@@ -172,18 +174,44 @@ pub(crate) fn go_back(ui: Ui) -> bool {
                 settings_view::updates::back(ui.screens);
                 true
             }
-            _ if top == Some(Overlay::Wizard) => wizard_view::back(ui),
+            _ if top == Some(Overlay::Wizard) => crate::stores::window::WindowStores::of(ui.owner)
+                .wizard
+                .is_some_and(|store| store.back()),
             _ if top == Some(Overlay::Vod) => crate::stores::window::WindowStores::of(ui.owner)
                 .vod
                 .is_some_and(|store| store.back()),
             _ if top == Some(Overlay::Recordings) => recordings_view::back(ui.screens),
-            _ if top == Some(Overlay::GuideSources) => epg_sources_view::back(ui),
-            _ if top == Some(Overlay::GuideRepair) => guide_repair_view::back(ui),
-            _ if top == Some(Overlay::GuideInspection) => guide_inspect_view::back(ui),
+            _ if top == Some(Overlay::GuideSources) => {
+                crate::stores::window::WindowStores::of(ui.owner)
+                    .epg_sources
+                    .is_some_and(|store| store.back())
+            }
+            _ if top == Some(Overlay::GuideRepair) => {
+                crate::stores::window::WindowStores::of(ui.owner)
+                    .guide_repair
+                    .is_some_and(|store| store.back())
+            }
+            _ if top == Some(Overlay::GuideInspection) => {
+                crate::stores::window::WindowStores::of(ui.owner)
+                    .guide_inspect
+                    .is_some_and(|store| store.back())
+            }
             _ if top == Some(Overlay::RemoteEditor) => remote_editor::back(ui.screens),
-            _ if top == Some(Overlay::Organization) => organization_view::back(ui),
-            _ if top == Some(Overlay::CustomGroups) => custom_groups::back(ui.screens),
-            _ if top == Some(Overlay::Playlists) => playlists_view::back(ui),
+            _ if top == Some(Overlay::Organization) => {
+                crate::stores::window::WindowStores::of(ui.owner)
+                    .organization
+                    .is_some_and(|store| store.back())
+            }
+            _ if top == Some(Overlay::CustomGroups) => {
+                crate::stores::window::WindowStores::of(ui.owner)
+                    .custom_groups
+                    .is_some_and(|store| store.back())
+            }
+            _ if top == Some(Overlay::Playlists) => {
+                crate::stores::window::WindowStores::of(ui.owner)
+                    .playlists
+                    .is_some_and(|store| store.back())
+            }
             _ if top == Some(Overlay::Settings) => settings_view::back(ui),
             _ if top == Some(Overlay::GuideAssign) => {
                 crate::stores::window::WindowStores::of(ui.owner)

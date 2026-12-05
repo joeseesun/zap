@@ -28,7 +28,6 @@ mod words;
 
 pub(crate) use view::focused_playlist;
 pub use view::layer;
-pub(crate) use words::choice as choice_label;
 
 use std::cell::Cell;
 
@@ -153,7 +152,7 @@ pub fn open(ui: Ui) {
     if !is_open(ui.screens) {
         // A document picker may have been installed or removed since the
         // host last said which resolve (the backup rows follow).
-        crate::library_ui::backup::probe_pickers();
+        crate::root::backup::probe_pickers(ui);
         let mut screen = with_ctx(|ctx| Screen::opened(PAGES, LAST.with(Cell::get), ctx));
         screen.set_playlists(playlist_rows());
         ui.screens.settings_screen.set(Some(screen));
@@ -318,7 +317,7 @@ fn update(ui: Ui, f: impl FnOnce(&mut Screen, &Ctx) -> Effect) {
         }
         Effect::PlaylistActions(id) => settings_guarded(ui.owner, move || {
             crate::wiring::navigation::open_playlist_options(
-                ui.screens,
+                ui.owner,
                 iptv_runtime::model::SourceId(id),
             );
         }),
@@ -416,11 +415,11 @@ fn run(ui: Ui, key: &'static str) {
         "general.backup" => request(
             ui.owner,
             iptv_core::parental::Target::settings(),
-            crate::library_ui::backup::export_ui,
+            move || crate::root::backup::export(ui),
         ),
-        "general.restore" => crate::library_ui::backup::request_restore(ui),
+        "general.restore" => crate::root::backup::request_restore(ui),
         "general.send_logs" => diagnostics::run(
-            crate::library_ui::backup::pickers().create,
+            crate::root::backup::pickers().create,
             crate::playback::pacing::so_far(ui.playback),
         ),
         "epg.update_now" => {
@@ -454,7 +453,7 @@ fn run(ui: Ui, key: &'static str) {
         }
         "remote.customize" => crate::wiring::navigation::open_remote_editor(ui.screens),
         // The playlists screen, over the settings screen.
-        "playlists.manage" => crate::wiring::navigation::manage_playlists(ui.screens),
+        "playlists.manage" => crate::wiring::navigation::manage_playlists(ui.owner),
         "playlists.show_all" => {
             close(ui.screens);
             crate::wiring::data::switch_all(&crate::wiring::runtime_owner::runtime());
@@ -640,6 +639,8 @@ mod tests {
 
     #[test]
     fn rows_say_why_they_do_nothing() {
+        let rt = nsh_core::element::Runtime::default();
+        let _entered = rt.enter();
         let s = Settings::new();
         let language = row("general", "general.language", &s);
         assert_eq!(note(&s, &language), "");

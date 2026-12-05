@@ -11,28 +11,18 @@ const UI_TOP_LEVEL_FIELDS: usize = 7;
 /// handles; listing `ScreensUi` fields lets parallel lanes delete different lines.
 const SCREENS_UI_FIELDS: &[&str] = &[
     "chooser",
-    "custom_groups",
     "description",
     "description_scroll",
     "editor",
-    "guide_inspect",
-    "guide_inspect_cancel",
-    "guide_repair",
-    "guide_repair_cancel",
-    "guide_sources",
     "menu",
-    "organization",
-    "playlists",
     "recordings",
     "recordings_open",
     "remote_editor",
-    "restore_review",
     "search",
     "search_history_revision",
     "settings_screen",
     "update_dialog_open",
     "updates",
-    "wizard",
 ];
 const PLAYBACK_UI_FIELDS: usize = 24;
 
@@ -241,8 +231,7 @@ const SHELL_STATICS: &[(&str, &str)] = &[
     ("host/backup_documents.rs", "SHARE"),       // Android non-stub text share probe signal.
     ("host/backup_documents.rs", "OPEN"), // Android non-stub open-document picker probe signal.
     ("host/playlist_files/android.rs", "HOST"), // Picked playlist documents JNI class handle.
-    ("library_ui/backup.rs", "PICKERS"),  // The document pickers the host reported.
-    ("library_ui/backup.rs", "PICKERS_FOR_TEST"), // Synthetic picker injection (headless tests).
+    ("stores/backup.rs", "PICKERS_FOR_TEST"), // Synthetic picker injection (headless tests).
     ("kit/content_image.rs", "CACHE"),    // Artwork cache.
     ("kit/content_image.rs", "PERMITS"),  // Artwork concurrency limit.
     ("kit/content_image.rs", "CLIENT"),   // Artwork transport cache.
@@ -555,13 +544,9 @@ const FEATURE_TREES: [&str; 4] = ["guide", "playback", "library_ui", "screens"];
 /// `playback`, `library_ui`, `screens`). Remove rows as features convert to
 /// stores and routes.
 const CROSS_SCREEN_IMPORTS: &[(&str, &str)] = &[
-    ("guide/grid.rs", "library_ui::organization_view"),
     ("guide/grid.rs", "playback::browse_playback"),
     ("guide/grid/cell.rs", "screens::recordings_view"),
-    ("guide/grid/channel.rs", "library_ui::organization_view"),
     ("guide/grid/pan.rs", "playback::browse_playback"),
-    ("guide/grid/ruler.rs", "library_ui::organization_view"),
-    ("guide/header.rs", "library_ui::organization_view"),
     ("guide/header.rs", "playback::on_demand"),
     ("guide/header.rs", "playback::panels"),
     ("guide/header.rs", "playback::play_bar"),
@@ -569,30 +554,7 @@ const CROSS_SCREEN_IMPORTS: &[(&str, &str)] = &[
     ("guide/lists.rs", "screens::recordings_view"),
     ("guide/lists.rs", "screens::search_view"),
     ("guide/lists.rs", "screens::settings_view"),
-    (
-        "guide/missing_favorites.rs",
-        "library_ui::organization_view",
-    ),
     ("guide/rail.rs", "playback::panels"),
-    ("library_ui/backup.rs", "guide::favorites"),
-    ("library_ui/epg_sources_view.rs", "guide::clock"),
-    ("library_ui/epg_sources_view.rs", "screens::settings_view"),
-    ("library_ui/guide_inspect_view.rs", "guide::clock"),
-    ("library_ui/guide_repair_view.rs", "guide::clock"),
-    ("library_ui/organization_view.rs", "guide::favorites"),
-    ("library_ui/organization_view.rs", "guide::lists"),
-    ("library_ui/organization_view.rs", "guide::rail"),
-    (
-        "library_ui/organization_view.rs",
-        "playback::browse_playback",
-    ),
-    ("library_ui/organization_view.rs", "playback::panels"),
-    ("library_ui/organization_view.rs", "screens::channels_view"),
-    ("library_ui/organization_view.rs", "screens::settings_view"),
-    ("library_ui/playlists_view.rs", "guide::clock"),
-    ("library_ui/playlists_view.rs", "screens::settings_view"),
-    ("library_ui/playlists_view/words.rs", "guide::clock"),
-    ("library_ui/wizard_view.rs", "screens::settings_view"),
     ("playback/archive_playback.rs", "guide::favorites"),
     ("playback/archive_playback.rs", "guide::unix_of"),
     ("playback/browse_playback.rs", "guide::Pane"),
@@ -706,21 +668,15 @@ const CROSS_SCREEN_IMPORTS: &[(&str, &str)] = &[
     ("screens/search_view/pick.rs", "playback::multiview"),
     ("screens/search_view/program_index.rs", "guide::clock"),
     ("screens/settings_offer.rs", "guide::lists"),
-    ("screens/settings_offer.rs", "library_ui::backup"),
     ("screens/settings_offer.rs", "playback::browse_playback"),
     ("screens/settings_offer.rs", "playback::pip"),
     ("screens/settings_offer.rs", "playback::touch_zap"),
     ("screens/settings_view.rs", "guide::clock"),
     ("screens/settings_view.rs", "guide::lists"),
-    ("screens/settings_view.rs", "library_ui::backup"),
     ("screens/settings_view.rs", "playback::pacing"),
     ("screens/settings_view.rs", "playback::player"),
     ("screens/settings_view/updates/view.rs", "guide::clock"),
     ("screens/settings_view/updates/view.rs", "playback::player"),
-    (
-        "screens/settings_view/view.rs",
-        "library_ui::playlists_view",
-    ),
     ("screens/settings_view/view.rs", "playback::play_bar"),
 ];
 
@@ -1106,9 +1062,9 @@ const UI_PARAMETER_LIMITS: &[(&str, usize)] = &[
     ("guide", 64),
     ("host", 0),
     ("kit", 16),
-    ("library_ui", 169),
+    ("library_ui", 0),
     ("playback", 263),
-    ("root", 9),
+    ("root", 21),
     ("screens", 147),
     ("shell", 112),
     ("stores", 0),
@@ -2397,13 +2353,21 @@ const CONVERTED_STORE_PUBLIC_FN_EXCEPTIONS: &[(&str, usize)] = &[("parental", 43
 /// fail immediately. Add a new feature/store or `root::*` owner here when a
 /// store introduces a legitimate need ending at it.
 const KNOWN_NEED_OWNERS: &[&str] = &[
+    "backup",
+    "custom_groups",
+    "epg_sources",
     "guide",
+    "guide_inspect",
+    "guide_repair",
+    "organization",
     "parental",
     "playback",
     "playlists",
     "recordings",
     "root::live_tune",
+    "settings",
     "shared",
+    "shell",
     "wizard",
 ];
 
@@ -2413,6 +2377,121 @@ const KNOWN_NEED_OWNERS: &[&str] = &[
 /// line under the same owner; a line leaves only when the store stops needing it.
 /// Kept strictly sorted by `(store_name, need)` so parallel lanes do not collide.
 const CONVERTED_STORE_NEEDS: &[(&str, &str, &str)] = &[
+    // BackupStore (2)
+    ("backup", "BackupHooks::on_settings_changed", "shared"),
+    ("backup", "BackupHooks::request_settings_access", "parental"),
+    // CustomGroupsStore (2)
+    (
+        "custom_groups",
+        "CustomGroupsHooks::open_reorder",
+        "organization",
+    ),
+    (
+        "custom_groups",
+        "CustomGroupsHooks::protected_settings",
+        "parental",
+    ),
+    // EpgSourcesStore (5)
+    (
+        "epg_sources",
+        "EpgSourcesHooks::bump_library_version",
+        "shared",
+    ),
+    (
+        "epg_sources",
+        "EpgSourcesHooks::open_inspect",
+        "guide_inspect",
+    ),
+    (
+        "epg_sources",
+        "EpgSourcesHooks::protected_settings_if",
+        "parental",
+    ),
+    (
+        "epg_sources",
+        "EpgSourcesHooks::retire_parental_gate",
+        "parental",
+    ),
+    (
+        "epg_sources",
+        "EpgSourcesHooks::settings_is_open",
+        "settings",
+    ),
+    // GuideInspectStore (3)
+    (
+        "guide_inspect",
+        "GuideInspectHooks::add_repair",
+        "guide_repair",
+    ),
+    (
+        "guide_inspect",
+        "GuideInspectHooks::open_repair_history",
+        "guide_repair",
+    ),
+    (
+        "guide_inspect",
+        "GuideInspectHooks::reopen_repair",
+        "guide_repair",
+    ),
+    // GuideRepairStore (3)
+    (
+        "guide_repair",
+        "GuideRepairHooks::dismiss_inspection_input",
+        "guide_inspect",
+    ),
+    (
+        "guide_repair",
+        "GuideRepairHooks::inspection_cancel_token",
+        "guide_inspect",
+    ),
+    (
+        "guide_repair",
+        "GuideRepairHooks::protected_settings",
+        "parental",
+    ),
+    // OrganizationStore (10)
+    ("organization", "OrganizationHooks::entry_name", "guide"),
+    (
+        "organization",
+        "OrganizationHooks::guide_order_keys",
+        "guide",
+    ),
+    ("organization", "OrganizationHooks::is_top_overlay", "shell"),
+    (
+        "organization",
+        "OrganizationHooks::open_groups_on_close",
+        "guide",
+    ),
+    (
+        "organization",
+        "OrganizationHooks::prepare_context_reorder",
+        "shared",
+    ),
+    (
+        "organization",
+        "OrganizationHooks::prepare_group_reorder",
+        "shared",
+    ),
+    (
+        "organization",
+        "OrganizationHooks::prepare_playlist_reorder",
+        "shared",
+    ),
+    (
+        "organization",
+        "OrganizationHooks::reorder_favorite",
+        "guide",
+    ),
+    (
+        "organization",
+        "OrganizationHooks::reorder_placement",
+        "guide",
+    ),
+    (
+        "organization",
+        "OrganizationHooks::settings_guarded",
+        "parental",
+    ),
     // ParentalStore (3)
     ("parental", "ParentalHooks::on_abort", "playback"),
     (
@@ -2421,6 +2500,33 @@ const CONVERTED_STORE_NEEDS: &[(&str, &str, &str)] = &[
         "root::live_tune",
     ),
     ("parental", "ParentalHooks::on_settings_changed", "shared"),
+    // PlaylistsStore (10)
+    ("playlists", "PlaylistsHooks::open_add_wizard", "wizard"),
+    (
+        "playlists",
+        "PlaylistsHooks::open_custom_groups",
+        "custom_groups",
+    ),
+    (
+        "playlists",
+        "PlaylistsHooks::open_epg_sources",
+        "epg_sources",
+    ),
+    (
+        "playlists",
+        "PlaylistsHooks::open_organization",
+        "organization",
+    ),
+    ("playlists", "PlaylistsHooks::open_playlist_order", "shell"),
+    ("playlists", "PlaylistsHooks::picks_files", "backup"),
+    (
+        "playlists",
+        "PlaylistsHooks::request_settings_access",
+        "parental",
+    ),
+    ("playlists", "PlaylistsHooks::return_to_browse", "shell"),
+    ("playlists", "PlaylistsHooks::settings_guarded", "parental"),
+    ("playlists", "PlaylistsHooks::wizard_is_open", "wizard"),
     // VodStore (16)
     ("vod", "VodHooks::block_parental", "parental"),
     ("vod", "VodHooks::enforce_parental", "parental"),
@@ -2438,25 +2544,53 @@ const CONVERTED_STORE_NEEDS: &[(&str, &str, &str)] = &[
     ("vod", "VodHooks::vod_playing_key_is", "playback"),
     ("vod", "VodHooks::vod_playing_none", "playback"),
     ("vod", "VodHooks::where_watched", "playback"),
+    // WizardStore (5)
+    ("wizard", "WizardHooks::ask_before_leaving", "shell"),
+    ("wizard", "WizardHooks::on_playlist_added", "shared"),
+    ("wizard", "WizardHooks::request_restore", "backup"),
+    ("wizard", "WizardHooks::request_settings_access", "parental"),
+    ("wizard", "WizardHooks::restore_availability", "backup"),
 ];
 
 /// Exact-match `(root_file, public_fn_count, ui_param_fn_count)` budget for
 /// every coordinator file under `src/root/`. Strictly sorted by file path.
-const ROOT_FILE_LIMITS: &[(&str, usize, usize)] =
-    &[("root/live_tune.rs", 11, 5), ("root/vod.rs", 5, 4)];
+const ROOT_FILE_LIMITS: &[(&str, usize, usize)] = &[
+    ("root/backup.rs", 5, 3),
+    ("root/epg_sources.rs", 1, 1),
+    ("root/live_tune.rs", 11, 5),
+    ("root/organization.rs", 22, 3),
+    ("root/playlists.rs", 7, 3),
+    ("root/vod.rs", 5, 4),
+    ("root/wizard.rs", 3, 2),
+];
 /// Shrink-only list of shipped files outside `shell/`, `root/`, and `stores/`
 /// that name `WindowStores`. Features that need another feature's store call a
 /// `root::*` operation instead so `WindowStores` never becomes the next `Ui`.
 const WINDOW_STORES_OUTSIDE_SHELL_AND_ROOT: &[&str] = &[
     "guide/lists.rs",
-    "library_ui/custom_groups.rs",
-    "library_ui/epg_sources_view.rs",
-    "library_ui/guide_repair_view.rs",
     "screens/settings_view.rs",
     "wiring/navigation.rs",
 ];
 
 const CONVERTED_STORES: &[ConvertedStore] = &[
+    ConvertedStore {
+        name: "backup",
+        store_files: &["stores/backup.rs"],
+        page_files: &["library_ui/backup.rs"],
+        port_files: &["shell/ports/backup.rs"],
+    },
+    ConvertedStore {
+        name: "custom_groups",
+        store_files: &["stores/custom_groups.rs"],
+        page_files: &["library_ui/custom_groups.rs"],
+        port_files: &["shell/ports/custom_groups.rs"],
+    },
+    ConvertedStore {
+        name: "epg_sources",
+        store_files: &["stores/epg_sources.rs"],
+        page_files: &["library_ui/epg_sources_view.rs"],
+        port_files: &["shell/ports/epg_sources.rs"],
+    },
     ConvertedStore {
         name: "guide_assign",
         store_files: &["stores/guide_assign.rs"],
@@ -2464,10 +2598,37 @@ const CONVERTED_STORES: &[ConvertedStore] = &[
         port_files: &["shell/ports/guide_assign.rs"],
     },
     ConvertedStore {
+        name: "guide_inspect",
+        store_files: &["stores/guide_inspect.rs"],
+        page_files: &["library_ui/guide_inspect_view.rs"],
+        port_files: &["shell/ports/guide_inspect.rs"],
+    },
+    ConvertedStore {
+        name: "guide_repair",
+        store_files: &["stores/guide_repair.rs"],
+        page_files: &["library_ui/guide_repair_view.rs"],
+        port_files: &["shell/ports/guide_repair.rs"],
+    },
+    ConvertedStore {
+        name: "organization",
+        store_files: &["stores/organization.rs"],
+        page_files: &["library_ui/organization_view.rs"],
+        port_files: &["shell/ports/organization.rs"],
+    },
+    ConvertedStore {
         name: "parental",
         store_files: &["stores/parental.rs"],
         page_files: &["screens/parental_view.rs"],
         port_files: &["shell/ports/parental.rs"],
+    },
+    ConvertedStore {
+        name: "playlists",
+        store_files: &["stores/playlists.rs"],
+        page_files: &[
+            "library_ui/playlists_view.rs",
+            "library_ui/playlists_view/details_card.rs",
+        ],
+        port_files: &["shell/ports/playlists.rs"],
     },
     ConvertedStore {
         name: "vod",
@@ -2479,6 +2640,15 @@ const CONVERTED_STORES: &[ConvertedStore] = &[
         ],
         port_files: &["shell/ports/vod.rs"],
     },
+    ConvertedStore {
+        name: "wizard",
+        store_files: &["stores/wizard.rs"],
+        page_files: &[
+            "library_ui/wizard_view.rs",
+            "library_ui/wizard_view/entry.rs",
+        ],
+        port_files: &["shell/ports/wizard.rs"],
+    },
 ];
 
 /// Checked-in `(caller_file, operation)` edges into `crate::stores::*` and
@@ -2488,22 +2658,34 @@ const STORE_ROOT_OPERATION_EDGES: &[(&str, &str)] = &[
     // Guide rail opens VOD shelves and catalogs through WindowStores.
     ("guide/lists.rs", "stores::window::WindowStores"),
     ("guide/lists.rs", "stores::window::WindowStores.vod"),
-    // Feature screens resolve per-window ParentalStore through WindowStores.
+    // Backup review page reads typed projections and dispatches commands on BackupStore.
+    ("library_ui/backup.rs", "stores::backup::BackupStore"),
+    ("library_ui/backup.rs", "stores::backup::RestoreChoice"),
+    // Custom Groups view reads fact projections and dispatches typed commands on its store.
     (
         "library_ui/custom_groups.rs",
-        "stores::window::WindowStores",
+        "stores::custom_groups::ControlFact",
     ),
     (
         "library_ui/custom_groups.rs",
-        "stores::window::WindowStores.parental",
+        "stores::custom_groups::CustomGroupsStatus",
+    ),
+    (
+        "library_ui/custom_groups.rs",
+        "stores::custom_groups::CustomGroupsStore",
+    ),
+    (
+        "library_ui/custom_groups.rs",
+        "stores::custom_groups::CustomGroupsSummary",
+    ),
+    // EPG Sources view reads fact projections and dispatches typed commands on its store.
+    (
+        "library_ui/epg_sources_view.rs",
+        "stores::epg_sources::EpgSourcesStore",
     ),
     (
         "library_ui/epg_sources_view.rs",
-        "stores::window::WindowStores",
-    ),
-    (
-        "library_ui/epg_sources_view.rs",
-        "stores::window::WindowStores.parental",
+        "stores::epg_sources::GuideStatusFact",
     ),
     // Guide Assign view reads fact projections and dispatches typed commands on its store.
     (
@@ -2519,17 +2701,45 @@ const STORE_ROOT_OPERATION_EDGES: &[(&str, &str)] = &[
         "stores::guide_assign::RowFact",
     ),
     (
-        "library_ui/guide_repair_view.rs",
-        "stores::window::WindowStores",
+        "library_ui/guide_inspect_view.rs",
+        "stores::guide_inspect::GuideInspectStore",
     ),
     (
         "library_ui/guide_repair_view.rs",
-        "stores::window::WindowStores.parental",
+        "stores::guide_repair::GuideRepairStore",
     ),
-    // Channel target resolution routes through the live-tune root coordinator.
+    // Organization view reads typed projections and dispatches commands on OrganizationStore.
     (
         "library_ui/organization_view.rs",
-        "root::live_tune::live_target",
+        "stores::organization::OrganizationStore",
+    ),
+    (
+        "library_ui/organization_view.rs",
+        "stores::organization::block_kind",
+    ),
+    (
+        "library_ui/organization_view.rs",
+        "stores::organization::block_state",
+    ),
+    (
+        "library_ui/organization_view.rs",
+        "stores::organization::is_contents_hidden",
+    ),
+    // Playlists view reads typed projections and dispatches commands on PlaylistsStore.
+    (
+        "library_ui/playlists_view.rs",
+        "stores::playlists::PlaylistsStore",
+    ),
+    (
+        "library_ui/playlists_view/details_card.rs",
+        "stores::playlists::PlaylistsStore",
+    ),
+    // Wizard view reads fact projections and dispatches typed commands on WizardStore.
+    ("library_ui/wizard_view.rs", "stores::wizard::WizardScreen"),
+    ("library_ui/wizard_view.rs", "stores::wizard::WizardStore"),
+    (
+        "library_ui/wizard_view/entry.rs",
+        "stores::wizard::WizardStore",
     ),
     (
         "playback/archive_playback.rs",
@@ -2554,6 +2764,16 @@ const STORE_ROOT_OPERATION_EDGES: &[(&str, &str)] = &[
         "stores::parental::ParentalStore",
     ),
     // Root coordinators resolve per-window stores through WindowStores.
+    ("root/backup.rs", "stores::backup::BackupStore"),
+    ("root/backup.rs", "stores::backup::Pickers"),
+    ("root/backup.rs", "stores::backup::test_pickers_override"),
+    ("root/backup.rs", "stores::window::WindowStores"),
+    ("root/backup.rs", "stores::window::WindowStores.backup"),
+    ("root/epg_sources.rs", "stores::window::WindowStores"),
+    (
+        "root/epg_sources.rs",
+        "stores::window::WindowStores.epg_sources",
+    ),
     ("root/live_tune.rs", "stores::window::WindowStores"),
     ("root/live_tune.rs", "stores::window::WindowStores.parental"),
     ("root/live_tune.rs", "stores::window::WindowStores.vod"),
@@ -2575,6 +2795,12 @@ const STORE_ROOT_OPERATION_EDGES: &[(&str, &str)] = &[
         "stores::parental::PromptHeading",
     ),
     ("screens/parental_view.rs", "stores::parental::StatusFact"),
+    ("screens/settings_offer.rs", "root::backup::offered"),
+    ("screens/settings_offer.rs", "root::backup::pickers"),
+    ("screens/settings_view.rs", "root::backup::export"),
+    ("screens/settings_view.rs", "root::backup::pickers"),
+    ("screens/settings_view.rs", "root::backup::probe_pickers"),
+    ("screens/settings_view.rs", "root::backup::request_restore"),
     ("screens/settings_view.rs", "stores::window::WindowStores"),
     (
         "screens/settings_view.rs",
@@ -2591,6 +2817,12 @@ const STORE_ROOT_OPERATION_EDGES: &[(&str, &str)] = &[
     ("shell/app.rs", "root::live_tune::enforce"),
     ("shell/app.rs", "root::vod::source_vods"),
     ("shell/app.rs", "root::vod::where_watched"),
+    ("shell/app.rs", "stores::backup::BackupHooks"),
+    ("shell/app.rs", "stores::backup::BackupStore"),
+    ("shell/app.rs", "stores::custom_groups::CustomGroupsHooks"),
+    ("shell/app.rs", "stores::custom_groups::CustomGroupsStore"),
+    ("shell/app.rs", "stores::epg_sources::EpgSourcesHooks"),
+    ("shell/app.rs", "stores::epg_sources::EpgSourcesStore"),
     ("shell/app.rs", "stores::guide_assign::GuideAssignStore"),
     ("shell/app.rs", "stores::parental::ParentalHooks"),
     ("shell/app.rs", "stores::parental::ParentalStore"),
@@ -2601,6 +2833,12 @@ const STORE_ROOT_OPERATION_EDGES: &[(&str, &str)] = &[
     // Shell dispatchers resolve the current window's stores through WindowStores.
     ("shell/back.rs", "root::vod::return_from_player"),
     ("shell/back.rs", "stores::window::WindowStores"),
+    ("shell/back.rs", "stores::window::WindowStores.backup"),
+    (
+        "shell/back.rs",
+        "stores::window::WindowStores.custom_groups",
+    ),
+    ("shell/back.rs", "stores::window::WindowStores.epg_sources"),
     ("shell/back.rs", "stores::window::WindowStores.guide_assign"),
     ("shell/back.rs", "stores::window::WindowStores.parental"),
     ("shell/back.rs", "stores::window::WindowStores.vod"),
@@ -2612,6 +2850,18 @@ const STORE_ROOT_OPERATION_EDGES: &[(&str, &str)] = &[
     (
         "shell/input/modal_actions.rs",
         "stores::window::WindowStores",
+    ),
+    (
+        "shell/input/modal_actions.rs",
+        "stores::window::WindowStores.backup",
+    ),
+    (
+        "shell/input/modal_actions.rs",
+        "stores::window::WindowStores.custom_groups",
+    ),
+    (
+        "shell/input/modal_actions.rs",
+        "stores::window::WindowStores.epg_sources",
     ),
     (
         "shell/input/modal_actions.rs",
@@ -2630,6 +2880,10 @@ const STORE_ROOT_OPERATION_EDGES: &[(&str, &str)] = &[
     ("shell/menu_view/actions.rs", "stores::window::WindowStores"),
     (
         "shell/menu_view/actions.rs",
+        "stores::window::WindowStores.custom_groups",
+    ),
+    (
+        "shell/menu_view/actions.rs",
         "stores::window::WindowStores.guide_assign",
     ),
     (
@@ -2637,6 +2891,15 @@ const STORE_ROOT_OPERATION_EDGES: &[(&str, &str)] = &[
         "stores::window::WindowStores.parental",
     ),
     ("shell/overlays.rs", "stores::window::WindowStores"),
+    ("shell/overlays.rs", "stores::window::WindowStores.backup"),
+    (
+        "shell/overlays.rs",
+        "stores::window::WindowStores.custom_groups",
+    ),
+    (
+        "shell/overlays.rs",
+        "stores::window::WindowStores.epg_sources",
+    ),
     (
         "shell/overlays.rs",
         "stores::window::WindowStores.guide_assign",
@@ -2649,6 +2912,38 @@ const STORE_ROOT_OPERATION_EDGES: &[(&str, &str)] = &[
     ("shell/ports.rs", "stores::ports::NoticePort"),
     ("shell/ports.rs", "stores::ports::StoreNotice"),
     ("shell/ports.rs", "stores::ports::TaskPort"),
+    // Backup live port implements only its narrow runtime + document host port.
+    ("shell/ports/backup.rs", "stores::backup::BackupPort"),
+    ("shell/ports/backup.rs", "stores::backup::BackupSession"),
+    ("shell/ports/backup.rs", "stores::backup::ExportOutcome"),
+    (
+        "shell/ports/backup.rs",
+        "stores::backup::PendingRestoreAction",
+    ),
+    ("shell/ports/backup.rs", "stores::backup::Pickers"),
+    ("shell/ports/backup.rs", "stores::backup::SelectedBackup"),
+    ("shell/ports/backup.rs", "stores::backup::StageOutcome"),
+    (
+        "shell/ports/backup.rs",
+        "stores::backup::test_pickers_override",
+    ),
+    ("shell/ports/backup.rs", "stores::ports::BoxFuture"),
+    // Custom Groups live port implements only its narrow runtime-area port.
+    (
+        "shell/ports/custom_groups.rs",
+        "stores::custom_groups::CustomGroupsPort",
+    ),
+    ("shell/ports/custom_groups.rs", "stores::ports::BoxFuture"),
+    // EPG Sources live port implements only its narrow runtime-area port.
+    (
+        "shell/ports/epg_sources.rs",
+        "stores::epg_sources::EpgSourcesPort",
+    ),
+    (
+        "shell/ports/epg_sources.rs",
+        "stores::epg_sources::GuideStatusFact",
+    ),
+    ("shell/ports/epg_sources.rs", "stores::ports::BoxFuture"),
     // Guide Assign live port implements only its narrow runtime-area port.
     (
         "shell/ports/guide_assign.rs",
@@ -2670,7 +2965,20 @@ const STORE_ROOT_OPERATION_EDGES: &[(&str, &str)] = &[
     ("shell/ports/vod.rs", "stores::ports::BoxFuture"),
     ("shell/ports/vod.rs", "stores::vod::CatalogResult"),
     ("shell/ports/vod.rs", "stores::vod::VodPort"),
+    ("shell/startup_view.rs", "root::backup::pickers"),
     // Converted stores consume the shared shell service port traits.
+    ("stores/backup.rs", "stores::ports::BoxFuture"),
+    ("stores/backup.rs", "stores::ports::NoticePort"),
+    ("stores/backup.rs", "stores::ports::StoreNotice"),
+    ("stores/backup.rs", "stores::ports::TaskPort"),
+    ("stores/custom_groups.rs", "stores::ports::BoxFuture"),
+    ("stores/custom_groups.rs", "stores::ports::KeyboardPort"),
+    ("stores/custom_groups.rs", "stores::ports::TaskPort"),
+    ("stores/epg_sources.rs", "stores::ports::BoxFuture"),
+    ("stores/epg_sources.rs", "stores::ports::KeyboardPort"),
+    ("stores/epg_sources.rs", "stores::ports::NoticePort"),
+    ("stores/epg_sources.rs", "stores::ports::StoreNotice"),
+    ("stores/epg_sources.rs", "stores::ports::TaskPort"),
     ("stores/guide_assign.rs", "stores::ports::BoxFuture"),
     ("stores/guide_assign.rs", "stores::ports::KeyboardPort"),
     ("stores/guide_assign.rs", "stores::ports::NoticePort"),
@@ -2684,10 +2992,17 @@ const STORE_ROOT_OPERATION_EDGES: &[(&str, &str)] = &[
     ("stores/vod.rs", "stores::ports::BoxFuture"),
     ("stores/vod.rs", "stores::ports::TaskPort"),
     // WindowStores holds each window's converted stores.
+    ("stores/window.rs", "stores::backup::BackupStore"),
+    (
+        "stores/window.rs",
+        "stores::custom_groups::CustomGroupsStore",
+    ),
+    ("stores/window.rs", "stores::epg_sources::EpgSourcesStore"),
     ("stores/window.rs", "stores::guide_assign::GuideAssignStore"),
     ("stores/window.rs", "stores::parental::ParentalStore"),
     ("stores/window.rs", "stores::vod::VodStore"),
     // Navigation and runtime event bridges delegate to WindowStores and root::live_tune.
+    ("wiring/navigation.rs", "root::epg_sources::open"),
     ("wiring/navigation.rs", "stores::window::WindowStores"),
     (
         "wiring/navigation.rs",
@@ -2695,6 +3010,278 @@ const STORE_ROOT_OPERATION_EDGES: &[(&str, &str)] = &[
     ),
     ("wiring/runtime_events.rs", "root::live_tune::admitted"),
     ("wiring/runtime_events.rs", "root::live_tune::enforce"),
+    ("playback/player.rs", "root::wizard::is_open_untracked"),
+    (
+        "playback/player/resume.rs",
+        "root::wizard::is_open_untracked",
+    ),
+    ("root/wizard.rs", "stores::window::WindowStores"),
+    ("root/wizard.rs", "stores::window::WindowStores.wizard"),
+    ("shell/app.rs", "root::wizard::open_add"),
+    ("shell/app.rs", "stores::window::WindowStores.wizard"),
+    ("shell/app.rs", "stores::wizard::WizardHooks"),
+    ("shell/app.rs", "stores::wizard::WizardStore"),
+    ("shell/back.rs", "stores::window::WindowStores.wizard"),
+    (
+        "shell/input/guide_actions.rs",
+        "stores::window::WindowStores",
+    ),
+    (
+        "shell/input/guide_actions.rs",
+        "stores::window::WindowStores.wizard",
+    ),
+    (
+        "shell/input/modal_actions.rs",
+        "stores::window::WindowStores.wizard",
+    ),
+    ("shell/overlays.rs", "stores::window::WindowStores.wizard"),
+    ("shell/ports.rs", "stores::ports::ClipboardPort"),
+    ("shell/ports/wizard.rs", "stores::ports::BoxFuture"),
+    (
+        "shell/ports/wizard.rs",
+        "stores::wizard::PickedPlaylistFile",
+    ),
+    (
+        "shell/ports/wizard.rs",
+        "stores::wizard::WizardImportUpdate",
+    ),
+    ("shell/ports/wizard.rs", "stores::wizard::WizardPort"),
+    ("stores/window.rs", "stores::wizard::WizardStore"),
+    ("stores/wizard.rs", "stores::ports::BoxFuture"),
+    ("stores/wizard.rs", "stores::ports::ClipboardPort"),
+    ("stores/wizard.rs", "stores::ports::KeyboardPort"),
+    ("stores/wizard.rs", "stores::ports::NoticePort"),
+    ("stores/wizard.rs", "stores::ports::StoreNotice"),
+    ("stores/wizard.rs", "stores::ports::TaskPort"),
+    ("wiring/navigation.rs", "root::wizard::open_add"),
+    ("wiring/runtime_events.rs", "root::wizard::open_first_run"),
+    ("shell/app.rs", "stores::guide_inspect::GuideInspectHooks"),
+    ("shell/app.rs", "stores::guide_inspect::GuideInspectStore"),
+    ("shell/app.rs", "stores::guide_repair::GuideRepairHooks"),
+    ("shell/app.rs", "stores::guide_repair::GuideRepairStore"),
+    ("shell/app.rs", "stores::window::WindowStores.guide_repair"),
+    (
+        "shell/back.rs",
+        "stores::window::WindowStores.guide_inspect",
+    ),
+    ("shell/back.rs", "stores::window::WindowStores.guide_repair"),
+    (
+        "shell/input/modal_actions.rs",
+        "stores::window::WindowStores.guide_inspect",
+    ),
+    (
+        "shell/input/modal_actions.rs",
+        "stores::window::WindowStores.guide_repair",
+    ),
+    (
+        "shell/overlays.rs",
+        "stores::window::WindowStores.guide_inspect",
+    ),
+    (
+        "shell/overlays.rs",
+        "stores::window::WindowStores.guide_repair",
+    ),
+    (
+        "shell/ports/guide_inspect.rs",
+        "stores::guide_inspect::GuideInspectPort",
+    ),
+    (
+        "shell/ports/guide_inspect.rs",
+        "stores::guide_inspect::InspectProbeTarget",
+    ),
+    ("shell/ports/guide_inspect.rs", "stores::ports::BoxFuture"),
+    (
+        "shell/ports/guide_repair.rs",
+        "stores::guide_repair::GuideRepairPort",
+    ),
+    ("shell/ports/guide_repair.rs", "stores::ports::BoxFuture"),
+    ("stores/guide_inspect.rs", "stores::ports::BoxFuture"),
+    ("stores/guide_inspect.rs", "stores::ports::KeyboardPort"),
+    ("stores/guide_inspect.rs", "stores::ports::TaskPort"),
+    ("stores/guide_repair.rs", "stores::ports::BoxFuture"),
+    ("stores/guide_repair.rs", "stores::ports::NoticePort"),
+    ("stores/guide_repair.rs", "stores::ports::StoreNotice"),
+    ("stores/guide_repair.rs", "stores::ports::TaskPort"),
+    (
+        "stores/window.rs",
+        "stores::guide_inspect::GuideInspectStore",
+    ),
+    ("stores/window.rs", "stores::guide_repair::GuideRepairStore"),
+    ("root/playlists.rs", "stores::window::WindowStores"),
+    (
+        "root/playlists.rs",
+        "stores::window::WindowStores.playlists",
+    ),
+    ("screens/settings_view/view.rs", "root::playlists::hint"),
+    (
+        "screens/settings_view/view.rs",
+        "root::playlists::open_only",
+    ),
+    ("screens/settings_view/view.rs", "root::playlists::summary"),
+    (
+        "screens/settings_view/view.rs",
+        "root::playlists::task_open",
+    ),
+    ("shell/app.rs", "stores::playlists::LibrarySync"),
+    ("shell/app.rs", "stores::playlists::PlaylistsHooks"),
+    ("shell/app.rs", "stores::playlists::PlaylistsOrgRequest"),
+    ("shell/app.rs", "stores::playlists::PlaylistsStore"),
+    ("shell/app.rs", "stores::window::WindowStores.playlists"),
+    ("shell/back.rs", "stores::window::WindowStores.playlists"),
+    (
+        "shell/input/modal_actions.rs",
+        "stores::window::WindowStores.playlists",
+    ),
+    ("shell/menu_view.rs", "root::playlists::open_only"),
+    (
+        "shell/overlays.rs",
+        "stores::window::WindowStores.playlists",
+    ),
+    (
+        "shell/ports/playlists.rs",
+        "stores::playlists::PlaylistSaveError",
+    ),
+    (
+        "shell/ports/playlists.rs",
+        "stores::playlists::PlaylistsPort",
+    ),
+    ("shell/ports/playlists.rs", "stores::ports::BoxFuture"),
+    ("stores/playlists.rs", "stores::ports::BoxFuture"),
+    ("stores/playlists.rs", "stores::ports::KeyboardPort"),
+    ("stores/playlists.rs", "stores::ports::TaskPort"),
+    ("stores/window.rs", "stores::playlists::PlaylistsStore"),
+    (
+        "wiring/navigation.rs",
+        "root::playlists::choose_for_management",
+    ),
+    ("wiring/navigation.rs", "root::playlists::open"),
+    ("wiring/runtime_events.rs", "root::playlists::close"),
+    ("wiring/runtime_events.rs", "root::playlists::open"),
+    ("guide/grid.rs", "root::organization::drag_callbacks"),
+    ("guide/grid.rs", "root::organization::guide_order"),
+    ("guide/grid.rs", "root::organization::guide_order_focus"),
+    ("guide/grid.rs", "root::organization::guide_order_keys"),
+    ("guide/grid.rs", "root::organization::guide_order_open"),
+    ("guide/grid.rs", "root::organization::guide_order_scope"),
+    (
+        "guide/grid.rs",
+        "root::organization::invalidate_changed_guide_order",
+    ),
+    (
+        "guide/grid/channel.rs",
+        "root::organization::draft_playlist",
+    ),
+    (
+        "guide/grid/channel.rs",
+        "root::organization::guide_order_open",
+    ),
+    (
+        "guide/grid/ruler.rs",
+        "root::organization::guide_order_open",
+    ),
+    ("guide/header.rs", "root::organization::guide_order_open"),
+    ("guide/header.rs", "root::organization::inline_order_open"),
+    (
+        "guide/missing_favorites.rs",
+        "root::organization::guide_order_open",
+    ),
+    (
+        "playback/player_windows.rs",
+        "root::organization::inline_layout",
+    ),
+    (
+        "playback/player_windows.rs",
+        "stores::organization::OrganizationStore",
+    ),
+    ("root/organization.rs", "root::live_tune::live_target"),
+    (
+        "root/organization.rs",
+        "stores::organization::OrganizationHooks",
+    ),
+    (
+        "root/organization.rs",
+        "stores::organization::OrganizationStore",
+    ),
+    (
+        "root/organization.rs",
+        "stores::organization::is_contents_hidden",
+    ),
+    ("root/organization.rs", "stores::window::WindowStores"),
+    (
+        "root/organization.rs",
+        "stores::window::WindowStores.organization",
+    ),
+    (
+        "shell/app.rs",
+        "root::organization::group_column_order_open",
+    ),
+    ("shell/app.rs", "root::organization::guide_order_accessible"),
+    ("shell/app.rs", "root::organization::guide_order_open"),
+    ("shell/app.rs", "root::organization::hooks"),
+    ("shell/app.rs", "root::organization::inline_layout"),
+    ("shell/app.rs", "root::organization::is_open"),
+    ("shell/app.rs", "stores::organization::OrganizationStore"),
+    ("shell/back.rs", "stores::window::WindowStores.organization"),
+    (
+        "shell/input/modal_actions.rs",
+        "stores::window::WindowStores.organization",
+    ),
+    ("shell/menu_view.rs", "root::organization::open_mode"),
+    ("shell/menu_view/actions.rs", "root::organization::open"),
+    (
+        "shell/menu_view/actions.rs",
+        "root::organization::open_context_reorder",
+    ),
+    (
+        "shell/menu_view/actions.rs",
+        "root::organization::open_group_reorder",
+    ),
+    (
+        "shell/menu_view/actions.rs",
+        "root::organization::open_mode",
+    ),
+    (
+        "shell/menu_view/actions.rs",
+        "root::organization::open_playlist_reorder",
+    ),
+    (
+        "shell/menu_view/actions.rs",
+        "root::organization::open_sort",
+    ),
+    (
+        "shell/menu_view/actions.rs",
+        "root::organization::rename_group",
+    ),
+    (
+        "shell/menu_view/actions.rs",
+        "root::organization::set_block",
+    ),
+    (
+        "shell/overlays.rs",
+        "stores::window::WindowStores.organization",
+    ),
+    (
+        "shell/ports/organization.rs",
+        "stores::organization::OrgSaveError",
+    ),
+    (
+        "shell/ports/organization.rs",
+        "stores::organization::OrganizationPort",
+    ),
+    ("shell/ports/organization.rs", "stores::ports::BoxFuture"),
+    ("stores/organization.rs", "stores::ports::BoxFuture"),
+    ("stores/organization.rs", "stores::ports::KeyboardPort"),
+    ("stores/organization.rs", "stores::ports::NoticePort"),
+    ("stores/organization.rs", "stores::ports::StoreNotice"),
+    ("stores/organization.rs", "stores::ports::TaskPort"),
+    (
+        "stores/window.rs",
+        "stores::organization::OrganizationStore",
+    ),
+    (
+        "wiring/navigation.rs",
+        "root::organization::open_playlist_reorder",
+    ),
     ("wiring/runtime_wiring.rs", "root::live_tune::bind"),
 ];
 
@@ -2706,11 +3293,11 @@ const EXTERNAL_SIGNAL_WRITE_LIMITS: &[(&str, usize)] = &[
     ("guide", 37),
     ("host", 0),
     ("kit", 0),
-    ("library_ui", 43),
+    ("library_ui", 0),
     ("playback", 162),
-    ("root", 1),
+    ("root", 4),
     ("screens", 93),
-    ("shell", 92),
+    ("shell", 93),
     ("stores", 0),
     ("wiring", 33),
 ];
@@ -2719,10 +3306,10 @@ const EXTERNAL_SIGNAL_WRITE_LIMITS: &[(&str, usize)] = &[
 /// references in drawing/view files.
 const VIEW_RUNTIME_SETTINGS_REF_LIMITS: &[(&str, usize)] = &[
     ("guide", 66),
-    ("library_ui", 195),
+    ("library_ui", 0),
     ("playback", 52),
     ("screens", 98),
-    ("shell", 88),
+    ("shell", 87),
 ];
 
 /// Resolve both `crate::...` and relative `super::...` paths to crate-rooted

@@ -327,7 +327,13 @@ pub fn bind(ui: Ui) {
 pub fn windows(
     ui: Ui,
     back_action: fn(Ui) -> bool,
-    install_stores: fn(Ui, Ui) -> crate::stores::parental::ParentalStore,
+    install_stores: fn(
+        Ui,
+        Ui,
+    ) -> (
+        crate::stores::parental::ParentalStore,
+        crate::stores::organization::OrganizationStore,
+    ),
 ) -> impl IntoElement {
     view().children((1..crate::playback::player::SURFACES).map(move |surface| {
         when(
@@ -341,7 +347,13 @@ fn player_window(
     ui: Ui,
     surface: usize,
     back_action: fn(Ui) -> bool,
-    install_stores: fn(Ui, Ui) -> crate::stores::parental::ParentalStore,
+    install_stores: fn(
+        Ui,
+        Ui,
+    ) -> (
+        crate::stores::parental::ParentalStore,
+        crate::stores::organization::OrganizationStore,
+    ),
 ) -> impl IntoElement {
     let session = ui
         .playback
@@ -539,7 +551,13 @@ fn player_content(
     id: SessionId,
     size: nsh_core::Size<nsh_core::Points>,
     back_action: fn(Ui) -> bool,
-    install_stores: fn(Ui, Ui) -> crate::stores::parental::ParentalStore,
+    install_stores: fn(
+        Ui,
+        Ui,
+    ) -> (
+        crate::stores::parental::ParentalStore,
+        crate::stores::organization::OrganizationStore,
+    ),
 ) -> impl IntoElement {
     let initial = parent
         .playback
@@ -556,7 +574,7 @@ fn player_content(
         .playback
         .for_secondary_window(parent.playback, surface);
     let local_touch = crate::kit::facts::TouchHook::new(move || local.touched());
-    let local_parental = install_stores(local, parent);
+    let (local_parental, local_organization) = install_stores(local, parent);
     // A window opened on a channel plays it full screen; New window's opens
     // on its guide.
     if initial.playing {
@@ -851,7 +869,15 @@ fn player_content(
                     .child(crate::screens::channels_view::layer(local))
                     .child(crate::screens::search_view::layer(local))
                     .child(crate::wiring::navigation::menu_layer(local))
-                    .child(crate::library_ui::organization_view::layer(local))
+                    .child(crate::library_ui::organization_view::layer(
+                        local_organization,
+                        local.kit(),
+                        local_touch,
+                        move || {
+                            crate::kit::overlay::Overlay::Organization.accessibility_covered(local)
+                        },
+                        move || crate::root::organization::inline_layout(local.guide),
+                    ))
                     .child(crate::wiring::navigation::chooser_layer(local, false))
                     // A protected channel's PIN, asked where it was picked.
                     .child(crate::screens::parental_view::layer(

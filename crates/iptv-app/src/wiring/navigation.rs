@@ -42,9 +42,9 @@ pub(crate) fn settings_guarded(owner: Owner, then: impl FnOnce() + 'static) {
 // picker when no source is currently selected.
 pub(crate) fn guide_sources(ui: Ui, playlist: Option<SourceId>) {
     if let Some(playlist) = playlist {
-        crate::library_ui::epg_sources_view::open(ui.screens, playlist);
+        crate::root::epg_sources::open(ui, playlist);
     } else {
-        crate::library_ui::playlists_view::open(ui);
+        crate::root::playlists::open(ui);
     }
 }
 
@@ -53,20 +53,20 @@ pub(crate) fn add_playlist(ui: Ui) {
         && !crate::wiring::runtime_owner::runtime().parental_settings_allowed()
     {
         request(ui.owner, Target::settings(), move || {
-            crate::library_ui::wizard_view::open_add(ui)
+            crate::root::wizard::open_add(ui)
         });
     } else {
-        crate::library_ui::wizard_view::open_add(ui);
+        crate::root::wizard::open_add(ui);
     }
 }
 
 /// Opens the playlist manager above the Settings screen.
-pub(crate) fn manage_playlists(screens: crate::ScreensUi) {
-    crate::library_ui::playlists_view::choose_for_management(screens);
+pub(crate) fn manage_playlists(owner: Owner) {
+    crate::root::playlists::choose_for_management(owner);
 }
 
 pub(crate) fn reorder_playlists(ui: Ui) {
-    crate::library_ui::organization_view::open_playlist_reorder(ui, None);
+    crate::root::organization::open_playlist_reorder(ui.owner, None);
 }
 
 // Shell dispatch entry points exposed to feature trees without naming `shell/`.
@@ -88,8 +88,8 @@ pub(crate) use crate::shell::input::{
 #[cfg(feature = "test-support")]
 pub(crate) use crate::shell::menu_view::perform as perform_menu;
 pub(crate) use crate::shell::menu_view::{
-    close as close_menu, empty_group_settings_available, group_order_label, has_group_options,
-    layer as menu_layer, offer_external_player_reset, open as open_menu, open_at as open_menu_at,
+    close as close_menu, empty_group_settings_available, has_group_options, layer as menu_layer,
+    offer_external_player_reset, open as open_menu, open_at as open_menu_at,
     open_channel as open_channel_menu, open_empty_group_settings, open_group_options,
     open_playlist_options, open_playlist_order, open_timeline_context,
 };

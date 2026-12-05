@@ -236,8 +236,7 @@ fn details(ui: Ui, program: Memo<Focused>, size: Scale) -> impl IntoElement {
     });
     let menu_label = computed(|| tr("More options").to_owned());
     let open_program_menu = move || {
-        if program.with(Option::is_some)
-            && !crate::library_ui::organization_view::inline_order_open(ui.screens)
+        if program.with(Option::is_some) && !crate::root::organization::inline_order_open(ui.owner)
         {
             ui.touched();
             // The program on screen, not a groups column step still owed.
@@ -408,7 +407,7 @@ fn key_stats(ui: Ui) -> Option<Text> {
         .right(px(PREVIEW_MARGIN))
         .pointer_events(PointerEvents::None)
         .opacity(move || {
-            if crate::library_ui::organization_view::inline_order_open(ui.screens) {
+            if crate::root::organization::inline_order_open(ui.owner) {
                 0.0_f32
             } else {
                 1.0_f32
@@ -455,7 +454,7 @@ pub fn header(ui: Ui) -> impl IntoElement {
         .test_id("guide-header")
         .pt_safe_area()
         .accessibility_elements_hidden(move || {
-            crate::library_ui::organization_view::guide_order_open(ui.screens)
+            crate::root::organization::guide_order_open(ui.owner)
         })
         .pointer_events(move || crate::wiring::navigation::guide_chrome_pointer_events(ui.screens))
         .bg(move || ui.surface(ui.app.theme.with(|t| t.background.window)))

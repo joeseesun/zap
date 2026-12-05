@@ -283,6 +283,45 @@ pub(crate) fn button_kit(
         )
 }
 
+/// Pure-Kit version of [`primary_button`] for converted setup/review pages.
+pub(crate) fn primary_button_kit(
+    kit: crate::kit::facts::Kit,
+    touch: crate::kit::facts::TouchHook,
+    size: Scale,
+    label: impl IntoReactive<SharedString>,
+    focused: impl Fn() -> bool + Copy + 'static,
+    on_press: impl Fn() + 'static,
+) -> View {
+    let label = label.into_reactive();
+    let spoken = label.clone();
+    let mark = move || Mark::of(focused() && kit.keys_shown(), false);
+    view()
+        .role(AccessibilityRole::Button)
+        .accessible(true)
+        .label(move || spoken.get().to_string())
+        .min_h(move || px(size.whole(TOUCH)))
+        .max_w(percentage(1.0))
+        .px(move || size.px(20.0))
+        .items_center()
+        .justify_center()
+        .rounded(px(RADIUS))
+        .bg(move || match mark() {
+            Mark::Focused => Mark::Focused.bg(),
+            _ => rgb(kit.with_theme(|theme| theme.accent.main)),
+        })
+        .on_press(move || {
+            touch.notify();
+            on_press();
+        })
+        .child(
+            styled(size, label, BUTTON)
+                .font_weight(MEDIUM)
+                .text_color(move || mark().text())
+                .max_w(percentage(1.0))
+                .text_center(),
+        )
+}
+
 /// The main action in a setup or recovery screen.
 pub(crate) fn primary_button(
     ui: Ui,
@@ -480,6 +519,35 @@ pub fn tab(
         )
 }
 
+/// Pure-Kit version of [`action`] for converted feature pages.
+pub(crate) fn action_kit(
+    kit: crate::kit::facts::Kit,
+    touch: crate::kit::facts::TouchHook,
+    size: Scale,
+    label: impl IntoReactive<SharedString>,
+    focused: impl Fn() -> bool + Copy + 'static,
+    color: u32,
+    on_press: impl Fn() + 'static,
+) -> View {
+    let label = label.into_reactive();
+    let spoken = label.clone();
+    let mark = move || Mark::of(focused() && kit.keys_shown(), false);
+    list_rows::row(size, ROW, mark)
+        .role(AccessibilityRole::Button)
+        .accessible(true)
+        .label(move || spoken.get().to_string())
+        .on_press(move || {
+            touch.notify();
+            on_press();
+        })
+        .child(
+            list_rows::name(size, label).text_color(move || match mark() {
+                Mark::Focused => Mark::Focused.text(),
+                _ => rgb(if color == WHITE { LIST_TEXT } else { color }),
+            }),
+        )
+}
+
 /// An action in a sheet's list (a playlist's actions, Keep and Delete):
 /// a list row whose name is `color` (an error tone for what deletes).
 pub fn action(
@@ -490,23 +558,15 @@ pub fn action(
     color: u32,
     on_press: impl Fn() + 'static,
 ) -> View {
-    let label = label.into_reactive();
-    let spoken = label.clone();
-    let mark = move || Mark::of(focused() && ui.keys_shown(), false);
-    list_rows::row(size, ROW, mark)
-        .role(AccessibilityRole::Button)
-        .accessible(true)
-        .label(move || spoken.get().to_string())
-        .on_press(move || {
-            ui.touched();
-            on_press();
-        })
-        .child(
-            list_rows::name(size, label).text_color(move || match mark() {
-                Mark::Focused => Mark::Focused.text(),
-                _ => rgb(if color == WHITE { LIST_TEXT } else { color }),
-            }),
-        )
+    action_kit(
+        ui.kit(),
+        crate::kit::facts::TouchHook::new(move || ui.touched()),
+        size,
+        label,
+        focused,
+        color,
+        on_press,
+    )
 }
 
 /// A field's padding above and below its line: with the item size's line
@@ -557,6 +617,15 @@ pub fn field_fill(ui: Ui, focused: bool) -> Rgba {
 /// A dialog's or sheet's card, `width` dp wide at full size.
 pub fn card(ui: Ui, size: Scale, width: f32) -> View {
     card_on(ui.app.theme, size, width)
+}
+
+pub(crate) fn card_kit(kit: crate::kit::facts::Kit, size: Scale, width: f32) -> View {
+    view()
+        .w(move || size.px(width))
+        .max_w(percentage(0.95))
+        .p(move || size.px(24.0))
+        .rounded(move || size.px(16.0))
+        .bg(move || rgb(kit.with_theme(|t| t.background.panel)))
 }
 
 pub(crate) fn card_on(theme: Signal<crate::theme::Theme>, size: Scale, width: f32) -> View {

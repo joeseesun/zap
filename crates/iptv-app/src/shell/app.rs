@@ -26,16 +26,34 @@ use crate::screens::{
 };
 use crate::shell::back::{bind_back, go_back};
 use crate::shell::ports::{
-    LiveKeyboardPort, LiveNoticePort, LiveTaskPort, guide_assign::LiveGuideAssignPort,
-    parental::LiveParentalPort, vod::LiveVodPort,
+    LiveClipboardPort, LiveKeyboardPort, LiveNoticePort, LiveTaskPort,
+    backup::LiveBackupPort,
+    custom_groups::LiveCustomGroupsPort,
+    epg_sources::LiveEpgSourcesPort,
+    guide_assign::LiveGuideAssignPort,
+    guide_inspect::LiveGuideInspectPort,
+    guide_repair::LiveGuideRepairPort,
+    organization::LiveOrganizationPort,
+    parental::LiveParentalPort,
+    playlists::{LivePlaylistsPort, map_activity},
+    vod::LiveVodPort,
+    wizard::LiveWizardPort,
 };
 use crate::shell::{
     chooser, desktop, exit_confirmation, input, menu_view, remote_editor, startup_view,
 };
+use crate::stores::backup::{BackupHooks, BackupStore};
+use crate::stores::custom_groups::{CustomGroupsHooks, CustomGroupsStore};
+use crate::stores::epg_sources::{EpgSourcesHooks, EpgSourcesStore};
 use crate::stores::guide_assign::GuideAssignStore;
+use crate::stores::guide_inspect::{GuideInspectHooks, GuideInspectStore};
+use crate::stores::guide_repair::{GuideRepairHooks, GuideRepairStore};
+use crate::stores::organization::OrganizationStore;
 use crate::stores::parental::{ParentalHooks, ParentalStore};
+use crate::stores::playlists::{LibrarySync, PlaylistsHooks, PlaylistsOrgRequest, PlaylistsStore};
 use crate::stores::vod::{VodHooks, VodStore};
 use crate::stores::window::WindowStores;
+use crate::stores::wizard::{WizardHooks, WizardStore};
 use crate::wiring::runtime_owner::{self, runtime};
 use crate::wiring::{data, device_wiring, runtime_wiring, settings, settings_wiring};
 #[cfg(feature = "test-support")]
@@ -163,14 +181,15 @@ fn ready_app(input: Stored<Option<input::InputScope>>) -> impl IntoElement {
     // Establish host-report signals before eager feature bindings subscribe.
     let device_bridge = device_wiring::bridge();
     let ui = Ui::new(SharedUi::new(), player::Player::new());
+    let rt = runtime();
     let guide_assign = GuideAssignStore::new(
-        LiveGuideAssignPort::new(runtime()),
+        LiveGuideAssignPort::new(Rc::clone(&rt)),
         LiveTaskPort,
         LiveNoticePort,
         LiveKeyboardPort,
     );
     let parental = ParentalStore::new(
-        LiveParentalPort::new(runtime()),
+        LiveParentalPort::new(Rc::clone(&rt)),
         LiveTaskPort,
         LiveNoticePort,
         LiveKeyboardPort,
@@ -187,7 +206,7 @@ fn ready_app(input: Stored<Option<input::InputScope>>) -> impl IntoElement {
         },
     );
     let vod = VodStore::new(
-        LiveVodPort::new(runtime()),
+        LiveVodPort::new(Rc::clone(&rt)),
         LiveTaskPort,
         VodHooks {
             request_parental: std::rc::Rc::new(move |target, current, done| {
@@ -234,10 +253,12 @@ fn ready_app(input: Stored<Option<input::InputScope>>) -> impl IntoElement {
                 recordings_view::open(ui);
             }),
             open_add_playlist: std::rc::Rc::new(move || {
-                wizard_view::open_add(ui);
+                crate::root::wizard::open_add(ui);
             }),
             open_playlist_on_demand: std::rc::Rc::new(move |source| {
-                playlists_view::open_on_demand(ui, source);
+                if let Some(store) = WindowStores::of(ui.owner).playlists {
+                    store.open_on_demand(source);
+                }
             }),
             refresh_playlist: std::rc::Rc::new(move |source| {
                 data::refresh(&runtime(), source);
@@ -252,10 +273,232 @@ fn ready_app(input: Stored<Option<input::InputScope>>) -> impl IntoElement {
             }),
         },
     );
+    let backup = BackupStore::new(
+        LiveBackupPort::new(Rc::clone(&rt)),
+        LiveTaskPort,
+        LiveNoticePort,
+        BackupHooks {
+            request_settings_access: std::rc::Rc::new(move |done| {
+                parental.request(iptv_core::parental::Target::settings(), done);
+            }),
+            on_settings_changed: std::rc::Rc::new(move || {
+                settings_wiring::refresh(ui.app);
+            }),
+        },
+    );
+    let organization = OrganizationStore::new(
+        LiveOrganizationPort::new(Rc::clone(&rt)),
+        LiveTaskPort,
+        LiveNoticePort,
+        LiveKeyboardPort,
+        crate::root::organization::hooks(ui),
+    );
+    effect(move || {
+        ui.app.library.version.get();
+        ui.app.settings.get();
+        untracked(|| organization.reload());
+    });
+    let custom_groups = CustomGroupsStore::new(
+        LiveCustomGroupsPort::new(Rc::clone(&rt)),
+        LiveTaskPort,
+        LiveKeyboardPort,
+        CustomGroupsHooks {
+            protected_settings: std::rc::Rc::new(move |done| {
+                parental.protected_settings(done);
+            }),
+            open_reorder: std::rc::Rc::new(move |source, group| {
+                organization.open_mode(
+                    source,
+                    iptv_library::OrganizationScope::CustomChannels(group),
+                    None,
+                    iptv_presentation::organization::Mode::Reorder,
+                );
+            }),
+        },
+    );
+    let guide_inspect = GuideInspectStore::new(
+        LiveGuideInspectPort::new(Rc::clone(&rt)),
+        LiveTaskPort,
+        LiveKeyboardPort,
+        GuideInspectHooks {
+            add_repair: std::rc::Rc::new(move |channel, target, window| {
+                if let Some(repair) = WindowStores::of(ui.owner).guide_repair {
+                    repair.add(channel, target, window);
+                }
+            }),
+            reopen_repair: std::rc::Rc::new(move || {
+                if let Some(repair) = WindowStores::of(ui.owner).guide_repair {
+                    repair.reopen();
+                }
+            }),
+            open_repair_history: std::rc::Rc::new(move |source, window| {
+                if let Some(repair) = WindowStores::of(ui.owner).guide_repair {
+                    repair.history(source, window);
+                }
+            }),
+        },
+    );
+    let guide_repair = GuideRepairStore::new(
+        LiveGuideRepairPort::new(Rc::clone(&rt)),
+        LiveTaskPort,
+        LiveNoticePort,
+        GuideRepairHooks {
+            protected_settings: std::rc::Rc::new(move |done| {
+                parental.protected_settings(done);
+            }),
+            dismiss_inspection_input: std::rc::Rc::new(move || {
+                guide_inspect.dismiss_typing();
+            }),
+            inspection_cancel_token: std::rc::Rc::new(move || guide_inspect.cancel_token()),
+        },
+    );
+    effect(move || {
+        let count = guide_repair.pending_repairs();
+        untracked(|| guide_inspect.set_pending_repairs(count));
+    });
+    let epg_sources = EpgSourcesStore::new(
+        LiveEpgSourcesPort::new(Rc::clone(&rt)),
+        LiveTaskPort,
+        LiveNoticePort,
+        LiveKeyboardPort,
+        EpgSourcesHooks {
+            retire_parental_gate: std::rc::Rc::new(move || parental.retire_gate()),
+            protected_settings_if: std::rc::Rc::new(move |current, done| {
+                parental.protected_settings_if(current, done);
+            }),
+            settings_is_open: std::rc::Rc::new(move || settings_view::is_open(ui.screens)),
+            open_inspect: std::rc::Rc::new(move |playlist| {
+                guide_inspect.open(playlist);
+            }),
+            bump_library_version: std::rc::Rc::new(move || {
+                ui.app.library.version.update(|v| *v += 1);
+            }),
+        },
+    );
+    let wizard = WizardStore::new(
+        LiveWizardPort::new(Rc::clone(&rt)),
+        LiveTaskPort,
+        LiveNoticePort,
+        LiveKeyboardPort,
+        LiveClipboardPort,
+        WizardHooks {
+            request_settings_access: std::rc::Rc::new(move |done| {
+                parental.request(iptv_core::parental::Target::settings(), done);
+            }),
+            restore_availability: std::rc::Rc::new(move || {
+                (backup.picks_files(), backup.offered("general.restore"))
+            }),
+            request_restore: std::rc::Rc::new(move || {
+                backup.request_restore();
+            }),
+            on_playlist_added: std::rc::Rc::new(move || {
+                if let Some(playlists) = WindowStores::of(ui.owner).playlists {
+                    playlists.close();
+                }
+                settings_view::close(ui.screens);
+            }),
+            ask_before_leaving: std::rc::Rc::new(move || {
+                crate::wiring::navigation::ask_before_leaving(ui)
+            }),
+        },
+    );
+    let playlists = PlaylistsStore::new(
+        LivePlaylistsPort::new(rt),
+        LiveTaskPort,
+        LiveKeyboardPort,
+        PlaylistsHooks {
+            request_settings_access: std::rc::Rc::new(move |done| {
+                parental.request(iptv_core::parental::Target::settings(), done);
+            }),
+            settings_guarded: std::rc::Rc::new(move |done| {
+                crate::wiring::navigation::settings_guarded(ui.owner, done);
+            }),
+            picks_files: std::rc::Rc::new(move || backup.picks_files()),
+            wizard_is_open: std::rc::Rc::new(move || wizard.is_open()),
+            open_add_wizard: std::rc::Rc::new(move || wizard.open_add()),
+            open_custom_groups: std::rc::Rc::new(move |id| custom_groups.open(id)),
+            open_epg_sources: std::rc::Rc::new(move |id| epg_sources.open(id)),
+            open_organization: std::rc::Rc::new(move |req| match req {
+                PlaylistsOrgRequest::ReorderPlaylists(id) => {
+                    organization.open_playlist_reorder(Some(id));
+                }
+                PlaylistsOrgRequest::ReorderGroups(id) => {
+                    let list =
+                        iptv_presentation::lists::ListId::Group(format!("playlist:{}", id.0));
+                    organization.open_group_reorder(id, None, list);
+                }
+                PlaylistsOrgRequest::SortGroups(id) => {
+                    let list =
+                        iptv_presentation::lists::ListId::Group(format!("playlist:{}", id.0));
+                    organization.open_sort(id, iptv_library::OrganizationScope::Groups, Some(list));
+                }
+                PlaylistsOrgRequest::Organize { id, groups } => {
+                    organization.open(
+                        id,
+                        if groups {
+                            iptv_library::OrganizationScope::Groups
+                        } else {
+                            iptv_library::OrganizationScope::Channels
+                        },
+                        None,
+                    );
+                }
+            }),
+            open_playlist_order: std::rc::Rc::new(move |id| {
+                crate::wiring::navigation::open_playlist_order(ui.screens, id);
+            }),
+            return_to_browse: std::rc::Rc::new(move || {
+                if ui.chrome.mode.get_untracked() == ViewMode::Fullscreen {
+                    ui.chrome
+                        .mode
+                        .apply(crate::kit::mode::Action::ReturnToBrowse);
+                }
+            }),
+        },
+    );
+    effect(move || {
+        ui.app.library.version.get();
+        ui.app.settings.get();
+        untracked(|| playlists.reload());
+    });
+    effect(move || {
+        let shown = ui.app.library.shown.get();
+        let all = ui.app.library.all.get();
+        let activity = ui
+            .app
+            .library
+            .activity
+            .with(|a| a.iter().map(|(id, act)| (*id, map_activity(act))).collect());
+        untracked(|| {
+            playlists.sync_library(LibrarySync {
+                shown,
+                all,
+                activity,
+            })
+        });
+    });
+    effect(move || {
+        ui.app.library.version.get();
+        untracked(|| custom_groups.reload());
+    });
+    effect(move || {
+        ui.app.library.version.get();
+        ui.app.settings.get();
+        ui.app.data_version.get();
+        untracked(|| epg_sources.reload());
+    });
     WindowStores {
+        backup: Some(backup),
+        custom_groups: Some(custom_groups),
+        epg_sources: Some(epg_sources),
         guide_assign: Some(guide_assign),
+        guide_inspect: Some(guide_inspect),
+        guide_repair: Some(guide_repair),
+        organization: Some(organization),
         parental: Some(parental),
+        playlists: Some(playlists),
         vod: Some(vod),
+        wizard: Some(wizard),
     }
     .provide();
     LiveTuneEpoch::new().provide();
@@ -322,7 +565,20 @@ fn ready_app(input: Stored<Option<input::InputScope>>) -> impl IntoElement {
         // Layers, bottom to top: opaque backdrop, video (multiview's other
         // surfaces while their tiles play), UI, full-screen tap catcher.
         // The picture-in-picture window shows only the video (`pip.rs`).
-        .child(backup::service_layer(ui))
+        .child(host::backup_documents::layer(move |create, open| {
+            if let Some((found, restore)) = backup.report_pickers(create, open) {
+                if let Some(wizard) = WindowStores::of(ui.owner).wizard {
+                    wizard.set_pickers(found.open, restore);
+                }
+                if let Some(playlists) = WindowStores::of(ui.owner).playlists {
+                    playlists.set_files(found.open);
+                }
+                crate::wiring::navigation::set_restore_available(
+                    ui.chrome,
+                    crate::host::HAS_WORKERS && found.open,
+                );
+            }
+        }))
         .child(keyboard::bridge())
         .child(device_bridge)
         .child(panels::backdrop(ui))
@@ -335,7 +591,21 @@ fn ready_app(input: Stored<Option<input::InputScope>>) -> impl IntoElement {
                 move || video::layer(ui, s),
             )
         }))
-        .child(ui_layers(ui, guide_assign, parental, vod, touch))
+        .child(ui_layers(
+            ui,
+            backup,
+            custom_groups,
+            epg_sources,
+            guide_assign,
+            guide_inspect,
+            guide_repair,
+            organization,
+            parental,
+            playlists,
+            vod,
+            wizard,
+            touch,
+        ))
         // The iPad's picture in picture: the video plays in the system's
         // window only; the app shows where it went.
         .child(when(
@@ -361,9 +631,10 @@ fn ready_app(input: Stored<Option<input::InputScope>>) -> impl IntoElement {
         ))
 }
 
-fn install_secondary_window_stores(local: Ui, parent: Ui) -> ParentalStore {
+fn install_secondary_window_stores(local: Ui, parent: Ui) -> (ParentalStore, OrganizationStore) {
+    let rt = runtime();
     let mut local_parental = ParentalStore::new(
-        LiveParentalPort::new(runtime()),
+        LiveParentalPort::new(Rc::clone(&rt)),
         LiveTaskPort,
         LiveNoticePort,
         LiveKeyboardPort,
@@ -382,14 +653,34 @@ fn install_secondary_window_stores(local: Ui, parent: Ui) -> ParentalStore {
     if let Some(main_parental) = WindowStores::of(parent.owner).parental {
         local_parental = local_parental.with_fallback(main_parental);
     }
+    let local_organization = OrganizationStore::new(
+        LiveOrganizationPort::new(rt),
+        LiveTaskPort,
+        LiveNoticePort,
+        LiveKeyboardPort,
+        crate::root::organization::hooks(local),
+    );
+    effect(move || {
+        local.app.library.version.get();
+        local.app.settings.get();
+        untracked(|| local_organization.reload());
+    });
     WindowStores {
+        backup: None,
+        custom_groups: None,
+        epg_sources: None,
         guide_assign: None,
+        guide_inspect: None,
+        guide_repair: None,
+        organization: Some(local_organization),
         parental: Some(local_parental),
+        playlists: None,
         vod: None,
+        wizard: None,
     }
     .provide();
     LiveTuneEpoch::new().provide();
-    local_parental
+    (local_parental, local_organization)
 }
 
 /// What covers the video while the iPad's picture-in-picture window plays
@@ -413,19 +704,28 @@ fn pip_placeholder(app: SharedUi) -> View {
 /// Everything over the video: the guide, the full-screen tap catcher,
 /// the player panels and every screen and popup. None of it shows in the
 /// picture-in-picture window.
-pub(crate) fn guide_chrome_pointer_events(screens: crate::ScreensUi) -> PointerEvents {
-    if organization_view::guide_order_open(screens) {
+pub(crate) fn guide_chrome_pointer_events(_screens: crate::ScreensUi) -> PointerEvents {
+    if crate::root::organization::guide_order_open(Owner::current()) {
         PointerEvents::None
     } else {
         PointerEvents::Auto
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 fn ui_layers(
     ui: Ui,
+    backup: BackupStore,
+    custom_groups: CustomGroupsStore,
+    epg_sources: EpgSourcesStore,
     guide_assign: GuideAssignStore,
+    guide_inspect: GuideInspectStore,
+    guide_repair: GuideRepairStore,
+    organization: OrganizationStore,
     parental: ParentalStore,
+    playlists: PlaylistsStore,
     vod: VodStore,
+    wizard: WizardStore,
     touch: TouchHook,
 ) -> View {
     let shown = move || pip::ui_shown(ui.playback);
@@ -481,15 +781,50 @@ fn ui_layers(
         ))
         // The playlists screen opens over settings, a guide sources screen
         // over both.
-        .child(playlists_view::layer(ui))
+        .child(playlists_view::layer(
+            playlists,
+            ui.kit(),
+            touch,
+            move || Overlay::Playlists.accessibility_covered(ui),
+        ))
         .child(remote_editor::layer(ui))
-        .child(custom_groups::layer(ui))
-        .child(organization_view::layer(ui))
-        .child(epg_sources_view::layer(ui))
-        .child(guide_inspect_view::layer(ui))
-        .child(guide_repair_view::layer(ui))
-        .child(wizard_view::layer(ui))
-        .child(backup::layer(ui))
+        .child(custom_groups::layer(
+            custom_groups,
+            ui.kit(),
+            touch,
+            move || Overlay::CustomGroups.accessibility_covered(ui),
+        ))
+        .child(organization_view::layer(
+            organization,
+            ui.kit(),
+            touch,
+            move || Overlay::Organization.accessibility_covered(ui),
+            move || crate::root::organization::inline_layout(ui.guide),
+        ))
+        .child(epg_sources_view::layer(
+            epg_sources,
+            ui.kit(),
+            touch,
+            move || Overlay::GuideSources.accessibility_covered(ui),
+        ))
+        .child(guide_inspect_view::layer(
+            guide_inspect,
+            ui.kit(),
+            touch,
+            move || Overlay::GuideInspection.accessibility_covered(ui),
+        ))
+        .child(guide_repair_view::layer(
+            guide_repair,
+            ui.kit(),
+            touch,
+            move || Overlay::GuideRepair.accessibility_covered(ui),
+        ))
+        .child(wizard_view::layer(wizard, ui.kit(), touch, move || {
+            Overlay::Wizard.accessibility_covered(ui)
+        }))
+        .child(backup::layer(backup, ui.kit(), touch, move || {
+            Overlay::RestoreReview.accessibility_covered(ui)
+        }))
         .child(settings_view::updates::layer(ui))
         .child(cast_pairing::layer(ui))
         .child(parental_view::layer(parental, ui.kit(), touch))
@@ -567,13 +902,14 @@ pub(crate) fn guide_layer(ui: Ui) -> View {
         .flex_1()
         .accessibility_elements_hidden(move || {
             fullscreen()
-                || (ui.any_overlay_open() && !organization_view::guide_order_accessible(ui))
+                || (ui.any_overlay_open() && !crate::root::organization::guide_order_accessible(ui))
         })
         .opacity(move || if fullscreen() { 0.0_f32 } else { 1.0 })
         .pointer_events(move || {
             if fullscreen()
-                || (organization_view::is_open(ui.screens)
-                    && !(organization_view::guide_order_accessible(ui) && ui.drag_editing()))
+                || (crate::root::organization::is_open(ui.owner)
+                    && !(crate::root::organization::guide_order_accessible(ui)
+                        && ui.drag_editing()))
             {
                 PointerEvents::None
             } else {
@@ -588,7 +924,7 @@ pub(crate) fn guide_layer(ui: Ui) -> View {
                 .child(rail::column(ui))
                 .child(
                     when(
-                        move || organization_view::group_column_order_open(ui.screens),
+                        move || crate::root::organization::group_column_order_open(ui.owner),
                         move || view().w(move || px(panels::groups_width(ui.guide))),
                     )
                     .otherwise(move || panels::group_column(ui, groups)),

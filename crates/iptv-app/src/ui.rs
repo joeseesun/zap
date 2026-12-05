@@ -14,9 +14,6 @@ use nsh_core::time::Instant;
 
 use crate::guide::{Focus, Program};
 use crate::kit::{mode, overlay::Overlay, ui_kit};
-use crate::library_ui::{
-    backup, custom_groups, epg_sources_view, organization_view, playlists_view, wizard_view,
-};
 use crate::playback::{
     browse_playback, external_player, media, multiview, multiview_picker, player, player_panels,
     touch_zap,
@@ -27,7 +24,7 @@ use crate::theme::{self, Theme};
 #[cfg(feature = "test-support")]
 use crate::wiring::performance_probe;
 use crate::wiring::runtime_owner::schedule;
-use crate::wiring::{data, request_ui, settings_wiring};
+use crate::wiring::{data, settings_wiring};
 
 /// The last kind of input (`iptv_presentation::input_mode`): the focus fill and key
 /// hints only show for keys, as in Android's touch mode.
@@ -236,24 +233,10 @@ pub(crate) struct ScreensUi {
     pub chooser: Signal<Option<chooser::Open>>,
     /// The favorites editor, when open.
     pub editor: Signal<Option<FavoritesEditor>>,
-    pub(crate) organization: request_ui::RequestUi<organization_view::Open>,
-    pub(crate) custom_groups: request_ui::RequestUi<custom_groups::Open>,
     pub remote_editor: Signal<Option<iptv_nav::remap::Editor>>,
     /// The search screen, while open (also while a result it chose plays).
     pub search: Signal<Option<search_view::Screen>>,
     pub search_history_revision: Signal<u64>,
-    /// The add-playlist wizard, when open.
-    pub wizard: Signal<Option<wizard_view::Open>>,
-    pub(crate) restore_review: Signal<Option<backup::RestoreReview>>,
-    /// The playlists screen, when open.
-    pub playlists: Signal<Option<playlists_view::Open>>,
-    /// A playlist's guide sources screen, when open (over the playlists
-    /// and settings screens).
-    pub guide_sources: Signal<Option<epg_sources_view::Open>>,
-    pub guide_inspect: Signal<Option<iptv_presentation::library::guide_inspect::Screen>>,
-    pub guide_repair: Signal<Option<iptv_presentation::library::guide_repair_screen::Screen>>,
-    pub guide_repair_cancel: Stored<Option<iptv_import::CancelToken>>,
-    pub guide_inspect_cancel: Stored<Option<iptv_import::CancelToken>>,
     pub settings_screen: Signal<Option<iptv_presentation::settings::screen::Screen>>,
     pub(crate) update_dialog_open: Signal<bool>,
     pub(crate) updates: Option<settings_view::updates::UpdateUi>,
@@ -402,22 +385,9 @@ impl Ui {
                 recordings_open,
                 chooser: signal(None),
                 editor: signal(None),
-                organization: request_ui::RequestUi::new(),
-                custom_groups: request_ui::RequestUi::new(),
                 remote_editor: signal(None),
                 search: signal(None),
                 search_history_revision: signal(0),
-                wizard: signal(None),
-                restore_review: nsh_core::element::signal_with(
-                    None,
-                    nsh_core::element::SignalEquals::Never,
-                ),
-                playlists: signal(None),
-                guide_sources: signal(None),
-                guide_inspect: signal(None),
-                guide_repair: signal(None),
-                guide_repair_cancel: stored(None),
-                guide_inspect_cancel: stored(None),
                 settings_screen: signal(None),
                 update_dialog_open: signal(false),
                 updates: crate::host::updates::AVAILABLE

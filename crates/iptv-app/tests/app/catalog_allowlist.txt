@@ -320,24 +320,24 @@ iptv-app/src/kit/ui_kit.rs	Patina
 iptv-app/src/playback/player_windows.rs	Patina
 iptv-app/src/playback/pip_window.rs	Patina
 # What an edit or an effect is called in the log.
-iptv-app/src/library_ui/playlists_view.rs	choose file {}
-iptv-app/src/library_ui/epg_sources_view.rs	add (named {})
-iptv-app/src/library_ui/epg_sources_view.rs	move {} by {step}
-iptv-app/src/library_ui/epg_sources_view.rs	new link for {}
-iptv-app/src/library_ui/epg_sources_view.rs	shift {} to {m} min
+iptv-app/src/stores/playlists.rs	choose file {}
+iptv-app/src/stores/epg_sources.rs	add (named {})
+iptv-app/src/stores/epg_sources.rs	move {} by {step}
+iptv-app/src/stores/epg_sources.rs	new link for {}
+iptv-app/src/stores/epg_sources.rs	shift {} to {m} min
 iptv-app/src/stores/guide_assign.rs	a guide channel
 iptv-app/src/stores/guide_assign.rs	no guide
-iptv-app/src/library_ui/playlists_view.rs	User-Agent of {}: set {}
-iptv-app/src/library_ui/playlists_view.rs	custom groups {}
-iptv-app/src/library_ui/playlists_view.rs	details of {}
-iptv-app/src/library_ui/playlists_view.rs	guide sources of {}
-iptv-app/src/library_ui/playlists_view.rs	movie and series import of {}
-iptv-app/src/library_ui/playlists_view.rs	playlist order
-iptv-app/src/library_ui/playlists_view.rs	playlist policy {}
-iptv-app/src/library_ui/playlists_view.rs	reorder playlist {}
-iptv-app/src/library_ui/playlists_view.rs	refresh all
-iptv-app/src/library_ui/playlists_view.rs	show all playlists
-iptv-app/src/library_ui/playlists_view.rs	try new details of {}
+iptv-app/src/stores/playlists.rs	User-Agent of {}: set {}
+iptv-app/src/stores/playlists.rs	custom groups {}
+iptv-app/src/stores/playlists.rs	details of {}
+iptv-app/src/stores/playlists.rs	guide sources of {}
+iptv-app/src/stores/playlists.rs	movie and series import of {}
+iptv-app/src/stores/playlists.rs	playlist order
+iptv-app/src/stores/playlists.rs	playlist policy {}
+iptv-app/src/stores/playlists.rs	reorder playlist {}
+iptv-app/src/stores/playlists.rs	refresh all
+iptv-app/src/stores/playlists.rs	show all playlists
+iptv-app/src/stores/playlists.rs	try new details of {}
 # Internal store refusal classes: the shell logs the reason and presents a
 # translated generic edit failure; a superseded guide reply is never displayed.
 iptv-runtime/src/store_service/catalog_repo.rs	favorites use their ordered writer

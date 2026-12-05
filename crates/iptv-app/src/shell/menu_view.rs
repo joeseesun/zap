@@ -9,12 +9,12 @@ pub use render::layer;
 pub(crate) use render::playlist_layer;
 
 use crate::kit::i18n::{tr, trf};
-use crate::library_ui::organization_view::{self, Kind};
+use crate::kit::organization_words::sort_label;
 use iptv_core::guide::GroupName;
 use iptv_core::organization::{Block, BlockKind, GroupPreference, GroupPreferences};
-use iptv_library::ChannelScope;
+use iptv_library::{ChannelScope, OrganizationScope as Kind};
 use iptv_presentation::lists::{Entry, ListId};
-use iptv_presentation::organization::Mode;
+use iptv_presentation::organization::{Mode, Scope};
 use iptv_runtime::model::SourceId;
 
 use iptv_presentation::menu::{
@@ -229,8 +229,14 @@ fn program_rows(ui: Ui, origin: Origin, program: crate::guide::Program, list: &L
             MenuItem::SortChannels => scope
                 .as_ref()
                 .is_some_and(|(_, kind)| *kind != Kind::Favorites),
-            MenuItem::CopyChannels => copy_scope(ui.app, list, scope.as_ref()).is_some(),
-            MenuItem::CreateGroup => management_source(ui.app, list, scope.as_ref()).is_some(),
+            MenuItem::CopyChannels => {
+                ui.playback.player_surface == 0
+                    && copy_scope(ui.app, list, scope.as_ref()).is_some()
+            }
+            MenuItem::CreateGroup => {
+                ui.playback.player_surface == 0
+                    && management_source(ui.app, list, scope.as_ref()).is_some()
+            }
             _ => implemented(item, ui.playback.player_surface),
         },
     );
@@ -551,7 +557,7 @@ fn open_channel_editor(ui: Ui, channel: usize, mode: Mode, scope: Option<(Source
         None if mode == Mode::Options => (SourceId(target.source), Kind::Channels),
         None => return,
     };
-    organization_view::open_mode(ui, source, kind, Some(target.id), mode);
+    crate::root::organization::open_mode(ui.owner, source, kind, Some(target.id), mode);
 }
 
 /// Whether entry `entry` of a groups column has group options (what
@@ -578,11 +584,11 @@ pub fn open_group_options(ui: Ui, entry: usize) -> bool {
     show_group_options(ui, list, GroupMenuEntry::Heading)
 }
 
-pub(crate) fn open_playlist_options(screens: crate::ScreensUi, id: SourceId) {
-    crate::library_ui::playlists_view::open_only(
-        screens,
+pub(crate) fn open_playlist_options(owner: Owner, id: SourceId) {
+    crate::root::playlists::open_only(
+        owner,
         id,
-        crate::library_ui::playlists_view::Only::Actions {
+        iptv_presentation::library::playlists::Only::Actions {
             manual_order: crate::wiring::settings::playlists_by_hand(),
         },
     );
@@ -630,10 +636,10 @@ fn show_group_options(ui: Ui, list: ListId, entry: GroupMenuEntry) -> bool {
             return false;
         }
         crate::wiring::navigation::settings_guarded(ui.owner, move || {
-            crate::library_ui::playlists_view::open_only(
-                ui.screens,
+            crate::root::playlists::open_only(
+                ui.owner,
                 id,
-                crate::library_ui::playlists_view::Only::GuideActions,
+                iptv_presentation::library::playlists::Only::GuideActions,
             )
         });
         return true;
@@ -954,7 +960,7 @@ fn preference_label(item: MenuItem, list: &ListId) -> Option<String> {
     Some(match item {
         SortGroups => group_order_label(list),
         SortChannels => {
-            let sort = organization_view::sort_label(list_preferences(list).sort);
+            let sort = sort_label(list_preferences(list).sort);
             trf("Channel order: {method}", &[("method", sort.into())])
         }
         ShowFavoritesOnly => {
@@ -982,7 +988,7 @@ pub(crate) fn group_order_label(list: &ListId) -> String {
         Some(Entry::Group(group)) => schedule.groups_order(group),
         _ => Default::default(),
     };
-    let method = organization_view::sort_label(order);
+    let method = sort_label(order);
     trf("Group order: {method}", &[("method", method.into())])
 }
 

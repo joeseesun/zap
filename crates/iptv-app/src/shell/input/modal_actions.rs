@@ -23,16 +23,48 @@ pub(super) fn apply(ui: Ui, action: Action) -> bool {
             }
         }
         Some(Overlay::CastPairing) => crate::screens::cast_pairing::key(ui, action),
-        Some(Overlay::RestoreReview) => crate::library_ui::backup::key(ui, action),
+        Some(Overlay::RestoreReview) => {
+            if let Some(store) = crate::stores::window::WindowStores::of(ui.owner).backup {
+                store.key(action);
+            }
+        }
         Some(Overlay::Recordings) => crate::screens::recordings_view::key(ui, action),
-        Some(Overlay::Wizard) => crate::library_ui::wizard_view::key(ui, action),
-        Some(Overlay::GuideRepair) => crate::library_ui::guide_repair_view::key(ui, action),
-        Some(Overlay::GuideInspection) => crate::library_ui::guide_inspect_view::key(ui, action),
-        Some(Overlay::GuideSources) => crate::library_ui::epg_sources_view::key(ui, action),
+        Some(Overlay::Wizard) => {
+            if let Some(store) = crate::stores::window::WindowStores::of(ui.owner).wizard {
+                store.key(action);
+            }
+        }
+        Some(Overlay::GuideRepair) => {
+            if let Some(store) = crate::stores::window::WindowStores::of(ui.owner).guide_repair {
+                store.key(action);
+            }
+        }
+        Some(Overlay::GuideInspection) => {
+            if let Some(store) = crate::stores::window::WindowStores::of(ui.owner).guide_inspect {
+                store.key(action);
+            }
+        }
+        Some(Overlay::GuideSources) => {
+            if let Some(store) = crate::stores::window::WindowStores::of(ui.owner).epg_sources {
+                store.key(action);
+            }
+        }
         Some(Overlay::RemoteEditor) => crate::shell::remote_editor::key(ui, action),
-        Some(Overlay::Organization) => crate::library_ui::organization_view::key(ui, action),
-        Some(Overlay::CustomGroups) => crate::library_ui::custom_groups::key(ui, action),
-        Some(Overlay::Playlists) => crate::library_ui::playlists_view::key(ui, action),
+        Some(Overlay::Organization) => {
+            if let Some(store) = crate::stores::window::WindowStores::of(ui.owner).organization {
+                store.key(action);
+            }
+        }
+        Some(Overlay::CustomGroups) => {
+            if let Some(store) = crate::stores::window::WindowStores::of(ui.owner).custom_groups {
+                store.key(action);
+            }
+        }
+        Some(Overlay::Playlists) => {
+            if let Some(store) = crate::stores::window::WindowStores::of(ui.owner).playlists {
+                store.key(action);
+            }
+        }
         Some(Overlay::AppUpdateNotice) => {
             crate::screens::settings_view::updates::notice_key(ui, action)
         }

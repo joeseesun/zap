@@ -4,12 +4,10 @@
 mod library;
 pub(crate) mod pages;
 pub(crate) mod stored;
-pub use iptv_library::guides;
 pub use iptv_runtime::data::combined;
 pub use iptv_runtime::data::{
-    Activity, Job, Playlist, Purpose, Update, delete, edit_guides, organization_changed, refresh,
-    refresh_all, rename, reorder, set_user_agent, source_from_draft, switch_all, switch_to,
-    toggle_playlist, try_details, update_policy,
+    Activity, Playlist, organization_changed, refresh, refresh_all, switch_all, toggle_playlist,
+    update_policy,
 };
 pub use library::Library;
 use std::path::PathBuf;

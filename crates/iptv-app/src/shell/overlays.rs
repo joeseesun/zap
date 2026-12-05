@@ -25,19 +25,35 @@ impl Overlay {
                 .parental
                 .is_some_and(|store| store.is_open()),
             Overlay::CastPairing => crate::screens::cast_pairing::is_open(ui.cast),
-            Overlay::RestoreReview => crate::library_ui::backup::is_open(ui.screens),
-            Overlay::Wizard => crate::library_ui::wizard_view::is_open(ui.screens),
+            Overlay::RestoreReview => crate::stores::window::WindowStores::of(ui.owner)
+                .backup
+                .is_some_and(|store| store.is_open()),
+            Overlay::Wizard => WindowStores::of(ui.owner)
+                .wizard
+                .is_some_and(|store| store.is_open()),
             Overlay::Vod => crate::stores::window::WindowStores::of(ui.owner)
                 .vod
                 .is_some_and(|store| store.is_open()),
             Overlay::Recordings => crate::screens::recordings_view::is_open(ui.screens),
-            Overlay::GuideRepair => crate::library_ui::guide_repair_view::is_open(ui.screens),
-            Overlay::GuideInspection => crate::library_ui::guide_inspect_view::is_open(ui.screens),
-            Overlay::GuideSources => crate::library_ui::epg_sources_view::is_open(ui.screens),
-            Overlay::Organization => crate::library_ui::organization_view::is_open(ui.screens),
-            Overlay::CustomGroups => crate::library_ui::custom_groups::is_open(ui.screens),
+            Overlay::GuideRepair => WindowStores::of(ui.owner)
+                .guide_repair
+                .is_some_and(|store| store.is_open()),
+            Overlay::GuideInspection => WindowStores::of(ui.owner)
+                .guide_inspect
+                .is_some_and(|store| store.is_open()),
+            Overlay::GuideSources => crate::stores::window::WindowStores::of(ui.owner)
+                .epg_sources
+                .is_some_and(|store| store.is_open()),
+            Overlay::Organization => WindowStores::of(ui.owner)
+                .organization
+                .is_some_and(|store| store.is_open()),
+            Overlay::CustomGroups => crate::stores::window::WindowStores::of(ui.owner)
+                .custom_groups
+                .is_some_and(|store| store.is_open()),
             Overlay::RemoteEditor => crate::shell::remote_editor::is_open(ui.screens),
-            Overlay::Playlists => crate::library_ui::playlists_view::is_open(ui.screens),
+            Overlay::Playlists => WindowStores::of(ui.owner)
+                .playlists
+                .is_some_and(|store| store.is_open()),
             Overlay::GuideAssign => WindowStores::of(ui.owner)
                 .guide_assign
                 .is_some_and(|store| store.is_open()),

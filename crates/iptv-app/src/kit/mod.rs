@@ -1,6 +1,7 @@
 //! Shared UI building blocks: localization, typography, scaling, layout,
 //! view mode, artwork loading, toasts, list rows, overlays, and input helpers.
 
+pub(crate) mod backup_words;
 pub(crate) mod content_image;
 pub(crate) mod facts;
 pub(crate) mod fonts;
@@ -11,9 +12,14 @@ pub(crate) mod keyboard;
 pub mod layout;
 pub(crate) mod list_rows;
 pub(crate) mod mode;
+pub(crate) mod organization_words;
 pub(crate) mod overlay;
+pub(crate) mod playlists_words;
+pub(crate) mod reorder_drag;
 pub(crate) mod scale;
+pub(crate) mod setup_view;
 pub mod startup;
 pub(crate) mod toast;
 pub(crate) mod ui_kit;
 pub(crate) mod viewport;
+pub(crate) mod wizard_words;

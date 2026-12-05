@@ -3,23 +3,24 @@
 use nsh_core::prelude::*;
 
 use crate::Ui;
+use crate::kit::facts::Kit;
 use crate::kit::fonts::{LIBRARY_TITLE, MEDIUM, SANS};
 use crate::kit::scale::Scale;
 use crate::kit::ui_kit::{self, FocusScroll};
 use crate::theme::{BRIGHT_TEXT, RADIUS_LARGE};
 
 pub(crate) use crate::kit::ui_kit::primary_button as primary;
+pub(crate) use crate::kit::ui_kit::primary_button_kit as primary_kit;
 
 const PANEL_WIDTH: f32 = 1120.0;
 const MIN_SPLIT_WIDTH: f32 = 740.0;
 
 fn split(size: Scale) -> bool {
-    crate::kit::viewport::size().width.0
-        >= size.of(MIN_SPLIT_WIDTH) * crate::wiring::settings::text_factor().max(1.0)
+    crate::kit::viewport::size().width.0 >= size.text_scaled(MIN_SPLIT_WIDTH)
 }
 
-pub(crate) fn frame(
-    ui: Ui,
+pub(crate) fn frame_kit(
+    kit: Kit,
     size: Scale,
     section: impl IntoReactive<SharedString>,
     scrolling: FocusScroll,
@@ -31,7 +32,7 @@ pub(crate) fn frame(
         .pt_safe_area()
         .pb_safe_area()
         .px_safe_area()
-        .bg(move || rgb(ui.app.theme.with(|theme| theme.background.window)))
+        .bg(move || rgb(kit.with_theme(|theme| theme.background.window)))
         .child(
             view()
                 .flex_1()
@@ -57,12 +58,22 @@ pub(crate) fn frame(
                             view()
                                 .rounded(px(RADIUS_LARGE))
                                 .p(move || size.px(if split(size) { 36.0 } else { 22.0 }))
-                                .bg(move || rgb(ui.app.theme.with(|theme| theme.background.panel)))
+                                .bg(move || rgb(kit.with_theme(|theme| theme.background.panel)))
                                 .child(content),
                         ),
                     ),
                 ),
         )
+}
+
+pub(crate) fn frame(
+    ui: Ui,
+    size: Scale,
+    section: impl IntoReactive<SharedString>,
+    scrolling: FocusScroll,
+    content: impl IntoElement,
+) -> View {
+    frame_kit(ui.kit(), size, section, scrolling, content)
 }
 
 pub(crate) fn columns(size: Scale, intro: View, content: View) -> View {
