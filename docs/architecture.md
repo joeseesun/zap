@@ -586,8 +586,9 @@ read those files and scan the code.
   keeps the originating owner for its liveness check.
 - **Context menus** use the curated item order in `iptv-presentation`.
   `MenuStore` coordinates availability, focus, closing, and dispatch through
-  `root/menu.rs` hooks. The 2026-12-05 recommendation is to keep that hub,
-  pending the owner's decision on the recordings and favorites pilot.
+  `root/menu.rs` hooks. On 2026-12-05, the owner decided to keep the menu as a
+  hub (the two-feature pilot went from 7 to 3 edit places at +185 shipped lines
+  and removed no dependencies).
 
 #### Shared shell service ports (`stores/ports.rs`, `shell/ports.rs`)
 
