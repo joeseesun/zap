@@ -1116,3 +1116,91 @@ fn reverse_picker_report_keeps_playback_and_its_root_call_sites_separate() {
         ]
     );
 }
+
+#[test]
+fn direct_and_reexported_schedule_hook_functions_share_one_identity() {
+    let result = crossings(&[
+        (
+            "lib.rs",
+            "crate",
+            "pub use wiring::runtime_owner::schedule;",
+        ),
+        (
+            "stores/pilot.rs",
+            "pilot",
+            r#"
+                struct PilotHooks {
+                    direct: Rc<dyn Fn() -> Schedule>,
+                    reexport: Rc<dyn Fn() -> Schedule>,
+                }
+            "#,
+        ),
+        (
+            "root/pilot.rs",
+            "pilot",
+            r#"
+                fn hooks() {
+                    PilotHooks {
+                        direct: Rc::new(crate::wiring::runtime_owner::schedule),
+                        reexport: Rc::new(crate::schedule),
+                    };
+                }
+            "#,
+        ),
+    ]);
+    assert_eq!(result, ["pilot\truntime\tschedule\tcallback"]);
+}
+
+#[test]
+fn library_version_wakes_store_reload_and_queued_playlist_refresh() {
+    let result = crossings(&[
+        ("stores/shared.rs", "shared", "struct SharedStore;"),
+        (
+            "stores/organization.rs",
+            "organization",
+            "struct OrganizationStore;",
+        ),
+        ("stores/settings.rs", "settings", "struct SettingsStore;"),
+        (
+            "root/settings.rs",
+            "settings",
+            r#"
+                fn bind(shared: SharedStore, organization: OrganizationStore, settings: SettingsStore) {
+                    effect(move || {
+                        shared.library_version();
+                        untracked(|| organization.reload());
+                        set_timeout(Duration::ZERO, move || settings.playlists_changed());
+                    });
+                }
+            "#,
+        ),
+    ]);
+    assert_eq!(
+        result,
+        [
+            "organization\tshared\tlibrary_version\ttrigger",
+            "settings\tshared\tlibrary_version\ttrigger",
+        ],
+    );
+}
+
+#[test]
+fn a_registered_back_callback_is_not_an_effect_input() {
+    let result = crossings(&[
+        ("stores/shared.rs", "shared", "struct SharedStore;"),
+        (
+            "root/guide.rs",
+            "guide",
+            r#"
+                fn bind(shared: SharedStore, guide: GuideStore, player: PlayerStore) {
+                    effect(move || {
+                        shared.data_version();
+                        guide.reload();
+                        on_back_press(move || player.playing());
+                    });
+                }
+            "#,
+        ),
+    ]);
+    assert_eq!(result, ["guide\tshared\tdata_version\ttrigger"]);
+}

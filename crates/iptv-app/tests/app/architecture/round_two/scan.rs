@@ -437,6 +437,7 @@ fn is_effect_action(operation: &Operation) -> bool {
         .iter()
         .any(|prefix| name.starts_with(prefix))
             || name.ends_with("_action")
+            || matches!(name, "reload" | "playlists_changed")
     })
 }
 
