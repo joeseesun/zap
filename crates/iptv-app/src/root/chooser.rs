@@ -74,9 +74,9 @@ pub(crate) fn open(owner: Owner, kind: Kind) {
     }
 }
 
-pub(crate) fn open_more(owner: Owner, key: &'static str, hooks: PresentedHooks) {
+pub(crate) fn open_presented(owner: Owner, key: &'static str, hooks: PresentedHooks) {
     if let Some(s) = store(owner) {
-        s.open_more(key, hooks);
+        s.open_presented(key, hooks);
     }
 }
 

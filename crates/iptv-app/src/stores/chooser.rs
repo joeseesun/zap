@@ -420,7 +420,7 @@ impl ChooserStore {
         }));
     }
 
-    pub(crate) fn open_more(&self, key: &'static str, hooks: PresentedHooks) {
+    pub(crate) fn open_presented(&self, key: &'static str, hooks: PresentedHooks) {
         let PresentedFeed::Rows(entries) = (hooks.entries)(PresentedInput::Open) else {
             return;
         };

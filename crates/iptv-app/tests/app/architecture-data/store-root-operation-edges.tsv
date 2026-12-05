@@ -1477,7 +1477,7 @@ wiring/listen.rs	root::player_windows::is_surface_sounding
 wiring/listen.rs	root::player_windows::on_surface_untracked
 wiring/navigation.rs	root::chooser::close
 wiring/navigation.rs	root::chooser::open
-wiring/navigation.rs	root::chooser::open_more
+wiring/navigation.rs	root::chooser::open_presented
 wiring/navigation.rs	root::chooser::open_remove_missing
 wiring/navigation.rs	root::epg_sources::open
 wiring/navigation.rs	root::menu::close

@@ -74,7 +74,7 @@ pub(crate) fn open(owner: nsh_core::prelude::Owner, key: &'static str) {
     use crate::stores::chooser::{
         PresentedEntries, PresentedFeed, PresentedHooks, PresentedInput, PresentedRow,
     };
-    crate::root::chooser::open_more(
+    crate::root::chooser::open_presented(
         owner,
         key,
         PresentedHooks {

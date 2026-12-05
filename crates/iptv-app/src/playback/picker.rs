@@ -172,7 +172,7 @@ impl Picker {
     fn open_kind(&self, kind: Kind) {
         let previous = RefCell::new(None);
         let picker = self.clone();
-        crate::wiring::navigation::open_more_chooser(
+        crate::wiring::navigation::open_presented_chooser(
             self.owner,
             kind.key(),
             hooks(kind, move |input| picker.entries(kind, input, &previous)),
@@ -235,7 +235,7 @@ pub(crate) fn open_more(owner: Owner, controls: Vec<Control>, window: Option<Win
             move |control| crate::root::play_bar::activate(owner, control, window.clone()),
         ))
     });
-    crate::wiring::navigation::open_more_chooser(owner, Kind::More.key(), feed);
+    crate::wiring::navigation::open_presented_chooser(owner, Kind::More.key(), feed);
 }
 
 fn hooks(
@@ -488,7 +488,7 @@ mod tests {
                 .position(|delay| *delay == 50)
                 .unwrap();
             let open = |kind: Kind| {
-                store.open_more(
+                store.open_presented(
                     kind.key(),
                     hooks(kind, move |input| {
                         if !matches!(input, PresentedInput::Open) {
@@ -553,7 +553,7 @@ mod tests {
             store.bind_presented(signal(Some(100.0)));
             (store, recording, controls, chosen)
         });
-        store.open_more(
+        store.open_presented(
             Kind::More.key(),
             hooks(Kind::More, move |_| {
                 PresentedFeed::Rows(more_entries(
@@ -590,7 +590,7 @@ mod tests {
             let mut chooser_hooks = fake::hooks();
             chooser_hooks.touch_zap = Rc::new(move || events.update(|xs| xs.push("zap touch")));
             let store = ChooserStore::new(fake::FakeChooserPort::default(), NoTasks, chooser_hooks);
-            store.open_more(
+            store.open_presented(
                 Kind::More.key(),
                 hooks(Kind::More, move |_| {
                     PresentedFeed::Rows(more_entries(
@@ -652,7 +652,7 @@ mod tests {
             (store, tracks, chosen, initial, reordered)
         });
         let open = || {
-            store.open_more(
+            store.open_presented(
                 Kind::Track(Track::Audio).key(),
                 hooks(Kind::Track(Track::Audio), move |_| {
                     PresentedFeed::Rows(track_entries(Track::Audio, tracks.get(), move |row| {
