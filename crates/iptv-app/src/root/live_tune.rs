@@ -185,24 +185,6 @@ pub(crate) fn cast_set_paused(ui: nsh_core::prelude::Owner, paused: bool, local_
     }
 }
 
-/// Ends the cast before returning to a channel if one was requested.
-pub(crate) fn cast_end(
-    ui: nsh_core::prelude::Owner,
-    return_channel: Option<usize>,
-    restore_paused: Option<bool>,
-) {
-    if let Some(old_paused) = restore_paused {
-        crate::root::player::command(
-            ui,
-            crate::root::player::PlayerCommand::SetPaused(old_paused),
-        );
-    }
-    crate::root::player::command(ui, crate::root::player::PlayerCommand::SetPlaying(None));
-    if let Some(channel) = return_channel {
-        cast_return(ui, channel, restore_paused);
-    }
-}
-
 /// Returns to local live playback and restores pause if the tune succeeds.
 pub(crate) fn cast_return(
     ui: nsh_core::prelude::Owner,

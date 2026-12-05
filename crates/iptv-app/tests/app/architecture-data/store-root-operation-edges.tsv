@@ -491,7 +491,7 @@ root/chooser.rs	root::cast::play_here
 root/chooser.rs	root::cast::select
 root/chooser.rs	root::guide::facts
 root/chooser.rs	root::guide::focus_now_untracked
-root/chooser.rs	root::live_tune::cast_end
+root/chooser.rs	root::live_tune::cast_return
 root/chooser.rs	root::live_tune::play_recent
 root/chooser.rs	root::media::audible_volume
 root/chooser.rs	root::media::delay_ms_untracked

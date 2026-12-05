@@ -710,6 +710,7 @@ fn play_here_restores_local_playback_and_reports_unconfirmed_stop() {
 #[test]
 fn an_unconfirmed_system_stop_reports_the_receiver_result_and_releases_the_cast() {
     let Some(home) = isolated!() else { return };
+    take_handoff_writes();
     let fake = FakeCast::default();
     fake.states
         .lock()
@@ -721,12 +722,17 @@ fn an_unconfirmed_system_stop_reports_the_receiver_result_and_releases_the_cast(
     step(app.wait_for("text:Casting ended."));
     assert!(!iptv_app::player_has_source(0));
     assert_eq!(*fake.events.lock().unwrap(), ["load", "allow", "retire"]);
+    take_handoff_writes();
     step(app.press("id:chooser-items >> text:Play here"));
     step(app.wait_outside(
         "reopen after unconfirmed system stop",
         Duration::from_secs(10),
         || iptv_app::player_has_source(0),
     ));
+    assert!(
+        take_handoff_writes().is_empty(),
+        "the ended cast's Play here must not clear the already empty channel"
+    );
 }
 
 #[test]
