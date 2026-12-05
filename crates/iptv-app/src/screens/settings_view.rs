@@ -403,7 +403,7 @@ fn run(ui: Ui, key: &'static str) {
                 );
             }
         }
-        "general.check_updates" => updates::run(ui),
+        "general.check_updates" => crate::root::updates::open(ui.owner),
         "about.privacy_policy" => {
             let opened = open_url(PRIVACY_POLICY_URL);
             crate::wiring::tasks::spawn_in_app(async move {

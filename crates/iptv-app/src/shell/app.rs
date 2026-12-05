@@ -296,6 +296,12 @@ fn ready_app(input: Stored<Option<input::InputScope>>) -> impl IntoElement {
         LiveKeyboardPort,
         crate::root::cast::hooks(ui),
     );
+    let updates = crate::stores::updates::UpdatesStore::new(
+        crate::shell::ports::updates::LiveUpdatesPort::new(Rc::clone(&rt)),
+        LiveTaskPort,
+        LiveNoticePort,
+        crate::root::updates::hooks(ui),
+    );
     let backup = BackupStore::new(
         LiveBackupPort::new(Rc::clone(&rt)),
         LiveTaskPort,
@@ -523,6 +529,7 @@ fn ready_app(input: Stored<Option<input::InputScope>>) -> impl IntoElement {
         playlists: Some(playlists),
         recordings: Some(recordings),
         search: Some(search),
+        updates: Some(updates),
         vod: Some(vod),
         wizard: Some(wizard),
     }
@@ -559,7 +566,7 @@ fn ready_app(input: Stored<Option<input::InputScope>>) -> impl IntoElement {
     performance_probe::bind(ui);
     runtime_wiring::start(ui);
     guide_clock::start(ui);
-    settings_view::updates::bind(ui);
+    updates.bind();
     player::bind(ui);
     player::watch_time::bind(ui);
     data::pages::bind(ui);
@@ -630,20 +637,23 @@ fn ready_app(input: Stored<Option<input::InputScope>>) -> impl IntoElement {
         }))
         .child(ui_layers(
             ui,
-            backup,
-            cast,
-            custom_groups,
-            epg_sources,
-            guide_assign,
-            guide_inspect,
-            guide_repair,
-            organization,
-            parental,
-            playlists,
-            recordings,
-            search,
-            vod,
-            wizard,
+            MainStores {
+                backup,
+                cast,
+                custom_groups,
+                epg_sources,
+                guide_assign,
+                guide_inspect,
+                guide_repair,
+                organization,
+                parental,
+                playlists,
+                recordings,
+                search,
+                updates,
+                vod,
+                wizard,
+            },
             touch,
         ))
         // The iPad's picture in picture: the video plays in the system's
@@ -738,6 +748,7 @@ fn install_secondary_window_stores(
         playlists: None,
         recordings: None,
         search: Some(local_search),
+        updates: None,
         vod: None,
         wizard: None,
     }
@@ -784,9 +795,8 @@ pub(crate) fn guide_chrome_pointer_events(_screens: crate::ScreensUi) -> Pointer
     }
 }
 
-#[allow(clippy::too_many_arguments)]
-fn ui_layers(
-    ui: Ui,
+#[derive(Clone, Copy)]
+struct MainStores {
     backup: BackupStore,
     cast: crate::stores::cast::CastStore,
     custom_groups: CustomGroupsStore,
@@ -799,10 +809,29 @@ fn ui_layers(
     playlists: PlaylistsStore,
     recordings: crate::stores::recordings::RecordingsStore,
     search: crate::stores::search::SearchStore,
+    updates: crate::stores::updates::UpdatesStore,
     vod: VodStore,
     wizard: WizardStore,
-    touch: TouchHook,
-) -> View {
+}
+
+fn ui_layers(ui: Ui, stores: MainStores, touch: TouchHook) -> View {
+    let MainStores {
+        backup,
+        cast,
+        custom_groups,
+        epg_sources,
+        guide_assign,
+        guide_inspect,
+        guide_repair,
+        organization,
+        parental,
+        playlists,
+        recordings,
+        search,
+        updates,
+        vod,
+        wizard,
+    } = stores;
     let shown = move || pip::ui_shown(ui.playback);
     let gesture = touch_zap::Gesture::new();
     view()
@@ -907,7 +936,12 @@ fn ui_layers(
         .child(backup::layer(backup, ui.kit(), touch, move || {
             Overlay::RestoreReview.accessibility_covered(ui)
         }))
-        .child(settings_view::updates::layer(ui))
+        .child(settings_view::updates::layer(
+            updates,
+            ui.kit(),
+            touch,
+            move || Overlay::AppUpdate.accessibility_covered(ui),
+        ))
         .child(cast_pairing::layer(cast, ui.kit(), touch, move || {
             Overlay::CastPairing.accessibility_hidden(ui)
         }))
@@ -925,9 +959,7 @@ fn ui_layers(
             move || chooser::layer(ui, true),
         ))
         .child(toast::layer(move || {
-            if settings_view::updates::overlay_open(ui.screens)
-                || settings_view::updates::notice_open(ui)
-            {
+            if updates.overlay_open() || updates.notice_open() {
                 toast::Placement::Top
             } else if play_bar::shows(ui) {
                 toast::Placement::BottomAbove(play_bar::height(ui.playback))

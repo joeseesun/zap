@@ -167,11 +167,11 @@ pub(crate) fn go_back(ui: Ui) -> bool {
                     .is_some_and(|store| store.back())
             }
             _ if top == Some(Overlay::AppUpdateNotice) => {
-                settings_view::updates::dismiss_notice(ui.screens);
+                crate::root::updates::dismiss_notice(ui.owner);
                 true
             }
             _ if top == Some(Overlay::AppUpdate) => {
-                settings_view::updates::back(ui.screens);
+                crate::root::updates::back(ui.owner);
                 true
             }
             _ if top == Some(Overlay::Wizard) => crate::stores::window::WindowStores::of(ui.owner)

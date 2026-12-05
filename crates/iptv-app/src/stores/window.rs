@@ -19,6 +19,7 @@ use crate::stores::parental::ParentalStore;
 use crate::stores::playlists::PlaylistsStore;
 use crate::stores::recordings::RecordingsStore;
 use crate::stores::search::SearchStore;
+use crate::stores::updates::UpdatesStore;
 use crate::stores::vod::VodStore;
 use crate::stores::wizard::WizardStore;
 
@@ -37,6 +38,7 @@ pub(crate) struct WindowStores {
     pub(crate) playlists: Option<PlaylistsStore>,
     pub(crate) recordings: Option<RecordingsStore>,
     pub(crate) search: Option<SearchStore>,
+    pub(crate) updates: Option<UpdatesStore>,
     pub(crate) vod: Option<VodStore>,
     pub(crate) wizard: Option<WizardStore>,
 }

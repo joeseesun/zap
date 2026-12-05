@@ -53,6 +53,9 @@ pub(crate) enum StoreNotice {
     CastEnterFourDigits,
     CastForgetPairingFailed,
     CastError(iptv_core::cast::Error),
+    UpdatePreferencesSaveFailed,
+    UpdateCopiedInstallCommand,
+    UpdateHostMessage(&'static str),
 }
 
 /// Spawns local async work bound to the app's UI task owner.

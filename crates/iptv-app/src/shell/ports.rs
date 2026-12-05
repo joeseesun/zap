@@ -13,6 +13,7 @@ pub(crate) mod parental;
 pub(crate) mod playlists;
 pub(crate) mod recordings;
 pub(crate) mod search;
+pub(crate) mod updates;
 pub(crate) mod vod;
 pub(crate) mod wizard;
 
@@ -102,6 +103,11 @@ impl NoticePort for LiveNoticePort {
                 notify_cast_error(error);
                 return;
             }
+            StoreNotice::UpdatePreferencesSaveFailed => {
+                tr("Could not save update preferences. Try again.")
+            }
+            StoreNotice::UpdateCopiedInstallCommand => tr("Copied install command."),
+            StoreNotice::UpdateHostMessage(key) => tr(key),
         };
         crate::kit::toast::notify(message);
     }

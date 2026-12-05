@@ -173,22 +173,15 @@ const CARRIED_MESSAGES: &[(&str, &str)] = &[
     ("iptv-runtime/src/favorites.rs", "CHANGE_NOT_SAVED"),
     ("iptv-runtime/src/favorites.rs", "MISSING_NOT_REMOVED"),
     // Update prompts accept catalog keys marked where the host requests them.
-    ("iptv-app/src/screens/settings_view/updates/view.rs", "key"),
+    ("iptv-app/src/shell/ports.rs", "key"),
+    ("iptv-app/src/stores/updates.rs", "key"),
+    ("iptv-app/src/stores/updates.rs", "stage"),
+    ("iptv-app/src/stores/updates.rs", "feedback"),
+    ("iptv-app/src/screens/settings_view/updates.rs", "label"),
+    ("iptv-app/src/screens/settings_view/updates.rs", "title"),
     (
-        "iptv-app/src/screens/settings_view/updates/view.rs",
-        "stage",
-    ),
-    (
-        "iptv-app/src/screens/settings_view/updates/view.rs",
-        "feedback",
-    ),
-    (
-        "iptv-app/src/screens/settings_view/updates/view/prompt.rs",
-        "label",
-    ),
-    (
-        "iptv-app/src/screens/settings_view/updates/view/prompt.rs",
-        "title",
+        "iptv-app/src/screens/settings_view/updates.rs",
+        "dismiss_label",
     ),
     // App-owned schema summaries are key-marked at their declaration. The
     // footer translates only those fields, never a persisted/user value.

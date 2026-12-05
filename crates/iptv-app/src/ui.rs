@@ -18,7 +18,6 @@ use crate::playback::{
     browse_playback, external_player, media, multiview, multiview_picker, player, player_panels,
     touch_zap,
 };
-use crate::screens::settings_view;
 use crate::shell::{chooser, desktop, startup_view};
 use crate::theme::{self, Theme};
 #[cfg(feature = "test-support")]
@@ -246,8 +245,6 @@ pub(crate) struct ScreensUi {
     pub editor: Signal<Option<FavoritesEditor>>,
     pub remote_editor: Signal<Option<iptv_nav::remap::Editor>>,
     pub settings_screen: Signal<Option<iptv_presentation::settings::screen::Screen>>,
-    pub(crate) update_dialog_open: Signal<bool>,
-    pub(crate) updates: Option<settings_view::updates::UpdateUi>,
 }
 
 #[derive(Clone, Copy)]
@@ -391,9 +388,6 @@ impl Ui {
                 editor: signal(None),
                 remote_editor: signal(None),
                 settings_screen: signal(None),
-                update_dialog_open: signal(false),
-                updates: crate::host::updates::AVAILABLE
-                    .then(settings_view::updates::UpdateUi::new),
             },
             chrome: ChromeUi {
                 // Until a press reports its pointer: a finger on phones and

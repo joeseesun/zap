@@ -17,8 +17,6 @@ const SCREENS_UI_FIELDS: &[&str] = &[
     "menu",
     "remote_editor",
     "settings_screen",
-    "update_dialog_open",
-    "updates",
 ];
 const PLAYBACK_UI_FIELDS: usize = 24;
 
@@ -243,23 +241,23 @@ const SHELL_STATICS: &[(&str, &str)] = &[
     ("playback/player_windows.rs", "WINDOWS"), // Player window handles, for a new window's size.
     ("playback/player_windows.rs", "MAIN"), // The main window's playback handle, for its multiview session.
     ("wiring/data/pages.rs", "AWAY"),       // Windows whose guide shows another time than now.
-    ("shell/desktop.rs", "POINTER"),       // Pointer position within the window.
-    ("shell/desktop.rs", "LAST_MOVE"),     // Pointer gesture clock.
-    ("shell/desktop.rs", "TRAVELED"),      // Last pointer place, for Keys to Pointer.
-    ("shell/desktop.rs", "QUITTING"),      // Stop and quit in progress (no second ask).
+    ("shell/desktop.rs", "POINTER"),        // Pointer position within the window.
+    ("shell/desktop.rs", "LAST_MOVE"),      // Pointer gesture clock.
+    ("shell/desktop.rs", "TRAVELED"),       // Last pointer place, for Keys to Pointer.
+    ("shell/desktop.rs", "QUITTING"),       // Stop and quit in progress (no second ask).
     ("shell/desktop.rs", "HIDDEN_BY_CLOSE"), // Closing hid the main window (#475).
-    ("wiring/device.rs", "REPORTED"),      // Reactive handle of the host's device report.
-    ("wiring/device.rs", "ACCESSIBILITY"), // Reactive handle of the host's accessibility report.
-    ("kit/fonts.rs", "FITTED"),            // Font measurement cache.
-    ("kit/fonts.rs", "FONTS_IN"),          // Font registration flag.
-    ("guide/header.rs", "ON"),             // Debug overlay environment flag cache.
-    ("kit/i18n.rs", "SYSTEM"),             // System locale cache.
-    ("kit/i18n.rs", "WORDING_SETTINGS"),   // cfg(test)-only scoped wording preferences.
-    ("kit/i18n/pseudo.rs", "ENABLED"),     // test-support-only pseudolocale environment flag.
-    ("kit/i18n/pseudo.rs", "FIXED"),       // test-support-only immutable expanded catalog.
-    ("kit/input.rs", "REMOTE_PHASES"),     // test-support-only remote key phase switch.
-    ("shell/input.rs", "REPEATS"),         // test-support-only keyboard repeat mirror.
-    ("stores/cast.rs", "BUSY"),        // test-support-only cast handoff busy mirror.
+    ("wiring/device.rs", "REPORTED"),       // Reactive handle of the host's device report.
+    ("wiring/device.rs", "ACCESSIBILITY"),  // Reactive handle of the host's accessibility report.
+    ("kit/fonts.rs", "FITTED"),             // Font measurement cache.
+    ("kit/fonts.rs", "FONTS_IN"),           // Font registration flag.
+    ("guide/header.rs", "ON"),              // Debug overlay environment flag cache.
+    ("kit/i18n.rs", "SYSTEM"),              // System locale cache.
+    ("kit/i18n.rs", "WORDING_SETTINGS"),    // cfg(test)-only scoped wording preferences.
+    ("kit/i18n/pseudo.rs", "ENABLED"),      // test-support-only pseudolocale environment flag.
+    ("kit/i18n/pseudo.rs", "FIXED"),        // test-support-only immutable expanded catalog.
+    ("kit/input.rs", "REMOTE_PHASES"),      // test-support-only remote key phase switch.
+    ("shell/input.rs", "REPEATS"),          // test-support-only keyboard repeat mirror.
+    ("stores/cast.rs", "BUSY"),             // test-support-only cast handoff busy mirror.
     ("wiring/runtime_owner.rs", "RUNTIME"), // The shell's single application handle.
     ("wiring/runtime_owner.rs", "ROOT_STARTED"), // Guard: the handle is asked for on the application thread only.
     ("host.rs", "TUI_MODE"), // Host flag: TUI backend bypasses StickyCells trackball wrapper.
@@ -628,8 +626,6 @@ const CROSS_SCREEN_IMPORTS: &[(&str, &str)] = &[
     ("screens/settings_view.rs", "guide::lists"),
     ("screens/settings_view.rs", "playback::pacing"),
     ("screens/settings_view.rs", "playback::player"),
-    ("screens/settings_view/updates/view.rs", "guide::clock"),
-    ("screens/settings_view/updates/view.rs", "playback::player"),
     ("screens/settings_view/view.rs", "playback::play_bar"),
 ];
 
@@ -1017,8 +1013,8 @@ const UI_PARAMETER_LIMITS: &[(&str, usize)] = &[
     ("kit", 15),
     ("library_ui", 0),
     ("playback", 263),
-    ("root", 25),
-    ("screens", 65),
+    ("root", 26),
+    ("screens", 42),
     ("shell", 112),
     ("stores", 0),
     ("wiring", 14),
@@ -2537,6 +2533,18 @@ const CONVERTED_STORE_NEEDS: &[(&str, &str, &str)] = &[
     ("search", "SearchHooks::return_to_browse", "shell"),
     ("search", "SearchHooks::show_history", "shared"),
     ("search", "SearchHooks::watch", "playback"),
+    // UpdatesStore (7)
+    ("updates", "UpdatesHooks::back_controls", "shell"),
+    ("updates", "UpdatesHooks::close_after_shutdown", "playback"),
+    ("updates", "UpdatesHooks::flush_bookmarks", "playback"),
+    ("updates", "UpdatesHooks::format_timestamp", "guide"),
+    ("updates", "UpdatesHooks::no_other_overlay_open", "shell"),
+    ("updates", "UpdatesHooks::settings_guarded", "parental"),
+    (
+        "updates",
+        "UpdatesHooks::top_overlay_is_app_update",
+        "shell",
+    ),
     // VodStore (16)
     ("vod", "VodHooks::block_parental", "parental"),
     ("vod", "VodHooks::enforce_parental", "parental"),
@@ -2573,6 +2581,7 @@ const ROOT_FILE_LIMITS: &[(&str, usize, usize)] = &[
     ("root/playlists.rs", 7, 3),
     ("root/recordings.rs", 19, 1),
     ("root/search.rs", 11, 1),
+    ("root/updates.rs", 8, 1),
     ("root/vod.rs", 5, 4),
     ("root/wizard.rs", 3, 2),
 ];
@@ -2664,6 +2673,12 @@ const CONVERTED_STORES: &[ConvertedStore] = &[
         store_files: &["stores/search.rs"],
         page_files: &["screens/search_view.rs"],
         port_files: &["shell/ports/search.rs"],
+    },
+    ConvertedStore {
+        name: "updates",
+        store_files: &["stores/updates.rs"],
+        page_files: &["screens/settings_view/updates.rs"],
+        port_files: &["shell/ports/updates.rs"],
     },
     ConvertedStore {
         name: "vod",
@@ -3191,6 +3206,35 @@ const STORE_ROOT_OPERATION_EDGES: &[(&str, &str)] = &[
     ("wiring/navigation.rs", "root::playlists::open"),
     ("wiring/runtime_events.rs", "root::playlists::close"),
     ("wiring/runtime_events.rs", "root::playlists::open"),
+    // UpdatesStore + root::updates.
+    ("root/updates.rs", "stores::updates::UpdatesHooks"),
+    ("root/updates.rs", "stores::updates::UpdatesStore"),
+    ("root/updates.rs", "stores::window::WindowStores"),
+    ("root/updates.rs", "stores::window::WindowStores.updates"),
+    ("screens/settings_view.rs", "root::updates::open"),
+    (
+        "screens/settings_view/updates.rs",
+        "stores::updates::PendingPrompt",
+    ),
+    (
+        "screens/settings_view/updates.rs",
+        "stores::updates::UpdatesStore",
+    ),
+    ("shell/app.rs", "root::updates::hooks"),
+    ("shell/app.rs", "stores::updates::UpdatesStore"),
+    ("shell/back.rs", "root::updates::back"),
+    ("shell/back.rs", "root::updates::dismiss_notice"),
+    ("shell/input/modal_actions.rs", "root::updates::key"),
+    ("shell/input/modal_actions.rs", "root::updates::notice_key"),
+    ("shell/overlays.rs", "root::updates::notice_open"),
+    ("shell/overlays.rs", "root::updates::overlay_open"),
+    ("shell/ports/updates.rs", "stores::ports::BoxFuture"),
+    ("shell/ports/updates.rs", "stores::updates::UpdatesPort"),
+    ("stores/updates.rs", "stores::ports::BoxFuture"),
+    ("stores/updates.rs", "stores::ports::NoticePort"),
+    ("stores/updates.rs", "stores::ports::StoreNotice"),
+    ("stores/updates.rs", "stores::ports::TaskPort"),
+    ("stores/window.rs", "stores::updates::UpdatesStore"),
     // CastStore + root::cast.
     ("playback/media.rs", "root::cast::volume"),
     ("playback/multiview.rs", "root::cast::is_remote"),
@@ -3230,7 +3274,10 @@ const STORE_ROOT_OPERATION_EDGES: &[(&str, &str)] = &[
     ("screens/cast_pairing.rs", "stores::cast::CastStore"),
     ("screens/cast_pairing.rs", "stores::cast::FirewallKind"),
     ("screens/cast_pairing.rs", "stores::cast::PairingAction"),
-    ("screens/cast_pairing.rs", "stores::cast::firewall_commands_for"),
+    (
+        "screens/cast_pairing.rs",
+        "stores::cast::firewall_commands_for",
+    ),
     ("screens/cast_pairing.rs", "stores::cast::firewall_source"),
     ("screens/settings_view.rs", "root::cast::show_airplay_setup"),
     ("screens/settings_view/view.rs", "root::cast::airplay_ports"),
@@ -3242,7 +3289,10 @@ const STORE_ROOT_OPERATION_EDGES: &[(&str, &str)] = &[
     ("shell/chooser.rs", "root::cast::play_here"),
     ("shell/chooser.rs", "root::cast::select"),
     ("shell/chooser/render.rs", "root::cast::airplay_picker"),
-    ("shell/chooser/render.rs", "root::cast::destination_selected"),
+    (
+        "shell/chooser/render.rs",
+        "root::cast::destination_selected",
+    ),
     ("shell/input/modal_actions.rs", "root::cast::pairing_key"),
     ("shell/input/player_actions.rs", "root::cast::is_busy"),
     ("shell/input/player_actions.rs", "root::cast::is_remote"),
@@ -3295,7 +3345,10 @@ const STORE_ROOT_OPERATION_EDGES: &[(&str, &str)] = &[
         "wiring/runtime_events.rs",
         "root::search::refresh_saved_history",
     ),
-    ("wiring/runtime_wiring.rs", "root::search::load_saved_history"),
+    (
+        "wiring/runtime_wiring.rs",
+        "root::search::load_saved_history",
+    ),
     // RecordingsStore + root::recordings + root::live_tune::try_reserve_viewing.
     ("guide/grid/cell.rs", "root::recordings::badge"),
     ("guide/lists.rs", "root::recordings::open"),
@@ -3344,7 +3397,10 @@ const STORE_ROOT_OPERATION_EDGES: &[(&str, &str)] = &[
         "shell/input/modal_actions.rs",
         "stores::window::WindowStores.recordings",
     ),
-    ("shell/menu_view.rs", "root::recordings::channel_menu_action"),
+    (
+        "shell/menu_view.rs",
+        "root::recordings::channel_menu_action",
+    ),
     ("shell/menu_view.rs", "root::recordings::details_can_record"),
     ("shell/menu_view.rs", "root::recordings::invalidate_context"),
     ("shell/menu_view.rs", "root::recordings::record_details"),
@@ -3354,8 +3410,14 @@ const STORE_ROOT_OPERATION_EDGES: &[(&str, &str)] = &[
         "shell/menu_view/actions.rs",
         "root::recordings::perform_channel_action",
     ),
-    ("shell/menu_view/actions.rs", "root::recordings::record_origin"),
-    ("shell/overlays.rs", "stores::window::WindowStores.recordings"),
+    (
+        "shell/menu_view/actions.rs",
+        "root::recordings::record_origin",
+    ),
+    (
+        "shell/overlays.rs",
+        "stores::window::WindowStores.recordings",
+    ),
     ("shell/ports/recordings.rs", "stores::ports::BoxFuture"),
     (
         "shell/ports/recordings.rs",
@@ -3366,7 +3428,10 @@ const STORE_ROOT_OPERATION_EDGES: &[(&str, &str)] = &[
     ("stores/recordings.rs", "stores::ports::StoreNotice"),
     ("stores/recordings.rs", "stores::ports::TaskPort"),
     ("stores/window.rs", "stores::recordings::RecordingsStore"),
-    ("wiring/capabilities.rs", "root::recordings::library_offered"),
+    (
+        "wiring/capabilities.rs",
+        "root::recordings::library_offered",
+    ),
     (
         "wiring/runtime_events.rs",
         "root::recordings::on_startup_recovered",
@@ -3511,7 +3576,7 @@ const EXTERNAL_SIGNAL_WRITE_LIMITS: &[(&str, usize)] = &[
     ("library_ui", 0),
     ("playback", 161),
     ("root", 9),
-    ("screens", 12),
+    ("screens", 8),
     ("shell", 92),
     ("stores", 0),
     ("wiring", 33),
@@ -3523,7 +3588,7 @@ const VIEW_RUNTIME_SETTINGS_REF_LIMITS: &[(&str, usize)] = &[
     ("guide", 66),
     ("library_ui", 0),
     ("playback", 52),
-    ("screens", 38),
+    ("screens", 29),
     ("shell", 87),
 ];
 

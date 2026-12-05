@@ -59,8 +59,8 @@ impl Overlay {
             Overlay::GuideAssign => WindowStores::of(ui.owner)
                 .guide_assign
                 .is_some_and(|store| store.is_open()),
-            Overlay::AppUpdateNotice => crate::screens::settings_view::updates::notice_open(ui),
-            Overlay::AppUpdate => crate::screens::settings_view::updates::overlay_open(ui.screens),
+            Overlay::AppUpdateNotice => crate::root::updates::notice_open(ui.owner),
+            Overlay::AppUpdate => crate::root::updates::overlay_open(ui.owner),
             Overlay::Settings => crate::screens::settings_view::is_open(ui.screens),
             Overlay::FavoritesEditor => ui.screens.editor.with(Option::is_some),
             Overlay::Chooser => crate::shell::chooser::is_open(ui.screens, false),
