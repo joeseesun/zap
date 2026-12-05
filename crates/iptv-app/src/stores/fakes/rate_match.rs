@@ -18,6 +18,9 @@ type PendingTimeout = (Duration, Box<dyn FnOnce()>);
 pub(crate) struct FakeRateMatchState {
     pub(crate) now_ms: Cell<u64>,
     pub(crate) memory: RefCell<Option<Memory>>,
+    pub(crate) fail_load_memory: Cell<bool>,
+    pub(crate) fail_save_memory: Cell<bool>,
+    pub(crate) calls: RefCell<Vec<String>>,
     pub(crate) requested_modes: RefCell<Vec<(Option<u32>, u64)>>,
     pub(crate) saved_memories: RefCell<Vec<bool>>,
     pub(crate) announced: Cell<usize>,
@@ -34,10 +37,17 @@ impl RateMatchPort for FakeRateMatchPort {
     }
 
     fn schedule_timeout(&self, duration: Duration, on_fire: Box<dyn FnOnce()>) {
+        self.state
+            .calls
+            .borrow_mut()
+            .push(format!("schedule_timeout({}ms)", duration.as_millis()));
         self.state.timeouts.borrow_mut().push((duration, on_fire));
     }
 
     fn request_display_mode(&self, mode_id: Option<u32>, request_serial: u64) {
+        self.state.calls.borrow_mut().push(format!(
+            "request_display_mode({mode_id:?}, {request_serial})"
+        ));
         self.state
             .requested_modes
             .borrow_mut()
@@ -45,15 +55,29 @@ impl RateMatchPort for FakeRateMatchPort {
     }
 
     fn load_memory(&self) -> Option<Memory> {
+        self.state.calls.borrow_mut().push("load_memory".to_owned());
+        if self.state.fail_load_memory.get() {
+            return None;
+        }
         self.state.memory.borrow().clone()
     }
 
     fn save_memory(&self, memory: &Memory, lasting: bool) {
-        *self.state.memory.borrow_mut() = Some(memory.clone());
+        self.state
+            .calls
+            .borrow_mut()
+            .push(format!("save_memory({lasting})"));
+        if !self.state.fail_save_memory.get() {
+            *self.state.memory.borrow_mut() = Some(memory.clone());
+        }
         self.state.saved_memories.borrow_mut().push(lasting);
     }
 
     fn announce_prompt(&self) {
+        self.state
+            .calls
+            .borrow_mut()
+            .push("announce_prompt".to_owned());
         self.state.announced.set(self.state.announced.get() + 1);
     }
 }
@@ -141,6 +165,43 @@ fn rate_match_enabled_display_source_dwell_switch_and_trial_prompt() {
             assert!(!state.saved_memories.borrow().is_empty());
         }
     }
+
+    owner.dispose();
+}
+
+#[test]
+fn rate_match_rejected_switch_and_missing_memory_do_not_open_prompt() {
+    let rt = Runtime::default();
+    let _entered = rt.enter();
+    let state = Rc::new(FakeRateMatchState::default());
+    state.fail_load_memory.set(true);
+    let (owner, store) = create_root(|| {
+        RateMatchStore::new(FakeRateMatchPort {
+            state: Rc::clone(&state),
+        })
+    });
+
+    assert!(state.calls.borrow().iter().any(|c| c == "load_memory"));
+    store.set_timeouts(10_000, 1_000);
+    store.set_enabled(true);
+    store.set_display(Some(sample_display()));
+    store.set_source(Some(Source {
+        token: 1,
+        channel: "ch-0".to_owned(),
+        live: true,
+        height: Some(1080),
+    }));
+    store.set_scene(Scene {
+        full_screen: true,
+        multiview: false,
+        focused_overlay: false,
+        foreground: true,
+    });
+
+    // Rejecting any mode request leaves prompt closed and never announces.
+    store.acknowledged(1, Ack::Rejected, Some(1));
+    assert!(!store.prompt_open());
+    assert_eq!(state.announced.get(), 0);
 
     owner.dispose();
 }

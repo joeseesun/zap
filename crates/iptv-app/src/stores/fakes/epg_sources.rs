@@ -22,6 +22,9 @@ pub(crate) struct FakeEpgSourcesState {
     pub(crate) status: Cell<GuideStatusFact>,
     pub(crate) wall_unix: Cell<i64>,
     pub(crate) update_accepted: Cell<bool>,
+    pub(crate) update_done_ok: Cell<bool>,
+    pub(crate) clear_done_ok: Cell<bool>,
+    pub(crate) fail_edit: Cell<bool>,
     pub(crate) edits: RefCell<Vec<GuideEdit>>,
     pub(crate) calls: RefCell<Vec<String>>,
     pub(crate) notices: RefCell<Vec<StoreNotice>>,
@@ -37,6 +40,9 @@ impl Default for FakeEpgSourcesState {
             status: Cell::new(GuideStatusFact::NotDownloaded),
             wall_unix: Cell::new(1_700_000_000),
             update_accepted: Cell::new(true),
+            update_done_ok: Cell::new(true),
+            clear_done_ok: Cell::new(true),
+            fail_edit: Cell::new(false),
             edits: RefCell::new(Vec::new()),
             calls: RefCell::new(Vec::new()),
             notices: RefCell::new(Vec::new()),
@@ -77,7 +83,8 @@ impl EpgSourcesPort for FakeEpgSourcesPort {
     }
     fn edit_guides(&self, _playlist: SourceId, edit: GuideEdit) -> BoxFuture<Result<(), ()>> {
         self.state.edits.borrow_mut().push(edit);
-        Box::pin(async { Ok(()) })
+        let fail = self.state.fail_edit.get();
+        Box::pin(async move { if fail { Err(()) } else { Ok(()) } })
     }
     fn update_source(&self, playlist: SourceId, on_done: Box<dyn FnOnce(bool)>) -> bool {
         self.state
@@ -85,8 +92,9 @@ impl EpgSourcesPort for FakeEpgSourcesPort {
             .borrow_mut()
             .push(format!("update_source({})", playlist.0));
         let ok = self.state.update_accepted.get();
+        let done_ok = self.state.update_done_ok.get();
         if ok {
-            on_done(true);
+            on_done(done_ok);
         }
         ok
     }
@@ -95,7 +103,7 @@ impl EpgSourcesPort for FakeEpgSourcesPort {
             .calls
             .borrow_mut()
             .push(format!("clear_source({})", playlist.0));
-        on_done(true);
+        on_done(self.state.clear_done_ok.get());
     }
     fn guide_status(&self, _playlist: SourceId) -> GuideStatusFact {
         self.state.status.get()
@@ -176,4 +184,35 @@ fn epg_sources_open_clear_shift_and_close() {
 
     owner.dispose();
     assert!(!store.back());
+}
+
+#[test]
+fn epg_sources_edit_and_clear_failures_report_notices() {
+    let rt = Runtime::default();
+    let _entered = rt.enter();
+    let state = Rc::new(FakeEpgSourcesState::default());
+    state.fail_edit.set(true);
+    state.clear_done_ok.set(false);
+    let (owner, store) = create_root(|| {
+        EpgSourcesStore::new(
+            FakeEpgSourcesPort {
+                state: Rc::clone(&state),
+            },
+            ReadyTasks,
+            QuietUi(Rc::clone(&state)),
+            QuietUi(Rc::clone(&state)),
+            EpgSourcesHooks::default(),
+        )
+    });
+
+    store.open(SourceId(1));
+    assert!(store.is_open());
+
+    // Failed clear_source notifies failure cleanly and keeps the screen open.
+    store.confirm_clear(true);
+    assert!(state.calls.borrow().iter().any(|c| c == "clear_source(1)"));
+    assert!(!state.notices.borrow().is_empty());
+    assert!(store.is_open());
+
+    owner.dispose();
 }

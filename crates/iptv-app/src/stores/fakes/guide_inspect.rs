@@ -26,6 +26,9 @@ pub(crate) struct FakeGuideInspectState {
     pub(crate) calls: RefCell<Vec<String>>,
     pub(crate) audit_items: RefCell<Vec<Coverage>>,
     pub(crate) fail_audit: Cell<bool>,
+    pub(crate) fail_candidates: Cell<bool>,
+    pub(crate) fail_programs: Cell<bool>,
+    pub(crate) fail_probe: Cell<bool>,
     pub(crate) history_opened: RefCell<Vec<SourceId>>,
     pub(crate) reopened_repair: Cell<usize>,
 }
@@ -38,6 +41,9 @@ impl Default for FakeGuideInspectState {
             calls: RefCell::new(Vec::new()),
             audit_items: RefCell::new(Vec::new()),
             fail_audit: Cell::new(false),
+            fail_candidates: Cell::new(false),
+            fail_programs: Cell::new(false),
+            fail_probe: Cell::new(true),
             history_opened: RefCell::new(Vec::new()),
             reopened_repair: Cell::new(0),
         }
@@ -85,6 +91,9 @@ impl GuideInspectPort for FakeGuideInspectPort {
             .calls
             .borrow_mut()
             .push("epg_candidates".to_owned());
+        if self.state.fail_candidates.get() {
+            return Box::pin(async { Err(InspectionError::Storage) });
+        }
         Box::pin(async {
             Ok(Page {
                 items: vec![],
@@ -103,6 +112,9 @@ impl GuideInspectPort for FakeGuideInspectPort {
             .calls
             .borrow_mut()
             .push("query_programs".to_owned());
+        if self.state.fail_programs.get() {
+            return Box::pin(async { Err(InspectionError::Storage) });
+        }
         Box::pin(async {
             Ok(Page {
                 items: vec![],
@@ -134,6 +146,9 @@ impl GuideInspectPort for FakeGuideInspectPort {
             .calls
             .borrow_mut()
             .push("probe_candidates".to_owned());
+        if self.state.fail_probe.get() {
+            return Box::pin(async { Err(InspectionError::Storage) });
+        }
         Box::pin(async {
             Ok(Page {
                 items: vec![],
@@ -152,6 +167,9 @@ impl GuideInspectPort for FakeGuideInspectPort {
             .calls
             .borrow_mut()
             .push("probe_schedule".to_owned());
+        if self.state.fail_probe.get() {
+            return Box::pin(async { Err(InspectionError::Storage) });
+        }
         Box::pin(async { Ok(vec![]) })
     }
 }
@@ -226,6 +244,43 @@ fn guide_inspect_open_search_pending_repairs_and_close() {
     assert!(store.read_screen(|_| true).is_some());
 
     // Back closes inspection screen.
+    assert!(store.back());
+    assert!(!store.is_open());
+
+    owner.dispose();
+}
+
+#[test]
+fn guide_inspect_audit_failure_surfaces_error_and_stays_open() {
+    let rt = Runtime::default();
+    let _entered = rt.enter();
+    let state = Rc::new(FakeGuideInspectState::default());
+    state.fail_audit.set(true);
+    let (owner, store) = create_root(|| {
+        GuideInspectStore::new(
+            FakeGuideInspectPort {
+                state: Rc::clone(&state),
+            },
+            ReadyTasks,
+            NoKeyboard,
+            GuideInspectHooks {
+                add_repair: Rc::new(|_, _, _| {}),
+                open_repair_history: Rc::new(|_, _| {}),
+                reopen_repair: Rc::new(|| {}),
+            },
+        )
+    });
+
+    store.open(SourceId(1));
+    assert!(store.is_open());
+    assert!(
+        state
+            .calls
+            .borrow()
+            .iter()
+            .any(|c| c.starts_with("epg_audit"))
+    );
+    assert!(store.read_screen(|_| true).is_some());
     assert!(store.back());
     assert!(!store.is_open());
 

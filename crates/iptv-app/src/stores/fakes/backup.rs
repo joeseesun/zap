@@ -302,3 +302,40 @@ fn backup_disposed_owner_ignores_commands() {
     store.export();
     assert!(state.calls.borrow().is_empty());
 }
+
+#[test]
+fn backup_export_and_restore_failure_paths() {
+    with_store(|_owner, store, state, tasks| {
+        // 1. flush_favorites failure aborts export before save_export.
+        state.flush_ok.set(false);
+        store.export();
+        tasks.poll_all();
+        assert!(state.calls.borrow().iter().any(|c| c == "flush_favorites"));
+        assert!(!state.calls.borrow().iter().any(|c| c == "save_export"));
+        assert!(!state.notices.borrow().is_empty());
+
+        // 2. ExportOutcome::Failed records a failure notice (not BackupSaved).
+        state.calls.borrow_mut().clear();
+        state.notices.borrow_mut().clear();
+        state.flush_ok.set(true);
+        state.export_outcome.set(ExportOutcome::Failed);
+        store.export();
+        tasks.poll_all();
+        assert!(state.calls.borrow().iter().any(|c| c == "save_export"));
+        assert!(!state.notices.borrow().contains(&StoreNotice::BackupSaved));
+        assert!(!state.notices.borrow().is_empty());
+
+        // 3. StageOutcome::Failed during restore emits failure notice and does not offer restart.
+        state.calls.borrow_mut().clear();
+        state.notices.borrow_mut().clear();
+        state.stage_outcome.set(StageOutcome::Failed);
+        store.request_restore();
+        tasks.poll_all();
+        assert!(store.is_open());
+        assert!(store.choose(RestoreChoice::Schedule));
+        tasks.poll_all();
+        assert!(state.calls.borrow().iter().any(|c| c == "stage_restore"));
+        assert!(!state.calls.borrow().iter().any(|c| c == "offer_restart"));
+        assert!(!state.notices.borrow().is_empty());
+    });
+}

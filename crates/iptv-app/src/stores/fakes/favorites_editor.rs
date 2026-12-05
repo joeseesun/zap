@@ -1,6 +1,6 @@
 //! Fake `FavoritesEditorPort` and store tests for [`FavoritesEditorStore`].
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::collections::BTreeSet;
 use std::rc::Rc;
 
@@ -16,6 +16,8 @@ use crate::stores::favorites_editor::{
 #[derive(Default)]
 pub(crate) struct FakeFavoritesEditorState {
     pub(crate) favorites: RefCell<BTreeSet<usize>>,
+    pub(crate) fail_resolve: Cell<bool>,
+    pub(crate) fail_edit: Cell<bool>,
     pub(crate) calls: RefCell<Vec<String>>,
 }
 
@@ -29,6 +31,9 @@ impl FavoritesEditorPort for FakeFavoritesEditorPort {
             .calls
             .borrow_mut()
             .push("resolve_list".to_owned());
+        if self.state.fail_resolve.get() {
+            return None;
+        }
         match list {
             ListId::All => Some(ALL),
             _ => None,
@@ -56,7 +61,9 @@ impl FavoritesEditorPort for FakeFavoritesEditorPort {
             .calls
             .borrow_mut()
             .push("edit_favorites".to_owned());
-        change(&mut self.state.favorites.borrow_mut());
+        if !self.state.fail_edit.get() {
+            change(&mut self.state.favorites.borrow_mut());
+        }
     }
 }
 
@@ -124,6 +131,35 @@ fn favorites_editor_open_toggle_set_group_clear_and_close() {
     store.move_focus(1);
     store.key(Action::Back);
     assert!(!store.is_open());
+
+    owner.dispose();
+}
+
+#[test]
+fn favorites_editor_unresolved_list_does_not_open() {
+    let rt = Runtime::default();
+    let _entered = rt.enter();
+    let state = Rc::new(FakeFavoritesEditorState::default());
+    state.fail_resolve.set(true);
+    let (owner, store) = create_root(|| {
+        let s_fav = Rc::clone(&state);
+        FavoritesEditorStore::new(
+            FakeFavoritesEditorPort {
+                state: Rc::clone(&state),
+            },
+            FavoritesEditorHooks {
+                current_guide_list: Rc::new(|| Rc::new(ChannelList::new(ALL, vec![0, 1, 2]))),
+                with_favorites: Rc::new(move |f| f(&s_fav.favorites.borrow())),
+            },
+        )
+    });
+
+    store.open(&ListId::All, Some(0));
+    assert!(!store.is_open());
+    assert_eq!(store.len(), 0);
+    assert_eq!(store.header(), None);
+    store.toggle();
+    assert!(!state.calls.borrow().iter().any(|c| c == "edit_favorites"));
 
     owner.dispose();
 }

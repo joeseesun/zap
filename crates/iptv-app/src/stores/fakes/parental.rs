@@ -19,6 +19,10 @@ use crate::stores::ports::{BoxFuture, KeyboardPort, NoticePort, StoreNotice, Tas
 pub(crate) struct FakeParentalState {
     pub(crate) has_pin: Cell<bool>,
     pub(crate) check_locked: Cell<bool>,
+    pub(crate) fail_grant: Cell<bool>,
+    pub(crate) fail_enable_protection: Cell<bool>,
+    pub(crate) fail_refresh: Cell<bool>,
+    pub(crate) fail_set_blocked: Cell<bool>,
     pub(crate) blocked: RefCell<Vec<Target>>,
     pub(crate) calls: RefCell<Vec<String>>,
     pub(crate) notices: RefCell<Vec<StoreNotice>>,
@@ -56,7 +60,11 @@ impl ParentalPort for FakeParentalPort {
 
     fn grant(&self, _grant: VerifiedGrant) -> Result<(), Error> {
         self.state.calls.borrow_mut().push("grant".to_owned());
-        Ok(())
+        if self.state.fail_grant.get() {
+            Err(Error::Locked)
+        } else {
+            Ok(())
+        }
     }
 
     fn enable_protection(&self, target: &Target) -> Result<(), ()> {
@@ -64,12 +72,17 @@ impl ParentalPort for FakeParentalPort {
             .calls
             .borrow_mut()
             .push(format!("enable_protection({})", target.id));
-        Ok(())
+        if self.state.fail_enable_protection.get() {
+            Err(())
+        } else {
+            Ok(())
+        }
     }
 
     fn refresh(&self) -> BoxFuture<Result<(), Error>> {
         self.state.calls.borrow_mut().push("refresh".to_owned());
-        Box::pin(async { Ok(()) })
+        let fail = self.state.fail_refresh.get();
+        Box::pin(async move { if fail { Err(Error::Locked) } else { Ok(()) } })
     }
 
     fn check(&self, target: Target) -> BoxFuture<Result<(), Error>> {
@@ -115,6 +128,9 @@ impl ParentalPort for FakeParentalPort {
             .calls
             .borrow_mut()
             .push(format!("set_blocked({}, {blocked})", target.id));
+        if self.state.fail_set_blocked.get() {
+            return Box::pin(async { Err(Error::Locked) });
+        }
         if blocked {
             self.state.blocked.borrow_mut().push(target);
         } else {
@@ -220,4 +236,57 @@ fn parental_request_unlock_prompt_digits_manage_and_abort() {
 
     owner.dispose();
     assert!(!store.is_live());
+}
+
+#[test]
+fn parental_wrong_pin_and_set_blocked_failures_keep_prompt_and_notify() {
+    let rt = Runtime::default();
+    let _entered = rt.enter();
+    let state = Rc::new(FakeParentalState::default());
+    state.has_pin.set(true);
+    state.check_locked.set(true);
+    state.fail_set_blocked.set(true);
+    let target = Target::live(1, "ch-locked");
+
+    let (owner, store) = create_root(|| {
+        ParentalStore::new(
+            FakeParentalPort {
+                state: Rc::clone(&state),
+            },
+            ReadyTasks,
+            LogNotices(Rc::clone(&state)),
+            NoKeyboard,
+            ParentalHooks::default(),
+        )
+    });
+
+    // 1. Submitting a wrong 4-digit PIN calls verify_pin, keeps prompt open, and reports status.
+    let granted = Rc::new(Cell::new(false));
+    let g = Rc::clone(&granted);
+    store.request(target.clone(), move || g.set(true));
+    assert!(store.is_open());
+    for d in [1, 2, 3, 4] {
+        store.remote(RemoteKey::Digit(d));
+    }
+    store.submit();
+    assert!(state.calls.borrow().iter().any(|c| c == "verify_pin"));
+    assert!(!granted.get());
+    assert!(store.is_open());
+    assert!(store.status_fact().is_some());
+    store.close();
+
+    // 2. Failed set_blocked notifies error and does not add target to blocked list.
+    state.check_locked.set(false);
+    store.block(target.clone(), true);
+    assert!(
+        state
+            .calls
+            .borrow()
+            .iter()
+            .any(|c| c == "set_blocked(ch-locked, true)")
+    );
+    assert!(state.blocked.borrow().is_empty());
+    assert!(!state.notices.borrow().is_empty());
+
+    owner.dispose();
 }

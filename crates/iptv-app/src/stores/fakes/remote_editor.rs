@@ -14,7 +14,10 @@ use crate::stores::remote_editor::{RemoteEditorPort, RemoteEditorStore, RemoteSt
 #[derive(Default)]
 pub(crate) struct FakeRemoteEditorState {
     pub(crate) saved: RefCell<Vec<KeyBinding>>,
+    pub(crate) calls: RefCell<Vec<String>>,
     pub(crate) save_calls: Cell<usize>,
+    pub(crate) fail_resolve: Cell<bool>,
+    pub(crate) fail_save: Cell<bool>,
     pub(crate) long_press: Cell<bool>,
 }
 
@@ -24,11 +27,21 @@ pub(crate) struct FakeRemoteEditorPort {
 
 impl RemoteEditorPort for FakeRemoteEditorPort {
     fn saved_bindings(&self) -> Vec<KeyBinding> {
+        self.state
+            .calls
+            .borrow_mut()
+            .push("saved_bindings".to_owned());
         self.state.saved.borrow().clone()
     }
 
     fn save_bindings(&self, bindings: Vec<KeyBinding>) {
-        *self.state.saved.borrow_mut() = bindings;
+        self.state
+            .calls
+            .borrow_mut()
+            .push(format!("save_bindings({})", bindings.len()));
+        if !self.state.fail_save.get() {
+            *self.state.saved.borrow_mut() = bindings;
+        }
         self.state.save_calls.set(self.state.save_calls.get() + 1);
     }
 
@@ -38,7 +51,15 @@ impl RemoteEditorPort for FakeRemoteEditorPort {
         _key: RemoteKey,
         _press: Press,
     ) -> Option<Action> {
-        Some(Action::Select)
+        self.state
+            .calls
+            .borrow_mut()
+            .push("resolve_effective".to_owned());
+        if self.state.fail_resolve.get() {
+            None
+        } else {
+            Some(Action::Select)
+        }
     }
 
     fn record_offered(&self) -> bool {
@@ -106,6 +127,43 @@ fn remote_editor_open_capture_save_reset_and_close() {
     // Back closes editor.
     assert!(store.back());
     assert!(!store.is_open());
+
+    owner.dispose();
+}
+
+#[test]
+fn remote_editor_unresolved_binding_and_failed_save_paths() {
+    let rt = Runtime::default();
+    let _entered = rt.enter();
+    let state = Rc::new(FakeRemoteEditorState::default());
+    state.fail_resolve.set(true);
+    state.fail_save.set(true);
+    let (owner, store) = create_root(|| {
+        RemoteEditorStore::new(FakeRemoteEditorPort {
+            state: Rc::clone(&state),
+        })
+    });
+
+    store.open();
+    assert_eq!(
+        store.status(),
+        Some(RemoteStatus::Binding {
+            effective: None,
+            custom: false,
+        })
+    );
+    store.activate(Field::Capture);
+    store.capture(RemoteKey::Menu);
+    store.activate(Field::Save);
+    assert!(state.save_calls.get() >= 1);
+    assert!(state.saved.borrow().is_empty());
+    assert_eq!(
+        store.status(),
+        Some(RemoteStatus::Binding {
+            effective: None,
+            custom: false,
+        })
+    );
 
     owner.dispose();
 }

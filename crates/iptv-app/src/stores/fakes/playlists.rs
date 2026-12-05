@@ -20,6 +20,9 @@ pub(crate) struct FakePlaylistsState {
     pub(crate) now_unix: Cell<i64>,
     pub(crate) files_available: Cell<bool>,
     pub(crate) on_demand: Cell<bool>,
+    pub(crate) fail_update_policy: Cell<bool>,
+    pub(crate) fail_rename: Cell<bool>,
+    pub(crate) fail_delete: Cell<bool>,
     pub(crate) calls: RefCell<Vec<String>>,
     pub(crate) add_opened: Cell<usize>,
     pub(crate) returned_to_browse: Cell<usize>,
@@ -32,6 +35,9 @@ impl Default for FakePlaylistsState {
             now_unix: Cell::new(1_700_000_000),
             files_available: Cell::new(true),
             on_demand: Cell::new(true),
+            fail_update_policy: Cell::new(false),
+            fail_rename: Cell::new(false),
+            fail_delete: Cell::new(false),
             calls: RefCell::new(Vec::new()),
             add_opened: Cell::new(0),
             returned_to_browse: Cell::new(0),
@@ -103,7 +109,14 @@ impl PlaylistsPort for FakePlaylistsPort {
             .calls
             .borrow_mut()
             .push(format!("update_policy({}, {edit:?})", id.0));
-        Box::pin(async { Ok(()) })
+        let fail = self.state.fail_update_policy.get();
+        Box::pin(async move {
+            if fail {
+                Err(PlaylistSaveError::Other)
+            } else {
+                Ok(())
+            }
+        })
     }
     fn toggle_on_demand(&self, id: SourceId) {
         self.state
@@ -116,14 +129,28 @@ impl PlaylistsPort for FakePlaylistsPort {
             .calls
             .borrow_mut()
             .push(format!("rename({}, {name})", id.0));
-        Box::pin(async { Ok(()) })
+        let fail = self.state.fail_rename.get();
+        Box::pin(async move {
+            if fail {
+                Err(PlaylistSaveError::Other)
+            } else {
+                Ok(())
+            }
+        })
     }
     fn delete(&self, id: SourceId) -> BoxFuture<Result<(), PlaylistSaveError>> {
         self.state
             .calls
             .borrow_mut()
             .push(format!("delete({})", id.0));
-        Box::pin(async { Ok(()) })
+        let fail = self.state.fail_delete.get();
+        Box::pin(async move {
+            if fail {
+                Err(PlaylistSaveError::Other)
+            } else {
+                Ok(())
+            }
+        })
     }
     fn source_details(&self, _id: SourceId) -> Option<Source> {
         None
@@ -257,6 +284,57 @@ fn playlists_open_actions_rename_delete_and_close() {
     store.key(Action::MoveDown);
     store.close();
     assert!(!store.is_open());
+
+    owner.dispose();
+}
+
+#[test]
+fn playlists_delete_failure_reports_save_error() {
+    let rt = Runtime::default();
+    let _entered = rt.enter();
+    let state = Rc::new(FakePlaylistsState::default());
+    state.fail_delete.set(true);
+    state
+        .playlists
+        .borrow_mut()
+        .push(sample_playlist(1, "Alpha"));
+    state
+        .playlists
+        .borrow_mut()
+        .push(sample_playlist(2, "Beta"));
+    let (owner, store) = create_root(|| {
+        PlaylistsStore::new(
+            FakePlaylistsPort {
+                state: Rc::clone(&state),
+            },
+            ReadyTasks,
+            NoKeyboard,
+            PlaylistsHooks {
+                request_settings_access: Rc::new(|done| done()),
+                settings_guarded: Rc::new(|done| done()),
+                picks_files: Rc::new(|| true),
+                wizard_is_open: Rc::new(|| false),
+                open_add_wizard: Rc::new(|| {}),
+                open_custom_groups: Rc::new(|_| {}),
+                open_epg_sources: Rc::new(|_| {}),
+                open_organization: Rc::new(|_| {}),
+                open_playlist_order: Rc::new(|_| {}),
+                return_to_browse: Rc::new(|| {}),
+            },
+        )
+    });
+
+    store.open();
+    store.act(SourceId(2), Act::Delete);
+    store.confirm(SourceId(2), true);
+    assert!(state.calls.borrow().iter().any(|c| c == "delete(2)"));
+    assert!(
+        state
+            .calls
+            .borrow()
+            .iter()
+            .any(|c| c == "notify_save_error(Other)")
+    );
 
     owner.dispose();
 }

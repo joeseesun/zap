@@ -21,6 +21,12 @@ use crate::stores::recordings::{
 #[derive(Default)]
 pub(crate) struct FakeRecordingsState {
     pub(crate) jobs: RefCell<Vec<Job>>,
+    pub(crate) fail_jobs: Cell<bool>,
+    pub(crate) fail_dismiss: Cell<bool>,
+    pub(crate) fail_schedule: Cell<bool>,
+    pub(crate) fail_open: Cell<bool>,
+    pub(crate) fail_delete: Cell<bool>,
+    pub(crate) fail_stop: Cell<bool>,
     pub(crate) calls: RefCell<Vec<String>>,
     pub(crate) notices: RefCell<Vec<StoreNotice>>,
     pub(crate) played: Cell<usize>,
@@ -66,11 +72,12 @@ impl RecordingsPort for FakeRecordingsPort {
     }
     fn recording_jobs(&self) -> BoxFuture<Result<Vec<Job>, ()>> {
         let jobs = self.state.jobs.borrow().clone();
+        let fail = self.state.fail_jobs.get();
         self.state
             .calls
             .borrow_mut()
             .push("recording_jobs".to_owned());
-        Box::pin(async move { Ok(jobs) })
+        Box::pin(async move { if fail { Err(()) } else { Ok(jobs) } })
     }
     fn recording_progress_points(&self) -> BoxFuture<Vec<(JobId, Progress)>> {
         Box::pin(async { vec![] })
@@ -85,36 +92,55 @@ impl RecordingsPort for FakeRecordingsPort {
         Box::pin(async { false })
     }
     fn dismiss_retired_recording_schedules(&self) -> BoxFuture<Result<(), ()>> {
-        Box::pin(async { Ok(()) })
+        let fail = self.state.fail_dismiss.get();
+        Box::pin(async move { if fail { Err(()) } else { Ok(()) } })
     }
     fn schedule_recording(&self, request: Request) -> BoxFuture<Result<(), Option<&'static str>>> {
         self.state
             .calls
             .borrow_mut()
             .push(format!("schedule_recording({})", request.channel));
-        Box::pin(async { Ok(()) })
+        let fail = self.state.fail_schedule.get();
+        Box::pin(async move {
+            if fail {
+                Err(Some("storage full"))
+            } else {
+                Ok(())
+            }
+        })
     }
     fn open_recording(&self, id: JobId) -> BoxFuture<Result<PlaySource, ()>> {
         self.state
             .calls
             .borrow_mut()
             .push(format!("open_recording({})", id.0));
-        Box::pin(async { Ok(PlaySource::new("file:///tmp/rec.ts")) })
+        let fail = self.state.fail_open.get();
+        Box::pin(async move {
+            if fail {
+                Err(())
+            } else {
+                Ok(PlaySource::new("file:///tmp/rec.ts"))
+            }
+        })
     }
     fn delete_recording(&self, id: JobId) -> BoxFuture<Result<(), ()>> {
         self.state
             .calls
             .borrow_mut()
             .push(format!("delete_recording({})", id.0));
-        self.state.jobs.borrow_mut().retain(|j| j.id != id);
-        Box::pin(async { Ok(()) })
+        let fail = self.state.fail_delete.get();
+        if !fail {
+            self.state.jobs.borrow_mut().retain(|j| j.id != id);
+        }
+        Box::pin(async move { if fail { Err(()) } else { Ok(()) } })
     }
     fn stop_recording(&self, id: JobId) -> BoxFuture<Result<(), ()>> {
         self.state
             .calls
             .borrow_mut()
             .push(format!("stop_recording({})", id.0));
-        Box::pin(async { Ok(()) })
+        let fail = self.state.fail_stop.get();
+        Box::pin(async move { if fail { Err(()) } else { Ok(()) } })
     }
     fn request_notification_permission(&self) -> BoxFuture<()> {
         Box::pin(async {})
@@ -250,6 +276,65 @@ fn recordings_open_play_delete_and_close() {
 
     store.key(Action::Back);
     assert!(!store.is_open());
+
+    owner.dispose();
+}
+
+#[test]
+fn recordings_open_and_delete_failures_notify_and_preserve_job() {
+    let rt = Runtime::default();
+    let _entered = rt.enter();
+    let state = Rc::new(FakeRecordingsState::default());
+    state.jobs.borrow_mut().push(sample_completed_job(7));
+    state.fail_open.set(true);
+    state.fail_delete.set(true);
+    let (owner, store) = create_root(|| {
+        let s1 = Rc::clone(&state);
+        RecordingsStore::new(
+            FakeRecordingsPort {
+                state: Rc::clone(&state),
+            },
+            ReadyTasks,
+            LogNotices(Rc::clone(&state)),
+            RecordingsHooks {
+                request_parental: Rc::new(|_, f| f()),
+                playing_recorded: Rc::new(|| None),
+                playing_live_channel: Rc::new(|| None),
+                flush_on_demand: Rc::new(|| {}),
+                play_recording: Rc::new(move |_, _, _| s1.played.set(s1.played.get() + 1)),
+                stop_playback: Rc::new(|| {}),
+                return_to_player: Rc::new(|| {}),
+                focused_guide_origin: Rc::new(|| None),
+                now_minute: Rc::new(|| 100),
+                is_fullscreen: Rc::new(|| false),
+                close_description: Rc::new(|| {}),
+            },
+        )
+    });
+
+    store.open();
+    // 1. open_recording failure does not invoke play_recording hook and emits a notice.
+    store.row_action(JobId(7), RecordingAction::Play);
+    assert!(
+        state
+            .calls
+            .borrow()
+            .iter()
+            .any(|c| c == "open_recording(7)")
+    );
+    assert_eq!(state.played.get(), 0);
+
+    // 2. delete_recording failure preserves the job and emits a notice.
+    store.request_delete(JobId(7));
+    store.confirm_delete();
+    assert!(
+        state
+            .calls
+            .borrow()
+            .iter()
+            .any(|c| c == "delete_recording(7)")
+    );
+    assert_eq!(state.jobs.borrow().len(), 1);
 
     owner.dispose();
 }

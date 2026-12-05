@@ -5,7 +5,8 @@ use std::rc::Rc;
 
 use iptv_nav::Action;
 use iptv_presentation::wizard::{
-    Field, ImportCounts, ImportId, PlaylistDraft, PlaylistKind, Target, WizardEvent,
+    FailureKind, Field, ImportCounts, ImportFailure, ImportId, PlaylistDraft, PlaylistKind, Target,
+    WizardEvent,
 };
 use nsh_core::element::{Runtime, create_root};
 
@@ -17,8 +18,11 @@ use crate::stores::wizard::{
 
 type WizardUpdateCb = Box<dyn Fn(ImportId, WizardImportUpdate)>;
 
-#[derive(Default)]
 pub(crate) struct FakeWizardState {
+    pub(crate) imports_available: Cell<bool>,
+    pub(crate) picked_file: RefCell<Option<PickedPlaylistFile>>,
+    pub(crate) fail_file_pick: Cell<bool>,
+    pub(crate) fail_import: Cell<Option<ImportFailure>>,
     pub(crate) calls: RefCell<Vec<String>>,
     pub(crate) notices: RefCell<Vec<StoreNotice>>,
     pub(crate) next_import: Cell<u64>,
@@ -27,13 +31,30 @@ pub(crate) struct FakeWizardState {
     pub(crate) update_cb: RefCell<Option<WizardUpdateCb>>,
 }
 
+impl Default for FakeWizardState {
+    fn default() -> Self {
+        Self {
+            imports_available: Cell::new(true),
+            picked_file: RefCell::new(None),
+            fail_file_pick: Cell::new(false),
+            fail_import: Cell::new(None),
+            calls: RefCell::new(Vec::new()),
+            notices: RefCell::new(Vec::new()),
+            next_import: Cell::new(0),
+            restore_requested: Cell::new(0),
+            playlist_added: Cell::new(0),
+            update_cb: RefCell::new(None),
+        }
+    }
+}
+
 pub(crate) struct FakeWizardPort {
     pub(crate) state: Rc<FakeWizardState>,
 }
 
 impl WizardPort for FakeWizardPort {
     fn imports_available(&self) -> bool {
-        true
+        self.state.imports_available.get()
     }
 
     fn dev_playlist_url(&self) -> Option<&'static str> {
@@ -60,7 +81,12 @@ impl WizardPort for FakeWizardPort {
             .calls
             .borrow_mut()
             .push("choose_playlist_file".to_owned());
-        Box::pin(async { None })
+        let picked = if self.state.fail_file_pick.get() {
+            None
+        } else {
+            self.state.picked_file.borrow().clone()
+        };
+        Box::pin(async move { picked })
     }
 
     fn start_import(
@@ -77,6 +103,9 @@ impl WizardPort for FakeWizardPort {
             .borrow_mut()
             .push(format!("start_import({fallback_name})"));
         on_admitted(id);
+        if let Some(failure) = self.state.fail_import.get() {
+            on_update(id, WizardImportUpdate::Failed(failure));
+        }
         *self.state.update_cb.borrow_mut() = Some(on_update);
         id
     }
@@ -188,6 +217,48 @@ fn wizard_open_choose_kind_edit_submit_succeed_and_close() {
     store.key(Action::Select);
     assert!(!store.is_open());
     assert_eq!(state.playlist_added.get(), 1);
+
+    owner.dispose();
+}
+
+#[test]
+fn wizard_import_failure_shows_failed_screen_without_playlist_added() {
+    let rt = Runtime::default();
+    let _entered = rt.enter();
+    let state = Rc::new(FakeWizardState::default());
+    let failure = ImportFailure::new(FailureKind::Unsupported);
+    state.fail_import.set(Some(failure));
+    let (owner, store) = create_root(|| {
+        let s = Rc::clone(&state);
+        WizardStore::new(
+            FakeWizardPort {
+                state: Rc::clone(&state),
+            },
+            NoTasks,
+            LogNotices(Rc::clone(&state)),
+            NoKeyboard,
+            NoClipboard,
+            WizardHooks {
+                request_settings_access: Rc::new(|f| f()),
+                restore_availability: Rc::new(|| (false, false)),
+                request_restore: Rc::new(|| {}),
+                on_playlist_added: Rc::new(move || {
+                    s.playlist_added.set(s.playlist_added.get() + 1)
+                }),
+                ask_before_leaving: Rc::new(|| false),
+            },
+        )
+    });
+
+    store.open_add();
+    store.send(WizardEvent::Tap(Target::Field(Field::PlaylistUrl)));
+    store.set_editing_text("http://127.0.0.1:8089/bad.m3u");
+    store.commit_editing();
+    store.send(WizardEvent::Tap(Target::Submit));
+
+    assert_eq!(store.screen(), Some(WizardScreen::Failed));
+    assert_eq!(store.failed_state(), Some((PlaylistKind::M3uUrl, failure)));
+    assert_eq!(state.playlist_added.get(), 0);
 
     owner.dispose();
 }

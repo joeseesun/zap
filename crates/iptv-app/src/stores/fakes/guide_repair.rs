@@ -15,6 +15,8 @@ use crate::stores::ports::{BoxFuture, NoticePort, StoreNotice, TaskPort};
 pub(crate) struct FakeGuideRepairState {
     pub(crate) now_unix: Cell<i64>,
     pub(crate) pin_required: Cell<bool>,
+    pub(crate) fail_recent: Cell<bool>,
+    pub(crate) fail_cancel: Cell<bool>,
     pub(crate) calls: RefCell<Vec<String>>,
     pub(crate) notices: RefCell<Vec<StoreNotice>>,
     pub(crate) recent: RefCell<Vec<model::Commit>>,
@@ -25,6 +27,8 @@ impl Default for FakeGuideRepairState {
         Self {
             now_unix: Cell::new(1_700_000_000),
             pin_required: Cell::new(false),
+            fail_recent: Cell::new(false),
+            fail_cancel: Cell::new(false),
             calls: RefCell::new(Vec::new()),
             notices: RefCell::new(Vec::new()),
             recent: RefCell::new(Vec::new()),
@@ -68,6 +72,9 @@ impl GuideRepairPort for FakeGuideRepairPort {
             .calls
             .borrow_mut()
             .push(format!("recent_repairs({}, {limit})", source.0));
+        if self.state.fail_recent.get() {
+            return Box::pin(async { Err(model::Error::InvalidRequest) });
+        }
         let commits = self.state.recent.borrow().clone();
         Box::pin(async move { Ok(commits) })
     }
@@ -149,6 +156,9 @@ impl GuideRepairPort for FakeGuideRepairPort {
             .calls
             .borrow_mut()
             .push(format!("cancel_operation({id})"));
+        if self.state.fail_cancel.get() {
+            return Err(model::Error::InvalidRequest);
+        }
         Ok(())
     }
 }
@@ -211,6 +221,47 @@ fn guide_repair_history_open_navigate_and_close() {
     );
 
     store.key(Action::MoveDown);
+    assert!(store.read_screen(|_| true).is_some());
+    assert!(store.back());
+    assert!(!store.is_open());
+
+    owner.dispose();
+}
+
+#[test]
+fn guide_repair_recent_repairs_failure_keeps_screen_open() {
+    let rt = Runtime::default();
+    let _entered = rt.enter();
+    let state = Rc::new(FakeGuideRepairState::default());
+    state.fail_recent.set(true);
+    let (owner, store) = create_root(|| {
+        GuideRepairStore::new(
+            FakeGuideRepairPort {
+                state: Rc::clone(&state),
+            },
+            ReadyTasks,
+            LogNotices(Rc::clone(&state)),
+            GuideRepairHooks {
+                protected_settings: Rc::new(|f| f()),
+                dismiss_inspection_input: Rc::new(|| {}),
+                inspection_cancel_token: Rc::new(|| None),
+            },
+        )
+    });
+
+    let window = TimeWindow {
+        from: 1_700_000_000,
+        to: 1_700_086_400,
+    };
+    store.history(SourceId(1), window);
+    assert!(store.is_open());
+    assert!(
+        state
+            .calls
+            .borrow()
+            .iter()
+            .any(|c| c.starts_with("recent_repairs(1,"))
+    );
     assert!(store.read_screen(|_| true).is_some());
     assert!(store.back());
     assert!(!store.is_open());

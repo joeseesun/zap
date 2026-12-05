@@ -19,6 +19,14 @@ use crate::stores::ports::{BoxFuture, KeyboardPort, NoticePort, StoreNotice, Tas
 
 #[derive(Default)]
 pub(crate) struct FakeOrganizationState {
+    pub(crate) fail_load: Cell<bool>,
+    pub(crate) fail_playlists: Cell<bool>,
+    pub(crate) fail_sort_write: Cell<bool>,
+    pub(crate) fail_save: Cell<bool>,
+    pub(crate) fail_edit: Cell<bool>,
+    pub(crate) fail_rename: Cell<bool>,
+    pub(crate) fail_block: Cell<bool>,
+    pub(crate) fail_blocks: Cell<bool>,
     pub(crate) calls: RefCell<Vec<String>>,
     pub(crate) notices: RefCell<Vec<StoreNotice>>,
     pub(crate) open_groups_calls: Cell<usize>,
@@ -59,12 +67,17 @@ impl OrganizationPort for FakeOrganizationPort {
             .calls
             .borrow_mut()
             .push(format!("load_items({})", source.0));
-        Box::pin(async { Ok(sample_items()) })
+        let fail = self.state.fail_load.get();
+        Box::pin(async move { if fail { Err(()) } else { Ok(sample_items()) } })
     }
 
     fn playlists(&self) -> Result<Vec<Playlist>, ()> {
         self.state.calls.borrow_mut().push("playlists".to_owned());
-        Ok(vec![])
+        if self.state.fail_playlists.get() {
+            Err(())
+        } else {
+            Ok(vec![])
+        }
     }
 
     fn playlists_by_hand(&self) -> bool {
@@ -72,7 +85,11 @@ impl OrganizationPort for FakeOrganizationPort {
     }
 
     fn check_playlist_sort_write(&self) -> Result<(), OrgSaveError> {
-        Ok(())
+        if self.state.fail_sort_write.get() {
+            Err(OrgSaveError::Storage)
+        } else {
+            Ok(())
+        }
     }
 
     fn set_playlist_sort_manual(&self) -> BoxFuture<Result<(), OrgSaveError>> {
@@ -80,7 +97,14 @@ impl OrganizationPort for FakeOrganizationPort {
             .calls
             .borrow_mut()
             .push("set_playlist_sort_manual".to_owned());
-        Box::pin(async { Ok(()) })
+        let fail = self.state.fail_sort_write.get();
+        Box::pin(async move {
+            if fail {
+                Err(OrgSaveError::Storage)
+            } else {
+                Ok(())
+            }
+        })
     }
 
     fn reorder_playlists(&self, ids: Vec<SourceId>) -> BoxFuture<Result<(), OrgSaveError>> {
@@ -88,7 +112,14 @@ impl OrganizationPort for FakeOrganizationPort {
             .calls
             .borrow_mut()
             .push(format!("reorder_playlists({})", ids.len()));
-        Box::pin(async { Ok(()) })
+        let fail = self.state.fail_save.get();
+        Box::pin(async move {
+            if fail {
+                Err(OrgSaveError::Storage)
+            } else {
+                Ok(())
+            }
+        })
     }
 
     fn save_favorite_order(
@@ -100,7 +131,8 @@ impl OrganizationPort for FakeOrganizationPort {
             .calls
             .borrow_mut()
             .push(format!("save_favorite_order({})", order.len()));
-        Box::pin(async { Ok(()) })
+        let fail = self.state.fail_save.get();
+        Box::pin(async move { if fail { Err(()) } else { Ok(()) } })
     }
 
     fn favorite_provider_order(
@@ -108,7 +140,8 @@ impl OrganizationPort for FakeOrganizationPort {
         _source: SourceId,
         keys: Vec<String>,
     ) -> BoxFuture<Result<Vec<String>, ()>> {
-        Box::pin(async move { Ok(keys) })
+        let fail = self.state.fail_load.get();
+        Box::pin(async move { if fail { Err(()) } else { Ok(keys) } })
     }
 
     fn rebased_favorite_order(&self, draft: &[String]) -> Vec<String> {
@@ -128,7 +161,8 @@ impl OrganizationPort for FakeOrganizationPort {
             .calls
             .borrow_mut()
             .push(format!("save_order({}, {})", source.0, order.len()));
-        Box::pin(async { Ok(()) })
+        let fail = self.state.fail_save.get();
+        Box::pin(async move { if fail { Err(()) } else { Ok(()) } })
     }
 
     fn edit_organization(
@@ -144,7 +178,8 @@ impl OrganizationPort for FakeOrganizationPort {
             .calls
             .borrow_mut()
             .push(format!("edit({}, {})", source.0, item.id));
-        Box::pin(async { Ok(()) })
+        let fail = self.state.fail_edit.get();
+        Box::pin(async move { if fail { Err(()) } else { Ok(()) } })
     }
 
     fn set_organization_sort(
@@ -157,7 +192,8 @@ impl OrganizationPort for FakeOrganizationPort {
             .calls
             .borrow_mut()
             .push(format!("set_sort({}, {sort:?})", source.0));
-        Box::pin(async { Ok(()) })
+        let fail = self.state.fail_save.get();
+        Box::pin(async move { if fail { Err(()) } else { Ok(()) } })
     }
 
     fn rename_organization_item(
@@ -171,7 +207,8 @@ impl OrganizationPort for FakeOrganizationPort {
             .calls
             .borrow_mut()
             .push(format!("rename({}, {id}, {name})", source.0));
-        Box::pin(async { Ok(()) })
+        let fail = self.state.fail_rename.get();
+        Box::pin(async move { if fail { Err(()) } else { Ok(()) } })
     }
 
     fn set_guide_block(
@@ -185,11 +222,13 @@ impl OrganizationPort for FakeOrganizationPort {
             .calls
             .borrow_mut()
             .push(format!("set_block({}, {id}, {blocked})", source.0));
-        Box::pin(async { Ok(()) })
+        let fail = self.state.fail_block.get();
+        Box::pin(async move { if fail { Err(()) } else { Ok(()) } })
     }
 
     fn guide_blocks(&self, _source: SourceId) -> BoxFuture<Result<Blocks, ()>> {
-        Box::pin(async { Ok(Blocks::default()) })
+        let fail = self.state.fail_blocks.get();
+        Box::pin(async move { if fail { Err(()) } else { Ok(Blocks::default()) } })
     }
 
     fn organization_changed(&self, source: SourceId) {
@@ -301,6 +340,63 @@ fn organization_open_block_navigate_and_close() {
     store.key(Action::MoveDown);
     assert!(store.back());
     assert!(!store.is_open());
+
+    owner.dispose();
+}
+
+#[test]
+fn organization_load_and_block_failures_report_notices_without_changed() {
+    let rt = Runtime::default();
+    let _entered = rt.enter();
+    let state = Rc::new(FakeOrganizationState::default());
+    state.fail_load.set(true);
+    state.fail_block.set(true);
+    let (owner, store) = create_root(|| {
+        OrganizationStore::new(
+            FakeOrganizationPort {
+                state: Rc::clone(&state),
+            },
+            ReadyTasks,
+            LogNotices(Rc::clone(&state)),
+            NoKeyboard,
+            OrganizationHooks {
+                settings_guarded: Rc::new(|f| f()),
+                reorder_favorite: Rc::new(|_, _| {}),
+                prepare_playlist_reorder: Rc::new(|| {}),
+                prepare_group_reorder: Rc::new(|_| {}),
+                prepare_context_reorder: Rc::new(|_, _, _| {
+                    (Placement::Panel(ListId::All), HashMap::new())
+                }),
+                guide_order_keys: Rc::new(|_, _| HashMap::new()),
+                reorder_placement: Rc::new(|_, list| Placement::Panel(list)),
+                open_groups_on_close: Rc::new(|| {}),
+                entry_name: Rc::new(|_| "All".to_owned()),
+                is_top_overlay: Rc::new(|| true),
+            },
+        )
+    });
+
+    // 1. Load failure leaves the screen closed without opening an empty editor.
+    store.open(SourceId(1), Kind::Channels, None);
+    assert!(state.calls.borrow().iter().any(|c| c == "load_items(1)"));
+    assert!(!store.is_open());
+
+    // 2. Block failure skips organization_changed.
+    store.set_block(SourceId(1), BlockKind::Channel, "ch-2".to_owned(), true);
+    assert!(
+        state
+            .calls
+            .borrow()
+            .iter()
+            .any(|c| c == "set_block(1, ch-2, true)")
+    );
+    assert!(
+        !state
+            .calls
+            .borrow()
+            .iter()
+            .any(|c| c == "organization_changed(1)")
+    );
 
     owner.dispose();
 }

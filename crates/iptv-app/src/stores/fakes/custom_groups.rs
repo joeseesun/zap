@@ -19,7 +19,11 @@ use crate::stores::ports::{BoxFuture, KeyboardPort, TaskPort};
 pub(crate) struct FakeCustomGroupsState {
     pub(crate) groups: RefCell<Vec<CustomGroup>>,
     pub(crate) members: RefCell<Vec<Member>>,
+    pub(crate) fail_load: Cell<bool>,
     pub(crate) fail_save: Cell<bool>,
+    pub(crate) fail_remove: Cell<bool>,
+    pub(crate) fail_transfer: Cell<bool>,
+    pub(crate) fail_delete: Cell<bool>,
     pub(crate) calls: RefCell<Vec<String>>,
     pub(crate) notified: RefCell<Vec<SourceId>>,
     pub(crate) reordered: RefCell<Vec<(SourceId, CustomGroupId)>>,
@@ -36,6 +40,9 @@ impl CustomGroupsPort for FakeCustomGroupsPort {
             .calls
             .borrow_mut()
             .push(format!("custom_groups({})", source.0));
+        if self.state.fail_load.get() {
+            return Box::pin(async { Err(()) });
+        }
         let groups = self.state.groups.borrow().clone();
         Box::pin(async move { Ok(groups) })
     }
@@ -48,6 +55,9 @@ impl CustomGroupsPort for FakeCustomGroupsPort {
             .calls
             .borrow_mut()
             .push(format!("members({})", source.0));
+        if self.state.fail_load.get() {
+            return Box::pin(async { Err(()) });
+        }
         let members = self.state.members.borrow().clone();
         Box::pin(async move { Ok(members) })
     }
@@ -60,6 +70,9 @@ impl CustomGroupsPort for FakeCustomGroupsPort {
             .calls
             .borrow_mut()
             .push(format!("group_members({})", source.0));
+        if self.state.fail_load.get() {
+            return Box::pin(async { Err(()) });
+        }
         let groups = self.state.groups.borrow().clone();
         let members = self.state.members.borrow().clone();
         Box::pin(async move { Ok((groups, members)) })
@@ -86,7 +99,8 @@ impl CustomGroupsPort for FakeCustomGroupsPort {
             .calls
             .borrow_mut()
             .push(format!("remove({}, {})", group.0, ids.len()));
-        Box::pin(async { Ok(()) })
+        let fail = self.state.fail_remove.get();
+        Box::pin(async move { if fail { Err(()) } else { Ok(()) } })
     }
     fn transfer_custom_members(
         &self,
@@ -101,14 +115,16 @@ impl CustomGroupsPort for FakeCustomGroupsPort {
             "transfer({}, to={}, count={count}, moving={moving})",
             source.0, to.0
         ));
-        Box::pin(async move { Ok(count) })
+        let fail = self.state.fail_transfer.get();
+        Box::pin(async move { if fail { Err(()) } else { Ok(count) } })
     }
     fn delete_custom_group(&self, group: CustomGroupId) -> BoxFuture<Result<(), ()>> {
         self.state
             .calls
             .borrow_mut()
             .push(format!("delete({})", group.0));
-        Box::pin(async { Ok(()) })
+        let fail = self.state.fail_delete.get();
+        Box::pin(async move { if fail { Err(()) } else { Ok(()) } })
     }
     fn notify_organization_changed(&self, source: SourceId) {
         self.state.notified.borrow_mut().push(source);
@@ -206,4 +222,49 @@ fn custom_groups_open_create_save_and_close() {
 
     owner.dispose();
     assert!(!store.back());
+}
+
+#[test]
+fn custom_groups_load_and_save_failures_surface_error_state() {
+    let rt = Runtime::default();
+    let _entered = rt.enter();
+    let state = Rc::new(FakeCustomGroupsState::default());
+    state.fail_load.set(true);
+    let (owner, store) = create_root(|| {
+        CustomGroupsStore::new(
+            FakeCustomGroupsPort {
+                state: Rc::clone(&state),
+            },
+            ReadyTasks,
+            NoKeyboard,
+            CustomGroupsHooks {
+                protected_settings: Rc::new(|done| done()),
+                open_reorder: Rc::new(|_, _| {}),
+            },
+        )
+    });
+
+    // 1. Load failure leaves the screen closed without panicking.
+    store.open(SourceId(1));
+    assert!(!store.is_open());
+    assert!(state.calls.borrow().iter().any(|c| c == "custom_groups(1)"));
+
+    // 2. Save failure keeps notified empty (no notify_organization_changed).
+    state.fail_load.set(false);
+    state.fail_save.set(true);
+    store.open(SourceId(1));
+    store.act(0);
+    store.set_text("Kids");
+    store.commit_text();
+    assert!(
+        state
+            .calls
+            .borrow()
+            .iter()
+            .any(|c| c == "save(1, None, Kids)")
+    );
+    assert!(state.notified.borrow().is_empty());
+    assert_ne!(store.view().unwrap().status, CustomGroupsStatus::None);
+
+    owner.dispose();
 }
