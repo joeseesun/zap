@@ -30,7 +30,9 @@ mod wiring;
 
 #[cfg(feature = "test-support")]
 #[doc(hidden)]
-pub use cast_handoff_trace::{CastHandoffWrite, cast_busy, take_handoff_writes};
+pub use cast_handoff_trace::{
+    CastHandoffWrite, CastPublication, cast_busy, take_cast_publications, take_handoff_writes,
+};
 
 pub use guide::{header::debug_overlay, timeline};
 pub use host::diagnostics::{flush as flush_diagnostics, install as install_diagnostics};

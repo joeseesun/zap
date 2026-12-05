@@ -1,6 +1,6 @@
 //! The actual picker and playback controls with a generated Cast receiver.
 use crate::{Headless, browse_fixture, personalization};
-use iptv_app::{CastHandoffWrite, take_handoff_writes};
+use iptv_app::{CastHandoffWrite, CastPublication, take_cast_publications, take_handoff_writes};
 use iptv_core::{
     cast::{Command, Controls, Error, NetworkProtocol, Receiver, RemoteState},
     playback::PlaySource,
@@ -808,6 +808,34 @@ fn an_unconfirmed_system_stop_is_reported_while_forgetting_another_pairing() {
             "retire",
             "forgot pairing"
         ]
+    );
+}
+
+#[test]
+fn cast_admission_publishes_controls_before_remote_becomes_active() {
+    let Some(home) = isolated!() else { return };
+    take_cast_publications();
+    let fake = FakeCast::default();
+    let mut fixture = select_generated_tv(home, &fake);
+    ready_controls(&mut fixture.app);
+
+    assert_eq!(
+        take_cast_publications(),
+        [
+            CastPublication {
+                controls: Controls::NONE,
+                remote: false
+            },
+            CastPublication {
+                controls: Controls::ALL,
+                remote: false
+            },
+            CastPublication {
+                controls: Controls::ALL,
+                remote: true
+            },
+        ],
+        "a subscriber must see receiver controls before remote playback becomes active"
     );
 }
 

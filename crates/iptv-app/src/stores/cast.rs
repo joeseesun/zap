@@ -17,7 +17,9 @@ use iptv_runtime::model::{ResolveFailure, StreamPurpose};
 use nsh_core::prelude::*;
 
 #[cfg(feature = "test-support")]
-use crate::cast_handoff_trace::{CastHandoffWrite, record_handoff_write, set_cast_busy};
+use crate::cast_handoff_trace::{
+    CastHandoffWrite, observe_cast_publications, record_handoff_write, set_cast_busy,
+};
 use crate::stores::ports::{BoxFuture, KeyboardPort, NoticePort, StoreNotice, TaskPort};
 
 /// Linux firewall backend reported by the host port.
@@ -263,6 +265,7 @@ impl CastStore {
             effect(move || {
                 set_cast_busy(busy.get());
             });
+            observe_cast_publications(state);
         }
         Self {
             owner: Owner::current(),
