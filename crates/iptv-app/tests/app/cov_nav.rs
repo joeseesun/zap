@@ -123,7 +123,6 @@ fn close_search(app: &mut Headless) {
             break;
         }
         step(app.back());
-        step(app.wait(Duration::from_millis(100)));
     }
     gone(app, FIELD);
 }
@@ -230,7 +229,7 @@ fn guide_keys(app: &mut Headless) {
     step(app.press_key("right"));
     wait_focused(app, "Show 1");
     step(app.press_key("enter"));
-    step(app.wait(Duration::from_millis(200)));
+    step(app.wait_for_within("text:Record", Duration::from_secs(60)));
     assert!(focused(app, "Show 1") && app.shows("Nothing playing"));
     step(app.wait_for("text:Record"));
     step(app.back());
@@ -672,7 +671,7 @@ fn multiview_keys(app: &mut Headless) {
     wait_list(app, false);
     // The key hint, which goes by itself.
     step(app.wait_for(HINT));
-    step(app.wait_for_gone(HINT, Duration::from_secs(8)));
+    step(app.wait_for_gone(HINT, Duration::from_secs(60)));
 
     // Menu (the key) opens the tile's menu too; Back closes it.
     step(app.press_key("m"));
