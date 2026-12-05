@@ -442,9 +442,6 @@ impl MultiviewStore {
                 );
             }
         });
-        if !any {
-            self.session.set(None);
-        }
         RetainResult { moved, gone, any }
     }
 

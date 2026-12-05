@@ -41,12 +41,19 @@ pub fn follow(ui: nsh_core::prelude::Owner) -> bool {
     for surface in retained.gone {
         log::info!("iptv multiview: surface {surface}'s channel left the guide");
         crate::playback::player::stop_surface(ui, surface);
+        #[cfg(test)]
+        tests::observe_refresh(ui);
     }
     if !retained.any {
+        crate::root::multiview::command(ui, MultiviewCommand::Clear);
+        #[cfg(test)]
+        tests::observe_refresh(ui);
         crate::root::chrome::apply(
             ui,
             crate::root::chrome::ChromeCommand::ApplyMode(crate::kit::mode::Action::ReturnToBrowse),
         );
+        #[cfg(test)]
+        tests::observe_refresh(ui);
     }
     true
 }
@@ -160,5 +167,145 @@ pub fn collapse(ui: nsh_core::prelude::Owner) {
             log::info!("iptv multiview: no longer offered here; surface {surface} heard plays on");
             leave(ui, channel, surface);
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::{cell::RefCell, rc::Rc};
+
+    use iptv_core::playback::PlaySource;
+    use iptv_presentation::multiview::{Limits, Outcome};
+
+    use super::*;
+    use crate::root::chrome::ChromeCommand;
+    use crate::root::multiview::MultiviewStep;
+    use crate::stores::window::WindowStores;
+    use crate::wiring::runtime_owner;
+
+    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+    struct RefreshState {
+        sources: [bool; 2],
+        session: bool,
+        fullscreen: bool,
+    }
+
+    #[derive(Clone, Default)]
+    struct RefreshObservations(Rc<RefCell<Vec<RefreshState>>>);
+
+    pub(super) fn observe_refresh(ui: Owner) {
+        if let Some(RefreshObservations(observations)) = ui.run(use_context) {
+            let player = crate::root::player::player(ui);
+            observations.borrow_mut().push(RefreshState {
+                sources: std::array::from_fn(|i| {
+                    player.stream(i).source.with_untracked(Option::is_some)
+                }),
+                session: crate::root::multiview::session(ui),
+                fullscreen: crate::root::chrome::mode_untracked(ui) == ViewMode::Fullscreen,
+            });
+        }
+    }
+
+    #[component]
+    fn RefreshProbe() -> impl IntoElement {
+        let directory = tempfile::tempdir().unwrap();
+        let runtime = Rc::new(runtime_owner::new_runtime(directory.path().to_owned()));
+        let observed = RefreshObservations::default();
+        let ui = Owner::current();
+        ui.run(|| {
+            let owner = Owner::current();
+            let shared = crate::root::shared::build_shared_store();
+            let chrome = crate::root::chrome::build_chrome_store(owner, shared.settings_facts());
+            let (player_store, player) = crate::root::player::build_player_store();
+            let multiview = crate::root::multiview::build_multiview_store(owner);
+            WindowStores {
+                chrome: Some(chrome),
+                multiview: Some(multiview),
+                player: Some(player_store),
+                shared: Some(shared),
+                ..WindowStores::default()
+            }
+            .provide();
+            provide_context(observed.clone());
+            chrome.apply(ChromeCommand::ApplyMode(
+                crate::kit::mode::Action::EnterFullscreen,
+            ));
+            multiview.command(MultiviewCommand::Open {
+                channel: 0,
+                limits: Limits {
+                    decoders: 4,
+                    connections: None,
+                },
+                windows: Vec::new(),
+            });
+            let step = multiview
+                .step(
+                    false,
+                    false,
+                    [false; crate::playback::player::SURFACES],
+                    MultiviewStep::Add,
+                )
+                .expect("an open grid accepts Add");
+            assert_eq!(step.outcome, Outcome::PickChannel);
+            let step = multiview
+                .step(
+                    false,
+                    false,
+                    [false; crate::playback::player::SURFACES],
+                    MultiviewStep::Picked {
+                        channel: 1,
+                        exceeded: None,
+                    },
+                )
+                .expect("the grid receives the selected channel");
+            assert_eq!(&step.after[..2], &[Some(0), Some(1)]);
+
+            player_store.command(crate::root::player::PlayerCommand::SetPlaying(Some(0)));
+            for surface in 0..2 {
+                let stream = player.stream(surface);
+                stream.key.set(Some(format!("missing tile {surface}")));
+                stream
+                    .source
+                    .set(Some(PlaySource::new("http://127.0.0.1:1/generated")));
+            }
+        });
+
+        runtime_owner::with_runtime(runtime, || ui.run(|| assert!(follow(ui))));
+        assert_eq!(
+            &*observed.0.borrow(),
+            &[
+                RefreshState {
+                    sources: [false, true],
+                    session: true,
+                    fullscreen: true
+                },
+                RefreshState {
+                    sources: [false, false],
+                    session: true,
+                    fullscreen: true
+                },
+                RefreshState {
+                    sources: [false, false],
+                    session: false,
+                    fullscreen: true
+                },
+                RefreshState {
+                    sources: [false, false],
+                    session: false,
+                    fullscreen: false
+                },
+            ],
+        );
+        text("Multiview refresh order verified")
+    }
+
+    #[test]
+    fn refresh_stops_every_missing_tile_before_clearing_and_browsing() {
+        let mut app = nsh_testing::Headless::start(nsh_engine::EngineConfig::new(
+            nsh_core::element::Root::of::<RefreshProbe>(),
+        ))
+        .unwrap();
+        app.wait_for("text:Multiview refresh order verified")
+            .unwrap();
     }
 }
