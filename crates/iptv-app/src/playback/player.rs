@@ -552,6 +552,22 @@ pub(crate) fn stop_for_handoff(ui: Ui, target: &iptv_core::parental::Target) {
     stop_current(ui, Some(target));
 }
 
+impl crate::PlaybackUi {
+    pub(crate) fn set_cast_remote_active(self, key: String, channel: Option<usize>, paused: bool) {
+        self.player.main().key.set(Some(key));
+        self.playing.set(channel);
+        self.paused.set(paused);
+    }
+
+    pub(crate) fn set_paused_signal(self, paused: bool) {
+        self.paused.set(paused);
+    }
+
+    pub(crate) fn clear_playing(self) {
+        self.playing.set(None);
+    }
+}
+
 fn stop_current(ui: Ui, handoff: Option<&iptv_core::parental::Target>) {
     crate::playback::seek::cancel(ui.playback);
     ui.playback.player.resume.set(false);

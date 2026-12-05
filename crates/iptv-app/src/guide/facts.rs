@@ -33,6 +33,11 @@ impl GuideFacts {
         self.focus.with(|f| f.now)
     }
 
+    /// The guide's current minute (untracked).
+    pub(crate) fn now_minute_untracked(self) -> i32 {
+        self.focus.with_untracked(|f| f.now)
+    }
+
     /// The displayed channel number for `channel` in the current list.
     pub(crate) fn channel_number(
         self,

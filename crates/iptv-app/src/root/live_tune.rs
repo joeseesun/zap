@@ -170,9 +170,7 @@ pub(crate) fn cast_stop_local(ui: Ui, target: &Target) {
 
 /// Records that remote cast playback is now active on `key` / `channel`.
 pub(crate) fn cast_remote_active(ui: Ui, key: String, channel: Option<usize>, paused: bool) {
-    ui.playback.player.main().key.set(Some(key));
-    ui.playback.playing.set(channel);
-    ui.playback.paused.set(paused);
+    ui.playback.set_cast_remote_active(key, channel, paused);
 }
 
 /// Applies a pause-state change during cast or local playback handoff.
@@ -180,23 +178,41 @@ pub(crate) fn cast_set_paused(ui: Ui, paused: bool, local_player: bool) {
     if local_player {
         crate::playback::player::set_paused(ui, paused);
     } else {
-        ui.playback.paused.set(paused);
+        ui.playback.set_paused_signal(paused);
     }
 }
 
 /// Ends remote cast playback on surface 0 and optionally returns to local live playback.
 pub(crate) fn cast_end(ui: Ui, return_channel: Option<usize>, restore_paused: Option<bool>) {
-    ui.playback.playing.set(None);
+    if let Some(old_paused) = restore_paused {
+        ui.playback.set_paused_signal(old_paused);
+    }
+    ui.playback.clear_playing();
     if let Some(channel) = return_channel {
         #[cfg(feature = "test-support")]
         let _prep_hint = iptv_runtime::Runtime::source_preparation_hint(0, "cast_return");
         tune(ui, channel, Playback::Live);
+        if let Some(old_paused) = restore_paused
+            && ui.playback.facts().playing_channel_untracked() == Some(channel)
+        {
+            ui.playback.set_paused_signal(old_paused);
+        }
     }
-    if let Some(old_paused) = restore_paused
-        && return_channel.is_none_or(|ch| ui.playback.playing.get_untracked() == Some(ch))
-    {
-        ui.playback.paused.set(old_paused);
+}
+
+/// Plays a recent channel live, full screen, focusing it in the guide and showing its banner.
+pub(crate) fn play_recent(ui: Ui, channel: usize) {
+    crate::guide::lists::show_channel(ui, channel);
+    if !ui.playback.facts().is_playing_live_untracked(channel) {
+        tune(ui, channel, Playback::Live);
     }
+    ui.chrome
+        .mode
+        .apply(crate::kit::mode::Action::EnterFullscreen);
+    ui.update_panels(|p, now| {
+        p.hide();
+        p.show_banner(now);
+    });
 }
 
 /// Resolves the parental target for a live channel index in the active guide.

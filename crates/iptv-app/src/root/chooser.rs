@@ -11,11 +11,11 @@ use iptv_runtime::model::SourceId;
 use nsh_core::element::desktop::WindowRef;
 use nsh_core::prelude::*;
 
+use crate::Ui;
 use crate::shell::ports::LiveTaskPort;
 use crate::shell::ports::chooser::LiveChooserPort;
 use crate::stores::chooser::{CastAction, CastQuery, ChooserHooks, ChooserStore};
 use crate::stores::window::WindowStores;
-use crate::{Playback, Ui};
 
 fn store(owner: Owner) -> Option<ChooserStore> {
     WindowStores::of(owner).chooser
@@ -36,38 +36,18 @@ fn start_sleep(ui: Ui, minutes: u32) {
     });
 }
 
-/// History: plays a recent channel live, full screen, with its card.
-fn play_recent(ui: Ui, channel: usize) {
-    crate::guide::lists::show_channel(ui, channel);
-    let live = ui.playback.playback.get_untracked() == Playback::Live;
-    if ui.playback.playing.get_untracked() != Some(channel) || !live {
-        ui.play(channel, Playback::Live);
-    }
-    ui.chrome
-        .mode
-        .apply(crate::kit::mode::Action::EnterFullscreen);
-    ui.update_panels(|p, now| {
-        p.hide();
-        p.show_banner(now);
-    });
-}
-
 /// Creates a window's [`ChooserStore`] with its live port and hooks.
 pub(crate) fn build_chooser_store(ui: Ui, rt: Rc<Runtime>) -> ChooserStore {
+    let pb_facts = ui.playback.facts();
+    let guide_facts = ui.guide.facts();
     let hooks = ChooserHooks {
         picture_size: Rc::new(move |ch| ui.app.picture.with_untracked(|p| p.for_channel(ch))),
         set_picture_size: Rc::new(move |ch, size| match size {
             Some(size) => ui.app.picture.update(|p| p.set_channel(ch, size)),
             None => ui.app.picture.update(|p| p.apply_to_all(ch)),
         }),
-        stream_key: Rc::new(move || {
-            let surface = ui.playback.player_surface;
-            if surface == 0 && crate::playback::on_demand::active(ui.playback) {
-                return None;
-            }
-            ui.playback.player.stream(surface).key.get()
-        }),
-        main_stream_key: Rc::new(move || ui.playback.player.main().key.get_untracked()),
+        stream_key: Rc::new(move || pb_facts.stream_key()),
+        main_stream_key: Rc::new(move || pb_facts.main_stream_key_untracked()),
         tracks: Rc::new(move || ui.playback.player.main().tracks.get_untracked()),
         choose_track: Rc::new(move |k, value| {
             crate::playback::media::choose(ui.playback, k, value)
@@ -81,18 +61,16 @@ pub(crate) fn build_chooser_store(ui: Ui, rt: Rc<Runtime>) -> ChooserStore {
         set_audio_delay_ms: Rc::new(move |ms| ui.playback.media.delay_ms.set(ms)),
         audible_volume: Rc::new(move || crate::playback::media::audible_volume(ui.playback)),
         set_volume: Rc::new(move |v| crate::playback::media::set_volume(ui, v)),
-        playing_channel: Rc::new(move || ui.playback.playing.get_untracked()),
-        play_live: Rc::new(move |channel, cast_return| {
-            #[cfg(feature = "test-support")]
-            let _prep_hint = cast_return
-                .then(|| iptv_runtime::Runtime::source_preparation_hint(0, "cast_return"));
-            #[cfg(not(feature = "test-support"))]
-            let _ = cast_return;
-            ui.play(channel, Playback::Live);
+        playing_channel: Rc::new(move || pb_facts.playing_channel_untracked()),
+        resume_after_cast: Rc::new(move |channel| {
+            crate::root::live_tune::cast_end(ui, Some(channel), None);
         }),
-        play_recent: Rc::new(move |channel| play_recent(ui, channel)),
-        guide_now: Rc::new(move || ui.guide.focus.with_untracked(|f| f.now)),
-        channel_number: Rc::new(move |ch| crate::guide::lists::number(ui.guide, ch)),
+        play_recent: Rc::new(move |channel| crate::root::live_tune::play_recent(ui, channel)),
+        guide_now: Rc::new(move || guide_facts.now_minute_untracked()),
+        channel_number: Rc::new(move |ch| {
+            let schedule = crate::wiring::runtime_owner::schedule();
+            guide_facts.channel_number(ch, &*schedule)
+        }),
         play_bar_label: Rc::new(move |control| crate::playback::play_bar::label(ui, control)),
         play_bar_activate: Rc::new(move |control, window| {
             crate::playback::play_bar::activate(ui, control, window);
