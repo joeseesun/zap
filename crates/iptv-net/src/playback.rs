@@ -975,7 +975,10 @@ impl PlaybackRelay {
                         if session.cast_peer.is_some_and(|peer| peer != remote.ip()) { continue; }
                         if session.lan && session.cast_peer.is_none()
                             && !matches!(remote.ip(), IpAddr::V4(ip) if ip.is_private() || ip.is_link_local() || ip.is_loopback()) { continue; }
-                        let _ = socket.set_nodelay(true);
+                        #[cfg(any(test, feature = "test-support"))]
+                        if INLINE_RELAY_RUNTIME.with(|flag| flag.get()) {
+                            let _ = socket.set_nodelay(true);
+                        }
                         let session = session.clone();
                         tasks.spawn(async move { let _ = serve(socket, &session).await; });
                     }
