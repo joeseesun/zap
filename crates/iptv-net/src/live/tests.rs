@@ -2288,3 +2288,91 @@ async fn playback_relay_cancel_inflight_closes_silent_upstream_immediately() {
     relay.shutdown().await;
     server.abort();
 }
+
+#[tokio::test]
+async fn hls_slow_first_byte_at_one_and_a_half_extinf_completes_without_abort() {
+    crate::test_log::install();
+    let listener = tokio::net::TcpListener::bind((Ipv4Addr::LOCALHOST, 0))
+        .await
+        .unwrap();
+    let url = format!("http://{}/live.m3u8", listener.local_addr().unwrap());
+    let seg11_hits = Arc::new(AtomicUsize::new(0));
+    let seg11_s = seg11_hits.clone();
+    let server = tokio::spawn(async move {
+        loop {
+            let (mut socket, _) = listener.accept().await.unwrap();
+            let hits = seg11_s.clone();
+            tokio::spawn(async move {
+                let mut head = Vec::new();
+                while !head.ends_with(b"\r\n\r\n") {
+                    head.push(socket.read_u8().await?);
+                }
+                let text = String::from_utf8_lossy(&head);
+                let path = text
+                    .lines()
+                    .next()
+                    .and_then(|l| l.split_whitespace().nth(1))
+                    .unwrap_or("/");
+                if path == "/live.m3u8" {
+                    let body = concat!(
+                        "#EXTM3U\n",
+                        "#EXT-X-TARGETDURATION:4\n",
+                        "#EXT-X-MEDIA-SEQUENCE:10\n",
+                        "#EXTINF:4.0,\nseg10.ts\n",
+                        "#EXTINF:4.0,\nseg11.ts\n",
+                    );
+                    let resp = format!(
+                        "HTTP/1.1 200 OK\r\nContent-Type: application/vnd.apple.mpegurl\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+                        body.len(),
+                        body
+                    );
+                    socket.write_all(resp.as_bytes()).await?;
+                } else if path == "/seg10.ts" {
+                    let body = packet(1).repeat(32);
+                    let resp = format!(
+                        "HTTP/1.1 200 OK\r\nContent-Type: video/mp2t\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+                        body.len()
+                    );
+                    socket.write_all(resp.as_bytes()).await?;
+                    socket.write_all(&body).await?;
+                } else if path == "/seg11.ts" {
+                    hits.fetch_add(1, Ordering::SeqCst);
+                    // Hold first byte for 1.5x EXTINF (6 s for 4 s segment), then send full rate.
+                    tokio::time::sleep(Duration::from_secs(6)).await;
+                    let body = packet(2).repeat(32);
+                    let resp = format!(
+                        "HTTP/1.1 200 OK\r\nContent-Type: video/mp2t\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+                        body.len()
+                    );
+                    socket.write_all(resp.as_bytes()).await?;
+                    socket.write_all(&body).await?;
+                }
+                Ok::<(), io::Error>(())
+            });
+        }
+    });
+
+    let input = LiveInput::start(&url, &[], policy()).await.unwrap();
+    let port = reqwest::Url::parse(input.url()).unwrap().port().unwrap();
+    let mut reader = input.subscribe();
+    tokio::time::timeout(Duration::from_secs(12), async {
+        loop {
+            let bytes = reader.next().await.expect("input stays alive");
+            if bytes.chunks(188).any(|pkt| pkt[4] == 2) {
+                break;
+            }
+        }
+    })
+    .await
+    .expect("1.5x EXTINF first-byte delay must complete without abort");
+
+    assert_eq!(seg11_hits.load(Ordering::SeqCst), 1);
+    let stall_log = format!("iptv live input {port}: provider throughput stalled; reopening");
+    assert!(
+        crate::test_log::find(log::Level::Info, &stall_log).is_none(),
+        "1.5x EXTINF slow first byte must not proactively abort"
+    );
+    drop(reader);
+    server.abort();
+    input.shutdown().await;
+}

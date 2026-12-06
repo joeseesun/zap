@@ -37,6 +37,12 @@ const MAX_EXTINF_SECS: f64 = 3600.0;
 /// Minimum interval between proactive in-place reconnects of one live input,
 /// reset once healthy media resumes (prevents hammering a slow provider).
 const PROACTIVE_RECONNECT_FLOOR: Duration = Duration::from_secs(30);
+/// MPEG-TS 90 kHz PCR base clock rate and 33-bit wrap modulus.
+const PCR_CLOCK_HZ: f64 = 90_000.0;
+const PCR_BASE_MASK: u64 = (1u64 << 33) - 1;
+/// Largest plausible forward PCR step between consecutive packets before
+/// treating it as a splice/discontinuity and resetting the PCR window.
+const PCR_MAX_STEP_TICKS: u64 = 10 * 90_000;
 /// Max wait between rate checks while awaiting the next HTTP body chunk.
 const RATE_CHECK_TICK: Duration = Duration::from_secs(1);
 
@@ -56,8 +62,13 @@ pub struct CaptureState {
     last_proactive_reconnect: Option<tokio::time::Instant>,
     /// Validated progressive TS baseline byte rate, retained across in-place
     /// reconnects so a persistently trickling replacement cannot re-learn the
-    /// trickle as healthy.
+    /// trickle as healthy immediately (adopted after one full window if no PCR
+    /// is present and the reduced rate persists).
     ts_baseline_bps: Option<f64>,
+    /// True after a proactive TS reconnect so a PCR-less stream whose bitrate
+    /// legitimately dropped adopts the new steady rate after one window instead
+    /// of reconnecting every 30 s forever.
+    ts_adopt_after_reconnect: bool,
     /// Validated HLS bytes-per-media-second baseline, retained across in-place
     /// reconnects so the replacement's first segment is still monitored.
     hls_bytes_per_media_sec: Option<f64>,
@@ -305,38 +316,88 @@ pub(crate) trait Sink {
     fn write(&mut self, bytes: &[u8]) -> impl Future<Output = Result<(), Failure>> + Send;
 }
 
-/// Tracks progressive MPEG-TS throughput: fails if no bytes arrive for
-/// [`TS_NO_BYTES_TIMEOUT`] (8 s) or if sliding-window throughput stays below
-/// half of the stream's own running baseline (~8.2 s on a 5% trickle).
+/// Extracts `(pid, discontinuity, pcr_base)` from a 188-byte MPEG-TS packet
+/// when the adaptation field carries a 33-bit PCR base (ISO/IEC 13818-1 §2.4.3.4).
+fn parse_ts_pcr(packet: &[u8; 188]) -> Option<(u16, bool, u64)> {
+    if packet[0] != 0x47 || (packet[3] & 0x20) == 0 {
+        return None;
+    }
+    let af_len = usize::from(packet[4]);
+    if af_len < 7 || 5 + af_len > 188 {
+        return None;
+    }
+    let flags = packet[5];
+    if (flags & 0x10) == 0 {
+        return None;
+    }
+    let pid = (u16::from(packet[1] & 0x1f) << 8) | u16::from(packet[2]);
+    let discontinuity = (flags & 0x80) != 0;
+    let pcr_base = (u64::from(packet[6]) << 25)
+        | (u64::from(packet[7]) << 17)
+        | (u64::from(packet[8]) << 9)
+        | (u64::from(packet[9]) << 1)
+        | (u64::from(packet[10]) >> 7);
+    Some((pid, discontinuity, pcr_base))
+}
+
+/// Tracks progressive MPEG-TS progress:
+/// 1. Fails if no bytes arrive for [`TS_NO_BYTES_TIMEOUT`] (8 s).
+/// 2. Preferred: when MPEG-TS PCR packets are present, compares media-time PCR
+///    advance against wall time over [`TS_RATE_WINDOW`] (8 s) — a legitimate
+///    bitrate drop (e.g. 30% static slate) keeps PCR at 1.0x real time and
+///    never triggers, while a 5% trickle drops PCR rate to 0.05x and triggers
+///    in ~8.2 s. Discontinuities, splices, and 33-bit wraps reset cleanly.
+/// 3. Fallback (when no PCR has been seen): compares bytes/s against the
+///    stream's own running baseline, adopting a lasting reduced rate after one
+///    proactive reconnect window so PCR-less streams do not loop every 30 s.
 struct TsRateMonitor {
     started: tokio::time::Instant,
     last_byte_at: tokio::time::Instant,
     warmup_bytes: u64,
     baseline_bps: Option<f64>,
+    adopt_on_reconnect: bool,
     last_ewma: tokio::time::Instant,
     buckets: VecDeque<(tokio::time::Instant, usize)>,
     window_bytes: usize,
     below_since: Option<tokio::time::Instant>,
     healthy_since: Option<tokio::time::Instant>,
+    // PCR media-time state (used whenever any PCR packet has been observed).
+    pcr_pending: Vec<u8>,
+    pcr_pid: Option<u16>,
+    last_pcr: Option<u64>,
+    pcr_window_start: Option<tokio::time::Instant>,
+    pcr_samples: VecDeque<(tokio::time::Instant, f64)>,
+    pcr_window_secs: f64,
 }
 
 impl TsRateMonitor {
     #[cfg(test)]
     fn new(now: tokio::time::Instant) -> Self {
-        Self::with_baseline(now, None)
+        Self::with_baseline(now, None, false)
     }
 
-    fn with_baseline(now: tokio::time::Instant, baseline_bps: Option<f64>) -> Self {
+    fn with_baseline(
+        now: tokio::time::Instant,
+        baseline_bps: Option<f64>,
+        adopt_on_reconnect: bool,
+    ) -> Self {
         Self {
             started: now,
             last_byte_at: now,
             warmup_bytes: 0,
             baseline_bps,
+            adopt_on_reconnect,
             last_ewma: now,
             buckets: VecDeque::new(),
             window_bytes: 0,
             below_since: None,
             healthy_since: None,
+            pcr_pending: Vec::new(),
+            pcr_pid: None,
+            last_pcr: None,
+            pcr_window_start: None,
+            pcr_samples: VecDeque::new(),
+            pcr_window_secs: 0.0,
         }
     }
 
@@ -344,7 +405,20 @@ impl TsRateMonitor {
         self.baseline_bps
     }
 
+    #[cfg(test)]
     fn record(&mut self, bytes: usize, now: tokio::time::Instant) {
+        self.record_byte_count(bytes, now);
+    }
+
+    fn record_chunk(&mut self, chunk: &[u8], now: tokio::time::Instant) {
+        if chunk.is_empty() {
+            return;
+        }
+        self.record_byte_count(chunk.len(), now);
+        self.scan_pcr(chunk, now);
+    }
+
+    fn record_byte_count(&mut self, bytes: usize, now: tokio::time::Instant) {
         if bytes == 0 {
             return;
         }
@@ -364,11 +438,57 @@ impl TsRateMonitor {
         self.window_bytes = self.window_bytes.saturating_add(bytes);
     }
 
+    fn scan_pcr(&mut self, chunk: &[u8], now: tokio::time::Instant) {
+        self.pcr_pending.extend_from_slice(chunk);
+        let whole = self.pcr_pending.len() / 188 * 188;
+        if whole == 0 {
+            return;
+        }
+        for packet in self.pcr_pending[..whole].as_chunks::<188>().0 {
+            let Some((pid, discontinuity, pcr_base)) = parse_ts_pcr(packet) else {
+                continue;
+            };
+            let tracked = *self.pcr_pid.get_or_insert(pid);
+            if pid != tracked {
+                continue;
+            }
+            let Some(prev) = self.last_pcr.replace(pcr_base) else {
+                self.pcr_window_start = Some(now);
+                self.pcr_samples.clear();
+                self.pcr_window_secs = 0.0;
+                self.below_since = None;
+                continue;
+            };
+            let delta = pcr_base.wrapping_sub(prev) & PCR_BASE_MASK;
+            if discontinuity || delta == 0 || delta > PCR_MAX_STEP_TICKS {
+                // Discontinuity, duplicate PCR, or large splice/jump: reset
+                // the PCR window cleanly so it never causes a false reconnect.
+                self.pcr_window_start = Some(now);
+                self.pcr_samples.clear();
+                self.pcr_window_secs = 0.0;
+                self.below_since = None;
+                continue;
+            }
+            let media_secs = delta as f64 / PCR_CLOCK_HZ;
+            self.pcr_samples.push_back((now, media_secs));
+            self.pcr_window_secs += media_secs;
+        }
+        self.pcr_pending.drain(..whole);
+    }
+
     fn check(&mut self, now: tokio::time::Instant) -> Result<bool, Failure> {
         while let Some(&(at, bytes)) = self.buckets.front() {
             if now.saturating_duration_since(at) > TS_RATE_WINDOW {
                 self.buckets.pop_front();
                 self.window_bytes = self.window_bytes.saturating_sub(bytes);
+            } else {
+                break;
+            }
+        }
+        while let Some(&(at, secs)) = self.pcr_samples.front() {
+            if now.saturating_duration_since(at) > TS_RATE_WINDOW {
+                self.pcr_samples.pop_front();
+                self.pcr_window_secs = (self.pcr_window_secs - secs).max(0.0);
             } else {
                 break;
             }
@@ -381,6 +501,32 @@ impl TsRateMonitor {
             );
             return Err(Failure::Network);
         }
+        // Preferred path: media-time PCR advance against wall time.
+        if let Some(pcr_start) = self.pcr_window_start {
+            let pcr_elapsed = now.saturating_duration_since(pcr_start);
+            if pcr_elapsed < TS_BASELINE_WARMUP {
+                return Ok(false);
+            }
+            let window_secs = pcr_elapsed.min(TS_RATE_WINDOW).as_secs_f64().max(0.001);
+            let ratio = self.pcr_window_secs / window_secs;
+            if ratio < MIN_RATE_RATIO {
+                self.healthy_since = None;
+                let since = *self.below_since.get_or_insert(now);
+                if now.saturating_duration_since(since) >= TS_RATE_SUSTAINED {
+                    log::info!(
+                        "iptv stream: progressive TS PCR advanced {:.2}x real time; reopening",
+                        ratio,
+                    );
+                    return Err(Failure::Network);
+                }
+                return Ok(false);
+            } else {
+                self.below_since = None;
+                let since = *self.healthy_since.get_or_insert(now);
+                return Ok(now.saturating_duration_since(since) >= TS_RATE_WINDOW);
+            }
+        }
+        // Fallback path when no PCR has been observed: byte rate against baseline.
         let since_start = now.saturating_duration_since(self.started);
         let Some(baseline) = self.baseline_bps else {
             let warmup_elapsed = since_start.saturating_sub(TS_BURST_IGNORE);
@@ -394,6 +540,20 @@ impl TsRateMonitor {
         let window_secs = since_start.min(TS_RATE_WINDOW).as_secs_f64().max(0.001);
         let rate = self.window_bytes as f64 / window_secs;
         if rate < baseline * MIN_RATE_RATIO {
+            // After a proactive reconnect on a PCR-less stream, if the fresh
+            // connection runs steadily at a reduced non-zero rate for a full
+            // window, adopt that rate as the new baseline instead of looping
+            // every 30 s on a legitimate bitrate drop.
+            if self.adopt_on_reconnect {
+                if since_start >= TS_RATE_WINDOW && rate > 0.0 {
+                    self.baseline_bps = Some(rate);
+                    self.adopt_on_reconnect = false;
+                    self.below_since = None;
+                    self.healthy_since = Some(now);
+                    return Ok(true);
+                }
+                return Ok(false);
+            }
             self.healthy_since = None;
             let since = *self.below_since.get_or_insert(now);
             if now.saturating_duration_since(since) >= TS_RATE_SUSTAINED {
@@ -406,6 +566,9 @@ impl TsRateMonitor {
             }
             Ok(false)
         } else {
+            if since_start >= TS_RATE_WINDOW {
+                self.adopt_on_reconnect = false;
+            }
             self.below_since = None;
             if now.saturating_duration_since(self.last_ewma) >= Duration::from_secs(1) {
                 self.baseline_bps = Some(baseline * 0.9 + rate * 0.1);
@@ -533,19 +696,25 @@ pub(crate) async fn receive(
     } else {
         let last_proactive = state.last_proactive_reconnect;
         let ts_baseline_bps = state.ts_baseline_bps;
+        let ts_adopt_after_reconnect = state.ts_adopt_after_reconnect;
         *state = CaptureState {
             last_proactive_reconnect: last_proactive,
             ts_baseline_bps,
+            ts_adopt_after_reconnect,
             ..CaptureState::default()
         };
         if head.first() != Some(&0x47) || head.len() < 188 {
             return Err(Failure::Unsupported);
         }
-        let mut monitor = writer
-            .checks_live_rate()
-            .then(|| TsRateMonitor::with_baseline(tokio::time::Instant::now(), ts_baseline_bps));
+        let mut monitor = writer.checks_live_rate().then(|| {
+            TsRateMonitor::with_baseline(
+                tokio::time::Instant::now(),
+                ts_baseline_bps,
+                ts_adopt_after_reconnect,
+            )
+        });
         if let Some(m) = monitor.as_mut() {
-            m.record(head.len(), tokio::time::Instant::now());
+            m.record_chunk(&head, tokio::time::Instant::now());
         }
         writer.write(&head).await?;
         writer.segment_complete();
@@ -559,6 +728,7 @@ pub(crate) async fn receive(
                             let check = m.check(now);
                             state.ts_baseline_bps = m.baseline_bps();
                             if check.is_err() && state.may_proactively_reconnect(now) {
+                                state.ts_adopt_after_reconnect = true;
                                 state.record_proactive_reconnect(now);
                                 return Err(Failure::Network);
                             }
@@ -574,13 +744,17 @@ pub(crate) async fn receive(
             };
             if let Some(m) = monitor.as_mut() {
                 let now = tokio::time::Instant::now();
-                m.record(chunk.len(), now);
+                m.record_chunk(&chunk, now);
                 let check = m.check(now);
                 state.ts_baseline_bps = m.baseline_bps();
                 match check {
-                    Ok(true) => state.clear_proactive_reconnect(),
+                    Ok(true) => {
+                        state.ts_adopt_after_reconnect = false;
+                        state.clear_proactive_reconnect();
+                    }
                     Ok(false) => {}
                     Err(failure) if state.may_proactively_reconnect(now) => {
+                        state.ts_adopt_after_reconnect = true;
                         state.record_proactive_reconnect(now);
                         return Err(failure);
                     }
@@ -1308,6 +1482,157 @@ mod tests {
         assert_eq!(p.segments[0].2, None);
         let m = HlsRateMonitor::new();
         assert_eq!(m.segment_stall_limit(Duration::MAX), Duration::MAX);
+    }
+
+    fn pcr_packet(pid: u16, pcr_base: u64, discontinuity: bool) -> [u8; 188] {
+        let mut pkt = [0xff; 188];
+        pkt[0] = 0x47;
+        pkt[1] = ((pid >> 8) as u8) & 0x1f;
+        pkt[2] = (pid & 0xff) as u8;
+        pkt[3] = 0x20; // adaptation field only
+        pkt[4] = 7; // adaptation field length
+        pkt[5] = 0x10 | if discontinuity { 0x80 } else { 0x00 };
+        let base = pcr_base & PCR_BASE_MASK;
+        pkt[6] = ((base >> 25) & 0xff) as u8;
+        pkt[7] = ((base >> 17) & 0xff) as u8;
+        pkt[8] = ((base >> 9) & 0xff) as u8;
+        pkt[9] = ((base >> 1) & 0xff) as u8;
+        pkt[10] = (((base & 1) as u8) << 7) | 0x7e;
+        pkt[11] = 0;
+        pkt
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn ts_pcr_bitrate_drop_to_thirty_percent_never_reconnects() {
+        let mut m = TsRateMonitor::new(tokio::time::Instant::now());
+        let mut pcr: u64 = 90_000;
+        let mut filler = [0u8; 188];
+        filler[0] = 0x47;
+        for _ in 0..50 {
+            let now = tokio::time::Instant::now();
+            m.record_chunk(&pcr_packet(0x100, pcr, false), now);
+            for _ in 0..19 {
+                m.record_chunk(&filler, now);
+            }
+            assert!(m.check(now).is_ok());
+            pcr += 9_000; // 100 ms at 90 kHz
+            tokio::time::advance(Duration::from_millis(100)).await;
+        }
+        // Drop byte rate to 30% for 60 s while PCR still advances at 1.0x real time.
+        for _ in 0..600 {
+            let now = tokio::time::Instant::now();
+            m.record_chunk(&pcr_packet(0x100, pcr, false), now);
+            for _ in 0..5 {
+                m.record_chunk(&filler, now);
+            }
+            assert!(
+                m.check(now).is_ok(),
+                "30% bitrate drop with real-time PCR must never reconnect"
+            );
+            pcr += 9_000;
+            tokio::time::advance(Duration::from_millis(100)).await;
+        }
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn ts_pcr_five_percent_trickle_triggers_within_bound() {
+        let mut m = TsRateMonitor::new(tokio::time::Instant::now());
+        let mut pcr: u64 = 90_000;
+        for _ in 0..50 {
+            let now = tokio::time::Instant::now();
+            m.record_chunk(&pcr_packet(0x100, pcr, false), now);
+            assert!(m.check(now).is_ok());
+            pcr += 9_000;
+            tokio::time::advance(Duration::from_millis(100)).await;
+        }
+        let started = tokio::time::Instant::now();
+        let mut failed_at = None;
+        for _ in 0..120 {
+            tokio::time::advance(Duration::from_millis(100)).await;
+            let now = tokio::time::Instant::now();
+            pcr += 450; // 5% of 9_000 ticks per 100 ms
+            m.record_chunk(&pcr_packet(0x100, pcr, false), now);
+            if m.check(now).is_err() {
+                failed_at = Some(now.saturating_duration_since(started));
+                break;
+            }
+        }
+        let elapsed = failed_at.expect("5% PCR trickle must trigger");
+        assert!(
+            elapsed >= Duration::from_secs(8) && elapsed <= Duration::from_secs(10),
+            "expected 5% PCR trickle to trigger in 8-10 s, took {elapsed:?}"
+        );
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn ts_pcr_discontinuity_and_wrap_cause_no_reconnect() {
+        let mut m = TsRateMonitor::new(tokio::time::Instant::now());
+        let mut pcr: u64 = PCR_BASE_MASK - 180_000;
+        for step in 0..150 {
+            let now = tokio::time::Instant::now();
+            let disc = step == 75;
+            if disc {
+                pcr = 42_000_000;
+            }
+            m.record_chunk(&pcr_packet(0x100, pcr, disc), now);
+            assert!(
+                m.check(now).is_ok(),
+                "PCR wrap/discontinuity at step {step} must not reconnect"
+            );
+            pcr = pcr.wrapping_add(9_000) & PCR_BASE_MASK;
+            tokio::time::advance(Duration::from_millis(100)).await;
+        }
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn ts_fallback_adopts_lasting_reduced_bitrate_after_proactive_reconnect() {
+        let mut m =
+            TsRateMonitor::with_baseline(tokio::time::Instant::now(), Some(400_000.0), true);
+        let mut adopted = false;
+        for _ in 0..100 {
+            let now = tokio::time::Instant::now();
+            m.record(12_000, now);
+            if m.check(now).expect("must not reconnect while adopting") {
+                adopted = true;
+            }
+            tokio::time::advance(Duration::from_millis(100)).await;
+        }
+        assert!(
+            adopted,
+            "must adopt reduced steady bitrate after one window"
+        );
+        assert!(m.baseline_bps().unwrap() < 150_000.0);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn hls_never_first_byte_aborts_once_then_floor_holds() {
+        let mut m = HlsRateMonitor::new();
+        let seg_dur = Duration::from_secs(4);
+        assert!(m.complete_segment(Duration::from_millis(500), 1_500_000, seg_dur));
+        let mut state = CaptureState::default();
+        let t0 = tokio::time::Instant::now();
+        // First byte never arrives: armed monitor aborts once at 2x EXTINF (8 s).
+        assert!(m.is_armed() && state.may_proactively_reconnect(t0));
+        let limit = m.segment_stall_limit(seg_dur);
+        assert_eq!(limit, Duration::from_secs(8));
+        assert_eq!(
+            m.check_in_progress(limit, 0, seg_dur),
+            Err(Failure::Network)
+        );
+        tokio::time::advance(limit).await;
+        let t1 = tokio::time::Instant::now();
+        state.record_proactive_reconnect(t1);
+        // On immediate retry, the 30 s floor holds so no second proactive abort fires.
+        assert!(!state.may_proactively_reconnect(t1));
+        assert!(!state.may_proactively_reconnect(t1 + Duration::from_secs(29)));
+        // Once the 30 s floor expires, proactive abort is allowed again.
+        assert!(state.may_proactively_reconnect(t1 + Duration::from_secs(30)));
+        // Meanwhile, the playlist stall allowance still ends the input as before.
+        let p = playlist(b"#EXTM3U\n#EXT-X-TARGETDURATION:4\n#EXTINF:4.0,\na.ts\n").unwrap();
+        let stall_start = tokio::time::Instant::now();
+        tokio::time::advance(p.stall_allowance() + Duration::from_secs(1)).await;
+        let res = reload(&p, stall_start, p.wait, std::future::pending()).await;
+        assert_eq!(res, Err(Failure::Network));
     }
 
     #[test]
