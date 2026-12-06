@@ -107,8 +107,13 @@ impl FaultKind {
     /// - `ProviderClose`: TS reopens immediately (0 s backoff) or after 2 s `RETRY_DELAY`; 6 s covers reconnect + first chunk.
     /// - `Http502_503Burst` / `RefusedOpenBurst`: `RETRY_DELAY = 2 s` retry cadence + reconnect; 10 s gives comfortable margin.
     /// - `SlowFirstByte`: completes once headers arrive or reopens within `segment_stall_limit`; 12 s covers one segment.
-    /// - `Trickle`: once the fault ends, either the existing connection resumes full rate immediately or an in-place reopen completes within `RETRY_DELAY + segment`; 16 s covers both TS and 4 s HLS segments.
-    /// - `Silence`: if the silent connection was still held when the fault ended, it resumes immediately, or `PlaybackRelay` 15 s read timeout / 8 s TS-HLS monitor reopens it; 18 s covers the worst case when the 30 s proactive floor held.
+    /// - `Trickle`: once the fault ends, either the existing connection resumes
+    ///   full rate immediately or an in-place reopen completes within
+    ///   `RETRY_DELAY + segment`; 16 s covers both TS and 4 s HLS segments.
+    /// - `Silence`: if the silent connection was still held when the fault
+    ///   ended, it resumes immediately, or `PlaybackRelay` 15 s read timeout /
+    ///   8 s TS-HLS monitor reopens it; 18 s covers the worst case when the
+    ///   30 s proactive floor held.
     /// - `HlsPlaylistStalled`: playlist poll interval is `target_duration / 2 = 2 s` + 4 s segment fetch; 10 s covers reload + delivery.
     /// - `HlsSegmentSkipped`: `Failure::Gap` triggers `RETRY_DELAY = 2 s` + playlist reload + segment fetch; 10 s covers recovery.
     fn recovery_bound(self) -> Duration {
@@ -537,10 +542,9 @@ async fn handle_conn(
     if let Some(delay_ms) = faults.iter().find_map(|f| match f {
         FaultKind::SlowFirstByte { delay_ms } => Some(*delay_ms),
         _ => None,
-    }) {
-        if !sleep_or_closed(socket, Duration::from_millis(delay_ms)).await {
-            return Ok(());
-        }
+    }) && !sleep_or_closed(socket, Duration::from_millis(delay_ms)).await
+    {
+        return Ok(());
     }
 
     match state.schedule.transport {
@@ -602,30 +606,29 @@ async fn handle_ts(socket: &mut tokio::net::TcpStream, state: &ProviderState) ->
 
         // Healthy bursty delivery: emit `burst_secs` of PCR-advancing media at
         // full speed, then sleep idle for `burst_secs` (clamped to stretch end).
-        if trickle_rate.is_none() {
-            if let Some((burst_secs, _start_s, stretch_end_s)) =
+        if trickle_rate.is_none()
+            && let Some((burst_secs, _start_s, stretch_end_s)) =
                 state.schedule.bursty_healthy_at(now_s)
-            {
-                let remaining = stretch_end_s.saturating_sub(now_s);
-                let actual_burst = burst_secs.min(remaining).max(1);
-                let ticks = actual_burst * 10;
-                let mut chunk = Vec::with_capacity((ticks as usize) * 2 * 188);
-                for _ in 0..ticks {
-                    let seq = state.ts_seq.fetch_add(1, Ordering::SeqCst) as u32;
-                    chunk.extend_from_slice(&make_pcr_packet(seq, pcr_ticks));
-                    pcr_ticks = pcr_ticks.wrapping_add(9_000) & PCR_BASE_MASK;
-                    let fseq = state.ts_seq.fetch_add(1, Ordering::SeqCst) as u32;
-                    chunk.extend_from_slice(&make_filler_packet(fseq, 0));
-                }
-                if socket.write_all(&chunk).await.is_err() {
-                    return Ok(());
-                }
-                tokio::task::yield_now().await;
-                if !sleep_or_closed(socket, Duration::from_secs(actual_burst)).await {
-                    return Ok(());
-                }
-                continue;
+        {
+            let remaining = stretch_end_s.saturating_sub(now_s);
+            let actual_burst = burst_secs.min(remaining).max(1);
+            let ticks = actual_burst * 10;
+            let mut chunk = Vec::with_capacity((ticks as usize) * 2 * 188);
+            for _ in 0..ticks {
+                let seq = state.ts_seq.fetch_add(1, Ordering::SeqCst) as u32;
+                chunk.extend_from_slice(&make_pcr_packet(seq, pcr_ticks));
+                pcr_ticks = pcr_ticks.wrapping_add(9_000) & PCR_BASE_MASK;
+                let fseq = state.ts_seq.fetch_add(1, Ordering::SeqCst) as u32;
+                chunk.extend_from_slice(&make_filler_packet(fseq, 0));
             }
+            if socket.write_all(&chunk).await.is_err() {
+                return Ok(());
+            }
+            tokio::task::yield_now().await;
+            if !sleep_or_closed(socket, Duration::from_secs(actual_burst)).await {
+                return Ok(());
+            }
+            continue;
         }
 
         let (sleep_ms, pcr_step) = if let Some(rate_pct) = trickle_rate {
@@ -849,7 +852,7 @@ impl RecordingVerifier {
             schedule.describe_around(elapsed_s),
         );
         self.total_bytes += chunk.len();
-        for pkt in chunk.chunks_exact(188) {
+        for pkt in chunk.as_chunks::<188>().0 {
             assert_eq!(
                 pkt[0],
                 0x47,
@@ -1171,7 +1174,9 @@ async fn run_soak_scenario(seed: u64, transport: Transport, limit: usize, with_r
         let actual = rec.media_secs();
         assert!(
             actual >= expected_min && actual <= expected_max,
-            "Invariant 5 (recording media time) failed: seed={seed:#018x} actual={actual:.1}s expected=[{expected_min:.1}s..{expected_max:.1}s] (run={}s, fault_secs={fault_secs}s, faults={fault_count})",
+            "Invariant 5 (recording media time) failed: seed={seed:#018x} \
+             actual={actual:.1}s expected=[{expected_min:.1}s..{expected_max:.1}s] \
+             (run={}s, fault_secs={fault_secs}s, faults={fault_count})",
             schedule.duration_s,
         );
     }

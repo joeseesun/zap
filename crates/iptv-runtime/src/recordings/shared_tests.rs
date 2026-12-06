@@ -1938,7 +1938,7 @@ async fn seeded_runtime_shared_recording_and_recovery_soak() {
         "Invariant 5: recording file must contain whole 188-byte TS packets"
     );
     assert!(
-        data.chunks_exact(188).all(|pkt| pkt[0] == 0x47),
+        data.as_chunks::<188>().0.iter().all(|pkt| pkt[0] == 0x47),
         "Invariant 5: every recorded TS packet must start with 0x47 sync byte"
     );
     owner.release_viewing(0);
