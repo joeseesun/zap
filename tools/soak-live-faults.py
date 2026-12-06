@@ -193,6 +193,7 @@ def main() -> int:
     )
     peak_conns = [0]
     mock_refusals = [0]
+    mock_ts_opens = [0]
 
     def read_mock() -> None:
         assert mock.stdout is not None
@@ -200,6 +201,8 @@ def main() -> int:
             m = re.search(r"peak=(\d+)", line)
             if m:
                 peak_conns[0] = max(peak_conns[0], int(m.group(1)))
+            if "TS open " in line:
+                mock_ts_opens[0] += 1
             if "refused" in line or "429" in line:
                 mock_refusals[0] += 1
 
@@ -264,7 +267,7 @@ def main() -> int:
                             proactive_times.append(now)
                             reconnect_count[0] += 1
                         elif (
-                            "reopening" in line
+                            ("iptv live input " in line and "reopening" in line)
                             or ("iptv player 0 open:" in line and "reconnecting" in line)
                             or "iptv player 0 retry" in line
                         ):
@@ -401,6 +404,7 @@ def main() -> int:
         flush=True,
     )
     print(f"| Peak connections (mock) | {peak_conns[0]} |", flush=True)
+    print(f"| Mock TS opens | {mock_ts_opens[0]} |", flush=True)
     print(f"| Reconnect count | {reconnect_count[0]} |", flush=True)
     print(f"| Failure cards shown | {failure_cards[0]} |", flush=True)
 
