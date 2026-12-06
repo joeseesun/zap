@@ -1792,3 +1792,156 @@ async fn multiview_tile_sharing_keeps_input_alive_while_surface_zero_recovers() 
     owner.release_viewing(1);
     assert!(owner.drain_services());
 }
+
+#[tokio::test]
+async fn seeded_runtime_shared_recording_and_recovery_soak() {
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+
+    let soak_seed: u64 = 0x5041_5449_4e41_0101;
+    eprintln!("runtime live fault soak: seed={soak_seed:#018x} limit=1");
+
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let url = format!("http://{}/soak.ts", listener.local_addr().unwrap());
+    let requests = Arc::new(AtomicUsize::new(0));
+    let active = Arc::new(AtomicUsize::new(0));
+    let peak = Arc::new(AtomicUsize::new(0));
+    let req_s = requests.clone();
+    let active_s = active.clone();
+    let peak_s = peak.clone();
+    let server = tokio::spawn(async move {
+        let mut seq: u32 = 1;
+        loop {
+            let (mut socket, _) = listener.accept().await.unwrap();
+            let _ = socket.set_nodelay(true);
+            let attempt = req_s.fetch_add(1, Ordering::SeqCst) + 1;
+            let active_c = active_s.clone();
+            let peak_c = peak_s.clone();
+            let start_seq = seq;
+            seq = seq.wrapping_add(10_000);
+            tokio::spawn(async move {
+                struct Active(Arc<AtomicUsize>);
+                impl Drop for Active {
+                    fn drop(&mut self) {
+                        self.0.fetch_sub(1, Ordering::SeqCst);
+                    }
+                }
+                let mut head = Vec::new();
+                while !head.ends_with(b"\r\n\r\n") {
+                    head.push(socket.read_u8().await?);
+                }
+                let current = active_c.fetch_add(1, Ordering::SeqCst) + 1;
+                peak_c.fetch_max(current, Ordering::SeqCst);
+                let _guard = Active(active_c);
+                // Inject a brief 503 on attempt 3 to exercise retry under limit 1.
+                if attempt == 3 {
+                    socket
+                        .write_all(
+                            b"HTTP/1.1 503 Service Unavailable\r\nContent-Length: 0\r\nConnection: close\r\n\r\n",
+                        )
+                        .await?;
+                    return Ok::<(), std::io::Error>(());
+                }
+                socket
+                    .write_all(
+                        b"HTTP/1.1 200 OK\r\nContent-Type: video/mp2t\r\nConnection: close\r\n\r\n",
+                    )
+                    .await?;
+                let (mut reader, mut writer) = socket.into_split();
+                let mut tick = tokio::time::interval(Duration::from_millis(20));
+                let mut local_seq = start_seq;
+                let max_ticks = if attempt == 2 { 60 } else { 2000 };
+                for _ in 0..max_ticks {
+                    tokio::select! {
+                        _ = reader.read_u8() => break,
+                        _ = tick.tick() => {
+                            let mut pkt = [0u8; 188];
+                            pkt[0] = 0x47;
+                            pkt[1] = 0x01;
+                            pkt[2] = 0x00;
+                            pkt[3] = 0x10;
+                            pkt[4..8].copy_from_slice(&local_seq.to_be_bytes());
+                            local_seq = local_seq.wrapping_add(1);
+                            if writer.write_all(&pkt.repeat(4)).await.is_err() {
+                                break;
+                            }
+                        }
+                    }
+                }
+                Ok::<(), std::io::Error>(())
+            });
+        }
+    });
+
+    let dir = tempfile::tempdir().unwrap();
+    let mut settings = iptv_settings::Settings::new();
+    settings
+        .set("playlists.max_connections", iptv_settings::Value::Int(1))
+        .unwrap();
+    std::fs::write(dir.path().join("settings.json"), settings.to_json_string()).unwrap();
+    let owner = owner(dir.path());
+    crate::settings::load(&owner);
+    let request = seed(&owner, &url).await;
+
+    // 1. Sole viewer recovery replaces the input cleanly within limit 1.
+    let first = open(&owner, &request).await;
+    let p1 = player(&first).await;
+    drop(p1);
+    owner.begin_viewing_recovery(0);
+    let replaced = open(&owner, &request).await;
+    assert_ne!(
+        replaced.url, first.url,
+        "sole viewer recovery must replace the input"
+    );
+    let _p2 = player(&replaced).await;
+
+    // 2. Shared recording survives provider EOF (attempt 2) + 503 (attempt 3) +
+    //    viewer recovery without exceeding limit 1.
+    let id = record_now(&owner, request.clone()).await;
+    let _ = until(&owner, id, |job| job.bytes >= 188 * 4).await;
+    owner.begin_viewing_recovery(0);
+    let reattached = open(&owner, &request).await;
+    assert_eq!(
+        reattached.url, replaced.url,
+        "viewer must re-attach to the recording's shared input"
+    );
+    let _p3 = player(&reattached).await;
+
+    tokio::time::timeout(Duration::from_secs(12), async {
+        while requests.load(Ordering::SeqCst) < 4 {
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+    })
+    .await
+    .expect("ingestor must recover past EOF + 503 onto attempt 4");
+
+    let after_bytes = until(&owner, id, |_| true).await.bytes;
+    let grew = tokio::time::timeout(
+        Duration::from_secs(6),
+        until(&owner, id, |job| job.bytes > after_bytes + 188 * 8),
+    )
+    .await
+    .expect("recording must continue receiving post-recovery bytes");
+    assert_eq!(grew.status, Status::Recording);
+    assert_eq!(
+        peak.load(Ordering::SeqCst),
+        1,
+        "Invariant 1: runtime soak peak connections must stay 1"
+    );
+
+    owner.stop_recording(id).await.unwrap();
+    let stopped = until(&owner, id, |job| !job.status.active()).await;
+    assert_eq!(stopped.status, Status::Completed);
+    let rec_file = owner.recording_file(id).await.unwrap();
+    let data = std::fs::read(&rec_file).unwrap();
+    assert!(
+        !data.is_empty() && data.len() % 188 == 0,
+        "Invariant 5: recording file must contain whole 188-byte TS packets"
+    );
+    assert!(
+        data.as_chunks::<188>().0.iter().all(|pkt| pkt[0] == 0x47),
+        "Invariant 5: every recorded TS packet must start with 0x47 sync byte"
+    );
+    owner.release_viewing(0);
+    assert!(owner.drain_services());
+    server.abort();
+}

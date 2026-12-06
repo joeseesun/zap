@@ -14,6 +14,11 @@ is below 1.0, a minor release may change behavior.
   recording or multiview tile, viewers reattach to the shared input while it
   reconnects upstream in place on silence or trickle (for streams with PCR or
   an established baseline).
+- Live HLS streams that skip segments in the provider's playlist now resume in
+  place at the next available segment instead of ending playback or failing a
+  shared recording.
+- Progressive TS connections that trickle fewer than 188 bytes for 15 seconds
+  at startup now time out cleanly instead of hanging indefinitely.
 - Picture in picture on Linux (Hyprland) now floats, pins, sizes, and positions
   the compact window when entering from a tiled or full-screen window, and
   restores the window's prior tiled or floating state when leaving.

@@ -56,6 +56,32 @@ const UNAUTHENTICATED: Duration = Duration::from_secs(1);
 const REQUEST_HEAD: Duration = Duration::from_secs(15);
 const EXTERNAL_ADMISSION_TIMEOUT: Duration = Duration::from_secs(12);
 
+#[cfg(any(test, feature = "test-support"))]
+thread_local! {
+    static INLINE_RELAY_RUNTIME: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// While alive on a `current_thread` tokio runtime (such as `#[tokio::test(start_paused = true)]`),
+/// `PlaybackRelay` runs its accept/proxy loop on the current runtime instead of spawning an OS
+/// thread with a separate real-time runtime, so virtual-time tests share one clock across the
+/// relay, `LiveInput`, and in-process mock providers.
+#[cfg(any(test, feature = "test-support"))]
+pub struct InlineRelayGuard(bool);
+
+#[cfg(any(test, feature = "test-support"))]
+impl Drop for InlineRelayGuard {
+    fn drop(&mut self) {
+        INLINE_RELAY_RUNTIME.with(|flag| flag.set(self.0));
+    }
+}
+
+/// Enables inline relay execution on the current tokio runtime until the returned guard is dropped.
+#[cfg(any(test, feature = "test-support"))]
+pub fn use_inline_relay_runtime() -> InlineRelayGuard {
+    let prev = INLINE_RELAY_RUNTIME.with(|flag| flag.replace(true));
+    InlineRelayGuard(prev)
+}
+
 /// Provenance of the original playable URL. A trusted URL authorizes only its
 /// exact origin; derived or redirected resources still require public hosts.
 #[derive(Clone, PartialEq, Eq)]
@@ -897,77 +923,109 @@ impl PlaybackRelay {
         let (cancel_inflight, mut cancel_rx) =
             tokio::sync::mpsc::unbounded_channel::<oneshot::Sender<()>>();
         let (closed_tx, closed) = oneshot::channel();
+        struct Closed {
+            done: Option<oneshot::Sender<()>>,
+            #[cfg(any(test, feature = "test-support"))]
+            retired: Arc<AtomicBool>,
+        }
+        impl Drop for Closed {
+            fn drop(&mut self) {
+                #[cfg(any(test, feature = "test-support"))]
+                self.retired.store(true, Ordering::Release);
+                if let Some(done) = self.done.take() {
+                    let _ = done.send(());
+                }
+            }
+        }
+        let closed_guard = Closed {
+            done: Some(closed_tx),
+            #[cfg(any(test, feature = "test-support"))]
+            retired: retired_worker,
+        };
+        let relay_future = async move {
+            let _closed = closed_guard;
+            let mut stopped = stopped;
+            let Ok(listener) = tokio::net::TcpListener::from_std(listener) else {
+                return;
+            };
+            let expires = tokio::time::sleep(Duration::from_secs(45));
+            tokio::pin!(expires);
+            let mut expiring = session.external_gate.is_some();
+            let mut tasks = tokio::task::JoinSet::new();
+            loop {
+                tokio::select! {
+                    _ = &mut expires, if expiring => {
+                        expiring = false;
+                        if let Some(gate) = &session.external_gate {
+                            gate.expire_if_unused();
+                        }
+                    }
+                    _ = &mut stopped => break,
+                    Some(reply) = cancel_rx.recv() => {
+                        tasks.abort_all();
+                        while tasks.join_next().await.is_some() {}
+                        let _ = reply.send(());
+                    }
+                    Some(_) = tasks.join_next(), if !tasks.is_empty() => {},
+                    connection = listener.accept(), if tasks.len() < MAX_CONNECTIONS => {
+                        let Ok((socket, remote)) = connection else {
+                        tokio::time::sleep(Duration::from_millis(50)).await;
+                        continue;
+                    };
+                        if session.cast_peer.is_some_and(|peer| peer != remote.ip()) { continue; }
+                        if session.lan && session.cast_peer.is_none()
+                            && !matches!(remote.ip(), IpAddr::V4(ip) if ip.is_private() || ip.is_link_local() || ip.is_loopback()) { continue; }
+                        #[cfg(any(test, feature = "test-support"))]
+                        if INLINE_RELAY_RUNTIME.with(|flag| flag.get()) {
+                            let _ = socket.set_nodelay(true);
+                        }
+                        let session = session.clone();
+                        tasks.spawn(async move { let _ = serve(socket, &session).await; });
+                    }
+                }
+            }
+            tasks.abort_all();
+            while tasks.join_next().await.is_some() {}
+        };
+        #[cfg(any(test, feature = "test-support"))]
+        let inline_handle = INLINE_RELAY_RUNTIME
+            .with(|flag| flag.get())
+            .then(tokio::runtime::Handle::try_current)
+            .and_then(Result::ok);
+        #[cfg(any(test, feature = "test-support"))]
+        if let Some(handle) = inline_handle {
+            handle.spawn(relay_future);
+        } else {
+            std::thread::Builder::new()
+                .name("iptv-playback-http".into())
+                .spawn(move || {
+                    // Release captured resources before acknowledging retirement,
+                    // including when constructing the worker runtime fails.
+                    let future = relay_future;
+                    let Ok(rt) = tokio::runtime::Builder::new_current_thread()
+                        .enable_all()
+                        .build()
+                    else {
+                        return;
+                    };
+                    rt.block_on(future);
+                })
+                .map_err(io_error)?;
+        }
+        #[cfg(not(any(test, feature = "test-support")))]
         std::thread::Builder::new()
             .name("iptv-playback-http".into())
             .spawn(move || {
-                struct Closed {
-                    done: Option<oneshot::Sender<()>>,
-                    #[cfg(any(test, feature = "test-support"))]
-                    retired: Arc<AtomicBool>,
-                }
-                impl Drop for Closed {
-                    fn drop(&mut self) {
-                        #[cfg(any(test, feature = "test-support"))]
-                        self.retired.store(true, Ordering::Release);
-                        if let Some(done) = self.done.take() {
-                            let _ = done.send(());
-                        }
-                    }
-                }
-                let _closed = Closed {
-                    done: Some(closed_tx),
-                    #[cfg(any(test, feature = "test-support"))]
-                    retired: retired_worker,
-                };
                 // Release captured resources before acknowledging retirement,
                 // including when constructing the worker runtime fails.
-                let resources = (listener, session, stopped);
+                let future = relay_future;
                 let Ok(rt) = tokio::runtime::Builder::new_current_thread()
                     .enable_all()
                     .build()
                 else {
                     return;
                 };
-                rt.block_on(async move {
-                    let (listener, session, mut stopped) = resources;
-                    let Ok(listener) = tokio::net::TcpListener::from_std(listener) else {
-                        return;
-                    };
-                    let expires = tokio::time::sleep(Duration::from_secs(45));
-                    tokio::pin!(expires);
-                    let mut expiring = session.external_gate.is_some();
-                    let mut tasks = tokio::task::JoinSet::new();
-                    loop {
-                        tokio::select! {
-                            _ = &mut expires, if expiring => {
-                                expiring = false;
-                                if let Some(gate) = &session.external_gate {
-                                    gate.expire_if_unused();
-                                }
-                            }
-                            _ = &mut stopped => break,
-                            Some(reply) = cancel_rx.recv() => {
-                                tasks.abort_all();
-                                while tasks.join_next().await.is_some() {}
-                                let _ = reply.send(());
-                            }
-                            Some(_) = tasks.join_next(), if !tasks.is_empty() => {},
-                            connection = listener.accept(), if tasks.len() < MAX_CONNECTIONS => {
-                                let Ok((socket, remote)) = connection else {
-                                tokio::time::sleep(Duration::from_millis(50)).await;
-                                continue;
-                            };
-                                if session.cast_peer.is_some_and(|peer| peer != remote.ip()) { continue; }
-                                if session.lan && session.cast_peer.is_none()
-                                    && !matches!(remote.ip(), IpAddr::V4(ip) if ip.is_private() || ip.is_link_local() || ip.is_loopback()) { continue; }
-                                let session = session.clone();
-                                tasks.spawn(async move { let _ = serve(socket, &session).await; });
-                            }
-                        }
-                    }
-                    tasks.abort_all();
-                    while tasks.join_next().await.is_some() {}
-                });
+                rt.block_on(future);
             })
             .map_err(io_error)?;
         Ok(Self {

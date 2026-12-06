@@ -47,6 +47,10 @@ const PCR_MAX_STEP_TICKS: u64 = 10 * 90_000;
 const TS_MAX_CADENCE_CAP: Duration = Duration::from_secs(30);
 /// Linear decay period for the observed healthy inter-arrival gap.
 const TS_CADENCE_DECAY: Duration = Duration::from_secs(180);
+/// Max wait to receive the initial 188-byte TS packet or playlist prefix on a
+/// new connection (matches `PlaybackRelay`'s 15 s read timeout so slow-starting
+/// channels still open while sub-packet trickles fail within 15 s).
+const FIRST_HEAD_TIMEOUT: Duration = Duration::from_secs(15);
 /// Max wait between rate checks while awaiting the next HTTP body chunk.
 const RATE_CHECK_TICK: Duration = Duration::from_secs(1);
 
@@ -755,15 +759,20 @@ pub(crate) async fn receive(
 ) -> Result<(), Failure> {
     let mut response = get(client, relay, relay.url()).await?;
     let mut head = Vec::new();
-    while head.len() < 188 {
-        let Some(chunk) = response.chunk().await.map_err(|_| Failure::Network)? else {
-            break;
-        };
-        head.extend_from_slice(&chunk);
-        if head.len() > 2 * 1024 * 1024 {
-            return Err(Failure::Unsupported);
+    tokio::time::timeout(FIRST_HEAD_TIMEOUT, async {
+        while head.len() < 188 {
+            let Some(chunk) = response.chunk().await.map_err(|_| Failure::Network)? else {
+                break;
+            };
+            head.extend_from_slice(&chunk);
+            if head.len() > 2 * 1024 * 1024 {
+                return Err(Failure::Unsupported);
+            }
         }
-    }
+        Ok(())
+    })
+    .await
+    .map_err(|_| Failure::Network)??;
     if head.starts_with(b"#EXTM3U") {
         while let Some(chunk) = response.chunk().await.map_err(|_| Failure::Network)? {
             if head.len() + chunk.len() > 2 * 1024 * 1024 {

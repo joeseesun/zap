@@ -2688,3 +2688,190 @@ async fn out_of_window_rate_abort_allowance_is_consumed_when_no_whole_media_arri
     let _ = reader.next().await.unwrap();
     assert_eq!(reader.next().await, Err(Failure::Network));
 }
+
+#[tokio::test(start_paused = true)]
+async fn hls_skipped_segment_resumes_in_place_without_ending_input() {
+    let _inline = crate::playback::use_inline_relay_runtime();
+    let listener = tokio::net::TcpListener::bind((Ipv4Addr::LOCALHOST, 0))
+        .await
+        .unwrap();
+    let url = format!("http://{}/live.m3u8", listener.local_addr().unwrap());
+    let playlist_hits = Arc::new(AtomicUsize::new(0));
+    let hits_s = playlist_hits.clone();
+    let server = tokio::spawn(async move {
+        loop {
+            let Ok((mut socket, _)) = listener.accept().await else {
+                break;
+            };
+            let _ = socket.set_nodelay(true);
+            let hits = hits_s.clone();
+            tokio::spawn(async move {
+                let mut head = Vec::new();
+                while !head.ends_with(b"\r\n\r\n") {
+                    head.push(socket.read_u8().await?);
+                }
+                let text = String::from_utf8_lossy(&head);
+                let path = text
+                    .lines()
+                    .next()
+                    .and_then(|l| l.split_whitespace().nth(1))
+                    .unwrap_or("/");
+                if path == "/live.m3u8" {
+                    let n = hits.fetch_add(1, Ordering::SeqCst);
+                    // First playlist has seq 10; next reload skips seq 11-12 and jumps to seq 13.
+                    let body = if n == 0 {
+                        concat!(
+                            "#EXTM3U\n",
+                            "#EXT-X-TARGETDURATION:4\n",
+                            "#EXT-X-MEDIA-SEQUENCE:10\n",
+                            "#EXTINF:4.0,\nseg10.ts\n",
+                        )
+                    } else {
+                        concat!(
+                            "#EXTM3U\n",
+                            "#EXT-X-TARGETDURATION:4\n",
+                            "#EXT-X-MEDIA-SEQUENCE:13\n",
+                            "#EXTINF:4.0,\nseg13.ts\n",
+                        )
+                    };
+                    let resp = format!(
+                        "HTTP/1.1 200 OK\r\nContent-Type: application/vnd.apple.mpegurl\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+                        body.len(),
+                        body
+                    );
+                    socket.write_all(resp.as_bytes()).await?;
+                } else {
+                    let tag: u8 = if path == "/seg10.ts" { 1 } else { 3 };
+                    let body = packet(tag).repeat(32);
+                    let resp = format!(
+                        "HTTP/1.1 200 OK\r\nContent-Type: video/mp2t\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+                        body.len()
+                    );
+                    socket.write_all(resp.as_bytes()).await?;
+                    socket.write_all(&body).await?;
+                }
+                Ok::<(), io::Error>(())
+            });
+        }
+    });
+    tokio::task::yield_now().await;
+
+    let input = LiveInput::start(&url, &[], policy()).await.unwrap();
+    let mut reader = input.subscribe();
+    tokio::time::timeout(Duration::from_secs(15), async {
+        loop {
+            let bytes = reader
+                .next()
+                .await
+                .expect("input must resume in place after HLS segment skip");
+            if bytes.as_chunks::<188>().0.iter().any(|pkt| pkt[4] == 3) {
+                break;
+            }
+        }
+    })
+    .await
+    .expect("post-skip segment 13 must arrive");
+    assert!(input.is_running());
+    drop(reader);
+    server.abort();
+    input.shutdown().await;
+}
+
+#[tokio::test(start_paused = true)]
+async fn ts_slow_first_bytes_at_twelve_seconds_starts_and_plays() {
+    let _inline = crate::playback::use_inline_relay_runtime();
+    let listener = tokio::net::TcpListener::bind((Ipv4Addr::LOCALHOST, 0))
+        .await
+        .unwrap();
+    let url = format!("http://{}/slow-start.ts", listener.local_addr().unwrap());
+    let server = tokio::spawn(async move {
+        let (mut socket, _) = listener.accept().await.unwrap();
+        let _ = socket.set_nodelay(true);
+        let mut head = Vec::new();
+        while !head.ends_with(b"\r\n\r\n") {
+            head.push(socket.read_u8().await.unwrap());
+        }
+        let _ = socket
+            .write_all(b"HTTP/1.1 200 OK\r\nContent-Type: video/mp2t\r\nConnection: close\r\n\r\n")
+            .await;
+        // Slow-starting channel: wait 12 s before sending first TS packets.
+        tokio::time::sleep(Duration::from_secs(12)).await;
+        let chunk = packet(7).repeat(16);
+        for _ in 0..20 {
+            if socket.write_all(&chunk).await.is_err() {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(100)).await;
+        }
+    });
+    tokio::task::yield_now().await;
+
+    let input = LiveInput::start(&url, &[], policy())
+        .await
+        .expect("12 s slow-starting TS channel must start and play");
+    let mut reader = input.subscribe();
+    let chunk = tokio::time::timeout(Duration::from_secs(5), reader.next())
+        .await
+        .expect("media must arrive after 12 s start")
+        .unwrap();
+    assert!(chunk.as_chunks::<188>().0.iter().any(|pkt| pkt[4] == 7));
+    drop(reader);
+    server.abort();
+    input.shutdown().await;
+}
+
+#[tokio::test(start_paused = true)]
+async fn ts_prefix_then_trickle_before_first_packet_ends_within_bound() {
+    let _inline = crate::playback::use_inline_relay_runtime();
+    let listener = tokio::net::TcpListener::bind((Ipv4Addr::LOCALHOST, 0))
+        .await
+        .unwrap();
+    let url = format!(
+        "http://{}/prefix-trickle.ts",
+        listener.local_addr().unwrap()
+    );
+    let server = tokio::spawn(async move {
+        loop {
+            let Ok((mut socket, _)) = listener.accept().await else {
+                break;
+            };
+            let _ = socket.set_nodelay(true);
+            tokio::spawn(async move {
+                let mut head = Vec::new();
+                while !head.ends_with(b"\r\n\r\n") {
+                    head.push(socket.read_u8().await?);
+                }
+                socket
+                    .write_all(
+                        b"HTTP/1.1 200 OK\r\nContent-Type: video/mp2t\r\nConnection: close\r\n\r\n",
+                    )
+                    .await?;
+                let mut prefix = [0u8; 64];
+                prefix[0] = 0x47;
+                socket.write_all(&prefix).await?;
+                loop {
+                    tokio::time::sleep(Duration::from_secs(2)).await;
+                    if socket.write_all(&[0u8; 1]).await.is_err() {
+                        break;
+                    }
+                }
+                Ok::<(), io::Error>(())
+            });
+        }
+    });
+    tokio::task::yield_now().await;
+
+    let started = tokio::time::Instant::now();
+    let result = LiveInput::start(&url, &[], policy()).await;
+    let elapsed = started.elapsed();
+    assert!(
+        matches!(result, Err(Failure::Network)),
+        "prefix-then-trickle startup must fail with Network, got: {:?}",
+        result.err()
+    );
+    assert!(
+        elapsed <= Duration::from_secs(17),
+        "prefix-then-trickle startup must fail within ~15 s bound, took {elapsed:?}"
+    );
+    server.abort();
+}

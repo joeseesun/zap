@@ -73,6 +73,8 @@ struct Buffer {
     pre_roll: Vec<u8>,
     pre_roll_valid: bool,
     pre_roll_at: Option<tokio::time::Instant>,
+    #[cfg(any(test, feature = "test-support"))]
+    proactive_reconnects: Vec<tokio::time::Instant>,
 }
 struct Shared {
     buffer: Mutex<Buffer>,
@@ -305,6 +307,12 @@ impl LiveInput {
     pub fn same_input(&self, other: &Self) -> bool {
         Arc::ptr_eq(&self.0, &other.0)
     }
+    /// Virtual-clock timestamps of proactive in-place reconnects triggered by
+    /// this input's rate monitors.
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn proactive_reconnect_times(&self) -> Vec<tokio::time::Instant> {
+        self.0.shared.lock().proactive_reconnects.clone()
+    }
 }
 
 /// How long a live input keeps retrying failed provider requests after
@@ -383,7 +391,7 @@ async fn receive_with_retries_using(
         let rate_aborted = state.take_rate_aborted();
         let within_window = quiet_since.elapsed() < RETRY_WINDOW;
         let out_of_window_reopen = !within_window && rate_aborted && !out_of_window_reopen_used;
-        let retry = result == Err(Failure::Network)
+        let retry = matches!(result, Err(Failure::Network | Failure::Gap))
             // A first segment that fails ends the input, so its strikes can
             // send the stream to the provider's own transport.
             && sink.validated.is_none()
@@ -415,7 +423,14 @@ async fn receive_with_retries_using(
             !state.resumes_hls() && made_progress && attempt_started.elapsed() >= RETRY_DELAY;
         if rate_aborted {
             log::info!("iptv live input {port}: provider throughput stalled; reopening");
+            #[cfg(any(test, feature = "test-support"))]
+            sink.shared
+                .lock()
+                .proactive_reconnects
+                .push(tokio::time::Instant::now());
             upstream.cancel_inflight().await;
+        } else if result == Err(Failure::Gap) {
+            log::info!("iptv live input {port}: the provider skipped segments; resuming");
         } else if immediate {
             log::info!("iptv live input {port}: the provider ended the response; reopening");
         } else {
@@ -814,5 +829,7 @@ async fn unavailable(socket: &mut tokio::net::TcpStream) -> io::Result<()> {
         .await
 }
 
+#[cfg(test)]
+mod soak_tests;
 #[cfg(test)]
 mod tests;
