@@ -809,7 +809,12 @@ async fn handle_hls(
                 return Ok(());
             }
             off = end;
-            if !sleep_or_closed(socket, Duration::from_millis(step_ms)).await {
+            let still_trickling = state
+                .schedule
+                .active_faults_at(state.elapsed_s())
+                .iter()
+                .any(|f| matches!(f, FaultKind::Trickle { .. }));
+            if still_trickling && !sleep_or_closed(socket, Duration::from_millis(step_ms)).await {
                 return Ok(());
             }
         }
