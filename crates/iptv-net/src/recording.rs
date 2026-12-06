@@ -755,15 +755,20 @@ pub(crate) async fn receive(
 ) -> Result<(), Failure> {
     let mut response = get(client, relay, relay.url()).await?;
     let mut head = Vec::new();
-    while head.len() < 188 {
-        let Some(chunk) = response.chunk().await.map_err(|_| Failure::Network)? else {
-            break;
-        };
-        head.extend_from_slice(&chunk);
-        if head.len() > 2 * 1024 * 1024 {
-            return Err(Failure::Unsupported);
+    tokio::time::timeout(TS_NO_BYTES_TIMEOUT, async {
+        while head.len() < 188 {
+            let Some(chunk) = response.chunk().await.map_err(|_| Failure::Network)? else {
+                break;
+            };
+            head.extend_from_slice(&chunk);
+            if head.len() > 2 * 1024 * 1024 {
+                return Err(Failure::Unsupported);
+            }
         }
-    }
+        Ok(())
+    })
+    .await
+    .map_err(|_| Failure::Network)??;
     if head.starts_with(b"#EXTM3U") {
         while let Some(chunk) = response.chunk().await.map_err(|_| Failure::Network)? {
             if head.len() + chunk.len() > 2 * 1024 * 1024 {

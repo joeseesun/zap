@@ -8,7 +8,7 @@
 use std::collections::VecDeque;
 use std::io;
 use std::net::Ipv4Addr;
-use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -389,7 +389,8 @@ struct ProviderState {
     active: AtomicUsize,
     peak: AtomicUsize,
     limit_violations: AtomicUsize,
-    dead: AtomicBool,
+    /// 0 = alive, 1 = permanent 503, 2 = 64-byte prefix then 1 B/2 s trickle.
+    dead_mode: AtomicUsize,
     ts_opens: Mutex<Vec<Instant>>,
     hls_seg_opens: Mutex<Vec<(u64, Instant)>>,
     ts_seq: AtomicUsize,
@@ -510,11 +511,31 @@ async fn handle_conn(
         return Ok(());
     }
 
-    if state.dead.load(Ordering::SeqCst) {
+    let dead_mode = state.dead_mode.load(Ordering::SeqCst);
+    if dead_mode == 1 {
         let resp =
             "HTTP/1.1 503 Service Unavailable\r\nContent-Length: 0\r\nConnection: close\r\n\r\n";
         let _ = socket.write_all(resp.as_bytes()).await;
         return Ok(());
+    }
+    if dead_mode == 2 && path != "/live.m3u8" {
+        let hdr = "HTTP/1.1 200 OK\r\nContent-Type: video/mp2t\r\nConnection: close\r\n\r\n";
+        if socket.write_all(hdr.as_bytes()).await.is_err() {
+            return Ok(());
+        }
+        let mut prefix = [0u8; 64];
+        prefix[0] = 0x47;
+        if socket.write_all(&prefix).await.is_err() {
+            return Ok(());
+        }
+        loop {
+            if !sleep_or_closed(socket, Duration::from_secs(2)).await {
+                return Ok(());
+            }
+            if socket.write_all(&[0u8; 1]).await.is_err() {
+                return Ok(());
+            }
+        }
     }
 
     let elapsed_s = state.elapsed_s();
@@ -568,7 +589,7 @@ async fn handle_ts(socket: &mut tokio::net::TcpStream, state: &ProviderState) ->
     let mut pcr_ticks = opened_s.saturating_mul(90_000);
 
     loop {
-        if state.dead.load(Ordering::SeqCst) {
+        if state.dead_mode.load(Ordering::SeqCst) != 0 {
             return Ok(());
         }
         let now_s = state.elapsed_s();
@@ -953,7 +974,7 @@ async fn run_soak_scenario(seed: u64, transport: Transport, limit: usize, with_r
         active: AtomicUsize::new(0),
         peak: AtomicUsize::new(0),
         limit_violations: AtomicUsize::new(0),
-        dead: AtomicBool::new(false),
+        dead_mode: AtomicUsize::new(0),
         ts_opens: Mutex::new(Vec::new()),
         hls_seg_opens: Mutex::new(Vec::new()),
         ts_seq: AtomicUsize::new(1),
@@ -1187,9 +1208,17 @@ async fn run_soak_scenario(seed: u64, transport: Transport, limit: usize, with_r
     }
 
     // --- Verify Invariant 6 (second half): input always ends when provider stops serving ---
-    provider_state.dead.store(true, Ordering::SeqCst);
+    // Even seeds test 64-byte prefix + 1 B/2 s trickle on every connection;
+    // odd seeds test permanent 503.
+    let dead_mode = if seed.is_multiple_of(2) { 2 } else { 1 };
+    provider_state.dead_mode.store(dead_mode, Ordering::SeqCst);
     let death_start = Instant::now();
-    let ended = tokio::time::timeout(Duration::from_secs(75), async {
+    let death_bound = if dead_mode == 2 {
+        Duration::from_secs(120)
+    } else {
+        Duration::from_secs(75)
+    };
+    let ended = tokio::time::timeout(death_bound, async {
         loop {
             match player_reader.next().await {
                 Ok(_) => {}
@@ -1200,11 +1229,14 @@ async fn run_soak_scenario(seed: u64, transport: Transport, limit: usize, with_r
     .await;
     match ended {
         Ok(Failure::Network) => {}
+        Ok(Failure::Gap) if transport == Transport::Hls && dead_mode == 2 => {}
         Ok(other) => panic!(
-            "Invariant 6 (terminal failure kind) failed: seed={seed:#018x} expected Network, got {other:?}"
+            "Invariant 6 (terminal failure kind, mode={dead_mode}) failed: seed={seed:#018x} \
+             expected Network, got {other:?}"
         ),
         Err(_) => panic!(
-            "Invariant 6 (input must end when provider stops serving) failed: seed={seed:#018x} still alive after {:?}",
+            "Invariant 6 (input must end when provider stops serving, mode={dead_mode}) failed: \
+             seed={seed:#018x} still alive after {:?}",
             death_start.elapsed()
         ),
     }
