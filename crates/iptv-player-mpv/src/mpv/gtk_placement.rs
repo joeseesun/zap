@@ -1,6 +1,9 @@
-//! GTK4 cannot position Wayland toplevels. The Linux prototype arranges
-//! its own new floating PiPs through Hyprland IPC; it never changes compositor
-//! rules or repositions a window that the user has already arranged. Other
+//! GTK4 cannot position or float Wayland toplevels. On Hyprland, Patina
+//! floats, pins, sizes, and arranges its own compact PiP windows through
+//! Hyprland IPC — and restores them when they leave compact mode — because
+//! Hyprland's static window rules for `"Picture-in-Picture"` only run when a
+//! window is first opened, not when an existing window changes its title.
+//! Existing user placements of already-compact windows remain unchanged. Other
 //! Wayland compositors retain their own placement policy.
 use serde_json::Value;
 use std::collections::HashMap;
@@ -8,9 +11,32 @@ use std::io::{Read, Write};
 use std::os::unix::net::UnixStream;
 use std::path::PathBuf;
 use std::sync::Mutex;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Duration;
 
-static PLACED: Mutex<Option<HashMap<String, usize>>> = Mutex::new(None);
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum PlacementState {
+    /// Entry was attempted and partially/fully failed; retry using the original baseline.
+    PendingEnter,
+    /// Compact placement completed; leave user positioning alone until exit.
+    Active,
+    /// Window left compact mode while fullscreen or restore failed; finish restoring.
+    PendingRestore,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct Placement {
+    slot: usize,
+    state: PlacementState,
+    was_floating: bool,
+    was_pinned: bool,
+    added_pip_tag: bool,
+    /// Pre-compact `(x, y, width, height)` when the window was already floating.
+    prior_geometry: Option<(i32, i32, i32, i32)>,
+}
+
+static PLACED: Mutex<Option<HashMap<String, Placement>>> = Mutex::new(None);
+static GENERATION: AtomicU64 = AtomicU64::new(0);
 
 fn socket() -> Option<PathBuf> {
     let signature = std::env::var("HYPRLAND_INSTANCE_SIGNATURE").ok()?;
@@ -43,54 +69,265 @@ fn request(path: &std::path::Path, command: &str) -> Option<String> {
     Some(reply)
 }
 
-pub(super) fn arrange() {
+pub(super) fn arrange(target_size: Option<(f32, f32)>) {
     let Some(path) = socket() else { return };
+    let generation = GENERATION.fetch_add(1, Ordering::SeqCst) + 1;
     let _ = std::thread::Builder::new()
         .name("iptv-pip-placement".into())
         .spawn(move || {
-            // Wait for the mapped toplevels and their compositor rules to settle.
+            // Wait for the window title and Wayland state changes to settle.
             std::thread::sleep(Duration::from_millis(200));
-            arrange_at(&path, &PLACED);
+            for attempt in 0..4 {
+                if GENERATION.load(Ordering::SeqCst) != generation {
+                    break;
+                }
+                if !arrange_at(&path, &PLACED, target_size) || attempt == 3 {
+                    break;
+                }
+                std::thread::sleep(Duration::from_millis(150));
+            }
         });
+}
+
+fn is_valid_address(address: &str) -> bool {
+    address.starts_with("0x")
+        && address.len() > 2
+        && address[2..].bytes().all(|b| b.is_ascii_hexdigit())
+}
+
+fn is_fullscreen(client: &Value) -> bool {
+    client["fullscreen"].as_bool().unwrap_or(false)
+        || client["fullscreen"].as_u64().unwrap_or(0) != 0
+}
+
+fn has_pip_tag(client: &Value) -> bool {
+    client["tags"].as_array().is_some_and(|tags| {
+        tags.iter()
+            .filter_map(Value::as_str)
+            .any(|tag| tag == "pip" || tag == "pip*")
+    })
+}
+
+fn client_geometry(client: &Value) -> Option<(i32, i32, i32, i32)> {
+    let x = client["at"][0].as_f64()?;
+    let y = client["at"][1].as_f64()?;
+    let w = client["size"][0].as_f64()?;
+    let h = client["size"][1].as_f64()?;
+    if ![x, y, w, h].into_iter().all(f64::is_finite) || w <= 0.0 || h <= 0.0 {
+        return None;
+    }
+    Some((
+        x.round() as i32,
+        y.round() as i32,
+        w.round() as i32,
+        h.round() as i32,
+    ))
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum DispatchResult {
+    Completed,
+    FailedNoMutation,
+    FailedPartial,
+}
+
+/// Runs paired `(legacy, modern)` Hyprland commands. If legacy command `i`
+/// fails, only `modern[i..]` is sent via `eval` so already-applied commands
+/// (notably the `pin` toggle) are never replayed.
+fn dispatch_batch(path: &std::path::Path, steps: &[(String, String)]) -> DispatchResult {
+    if steps.is_empty() {
+        return DispatchResult::Completed;
+    }
+    for (idx, (legacy, _)) in steps.iter().enumerate() {
+        if !request(path, legacy).is_some_and(|r| r.trim() == "ok") {
+            // Hyprland's Lua dispatcher API replaced the legacy text
+            // dispatcher syntax. All requests target only our own window.
+            let remaining: Vec<&str> = steps[idx..].iter().map(|(_, m)| m.as_str()).collect();
+            let command = format!("eval {}", remaining.join("; "));
+            return if request(path, &command).is_some_and(|r| r.trim() == "ok") {
+                DispatchResult::Completed
+            } else if idx > 0 {
+                DispatchResult::FailedPartial
+            } else {
+                DispatchResult::FailedNoMutation
+            };
+        }
+    }
+    DispatchResult::Completed
+}
+
+#[derive(Debug, PartialEq, Eq)]
+enum RestoreOutcome {
+    Complete,
+    DeferredFullscreen(Placement),
+    Failed,
+}
+
+fn restore_window(
+    path: &std::path::Path,
+    address: &str,
+    client: &Value,
+    entry: Placement,
+) -> RestoreOutcome {
+    if !is_valid_address(address) {
+        return RestoreOutcome::Complete;
+    }
+    let pinned = client["pinned"].as_bool().unwrap_or(false);
+    let floating = client["floating"].as_bool().unwrap_or(false);
+    let fullscreen = is_fullscreen(client);
+    let mut steps = Vec::new();
+
+    // Unpin before retiling so the compositor accepts the state change.
+    let unpin = !entry.was_pinned && pinned;
+    if unpin {
+        steps.push((
+            format!("dispatch pin address:{address}"),
+            format!("hl.dispatch(hl.dsp.window.pin({{window=\"address:{address}\"}}))"),
+        ));
+    }
+    if entry.added_pip_tag && has_pip_tag(client) {
+        steps.push((
+            format!("dispatch tagwindow -pip address:{address}"),
+            format!(
+                "hl.dispatch(hl.dsp.window.tag({{tag=\"-pip\",window=\"address:{address}\"}}))"
+            ),
+        ));
+    }
+    let needs_layout_restore = (!entry.was_floating && floating)
+        || (entry.was_floating && floating && entry.prior_geometry.is_some());
+    if !fullscreen {
+        if !entry.was_floating && floating {
+            steps.push((
+                format!("dispatch settiled address:{address}"),
+                format!(
+                    "hl.dispatch(hl.dsp.window.float({{action=\"off\",window=\"address:{address}\"}}))"
+                ),
+            ));
+        } else if entry.was_floating
+            && floating
+            && let Some((px, py, pw, ph)) = entry.prior_geometry
+        {
+            steps.push((
+                format!("dispatch resizewindowpixel exact {pw} {ph},address:{address}"),
+                format!(
+                    "hl.dispatch(hl.dsp.window.resize({{x={pw},y={ph},relative=false,window=\"address:{address}\"}}))"
+                ),
+            ));
+            steps.push((
+                format!("dispatch movewindowpixel exact {px} {py},address:{address}"),
+                format!(
+                    "hl.dispatch(hl.dsp.window.move({{x={px},y={py},relative=false,window=\"address:{address}\"}}))"
+                ),
+            ));
+        }
+    }
+    if dispatch_batch(path, &steps) != DispatchResult::Completed {
+        return RestoreOutcome::Failed;
+    }
+    if fullscreen && needs_layout_restore {
+        // Keep the original `was_pinned` / `added_pip_tag` baseline: if
+        // Hyprland temporarily cleared `pinned` while fullscreen (e.g.
+        // `binds:allow_pin_fullscreen=true`), reconciling on fullscreen exit
+        // will still unpin it without double-toggling.
+        return RestoreOutcome::DeferredFullscreen(Placement {
+            state: PlacementState::PendingRestore,
+            ..entry
+        });
+    }
+    log::info!("iptv pip: restored window from slot {}", entry.slot);
+    RestoreOutcome::Complete
 }
 
 // Hold the cache lock from snapshot acquisition through the placement updates.
 // Otherwise an older snapshot can prune a newer worker's placements.
-fn arrange_at(path: &std::path::Path, cache: &Mutex<Option<HashMap<String, usize>>>) {
+// Returns `true` when any pending fullscreen entry or failed enter/restore
+// should be retried shortly.
+fn arrange_at(
+    path: &std::path::Path,
+    cache: &Mutex<Option<HashMap<String, Placement>>>,
+    target_size: Option<(f32, f32)>,
+) -> bool {
     let mut placed = cache
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner);
     let Some(clients) =
         request(path, "j/clients").and_then(|s| serde_json::from_str::<Value>(&s).ok())
     else {
-        return;
+        return false;
     };
     let Some(monitors) =
         request(path, "j/monitors").and_then(|s| serde_json::from_str::<Value>(&s).ok())
     else {
-        return;
+        return false;
     };
     let Some(clients) = clients.as_array() else {
-        return;
+        return false;
     };
-    let own: Vec<_> = clients
+    let pid = u64::from(std::process::id());
+    let own_all: Vec<_> = clients
         .iter()
-        .filter(|c| {
-            c["pid"].as_u64() == Some(u64::from(std::process::id()))
-                && c["title"].as_str() == Some(crate::pip_window::TITLE)
-                && c["floating"].as_bool() == Some(true)
-        })
+        .filter(|c| c["pid"].as_u64() == Some(pid))
+        .collect();
+    let own_compact: Vec<_> = own_all
+        .iter()
+        .copied()
+        .filter(|c| c["title"].as_str() == Some(crate::pip_window::TITLE))
         .collect();
     let placed = placed.get_or_insert_default();
-    placed.retain(|address, _| own.iter().any(|c| c["address"].as_str() == Some(address)));
-    for client in &own {
+    let mut needs_retry = false;
+
+    // Restore windows that left compact mode, and forget any that closed.
+    let departed: Vec<(String, Placement)> = placed
+        .iter()
+        .filter(|(address, _)| {
+            !own_compact
+                .iter()
+                .any(|c| c["address"].as_str() == Some(address.as_str()))
+        })
+        .map(|(address, &entry)| (address.clone(), entry))
+        .collect();
+    for (address, entry) in departed {
+        if let Some(client) = own_all
+            .iter()
+            .find(|c| c["address"].as_str() == Some(address.as_str()))
+        {
+            match restore_window(path, &address, client, entry) {
+                RestoreOutcome::Complete => {
+                    placed.remove(&address);
+                }
+                RestoreOutcome::DeferredFullscreen(updated) => {
+                    placed.insert(address, updated);
+                }
+                RestoreOutcome::Failed => {
+                    placed.insert(
+                        address,
+                        Placement {
+                            state: PlacementState::PendingRestore,
+                            ..entry
+                        },
+                    );
+                    needs_retry = true;
+                }
+            }
+        } else {
+            placed.remove(&address);
+        }
+    }
+
+    for client in &own_compact {
         let Some(address) = client["address"].as_str() else {
             continue;
         };
-        if placed.contains_key(address)
-            || !address.starts_with("0x")
-            || !address[2..].bytes().all(|b| b.is_ascii_hexdigit())
-        {
+        if !is_valid_address(address) {
+            continue;
+        }
+        let existing = placed.get(address).copied();
+        if existing.is_some_and(|p| p.state == PlacementState::Active) {
+            continue;
+        }
+        // Wait until the window has left OS fullscreen before floating it.
+        if is_fullscreen(client) {
+            needs_retry = true;
             continue;
         }
         let Some(monitor) = monitors
@@ -102,56 +339,122 @@ fn arrange_at(path: &std::path::Path, cache: &Mutex<Option<HashMap<String, usize
         let area = work_area(monitor);
         // Reserve stable slots for all four players so adding another
         // popup does not move an existing window to make room.
-        let index = (0..iptv_core::multiview::MAX_SURFACES)
-            .find(|slot| !placed.values().any(|used| used == slot))
-            .unwrap_or(0);
+        let index = existing.map(|p| p.slot).unwrap_or_else(|| {
+            (0..iptv_core::multiview::MAX_SURFACES)
+                .find(|slot| !placed.values().any(|used| used.slot == *slot))
+                .unwrap_or(0)
+        });
         let positions = crate::pip_window::popup_rects(area, iptv_core::multiview::MAX_SURFACES);
         let Some(&slot) = positions.get(index) else {
             continue;
         };
-        let size = (
-            client["size"][0].as_f64().unwrap_or(0.0) as f32,
-            client["size"][1].as_f64().unwrap_or(0.0) as f32,
-        );
+        let cur_floating = client["floating"].as_bool().unwrap_or(false);
+        let cur_pinned = client["pinned"].as_bool().unwrap_or(false);
+        let cur_tagged = has_pip_tag(client);
+        let baseline = existing.unwrap_or_else(|| Placement {
+            slot: index,
+            state: PlacementState::PendingEnter,
+            was_floating: cur_floating,
+            was_pinned: cur_pinned,
+            added_pip_tag: !cur_tagged,
+            prior_geometry: cur_floating.then(|| client_geometry(client)).flatten(),
+        });
+        let size = target_size
+            .filter(|&(w, h)| w.is_finite() && h.is_finite() && w > 0.0 && h > 0.0)
+            .unwrap_or_else(|| {
+                if baseline.was_floating {
+                    (
+                        client["size"][0].as_f64().unwrap_or(0.0) as f32,
+                        client["size"][1].as_f64().unwrap_or(0.0) as f32,
+                    )
+                } else {
+                    (
+                        crate::pip_window::WIDTH,
+                        (crate::pip_window::WIDTH / (16.0 / 9.0)).round(),
+                    )
+                }
+            });
         let Some((x, y, w, h)) = fit_window(slot, size) else {
             continue;
         };
-        let resize = format!(
-            "dispatch resizewindowpixel exact {} {},address:{address}",
-            w.round() as i32,
-            h.round() as i32
-        );
-        let move_to = format!(
-            "dispatch movewindowpixel exact {} {},address:{address}",
-            x.round() as i32,
-            y.round() as i32
-        );
-        let legacy = request(path, &resize).is_some_and(|r| r.trim() == "ok")
-            && request(path, &move_to).is_some_and(|r| r.trim() == "ok");
-        // Hyprland's Lua dispatcher API replaced the legacy text
-        // dispatcher syntax. Both requests target only our own window.
-        let modern = || {
-            let command = format!(
-                concat!(
-                    "eval hl.dispatch(hl.dsp.window.resize(",
-                    "{{x={},y={},relative=false,window=\"address:{}\"}})); ",
-                    "hl.dispatch(hl.dsp.window.move(",
-                    "{{x={},y={},relative=false,window=\"address:{}\"}}))"
+        let w = w.round() as i32;
+        let h = h.round() as i32;
+        let x = x.round() as i32;
+        let y = y.round() as i32;
+
+        let mut steps = Vec::new();
+        if !cur_floating {
+            steps.push((
+                format!("dispatch setfloating address:{address}"),
+                format!(
+                    "hl.dispatch(hl.dsp.window.float({{action=\"on\",window=\"address:{address}\"}}))"
                 ),
-                w.round() as i32,
-                h.round() as i32,
-                address,
-                x.round() as i32,
-                y.round() as i32,
-                address
-            );
-            request(path, &command).is_some_and(|r| r.trim() == "ok")
-        };
-        if legacy || modern() {
-            placed.insert(address.to_owned(), index);
-            log::info!("iptv pip: arranged new window in slot {index}");
+            ));
+        }
+        if !cur_tagged {
+            steps.push((
+                format!("dispatch tagwindow +pip address:{address}"),
+                format!(
+                    "hl.dispatch(hl.dsp.window.tag({{tag=\"+pip\",window=\"address:{address}\"}}))"
+                ),
+            ));
+        }
+        steps.push((
+            format!("dispatch resizewindowpixel exact {w} {h},address:{address}"),
+            format!(
+                "hl.dispatch(hl.dsp.window.resize({{x={w},y={h},relative=false,window=\"address:{address}\"}}))"
+            ),
+        ));
+        steps.push((
+            format!("dispatch movewindowpixel exact {x} {y},address:{address}"),
+            format!(
+                "hl.dispatch(hl.dsp.window.move({{x={x},y={y},relative=false,window=\"address:{address}\"}}))"
+            ),
+        ));
+        if !cur_pinned {
+            steps.push((
+                format!("dispatch pin address:{address}"),
+                format!("hl.dispatch(hl.dsp.window.pin({{window=\"address:{address}\"}}))"),
+            ));
+        }
+        steps.push((
+            format!("dispatch alterzorder top,address:{address}"),
+            format!(
+                "hl.dispatch(hl.dsp.window.alter_zorder({{mode=\"top\",window=\"address:{address}\"}}))"
+            ),
+        ));
+
+        match dispatch_batch(path, &steps) {
+            DispatchResult::Completed => {
+                placed.insert(
+                    address.to_owned(),
+                    Placement {
+                        state: PlacementState::Active,
+                        ..baseline
+                    },
+                );
+                log::info!("iptv pip: arranged new window in slot {index}");
+            }
+            DispatchResult::FailedPartial => {
+                // Earlier commands already mutated the window; retain the
+                // original baseline so retry or leave can reconcile cleanly.
+                placed.insert(
+                    address.to_owned(),
+                    Placement {
+                        state: PlacementState::PendingEnter,
+                        ..baseline
+                    },
+                );
+                needs_retry = true;
+            }
+            DispatchResult::FailedNoMutation => {
+                if existing.is_some() {
+                    needs_retry = true;
+                }
+            }
         }
     }
+    needs_retry
 }
 
 fn fit_window(slot: (f32, f32, f32, f32), size: (f32, f32)) -> Option<(f32, f32, f32, f32)> {
@@ -246,14 +549,28 @@ mod tests {
         }
     }
 
+    fn placement(slot: usize) -> Placement {
+        Placement {
+            slot,
+            state: PlacementState::Active,
+            was_floating: true,
+            was_pinned: true,
+            added_pip_tag: false,
+            prior_geometry: None,
+        }
+    }
+
     #[test]
     fn snapshot_and_cache_update_are_one_serial_operation() {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("hypr.sock");
         let listener = UnixListener::bind(&path).unwrap();
-        let cache = Arc::new(Mutex::new(Some(HashMap::from([("0x1".into(), 0)]))));
+        let cache = Arc::new(Mutex::new(Some(HashMap::from([(
+            "0x1".into(),
+            placement(0),
+        )]))));
         let worker_cache = cache.clone();
-        let worker = std::thread::spawn(move || arrange_at(&path, &worker_cache));
+        let worker = std::thread::spawn(move || arrange_at(&path, &worker_cache, None));
         for command in ["j/clients", "j/monitors"] {
             let (mut stream, _) = listener.accept().unwrap();
             stream
@@ -351,7 +668,8 @@ mod tests {
     fn client(address: &str) -> Value {
         json!({"address":address, "pid":std::process::id(),
             "title":crate::pip_window::TITLE, "floating":true,
-            "monitor":1, "size":[600,338]})
+            "pinned":true, "tags":["pip*"], "fullscreen":0,
+            "monitor":1, "at":[100,200], "size":[600,338]})
     }
     fn monitors() -> Vec<u8> {
         serde_json::to_vec(&json!([{"id":1,"x":0,"y":0,"width":1920,
@@ -371,8 +689,8 @@ mod tests {
         foreign["pid"] = json!(u64::from(std::process::id()) + 1);
         let mut another_title = client("0x31");
         another_title["title"] = json!("Synthetic other window");
-        let mut tiled = client("0x32");
-        tiled["floating"] = json!(false);
+        let mut fullscreen = client("0x32");
+        fullscreen["fullscreen"] = json!(2);
         let mut missing_address = client("0x33");
         missing_address.as_object_mut().unwrap().remove("address");
         let mut missing_monitor = client("0x34");
@@ -384,7 +702,7 @@ mod tests {
             client("0x2"),
             foreign,
             another_title,
-            tiled,
+            fullscreen,
             client("0x2;dispatch"),
             client("not-an-address"),
             missing_address,
@@ -392,16 +710,17 @@ mod tests {
             zero_size
         ]);
         let cache = Mutex::new(Some(HashMap::from([
-            ("0x1".into(), 2),
-            ("0xdead".into(), 1),
+            ("0x1".into(), placement(2)),
+            ("0xdead".into(), placement(1)),
         ])));
         let mut replies = snapshot(clients.clone());
         replies.extend([
             ("dispatch resizewindowpixel exact ", b"ok".to_vec()),
             ("dispatch movewindowpixel exact ", b"ok\n".to_vec()),
+            ("dispatch alterzorder top,", b"ok".to_vec()),
         ]);
         let server = IpcMock::new(replies);
-        arrange_at(&server.path, &cache);
+        arrange_at(&server.path, &cache, None);
         let commands = server.finish();
         assert!(
             commands[2..]
@@ -409,13 +728,161 @@ mod tests {
                 .all(|command| command.ends_with(",address:0x2"))
         );
         assert_eq!(
-            *cache.lock().unwrap(),
-            Some(HashMap::from([("0x1".into(), 2), ("0x2".into(), 0)]))
+            cache.lock().unwrap().as_ref().unwrap().get("0x2"),
+            Some(&Placement {
+                slot: 0,
+                state: PlacementState::Active,
+                was_floating: true,
+                was_pinned: true,
+                added_pip_tag: false,
+                prior_geometry: Some((100, 200, 600, 338)),
+            })
+        );
+        assert!(
+            !cache
+                .lock()
+                .unwrap()
+                .as_ref()
+                .unwrap()
+                .contains_key("0xdead")
         );
         // A later snapshot must not move either an existing or newly cached PiP.
         let server = IpcMock::new(snapshot(clients));
-        arrange_at(&server.path, &cache);
+        arrange_at(&server.path, &cache, None);
         assert_eq!(server.finish(), ["j/clients", "j/monitors"]);
+    }
+
+    #[test]
+    fn tiled_window_entering_pip_is_floated_tagged_sized_pinned_and_restored_on_leave() {
+        let mut tiled = client("0x42");
+        tiled["floating"] = json!(false);
+        tiled["pinned"] = json!(false);
+        tiled["tags"] = json!(["omarchy-titlebar*"]);
+        tiled["at"] = json!([0, 26]);
+        tiled["size"] = json!([1482, 1678]);
+
+        let cache = Mutex::new(None);
+        // Modern Hyprland (0.54+): legacy text dispatch fails, Lua eval succeeds.
+        let mut enter_replies = snapshot(json!([tiled.clone()]));
+        enter_replies.push((
+            "dispatch setfloating address:0x42",
+            b"error: 3 syntax".to_vec(),
+        ));
+        enter_replies.push((
+            "eval hl.dispatch(hl.dsp.window.float({action=\"on\",window=\"address:0x42\"}))",
+            b"ok".to_vec(),
+        ));
+        let server = IpcMock::new(enter_replies);
+        arrange_at(&server.path, &cache, Some((600.0, 338.0)));
+        let commands = server.finish();
+        let modern = commands.last().unwrap();
+        assert!(modern.contains("hl.dsp.window.float({action=\"on\",window=\"address:0x42\"})"));
+        assert!(modern.contains("hl.dsp.window.tag({tag=\"+pip\",window=\"address:0x42\"})"));
+        assert!(modern.contains(
+            "hl.dsp.window.resize({x=600,y=338,relative=false,window=\"address:0x42\"})"
+        ));
+        assert!(modern.contains("hl.dsp.window.move("));
+        assert!(modern.contains("hl.dsp.window.pin({window=\"address:0x42\"})"));
+        assert!(
+            modern.contains("hl.dsp.window.alter_zorder({mode=\"top\",window=\"address:0x42\"})")
+        );
+        assert_eq!(
+            cache.lock().unwrap().as_ref().unwrap().get("0x42"),
+            Some(&Placement {
+                slot: 0,
+                state: PlacementState::Active,
+                was_floating: false,
+                was_pinned: false,
+                added_pip_tag: true,
+                prior_geometry: None,
+            })
+        );
+
+        // Leaving compact mode restores title -> unpin, untag, and retile.
+        let mut left = tiled;
+        left["title"] = json!("Patina");
+        left["floating"] = json!(true);
+        left["pinned"] = json!(true);
+        left["tags"] = json!(["omarchy-titlebar*", "pip"]);
+        let mut leave_replies = snapshot(json!([left]));
+        leave_replies.push(("dispatch pin address:0x42", b"error: 3 syntax".to_vec()));
+        leave_replies.push((
+            "eval hl.dispatch(hl.dsp.window.pin({window=\"address:0x42\"}))",
+            b"ok".to_vec(),
+        ));
+        let server = IpcMock::new(leave_replies);
+        arrange_at(&server.path, &cache, None);
+        let commands = server.finish();
+        let restore = commands.last().unwrap();
+        let pin_pos = restore
+            .find("hl.dsp.window.pin({window=\"address:0x42\"})")
+            .unwrap();
+        let untag_pos = restore
+            .find("hl.dsp.window.tag({tag=\"-pip\",window=\"address:0x42\"})")
+            .unwrap();
+        let retile_pos = restore
+            .find("hl.dsp.window.float({action=\"off\",window=\"address:0x42\"})")
+            .unwrap();
+        assert!(pin_pos < retile_pos, "must unpin before retiling");
+        assert!(untag_pos < retile_pos);
+        assert!(cache.lock().unwrap().as_ref().unwrap().is_empty());
+    }
+
+    #[test]
+    fn floating_window_entering_pip_restores_prior_geometry_on_leave() {
+        let mut floating = client("0x77");
+        floating["floating"] = json!(true);
+        floating["pinned"] = json!(false);
+        floating["tags"] = json!(["omarchy-titlebar*"]);
+        floating["at"] = json!([250, 140]);
+        floating["size"] = json!([1200, 800]);
+
+        let cache = Mutex::new(None);
+        let mut enter_replies = snapshot(json!([floating.clone()]));
+        enter_replies.push((
+            "dispatch tagwindow +pip address:0x77",
+            b"error: 3 syntax".to_vec(),
+        ));
+        enter_replies.push((
+            "eval hl.dispatch(hl.dsp.window.tag({tag=\"+pip\",window=\"address:0x77\"}))",
+            b"ok".to_vec(),
+        ));
+        let server = IpcMock::new(enter_replies);
+        arrange_at(&server.path, &cache, Some((600.0, 450.0)));
+        let commands = server.finish();
+        let modern = commands.last().unwrap();
+        assert!(!modern.contains("hl.dsp.window.float("));
+        assert!(modern.contains(
+            "hl.dsp.window.resize({x=600,y=450,relative=false,window=\"address:0x77\"})"
+        ));
+        assert!(modern.contains("hl.dsp.window.pin({window=\"address:0x77\"})"));
+
+        let mut left = floating;
+        left["title"] = json!("Patina");
+        left["pinned"] = json!(true);
+        left["tags"] = json!(["omarchy-titlebar*", "pip"]);
+        left["at"] = json!([1304, 614]);
+        left["size"] = json!([600, 450]);
+        let mut leave_replies = snapshot(json!([left]));
+        leave_replies.push(("dispatch pin address:0x77", b"error: 3 syntax".to_vec()));
+        leave_replies.push((
+            "eval hl.dispatch(hl.dsp.window.pin({window=\"address:0x77\"}))",
+            b"ok".to_vec(),
+        ));
+        let server = IpcMock::new(leave_replies);
+        arrange_at(&server.path, &cache, None);
+        let commands = server.finish();
+        let restore = commands.last().unwrap();
+        assert!(!restore.contains("hl.dsp.window.float("));
+        assert!(restore.contains(
+            "hl.dsp.window.resize({x=1200,y=800,relative=false,window=\"address:0x77\"})"
+        ));
+        assert!(
+            restore.contains(
+                "hl.dsp.window.move({x=250,y=140,relative=false,window=\"address:0x77\"})"
+            )
+        );
+        assert!(cache.lock().unwrap().as_ref().unwrap().is_empty());
     }
 
     #[test]
@@ -439,7 +906,11 @@ mod tests {
                     ));
                 }
                 replies.push((
-                    "eval hl.dispatch(hl.dsp.window.resize(",
+                    if resize_ok {
+                        "eval hl.dispatch(hl.dsp.window.move("
+                    } else {
+                        "eval hl.dispatch(hl.dsp.window.resize("
+                    },
                     if modern_ok {
                         b"ok".to_vec()
                     } else {
@@ -447,28 +918,46 @@ mod tests {
                     },
                 ));
                 let server = IpcMock::new(replies);
-                arrange_at(&server.path, &cache);
+                arrange_at(&server.path, &cache, None);
                 let commands = server.finish();
                 let modern = commands.last().unwrap();
-                assert_eq!(modern.matches("window=\"address:0xab\"").count(), 2);
-                assert!(modern.contains("hl.dsp.window.move("));
                 assert_eq!(
-                    cache.lock().unwrap().as_ref().unwrap().contains_key("0xab"),
+                    modern.matches("window=\"address:0xab\"").count(),
+                    if resize_ok { 2 } else { 3 }
+                );
+                assert!(modern.contains("hl.dsp.window.move("));
+                assert!(modern.contains("hl.dsp.window.alter_zorder("));
+                assert_eq!(modern.contains("hl.dsp.window.resize("), !resize_ok);
+                assert_eq!(
+                    cache
+                        .lock()
+                        .unwrap()
+                        .as_ref()
+                        .unwrap()
+                        .get("0xab")
+                        .is_some_and(|p| p.state == PlacementState::Active),
                     modern_ok
                 );
                 if !modern_ok {
-                    // A rejected mutation must be retried, not marked as positioned.
+                    // A rejected mutation must be retried, not marked as Active.
                     let mut replies = snapshot(json!([client("0xab")]));
                     replies.extend([
                         ("dispatch resizewindowpixel exact ", b"ok".to_vec()),
                         ("dispatch movewindowpixel exact ", b"ok".to_vec()),
+                        ("dispatch alterzorder top,", b"ok".to_vec()),
                     ]);
                     let retry = IpcMock::new(replies);
-                    arrange_at(&retry.path, &cache);
+                    arrange_at(&retry.path, &cache, None);
                     retry.finish();
                     assert_eq!(
-                        cache.lock().unwrap().as_ref().unwrap().get("0xab"),
-                        Some(&0)
+                        cache
+                            .lock()
+                            .unwrap()
+                            .as_ref()
+                            .unwrap()
+                            .get("0xab")
+                            .map(|p| (p.slot, p.state)),
+                        Some((0, PlacementState::Active))
                     );
                 }
             }
@@ -476,8 +965,275 @@ mod tests {
     }
 
     #[test]
+    fn partial_legacy_failure_after_pin_never_replays_pin_toggle() {
+        let mut tiled = client("0x55");
+        tiled["floating"] = json!(false);
+        tiled["pinned"] = json!(false);
+        tiled["tags"] = json!([]);
+        tiled["size"] = json!([1280, 720]);
+
+        let cache = Mutex::new(None);
+        let mut replies = snapshot(json!([tiled]));
+        replies.extend([
+            ("dispatch setfloating address:0x55", b"ok".to_vec()),
+            ("dispatch tagwindow +pip address:0x55", b"ok".to_vec()),
+            ("dispatch resizewindowpixel exact ", b"ok".to_vec()),
+            ("dispatch movewindowpixel exact ", b"ok".to_vec()),
+            ("dispatch pin address:0x55", b"ok".to_vec()),
+            (
+                "dispatch alterzorder top,address:0x55",
+                b"unknown dispatcher".to_vec(),
+            ),
+            (
+                "eval hl.dispatch(hl.dsp.window.alter_zorder({mode=\"top\",window=\"address:0x55\"}))",
+                b"ok".to_vec(),
+            ),
+        ]);
+        let server = IpcMock::new(replies);
+        assert!(!arrange_at(&server.path, &cache, Some((600.0, 338.0))));
+        let commands = server.finish();
+        let modern = commands.last().unwrap();
+        assert!(!modern.contains("hl.dsp.window.pin("));
+        assert!(!modern.contains("hl.dsp.window.float("));
+        assert!(cache.lock().unwrap().as_ref().unwrap().contains_key("0x55"));
+    }
+
+    #[test]
+    fn failed_restore_retains_placement_until_retry_succeeds() {
+        let mut left = client("0x66");
+        left["title"] = json!("Patina");
+        left["floating"] = json!(true);
+        left["pinned"] = json!(true);
+        left["tags"] = json!(["pip"]);
+
+        let entry = Placement {
+            slot: 1,
+            state: PlacementState::Active,
+            was_floating: false,
+            was_pinned: false,
+            added_pip_tag: true,
+            prior_geometry: None,
+        };
+        let cache = Mutex::new(Some(HashMap::from([("0x66".into(), entry)])));
+
+        // First restore attempt fails -> entry stays PendingRestore and requests retry.
+        let mut fail_replies = snapshot(json!([left.clone()]));
+        fail_replies.push(("dispatch pin address:0x66", b"error".to_vec()));
+        fail_replies.push((
+            "eval hl.dispatch(hl.dsp.window.pin({window=\"address:0x66\"}))",
+            b"rejected".to_vec(),
+        ));
+        let server = IpcMock::new(fail_replies);
+        assert!(arrange_at(&server.path, &cache, None));
+        server.finish();
+        assert_eq!(
+            cache.lock().unwrap().as_ref().unwrap().get("0x66"),
+            Some(&Placement {
+                state: PlacementState::PendingRestore,
+                ..entry
+            })
+        );
+
+        // Retry succeeds via legacy dispatch -> entry removed.
+        let mut retry_replies = snapshot(json!([left]));
+        retry_replies.extend([
+            ("dispatch pin address:0x66", b"ok".to_vec()),
+            ("dispatch tagwindow -pip address:0x66", b"ok".to_vec()),
+            ("dispatch settiled address:0x66", b"ok".to_vec()),
+        ]);
+        let server = IpcMock::new(retry_replies);
+        assert!(!arrange_at(&server.path, &cache, None));
+        server.finish();
+        assert!(cache.lock().unwrap().as_ref().unwrap().is_empty());
+    }
+
+    #[test]
+    fn departed_fullscreen_window_preserves_pin_baseline_and_completes_on_exit() {
+        let mut left_fs = client("0x88");
+        left_fs["title"] = json!("Patina");
+        left_fs["floating"] = json!(true);
+        // Simulate `binds:allow_pin_fullscreen=true`: Hyprland temporarily
+        // clears `pinned` while fullscreen, then restores `pinned: true` on exit.
+        left_fs["pinned"] = json!(false);
+        left_fs["fullscreen"] = json!(2);
+        left_fs["tags"] = json!(["pip"]);
+
+        let cache = Mutex::new(Some(HashMap::from([(
+            "0x88".into(),
+            Placement {
+                slot: 0,
+                state: PlacementState::Active,
+                was_floating: false,
+                was_pinned: false,
+                added_pip_tag: true,
+                prior_geometry: None,
+            },
+        )])));
+
+        // While fullscreen, untag applies, but original `was_pinned: false` is preserved.
+        let mut fs_replies = snapshot(json!([left_fs.clone()]));
+        fs_replies.push(("dispatch tagwindow -pip address:0x88", b"ok".to_vec()));
+        let server = IpcMock::new(fs_replies);
+        arrange_at(&server.path, &cache, None);
+        server.finish();
+        assert_eq!(
+            cache.lock().unwrap().as_ref().unwrap().get("0x88"),
+            Some(&Placement {
+                slot: 0,
+                state: PlacementState::PendingRestore,
+                was_floating: false,
+                was_pinned: false,
+                added_pip_tag: true,
+                prior_geometry: None,
+            })
+        );
+
+        // On fullscreen exit, Hyprland restores `pinned: true` -> still unpins & retiles.
+        let mut exited_fs = left_fs;
+        exited_fs["pinned"] = json!(true);
+        exited_fs["fullscreen"] = json!(0);
+        exited_fs["tags"] = json!([]);
+        let mut exit_replies = snapshot(json!([exited_fs]));
+        exit_replies.extend([
+            ("dispatch pin address:0x88", b"ok".to_vec()),
+            ("dispatch settiled address:0x88", b"ok".to_vec()),
+        ]);
+        let server = IpcMock::new(exit_replies);
+        arrange_at(&server.path, &cache, None);
+        server.finish();
+        assert!(cache.lock().unwrap().as_ref().unwrap().is_empty());
+    }
+
+    #[test]
+    fn reentering_pip_after_deferred_restore_reapplies_and_keeps_original_baseline() {
+        let mut reentered = client("0x89");
+        reentered["floating"] = json!(true);
+        reentered["pinned"] = json!(false);
+        reentered["fullscreen"] = json!(0);
+        reentered["tags"] = json!([]);
+
+        let cache = Mutex::new(Some(HashMap::from([(
+            "0x89".into(),
+            Placement {
+                slot: 0,
+                state: PlacementState::PendingRestore,
+                was_floating: false,
+                was_pinned: false,
+                added_pip_tag: true,
+                prior_geometry: None,
+            },
+        )])));
+
+        let mut replies = snapshot(json!([reentered]));
+        replies.extend([
+            ("dispatch tagwindow +pip address:0x89", b"ok".to_vec()),
+            (
+                "dispatch resizewindowpixel exact 600 338,address:0x89",
+                b"ok".to_vec(),
+            ),
+            ("dispatch movewindowpixel exact ", b"ok".to_vec()),
+            ("dispatch pin address:0x89", b"ok".to_vec()),
+            ("dispatch alterzorder top,address:0x89", b"ok".to_vec()),
+        ]);
+        let server = IpcMock::new(replies);
+        assert!(!arrange_at(&server.path, &cache, Some((600.0, 338.0))));
+        server.finish();
+        assert_eq!(
+            cache.lock().unwrap().as_ref().unwrap().get("0x89"),
+            Some(&Placement {
+                slot: 0,
+                state: PlacementState::Active,
+                was_floating: false,
+                was_pinned: false,
+                added_pip_tag: true,
+                prior_geometry: None,
+            })
+        );
+    }
+
+    #[test]
+    fn partial_entry_failure_retains_original_baseline_for_retry_or_leave() {
+        let mut tiled = client("0x8a");
+        tiled["floating"] = json!(false);
+        tiled["pinned"] = json!(false);
+        tiled["tags"] = json!([]);
+        tiled["size"] = json!([1280, 720]);
+
+        let cache = Mutex::new(None);
+        let mut replies = snapshot(json!([tiled]));
+        replies.extend([
+            ("dispatch setfloating address:0x8a", b"ok".to_vec()),
+            ("dispatch tagwindow +pip address:0x8a", b"ok".to_vec()),
+            ("dispatch resizewindowpixel exact ", b"ok".to_vec()),
+            ("dispatch movewindowpixel exact ", b"ok".to_vec()),
+            ("dispatch pin address:0x8a", b"ok".to_vec()),
+            ("dispatch alterzorder top,address:0x8a", b"error".to_vec()),
+            (
+                "eval hl.dispatch(hl.dsp.window.alter_zorder({mode=\"top\",window=\"address:0x8a\"}))",
+                b"rejected".to_vec(),
+            ),
+        ]);
+        let server = IpcMock::new(replies);
+        assert!(arrange_at(&server.path, &cache, Some((600.0, 338.0))));
+        server.finish();
+        assert_eq!(
+            cache.lock().unwrap().as_ref().unwrap().get("0x8a"),
+            Some(&Placement {
+                slot: 0,
+                state: PlacementState::PendingEnter,
+                was_floating: false,
+                was_pinned: false,
+                added_pip_tag: true,
+                prior_geometry: None,
+            })
+        );
+    }
+
+    #[test]
+    fn helpers_cover_boolean_fullscreen_tags_and_tiled_invalid_size_fallback() {
+        assert!(is_fullscreen(&json!({"fullscreen": true})));
+        assert!(is_fullscreen(&json!({"fullscreen": 2})));
+        assert!(!is_fullscreen(&json!({"fullscreen": false})));
+        assert!(!is_fullscreen(&json!({"fullscreen": 0})));
+        assert!(has_pip_tag(&json!({"tags": ["pip"]})));
+        assert!(has_pip_tag(&json!({"tags": ["pip*"]})));
+        assert!(!has_pip_tag(&json!({"tags": ["other"]})));
+        assert!(!has_pip_tag(&json!({})));
+
+        // Compact window still in boolean fullscreen requests a bounded retry.
+        let mut fs_compact = client("0x99");
+        fs_compact["fullscreen"] = json!(true);
+        let cache = Mutex::new(None);
+        let server = IpcMock::new(snapshot(json!([fs_compact])));
+        assert!(arrange_at(&server.path, &cache, Some((600.0, 338.0))));
+        server.finish();
+        assert!(cache.lock().unwrap().as_ref().unwrap().is_empty());
+
+        // Tiled window with invalid target_size falls back to 600x338.
+        let mut tiled = client("0x9a");
+        tiled["floating"] = json!(false);
+        tiled["pinned"] = json!(true);
+        tiled["tags"] = json!(["pip"]);
+        tiled["size"] = json!([1920, 1080]);
+        let mut replies = snapshot(json!([tiled]));
+        replies.extend([
+            ("dispatch setfloating address:0x9a", b"ok".to_vec()),
+            (
+                "dispatch resizewindowpixel exact 600 338,address:0x9a",
+                b"ok".to_vec(),
+            ),
+            ("dispatch movewindowpixel exact ", b"ok".to_vec()),
+            ("dispatch alterzorder top,address:0x9a", b"ok".to_vec()),
+        ]);
+        let server = IpcMock::new(replies);
+        assert!(!arrange_at(&server.path, &cache, Some((f32::NAN, 0.0))));
+        server.finish();
+        assert!(cache.lock().unwrap().as_ref().unwrap().contains_key("0x9a"));
+    }
+
+    #[test]
     fn malformed_snapshots_or_unreachable_socket_preserve_previous_placements() {
-        let original = Some(HashMap::from([("0x1".into(), 3)]));
+        let original = Some(HashMap::from([("0x1".into(), placement(3))]));
         for replies in [
             vec![("j/clients", b"not json".to_vec())],
             vec![("j/clients", vec![0xff])],
@@ -489,13 +1245,13 @@ mod tests {
         ] {
             let cache = Mutex::new(original.clone());
             let server = IpcMock::new(replies);
-            arrange_at(&server.path, &cache);
+            arrange_at(&server.path, &cache, None);
             server.finish();
             assert_eq!(*cache.lock().unwrap(), original);
         }
         let directory = tempfile::tempdir().unwrap();
         let cache = Mutex::new(original.clone());
-        arrange_at(&directory.path().join("missing.sock"), &cache);
+        arrange_at(&directory.path().join("missing.sock"), &cache, None);
         assert_eq!(*cache.lock().unwrap(), original);
     }
 
@@ -513,12 +1269,12 @@ mod tests {
                 ),
                 ("j/monitors", monitor_reply),
             ]);
-            let cache = Mutex::new(Some(HashMap::from([("0x1".into(), 1)])));
-            arrange_at(&server.path, &cache);
+            let cache = Mutex::new(Some(HashMap::from([("0x1".into(), placement(1))])));
+            arrange_at(&server.path, &cache, None);
             assert_eq!(server.finish(), ["j/clients", "j/monitors"]);
             assert_eq!(
                 *cache.lock().unwrap(),
-                Some(HashMap::from([("0x1".into(), 1)]))
+                Some(HashMap::from([("0x1".into(), placement(1))]))
             );
         }
         for size in [
