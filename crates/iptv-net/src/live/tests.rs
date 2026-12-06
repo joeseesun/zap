@@ -1476,3 +1476,1215 @@ async fn a_progressive_ts_stream_that_fails_on_first_open_ends_without_retrying(
     assert_eq!(requests.load(Ordering::SeqCst), 1);
     server.abort();
 }
+
+#[tokio::test]
+async fn ts_trickle_at_five_percent_triggers_in_place_reopen() {
+    let listener = tokio::net::TcpListener::bind((Ipv4Addr::LOCALHOST, 0))
+        .await
+        .unwrap();
+    let url = format!("http://{}/live.ts", listener.local_addr().unwrap());
+    let active = Arc::new(AtomicUsize::new(0));
+    let peak = Arc::new(AtomicUsize::new(0));
+    let requests = Arc::new(AtomicUsize::new(0));
+    let trickle_at = Arc::new(Mutex::new(None::<tokio::time::Instant>));
+    let active_s = active.clone();
+    let peak_s = peak.clone();
+    let requests_s = requests.clone();
+    let trickle_s = trickle_at.clone();
+    let server = tokio::spawn(async move {
+        loop {
+            let (mut socket, _) = listener.accept().await.unwrap();
+            let attempt = requests_s.fetch_add(1, Ordering::SeqCst) + 1;
+            let active_c = active_s.clone();
+            let peak_c = peak_s.clone();
+            let trickle_c = trickle_s.clone();
+            tokio::spawn(async move {
+                struct Active(Arc<AtomicUsize>);
+                impl Drop for Active {
+                    fn drop(&mut self) {
+                        self.0.fetch_sub(1, Ordering::SeqCst);
+                    }
+                }
+                let current = active_c.fetch_add(1, Ordering::SeqCst) + 1;
+                peak_c.fetch_max(current, Ordering::SeqCst);
+                let _guard = Active(active_c);
+                let mut head = Vec::new();
+                while !head.ends_with(b"\r\n\r\n") {
+                    head.push(socket.read_u8().await?);
+                }
+                socket
+                    .write_all(
+                        b"HTTP/1.1 200 OK\r\nContent-Type: video/mp2t\r\nConnection: close\r\n\r\n",
+                    )
+                    .await?;
+                let full_chunk = packet(attempt as u8).repeat(16); // ~300 KiB/s at 10 ms
+                let trickle_chunk = packet(attempt as u8); // ~7.5 KiB/s at 25 ms (< 5% of baseline)
+                let (mut reader, mut writer) = socket.into_split();
+                let start = tokio::time::Instant::now();
+                if attempt == 1 {
+                    let mut fast = tokio::time::interval(Duration::from_millis(10));
+                    while start.elapsed() < Duration::from_secs(5) {
+                        tokio::select! {
+                            _ = reader.read_u8() => return Ok::<(), io::Error>(()),
+                            _ = fast.tick() => {
+                                if writer.write_all(&full_chunk).await.is_err() {
+                                    return Ok(());
+                                }
+                            }
+                        }
+                    }
+                    *trickle_c.lock().unwrap() = Some(tokio::time::Instant::now());
+                    let mut slow = tokio::time::interval(Duration::from_millis(25));
+                    loop {
+                        tokio::select! {
+                            _ = reader.read_u8() => return Ok(()),
+                            _ = slow.tick() => {
+                                if writer.write_all(&trickle_chunk).await.is_err() {
+                                    return Ok(());
+                                }
+                            }
+                        }
+                    }
+                } else {
+                    let mut fast = tokio::time::interval(Duration::from_millis(10));
+                    loop {
+                        tokio::select! {
+                            _ = reader.read_u8() => return Ok(()),
+                            _ = fast.tick() => {
+                                if writer.write_all(&full_chunk).await.is_err() {
+                                    return Ok(());
+                                }
+                            }
+                        }
+                    }
+                }
+            });
+        }
+    });
+
+    let input = LiveInput::start(&url, &[], policy()).await.unwrap();
+    let mut reader = input.subscribe();
+    let recovered = tokio::time::timeout(Duration::from_secs(22), async {
+        loop {
+            let bytes = reader.next().await.expect("input stays alive");
+            if bytes.chunks(188).any(|pkt| pkt[4] == 2) {
+                return tokio::time::Instant::now();
+            }
+        }
+    })
+    .await
+    .expect("trickled TS must reopen and deliver fresh packets");
+
+    let started = trickle_at.lock().unwrap().expect("trickle began");
+    let elapsed = recovered.saturating_duration_since(started);
+    assert!(
+        elapsed <= Duration::from_secs(14),
+        "expected TS trickle recovery within 14 s, took {elapsed:?}"
+    );
+    assert_eq!(
+        peak.load(Ordering::SeqCst),
+        1,
+        "must close first connection before opening second"
+    );
+    assert!(requests.load(Ordering::SeqCst) >= 2);
+    drop(reader);
+    server.abort();
+    input.shutdown().await;
+}
+
+#[tokio::test]
+async fn hls_trickle_at_five_percent_triggers_in_place_reopen() {
+    let listener = tokio::net::TcpListener::bind((Ipv4Addr::LOCALHOST, 0))
+        .await
+        .unwrap();
+    let base = format!("http://{}", listener.local_addr().unwrap());
+    let url = format!("{base}/live.m3u8");
+    let seg_requests = Arc::new(AtomicUsize::new(0));
+    let active_seg = Arc::new(AtomicUsize::new(0));
+    let peak_seg = Arc::new(AtomicUsize::new(0));
+    let trickle_at = Arc::new(Mutex::new(None::<tokio::time::Instant>));
+    let seg_req_s = seg_requests.clone();
+    let active_s = active_seg.clone();
+    let peak_s = peak_seg.clone();
+    let trickle_s = trickle_at.clone();
+    let server = tokio::spawn(async move {
+        loop {
+            let (mut socket, _) = listener.accept().await.unwrap();
+            let seg_req = seg_req_s.clone();
+            let active_c = active_s.clone();
+            let peak_c = peak_s.clone();
+            let trickle_c = trickle_s.clone();
+            tokio::spawn(async move {
+                let mut head = Vec::new();
+                while !head.ends_with(b"\r\n\r\n") {
+                    head.push(socket.read_u8().await?);
+                }
+                let text = String::from_utf8_lossy(&head);
+                let path = text
+                    .lines()
+                    .next()
+                    .and_then(|l| l.split_whitespace().nth(1))
+                    .unwrap_or("/");
+                if path == "/live.m3u8" {
+                    let body = concat!(
+                        "#EXTM3U\n",
+                        "#EXT-X-TARGETDURATION:4\n",
+                        "#EXT-X-MEDIA-SEQUENCE:10\n",
+                        "#EXTINF:4.0,\nseg10.ts\n",
+                        "#EXTINF:4.0,\nseg11.ts\n",
+                        "#EXTINF:4.0,\nseg12.ts\n",
+                    );
+                    let resp = format!(
+                        "HTTP/1.1 200 OK\r\nContent-Type: application/vnd.apple.mpegurl\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+                        body.len(),
+                        body
+                    );
+                    socket.write_all(resp.as_bytes()).await?;
+                } else if path == "/seg10.ts" || path == "/seg12.ts" {
+                    struct Active(Arc<AtomicUsize>);
+                    impl Drop for Active {
+                        fn drop(&mut self) {
+                            self.0.fetch_sub(1, Ordering::SeqCst);
+                        }
+                    }
+                    let current = active_c.fetch_add(1, Ordering::SeqCst) + 1;
+                    peak_c.fetch_max(current, Ordering::SeqCst);
+                    let _guard = Active(active_c);
+                    let tag = if path == "/seg10.ts" { 1 } else { 3 };
+                    let body = packet(tag).repeat(400); // ~75 KiB for 4 s segment
+                    let resp = format!(
+                        "HTTP/1.1 200 OK\r\nContent-Type: video/mp2t\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+                        body.len()
+                    );
+                    socket.write_all(resp.as_bytes()).await?;
+                    socket.write_all(&body).await?;
+                } else if path == "/seg11.ts" {
+                    struct Active(Arc<AtomicUsize>);
+                    impl Drop for Active {
+                        fn drop(&mut self) {
+                            self.0.fetch_sub(1, Ordering::SeqCst);
+                        }
+                    }
+                    let current = active_c.fetch_add(1, Ordering::SeqCst) + 1;
+                    peak_c.fetch_max(current, Ordering::SeqCst);
+                    let _guard = Active(active_c);
+                    seg_req.fetch_add(1, Ordering::SeqCst);
+                    *trickle_c.lock().unwrap() = Some(tokio::time::Instant::now());
+                    socket
+                        .write_all(
+                            b"HTTP/1.1 200 OK\r\nContent-Type: video/mp2t\r\nConnection: close\r\n\r\n",
+                        )
+                        .await?;
+                    // Trickle at ~5% of seg10's rate (~940 B/s vs ~18.8 KiB/s).
+                    let one = packet(2);
+                    let (mut reader, mut writer) = socket.into_split();
+                    let mut slow = tokio::time::interval(Duration::from_millis(200));
+                    for _ in 0..400 {
+                        tokio::select! {
+                            _ = reader.read_u8() => return Ok::<(), io::Error>(()),
+                            _ = slow.tick() => {
+                                if writer.write_all(&one).await.is_err() {
+                                    return Ok(());
+                                }
+                            }
+                        }
+                    }
+                }
+                Ok::<(), io::Error>(())
+            });
+        }
+    });
+
+    let input = LiveInput::start(&url, &[], policy()).await.unwrap();
+    let mut reader = input.subscribe();
+    let recovered = tokio::time::timeout(Duration::from_secs(18), async {
+        loop {
+            let bytes = reader.next().await.expect("input stays alive");
+            if bytes.chunks(188).any(|pkt| pkt[4] == 3) {
+                return tokio::time::Instant::now();
+            }
+        }
+    })
+    .await
+    .expect("trickled HLS segment must be skipped on reopen and seg12 delivered");
+
+    let started = trickle_at.lock().unwrap().expect("seg11 trickle began");
+    let elapsed = recovered.saturating_duration_since(started);
+    assert!(
+        elapsed <= Duration::from_secs(14),
+        "expected HLS trickle recovery within 14 s, took {elapsed:?}"
+    );
+    assert_eq!(peak_seg.load(Ordering::SeqCst), 1);
+    assert_eq!(seg_requests.load(Ordering::SeqCst), 1);
+    drop(reader);
+    server.abort();
+    input.shutdown().await;
+}
+
+#[tokio::test]
+async fn silent_ts_socket_triggers_in_place_reopen() {
+    // 1. Progressive TS silent socket (connection stays open, 0 bytes after warmup).
+    let ts_listener = tokio::net::TcpListener::bind((Ipv4Addr::LOCALHOST, 0))
+        .await
+        .unwrap();
+    let ts_url = format!("http://{}/live.ts", ts_listener.local_addr().unwrap());
+    let ts_requests = Arc::new(AtomicUsize::new(0));
+    let ts_silent_at = Arc::new(Mutex::new(None::<tokio::time::Instant>));
+    let ts_req_s = ts_requests.clone();
+    let ts_sil_s = ts_silent_at.clone();
+    let ts_server = tokio::spawn(async move {
+        loop {
+            let (mut socket, _) = ts_listener.accept().await.unwrap();
+            let attempt = ts_req_s.fetch_add(1, Ordering::SeqCst) + 1;
+            let sil = ts_sil_s.clone();
+            tokio::spawn(async move {
+                let mut head = Vec::new();
+                while !head.ends_with(b"\r\n\r\n") {
+                    head.push(socket.read_u8().await?);
+                }
+                socket
+                    .write_all(
+                        b"HTTP/1.1 200 OK\r\nContent-Type: video/mp2t\r\nConnection: close\r\n\r\n",
+                    )
+                    .await?;
+                let chunk = packet(attempt as u8).repeat(8);
+                let (mut reader, mut writer) = socket.into_split();
+                let start = tokio::time::Instant::now();
+                let mut fast = tokio::time::interval(Duration::from_millis(10));
+                if attempt == 1 {
+                    while start.elapsed() < Duration::from_secs(4) {
+                        fast.tick().await;
+                        if writer.write_all(&chunk).await.is_err() {
+                            return Ok::<(), io::Error>(());
+                        }
+                    }
+                    *sil.lock().unwrap() = Some(tokio::time::Instant::now());
+                    // Keep socket open and silent until client closes.
+                    let _ = reader.read_u8().await;
+                } else {
+                    loop {
+                        tokio::select! {
+                            _ = reader.read_u8() => break,
+                            _ = fast.tick() => {
+                                if writer.write_all(&chunk).await.is_err() {
+                                    break;
+                                }
+                            }
+                        }
+                    }
+                }
+                Ok::<(), io::Error>(())
+            });
+        }
+    });
+
+    let ts_input = LiveInput::start(&ts_url, &[], policy()).await.unwrap();
+    let mut ts_reader = ts_input.subscribe();
+    let ts_recovered = tokio::time::timeout(Duration::from_secs(22), async {
+        loop {
+            let bytes = ts_reader.next().await.expect("ts input stays alive");
+            if bytes.chunks(188).any(|pkt| pkt[4] == 2) {
+                return tokio::time::Instant::now();
+            }
+        }
+    })
+    .await
+    .expect("silent TS socket must reopen");
+    let ts_elapsed = ts_recovered.saturating_duration_since(ts_silent_at.lock().unwrap().unwrap());
+    assert!(
+        ts_elapsed <= Duration::from_secs(13),
+        "silent TS took {ts_elapsed:?}"
+    );
+    drop(ts_reader);
+    ts_server.abort();
+    ts_input.shutdown().await;
+}
+
+#[tokio::test]
+async fn silent_hls_socket_triggers_in_place_reopen() {
+    // HLS silent segment socket (headers sent, 0 body bytes).
+    let hls_listener = tokio::net::TcpListener::bind((Ipv4Addr::LOCALHOST, 0))
+        .await
+        .unwrap();
+    let hls_url = format!("http://{}/live.m3u8", hls_listener.local_addr().unwrap());
+    let hls_silent_at = Arc::new(Mutex::new(None::<tokio::time::Instant>));
+    let hls_sil_s = hls_silent_at.clone();
+    let hls_seg11_hits = Arc::new(AtomicUsize::new(0));
+    let hls_hits_s = hls_seg11_hits.clone();
+    let hls_active = Arc::new(AtomicUsize::new(0));
+    let hls_peak = Arc::new(AtomicUsize::new(0));
+    let hls_active_s = hls_active.clone();
+    let hls_peak_s = hls_peak.clone();
+    let hls_server = tokio::spawn(async move {
+        loop {
+            let (mut socket, _) = hls_listener.accept().await.unwrap();
+            let sil = hls_sil_s.clone();
+            let hits = hls_hits_s.clone();
+            let active_c = hls_active_s.clone();
+            let peak_c = hls_peak_s.clone();
+            tokio::spawn(async move {
+                struct Active(Arc<AtomicUsize>);
+                impl Drop for Active {
+                    fn drop(&mut self) {
+                        self.0.fetch_sub(1, Ordering::SeqCst);
+                    }
+                }
+                let mut head = Vec::new();
+                while !head.ends_with(b"\r\n\r\n") {
+                    head.push(socket.read_u8().await?);
+                }
+                let text = String::from_utf8_lossy(&head);
+                let path = text
+                    .lines()
+                    .next()
+                    .and_then(|l| l.split_whitespace().nth(1))
+                    .unwrap_or("/");
+                if path == "/live.m3u8" {
+                    let body = concat!(
+                        "#EXTM3U\n",
+                        "#EXT-X-TARGETDURATION:4\n",
+                        "#EXT-X-MEDIA-SEQUENCE:10\n",
+                        "#EXTINF:4.0,\nseg10.ts\n",
+                        "#EXTINF:4.0,\nseg11.ts\n",
+                        "#EXTINF:4.0,\nseg12.ts\n",
+                    );
+                    let resp = format!(
+                        "HTTP/1.1 200 OK\r\nContent-Type: application/vnd.apple.mpegurl\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+                        body.len(),
+                        body
+                    );
+                    socket.write_all(resp.as_bytes()).await?;
+                } else if path == "/seg10.ts" || path == "/seg12.ts" {
+                    let cur = active_c.fetch_add(1, Ordering::SeqCst) + 1;
+                    peak_c.fetch_max(cur, Ordering::SeqCst);
+                    let _guard = Active(active_c);
+                    let tag = if path == "/seg10.ts" { 1 } else { 3 };
+                    let body = packet(tag).repeat(32);
+                    let resp = format!(
+                        "HTTP/1.1 200 OK\r\nContent-Type: video/mp2t\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+                        body.len()
+                    );
+                    socket.write_all(resp.as_bytes()).await?;
+                    socket.write_all(&body).await?;
+                } else if path == "/seg11.ts" {
+                    let cur = active_c.fetch_add(1, Ordering::SeqCst) + 1;
+                    peak_c.fetch_max(cur, Ordering::SeqCst);
+                    let _guard = Active(active_c);
+                    let hit = hits.fetch_add(1, Ordering::SeqCst) + 1;
+                    if hit == 1 {
+                        *sil.lock().unwrap() = Some(tokio::time::Instant::now());
+                        socket
+                            .write_all(
+                                b"HTTP/1.1 200 OK\r\nContent-Type: video/mp2t\r\nConnection: close\r\n\r\n",
+                            )
+                            .await?;
+                        let _ = socket.read_u8().await;
+                    } else {
+                        let body = packet(2).repeat(32);
+                        let resp = format!(
+                            "HTTP/1.1 200 OK\r\nContent-Type: video/mp2t\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+                            body.len()
+                        );
+                        socket.write_all(resp.as_bytes()).await?;
+                        socket.write_all(&body).await?;
+                    }
+                }
+                Ok::<(), io::Error>(())
+            });
+        }
+    });
+
+    let hls_input = LiveInput::start(&hls_url, &[], policy()).await.unwrap();
+    let mut hls_reader = hls_input.subscribe();
+    let hls_recovered = tokio::time::timeout(Duration::from_secs(18), async {
+        loop {
+            let bytes = hls_reader.next().await.expect("hls input stays alive");
+            if bytes.chunks(188).any(|pkt| pkt[4] == 3) {
+                return tokio::time::Instant::now();
+            }
+        }
+    })
+    .await
+    .expect("silent HLS segment socket must reopen");
+    let hls_elapsed =
+        hls_recovered.saturating_duration_since(hls_silent_at.lock().unwrap().unwrap());
+    assert!(
+        hls_elapsed <= Duration::from_secs(14),
+        "silent HLS took {hls_elapsed:?}"
+    );
+    assert_eq!(
+        hls_peak.load(Ordering::SeqCst),
+        1,
+        "silent HLS must close stalled upstream before opening replacement"
+    );
+    drop(hls_reader);
+    hls_server.abort();
+    hls_input.shutdown().await;
+}
+
+#[tokio::test]
+async fn hls_late_burst_after_twenty_seconds_causes_no_reconnect() {
+    crate::test_log::install();
+    let listener = tokio::net::TcpListener::bind((Ipv4Addr::LOCALHOST, 0))
+        .await
+        .unwrap();
+    let url = format!("http://{}/live.m3u8", listener.local_addr().unwrap());
+    let burst_ready = Arc::new(AtomicBool::new(false));
+    let burst_s = burst_ready.clone();
+    let seg11_requests = Arc::new(AtomicUsize::new(0));
+    let seg11_s = seg11_requests.clone();
+    let server = tokio::spawn(async move {
+        loop {
+            let (mut socket, _) = listener.accept().await.unwrap();
+            let burst = burst_s.clone();
+            let seg11 = seg11_s.clone();
+            tokio::spawn(async move {
+                let mut head = Vec::new();
+                while !head.ends_with(b"\r\n\r\n") {
+                    head.push(socket.read_u8().await?);
+                }
+                let text = String::from_utf8_lossy(&head);
+                let path = text
+                    .lines()
+                    .next()
+                    .and_then(|l| l.split_whitespace().nth(1))
+                    .unwrap_or("/");
+                if path == "/live.m3u8" {
+                    let body = if burst.load(Ordering::Acquire) {
+                        concat!(
+                            "#EXTM3U\n",
+                            "#EXT-X-TARGETDURATION:4\n",
+                            "#EXT-X-MEDIA-SEQUENCE:10\n",
+                            "#EXTINF:4.0,\nseg10.ts\n",
+                            "#EXTINF:4.0,\nseg11.ts\n",
+                            "#EXTINF:4.0,\nseg12.ts\n",
+                        )
+                    } else {
+                        concat!(
+                            "#EXTM3U\n",
+                            "#EXT-X-TARGETDURATION:4\n",
+                            "#EXT-X-MEDIA-SEQUENCE:10\n",
+                            "#EXTINF:4.0,\nseg10.ts\n",
+                        )
+                    };
+                    let resp = format!(
+                        "HTTP/1.1 200 OK\r\nContent-Type: application/vnd.apple.mpegurl\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+                        body.len(),
+                        body
+                    );
+                    socket.write_all(resp.as_bytes()).await?;
+                } else if path == "/seg10.ts" {
+                    let body = packet(1).repeat(32);
+                    let resp = format!(
+                        "HTTP/1.1 200 OK\r\nContent-Type: video/mp2t\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+                        body.len()
+                    );
+                    socket.write_all(resp.as_bytes()).await?;
+                    socket.write_all(&body).await?;
+                } else if path == "/seg11.ts" || path == "/seg12.ts" {
+                    let tag = if path == "/seg11.ts" {
+                        seg11.fetch_add(1, Ordering::SeqCst);
+                        2
+                    } else {
+                        3
+                    };
+                    let body = packet(tag).repeat(32);
+                    let resp = format!(
+                        "HTTP/1.1 200 OK\r\nContent-Type: video/mp2t\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+                        body.len()
+                    );
+                    socket.write_all(resp.as_bytes()).await?;
+                    socket.write_all(&body).await?;
+                }
+                Ok::<(), io::Error>(())
+            });
+        }
+    });
+
+    let input = LiveInput::start(&url, &[], policy()).await.unwrap();
+    let port = reqwest::Url::parse(input.url()).unwrap().port().unwrap();
+    let mut reader = input.subscribe();
+    // Wait 20 s with no new segments (playlist stays unchanged), then publish a full-rate burst.
+    tokio::time::sleep(Duration::from_secs(20)).await;
+    burst_ready.store(true, Ordering::Release);
+    tokio::time::timeout(Duration::from_secs(10), async {
+        loop {
+            let bytes = reader
+                .next()
+                .await
+                .expect("input stays alive through 20 s wait");
+            if bytes.chunks(188).any(|pkt| pkt[4] == 3) {
+                break;
+            }
+        }
+    })
+    .await
+    .expect("burst segments must arrive after 20 s wait");
+
+    assert_eq!(seg11_requests.load(Ordering::SeqCst), 1);
+    let retry_log = format!("iptv live input {port}: a provider request failed; retrying");
+    let stall_log = format!("iptv live input {port}: provider throughput stalled; reopening");
+    assert!(
+        crate::test_log::find(log::Level::Info, &retry_log).is_none()
+            && crate::test_log::find(log::Level::Info, &stall_log).is_none(),
+        "20 s late-burst must not trigger a reconnect"
+    );
+    drop(reader);
+    server.abort();
+    input.shutdown().await;
+}
+
+#[tokio::test(start_paused = true)]
+async fn quiet_since_measures_from_last_media_not_return_time() {
+    let shared = Arc::new(Shared {
+        buffer: Mutex::default(),
+        changed: Notify::new(),
+    });
+    let mut reader = LiveReader::new(shared.clone());
+    let drain = tokio::spawn(async move { while reader.next().await.is_ok() {} });
+    let mut sink = Fanout {
+        shared: shared.clone(),
+        ready: None,
+        validated: None,
+        pending: Vec::new(),
+        first: Arc::new(AtomicBool::new(true)),
+        partial: false,
+    };
+    let mut state = CaptureState::default();
+    let attempts = Arc::new(AtomicUsize::new(0));
+    let attempts_c = attempts.clone();
+    let failed_at = Arc::new(Mutex::new(None::<tokio::time::Instant>));
+    let failed_c = failed_at.clone();
+    struct Scripted {
+        attempts: Arc<AtomicUsize>,
+        failed_at: Arc<Mutex<Option<tokio::time::Instant>>>,
+    }
+    impl LiveReceive for Scripted {
+        async fn receive(
+            &mut self,
+            sink: &mut Fanout,
+            _state: &mut CaptureState,
+        ) -> Result<(), Failure> {
+            let attempt = self.attempts.fetch_add(1, Ordering::SeqCst) + 1;
+            if attempt == 1 {
+                // Play healthy media for 60 s, then stall for 15 s before returning Network.
+                let chunk = packet(1).repeat(8);
+                for i in 0..60 {
+                    sink.write(&chunk).await?;
+                    if i < 59 {
+                        tokio::time::sleep(Duration::from_secs(1)).await;
+                    }
+                }
+                *self.failed_at.lock().unwrap() = Some(tokio::time::Instant::now());
+                tokio::time::sleep(Duration::from_secs(15)).await;
+                Err(Failure::Network)
+            } else {
+                // Subsequent attempts fail after 1 s with no new media.
+                tokio::time::sleep(Duration::from_secs(1)).await;
+                Err(Failure::Network)
+            }
+        }
+    }
+    let mut scripted = Scripted {
+        attempts: attempts_c,
+        failed_at: failed_c,
+    };
+    let result = receive_with_retries_using(&mut sink, &mut state, 0, &mut scripted).await;
+    assert_eq!(result, Err(Failure::Network));
+    let elapsed = failed_at.lock().unwrap().unwrap().elapsed();
+    // Must end ~30-31 s after the last media write (15 s stall + ~15 s retries),
+    // NOT 45+ s (which the old return-time quiet_since reset caused).
+    assert!(
+        elapsed >= RETRY_WINDOW && elapsed <= Duration::from_secs(32),
+        "expected input to end ~30 s after last media write, took {elapsed:?}"
+    );
+    assert!(attempts.load(Ordering::SeqCst) > 1);
+    shared.lock().ended = Some(Failure::Network);
+    shared.changed.notify_waiters();
+    let _ = drain.await;
+}
+
+#[tokio::test]
+async fn serve_returns_503_when_first_chunk_times_out() {
+    let listener = tokio::net::TcpListener::bind((Ipv4Addr::LOCALHOST, 0))
+        .await
+        .unwrap();
+    let url = format!("http://{}/live.ts", listener.local_addr().unwrap());
+    let server = tokio::spawn(async move {
+        let (mut socket, _) = listener.accept().await.unwrap();
+        let mut head = Vec::new();
+        while !head.ends_with(b"\r\n\r\n") {
+            head.push(socket.read_u8().await.unwrap());
+        }
+        socket
+            .write_all(b"HTTP/1.1 200 OK\r\nContent-Type: video/mp2t\r\nConnection: close\r\n\r\n")
+            .await
+            .unwrap();
+        // Send initial packets to become ready, then stay silent.
+        socket.write_all(&first_packets()).await.unwrap();
+        let _ = socket.read_u8().await;
+    });
+
+    let input = LiveInput::start(&url, &[], policy()).await.unwrap();
+    // Let pre-roll (> 2 s) expire so a fresh GET must wait on `reader.next()`.
+    tokio::time::sleep(Duration::from_secs(3)).await;
+    let parsed = reqwest::Url::parse(input.url()).unwrap();
+    let addr = format!("{}:{}", parsed.host_str().unwrap(), parsed.port().unwrap());
+    let mut client = tokio::net::TcpStream::connect(&addr).await.unwrap();
+    client
+        .write_all(
+            format!(
+                "GET {} HTTP/1.1\r\nHost: {addr}\r\nConnection: close\r\n\r\n",
+                parsed.path()
+            )
+            .as_bytes(),
+        )
+        .await
+        .unwrap();
+    let mut response = Vec::new();
+    tokio::time::timeout(FIRST_CHUNK_TIMEOUT + Duration::from_secs(2), async {
+        client.read_to_end(&mut response).await.unwrap();
+    })
+    .await
+    .expect("serve must answer 503 after FIRST_CHUNK_TIMEOUT instead of hanging");
+    let text = String::from_utf8_lossy(&response);
+    assert!(
+        text.starts_with("HTTP/1.1 503 Service Unavailable"),
+        "expected 503, got {text:?}"
+    );
+    server.abort();
+    input.shutdown().await;
+}
+
+#[tokio::test(start_paused = true)]
+async fn flaky_persistent_slow_connection_and_torn_ts_packet_recover_cleanly() {
+    let shared = Arc::new(Shared {
+        buffer: Mutex::default(),
+        changed: Notify::new(),
+    });
+    let mut reader = LiveReader::new(shared.clone());
+    let seen = Arc::new(AtomicUsize::new(0));
+    let seen_c = seen.clone();
+    let drain = tokio::spawn(async move {
+        while let Ok(chunk) = reader.next().await {
+            if chunk.chunks(188).any(|pkt| pkt[4] == 5) {
+                seen_c.fetch_add(1, Ordering::SeqCst);
+            }
+        }
+    });
+    let mut sink = Fanout {
+        shared: shared.clone(),
+        ready: None,
+        validated: None,
+        pending: Vec::new(),
+        first: Arc::new(AtomicBool::new(true)),
+        partial: false,
+    };
+    let mut state = CaptureState::default();
+    let attempts = Arc::new(AtomicUsize::new(0));
+    let floor_blocked = Arc::new(AtomicBool::new(false));
+    let floor_reset = Arc::new(AtomicBool::new(false));
+    struct Flaky {
+        attempts: Arc<AtomicUsize>,
+        floor_blocked: Arc<AtomicBool>,
+        floor_reset: Arc<AtomicBool>,
+    }
+    impl LiveReceive for Flaky {
+        async fn receive(
+            &mut self,
+            sink: &mut Fanout,
+            state: &mut CaptureState,
+        ) -> Result<(), Failure> {
+            let attempt = self.attempts.fetch_add(1, Ordering::SeqCst) + 1;
+            match attempt {
+                1 => {
+                    // Healthy packets + 50-byte torn trailing TS fragment, then proactive rate abort.
+                    let mut torn = packet(1).repeat(4);
+                    torn.extend_from_slice(&[0x47; 50]);
+                    sink.write(&torn).await?;
+                    assert_eq!(sink.pending.len(), 50);
+                    state.record_proactive_reconnect_for_test(tokio::time::Instant::now());
+                    Err(Failure::Network)
+                }
+                2 => {
+                    // Pending torn bytes must have been discarded by receive_with_retries.
+                    assert!(sink.pending.is_empty(), "torn TS bytes must be discarded");
+                    // Still slow 10 s later: proactive floor (30 s) must block hammering.
+                    tokio::time::advance(Duration::from_secs(10)).await;
+                    if !state.may_proactively_reconnect(tokio::time::Instant::now()) {
+                        self.floor_blocked.store(true, Ordering::SeqCst);
+                    }
+                    // Simulate flapping 502/503 during recovery.
+                    Err(Failure::Network)
+                }
+                3 | 4 => Err(Failure::Network),
+                5 => {
+                    // Healthy media resumes cleanly on 188-byte alignment and resets the floor.
+                    sink.write(&packet(5).repeat(4)).await?;
+                    state.clear_proactive_reconnect_for_test();
+                    if state.may_proactively_reconnect(tokio::time::Instant::now()) {
+                        self.floor_reset.store(true, Ordering::SeqCst);
+                    }
+                    Ok(())
+                }
+                _ => Ok(()),
+            }
+        }
+    }
+    let mut flaky = Flaky {
+        attempts: attempts.clone(),
+        floor_blocked: floor_blocked.clone(),
+        floor_reset: floor_reset.clone(),
+    };
+    let result = receive_with_retries_using(&mut sink, &mut state, 0, &mut flaky).await;
+    assert_eq!(result, Ok(()));
+    assert_eq!(attempts.load(Ordering::SeqCst), 5);
+    assert!(floor_blocked.load(Ordering::SeqCst));
+    assert!(floor_reset.load(Ordering::SeqCst));
+    shared.lock().ended = Some(Failure::Network);
+    shared.changed.notify_waiters();
+    let _ = drain.await;
+    assert!(seen.load(Ordering::SeqCst) >= 1);
+}
+
+#[tokio::test]
+async fn playback_relay_cancel_inflight_closes_silent_upstream_immediately() {
+    let listener = tokio::net::TcpListener::bind((Ipv4Addr::LOCALHOST, 0))
+        .await
+        .unwrap();
+    let url = format!("http://{}/live.ts", listener.local_addr().unwrap());
+    let (opened_tx, opened_rx) = tokio::sync::oneshot::channel::<()>();
+    let (closed_tx, closed_rx) = tokio::sync::oneshot::channel::<()>();
+    let opened_tx = Arc::new(Mutex::new(Some(opened_tx)));
+    let closed_tx = Arc::new(Mutex::new(Some(closed_tx)));
+    let server = tokio::spawn(async move {
+        let (mut socket, _) = listener.accept().await.unwrap();
+        let mut head = Vec::new();
+        while !head.ends_with(b"\r\n\r\n") {
+            head.push(socket.read_u8().await.unwrap());
+        }
+        // Send headers with 0 body bytes (silent in `sniff()`), then wait for upstream close.
+        socket
+            .write_all(b"HTTP/1.1 200 OK\r\nContent-Type: video/mp2t\r\nConnection: close\r\n\r\n")
+            .await
+            .unwrap();
+        if let Some(tx) = opened_tx.lock().unwrap().take() {
+            let _ = tx.send(());
+        }
+        let _ = socket.read_u8().await;
+        if let Some(tx) = closed_tx.lock().unwrap().take() {
+            let _ = tx.send(());
+        }
+    });
+
+    let relay = PlaybackRelay::start_with_policy(&url, &[], policy()).unwrap();
+    let parsed = reqwest::Url::parse(relay.url()).unwrap();
+    let addr = format!("{}:{}", parsed.host_str().unwrap(), parsed.port().unwrap());
+    let mut client = tokio::net::TcpStream::connect(&addr).await.unwrap();
+    client
+        .write_all(
+            format!(
+                "GET {} HTTP/1.1\r\nHost: {addr}\r\nConnection: close\r\n\r\n",
+                parsed.path()
+            )
+            .as_bytes(),
+        )
+        .await
+        .unwrap();
+    tokio::time::timeout(Duration::from_secs(2), opened_rx)
+        .await
+        .expect("relay must open upstream connection and receive headers")
+        .unwrap();
+    drop(client);
+    tokio::time::timeout(Duration::from_secs(2), relay.cancel_inflight())
+        .await
+        .expect("cancel_inflight must acknowledge promptly");
+    tokio::time::timeout(Duration::from_secs(2), closed_rx)
+        .await
+        .expect("cancel_inflight must close silent upstream before headers")
+        .unwrap();
+    relay.shutdown().await;
+    server.abort();
+}
+
+#[tokio::test]
+async fn hls_slow_first_byte_at_one_and_a_half_extinf_completes_without_abort() {
+    crate::test_log::install();
+    let listener = tokio::net::TcpListener::bind((Ipv4Addr::LOCALHOST, 0))
+        .await
+        .unwrap();
+    let url = format!("http://{}/live.m3u8", listener.local_addr().unwrap());
+    let seg11_hits = Arc::new(AtomicUsize::new(0));
+    let seg11_s = seg11_hits.clone();
+    let server = tokio::spawn(async move {
+        loop {
+            let (mut socket, _) = listener.accept().await.unwrap();
+            let hits = seg11_s.clone();
+            tokio::spawn(async move {
+                let mut head = Vec::new();
+                while !head.ends_with(b"\r\n\r\n") {
+                    head.push(socket.read_u8().await?);
+                }
+                let text = String::from_utf8_lossy(&head);
+                let path = text
+                    .lines()
+                    .next()
+                    .and_then(|l| l.split_whitespace().nth(1))
+                    .unwrap_or("/");
+                if path == "/live.m3u8" {
+                    let body = concat!(
+                        "#EXTM3U\n",
+                        "#EXT-X-TARGETDURATION:4\n",
+                        "#EXT-X-MEDIA-SEQUENCE:10\n",
+                        "#EXTINF:4.0,\nseg10.ts\n",
+                        "#EXTINF:4.0,\nseg11.ts\n",
+                    );
+                    let resp = format!(
+                        "HTTP/1.1 200 OK\r\nContent-Type: application/vnd.apple.mpegurl\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+                        body.len(),
+                        body
+                    );
+                    socket.write_all(resp.as_bytes()).await?;
+                } else if path == "/seg10.ts" {
+                    let body = packet(1).repeat(32);
+                    let resp = format!(
+                        "HTTP/1.1 200 OK\r\nContent-Type: video/mp2t\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+                        body.len()
+                    );
+                    socket.write_all(resp.as_bytes()).await?;
+                    socket.write_all(&body).await?;
+                } else if path == "/seg11.ts" {
+                    hits.fetch_add(1, Ordering::SeqCst);
+                    // Hold first byte for 1.5x EXTINF (6 s for 4 s segment), then send full rate.
+                    tokio::time::sleep(Duration::from_secs(6)).await;
+                    let body = packet(2).repeat(32);
+                    let resp = format!(
+                        "HTTP/1.1 200 OK\r\nContent-Type: video/mp2t\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+                        body.len()
+                    );
+                    socket.write_all(resp.as_bytes()).await?;
+                    socket.write_all(&body).await?;
+                }
+                Ok::<(), io::Error>(())
+            });
+        }
+    });
+
+    let input = LiveInput::start(&url, &[], policy()).await.unwrap();
+    let port = reqwest::Url::parse(input.url()).unwrap().port().unwrap();
+    let mut reader = input.subscribe();
+    tokio::time::timeout(Duration::from_secs(12), async {
+        loop {
+            let bytes = reader.next().await.expect("input stays alive");
+            if bytes.chunks(188).any(|pkt| pkt[4] == 2) {
+                break;
+            }
+        }
+    })
+    .await
+    .expect("1.5x EXTINF first-byte delay must complete without abort");
+
+    assert_eq!(seg11_hits.load(Ordering::SeqCst), 1);
+    let stall_log = format!("iptv live input {port}: provider throughput stalled; reopening");
+    assert!(
+        crate::test_log::find(log::Level::Info, &stall_log).is_none(),
+        "1.5x EXTINF slow first byte must not proactively abort"
+    );
+    drop(reader);
+    server.abort();
+    input.shutdown().await;
+}
+
+#[tokio::test(start_paused = true)]
+async fn serve_waits_through_twelve_second_burst_gap_without_retiring_input() {
+    let shared = Arc::new(Shared {
+        buffer: Mutex::default(),
+        changed: Notify::new(),
+    });
+    let mut sink = Fanout {
+        shared: shared.clone(),
+        ready: None,
+        validated: None,
+        pending: vec![],
+        first: Arc::new(AtomicBool::new(false)),
+        partial: false,
+    };
+    // Simulate a 12 s bursty stream: burst 1 arrives at t=0, allowed_gap=24 s
+    // (2 * 12 s learned cadence).
+    let mut keep_alive_reader = LiveReader::new(shared.clone());
+    sink.set_allowed_gap(Duration::from_secs(24));
+    sink.write(&packet(1).repeat(16)).await.unwrap();
+    let _ = keep_alive_reader.next().await.unwrap();
+
+    // Advance 5 s into the gap (past the 2 s pre-roll TTL, so a new GET must
+    // wait for burst 2 instead of receiving pre-roll).
+    tokio::time::advance(Duration::from_secs(5)).await;
+
+    let listener = tokio::net::TcpListener::bind((Ipv4Addr::LOCALHOST, 0))
+        .await
+        .unwrap();
+    let addr = listener.local_addr().unwrap();
+    let weak = Arc::downgrade(&shared);
+    let server = tokio::spawn(async move {
+        let (socket, _) = listener.accept().await.unwrap();
+        let _ = serve(socket, "/live.ts", weak, addr.port()).await;
+    });
+    tokio::task::yield_now().await;
+
+    let mut client = tokio::net::TcpStream::connect(addr).await.unwrap();
+    client
+        .write_all(b"GET /live.ts HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n")
+        .await
+        .unwrap();
+
+    // Deliver burst 2 after 11 more seconds (11 s wait > 10 s base
+    // FIRST_CHUNK_TIMEOUT, still inside 24 s allowed gap).
+    let producer = tokio::spawn(async move {
+        tokio::time::sleep(Duration::from_secs(11)).await;
+        sink.write(&packet(2).repeat(16)).await.unwrap();
+        sink
+    });
+
+    let mut buf = vec![0u8; 512];
+    let n = tokio::time::timeout(Duration::from_secs(15), client.read(&mut buf))
+        .await
+        .expect("GET during allowed burst gap must receive 200 OK")
+        .unwrap();
+    let head = String::from_utf8_lossy(&buf[..n]);
+    assert!(
+        head.starts_with("HTTP/1.1 200 OK\r\n"),
+        "expected 200 OK during allowed burst gap, got: {head:?}"
+    );
+    assert!(
+        shared.lock().ended.is_none(),
+        "healthy bursty input must not be retired"
+    );
+    let _sink = producer.await.unwrap();
+    drop(client);
+    drop(keep_alive_reader);
+    server.abort();
+}
+
+#[tokio::test(start_paused = true)]
+async fn serve_returns_503_for_silent_input_within_bound() {
+    let shared = Arc::new(Shared {
+        buffer: Mutex::default(),
+        changed: Notify::new(),
+    });
+    // Steady stream (allowed_gap = 8 s) that goes silent.
+    {
+        let mut b = shared.lock();
+        b.last_media_at = Some(tokio::time::Instant::now());
+        b.allowed_gap = Duration::from_secs(8);
+    }
+    let listener = tokio::net::TcpListener::bind((Ipv4Addr::LOCALHOST, 0))
+        .await
+        .unwrap();
+    let addr = listener.local_addr().unwrap();
+    let weak = Arc::downgrade(&shared);
+    let server = tokio::spawn(async move {
+        let (socket, _) = listener.accept().await.unwrap();
+        let _ = serve(socket, "/live.ts", weak, addr.port()).await;
+    });
+    tokio::task::yield_now().await;
+
+    let started = tokio::time::Instant::now();
+    let mut client = tokio::net::TcpStream::connect(addr).await.unwrap();
+    client
+        .write_all(b"GET /live.ts HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n")
+        .await
+        .unwrap();
+    let mut response = Vec::new();
+    client.read_to_end(&mut response).await.unwrap();
+    let elapsed = started.elapsed();
+    let text = String::from_utf8_lossy(&response);
+    assert!(
+        text.starts_with("HTTP/1.1 503 Service Unavailable\r\n"),
+        "silent input must return 503, got: {text:?}"
+    );
+    assert!(
+        elapsed >= FIRST_CHUNK_TIMEOUT && elapsed <= FIRST_CHUNK_TIMEOUT + Duration::from_secs(1),
+        "expected 503 at ~10 s, got {elapsed:?}"
+    );
+    server.abort();
+}
+
+#[tokio::test(start_paused = true)]
+async fn ts_monitor_allowed_gap_stays_anchored_across_idle_ticks_and_covers_credited_burst() {
+    let mut monitor = crate::recording::TsRateMonitor::new(tokio::time::Instant::now());
+    let shared = Arc::new(Shared {
+        buffer: Mutex::default(),
+        changed: Notify::new(),
+    });
+    let mut sink = Fanout {
+        shared: shared.clone(),
+        ready: None,
+        validated: None,
+        pending: vec![],
+        first: Arc::new(AtomicBool::new(false)),
+        partial: false,
+    };
+    let mut keep_alive_reader = LiveReader::new(shared.clone());
+
+    // Build a 25 s PCR burst (251 PCR packets at 100 ms steps = 25.0 s media).
+    let pcr_pkt = |pcr_base: u64| -> [u8; 188] {
+        let mut pkt = [0xff; 188];
+        pkt[0] = 0x47;
+        pkt[1] = 0x01; // PID 0x100
+        pkt[2] = 0x00;
+        pkt[3] = 0x20; // adaptation field only
+        pkt[4] = 7;
+        pkt[5] = 0x10; // PCR flag
+        let base = pcr_base & ((1u64 << 33) - 1);
+        pkt[6] = ((base >> 25) & 0xff) as u8;
+        pkt[7] = ((base >> 17) & 0xff) as u8;
+        pkt[8] = ((base >> 9) & 0xff) as u8;
+        pkt[9] = ((base >> 1) & 0xff) as u8;
+        pkt[10] = (((base & 1) as u8) << 7) | 0x7e;
+        pkt[11] = 0;
+        pkt
+    };
+    let mut burst1 = Vec::with_capacity(251 * 188);
+    let mut pcr = 90_000_u64;
+    for _ in 0..251 {
+        burst1.extend_from_slice(&pcr_pkt(pcr));
+        pcr += 9_000;
+    }
+    let t0 = tokio::time::Instant::now();
+    monitor.record_chunk(&burst1, t0);
+    let initial_gap = monitor.allowed_gap(t0);
+    assert!(
+        initial_gap >= Duration::from_secs(25),
+        "expected >= 25 s credited gap, got {initial_gap:?}"
+    );
+    sink.set_allowed_gap(initial_gap);
+    sink.write(&burst1).await.unwrap();
+    let _ = keep_alive_reader.next().await.unwrap();
+
+    // Advance through 5 x 1 s idle ticks, republishing allowed_gap on every tick
+    // just as recording::receive does: the published gap must NOT shrink.
+    for _ in 0..5 {
+        tokio::time::advance(Duration::from_secs(1)).await;
+        let now = tokio::time::Instant::now();
+        assert!(monitor.check(now).is_ok());
+        let gap = monitor.allowed_gap(now);
+        assert!(
+            gap >= Duration::from_secs(25),
+            "published allowed_gap slid earlier to {gap:?} during idle tick"
+        );
+        sink.set_allowed_gap(gap);
+    }
+
+    // A second GET arrives at t=5 s (past 2 s pre-roll TTL). Burst 2 arrives at
+    // t=24 s (19 s wait > 10 s FIRST_CHUNK_TIMEOUT, still inside 25 s credit).
+    let listener = tokio::net::TcpListener::bind((Ipv4Addr::LOCALHOST, 0))
+        .await
+        .unwrap();
+    let addr = listener.local_addr().unwrap();
+    let weak = Arc::downgrade(&shared);
+    let server = tokio::spawn(async move {
+        let (socket, _) = listener.accept().await.unwrap();
+        let _ = serve(socket, "/live.ts", weak, addr.port()).await;
+    });
+    tokio::task::yield_now().await;
+
+    let mut client = tokio::net::TcpStream::connect(addr).await.unwrap();
+    client
+        .write_all(b"GET /live.ts HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n")
+        .await
+        .unwrap();
+
+    let producer = tokio::spawn(async move {
+        tokio::time::sleep(Duration::from_secs(19)).await;
+        sink.write(&packet(2).repeat(16)).await.unwrap();
+        sink
+    });
+
+    let mut buf = vec![0u8; 512];
+    let n = tokio::time::timeout(Duration::from_secs(22), client.read(&mut buf))
+        .await
+        .expect("GET at t=5 s must stay alive until credited burst at t=24 s")
+        .unwrap();
+    let head = String::from_utf8_lossy(&buf[..n]);
+    assert!(
+        head.starts_with("HTTP/1.1 200 OK\r\n"),
+        "expected 200 OK for burst at t=24 s, got: {head:?}"
+    );
+    let _sink = producer.await.unwrap();
+    drop(client);
+    drop(keep_alive_reader);
+    server.abort();
+}
+
+#[tokio::test(start_paused = true)]
+async fn out_of_window_rate_abort_allowance_is_consumed_when_no_whole_media_arrives() {
+    struct PrefixThenTrickle {
+        attempts: usize,
+    }
+    impl LiveReceive for PrefixThenTrickle {
+        async fn receive(
+            &mut self,
+            sink: &mut Fanout,
+            state: &mut CaptureState,
+        ) -> Result<(), Failure> {
+            self.attempts += 1;
+            if self.attempts == 1 {
+                // Initial healthy media at t=0, then an allowed 24 s playlist gap
+                // followed by a stalled segment that aborts at t=32 s.
+                sink.write(&packet(1).repeat(4)).await?;
+                sink.segment_complete();
+                tokio::time::sleep(Duration::from_secs(32)).await;
+                state.record_proactive_reconnect_for_test(tokio::time::Instant::now());
+                return Err(Failure::Network);
+            }
+            // Every replacement sends a 64-byte prefix (<188 B, no whole packet)
+            // then trickles 1 byte every 2 s until rate-aborted after 30 s floor.
+            let mut prefix = vec![0u8; 64];
+            prefix[0] = 0x47;
+            sink.write(&prefix).await?;
+            for _ in 0..15 {
+                tokio::time::sleep(Duration::from_secs(2)).await;
+                sink.write(&[0u8; 1]).await?;
+            }
+            state.record_proactive_reconnect_for_test(tokio::time::Instant::now());
+            Err(Failure::Network)
+        }
+        async fn cancel_inflight(&mut self) {}
+    }
+
+    let shared = Arc::new(Shared {
+        buffer: Mutex::default(),
+        changed: Notify::new(),
+    });
+    let mut reader = LiveReader::new(shared.clone());
+    let mut sink = Fanout {
+        shared: shared.clone(),
+        ready: None,
+        validated: None,
+        pending: vec![],
+        first: Arc::new(AtomicBool::new(false)),
+        partial: false,
+    };
+    let mut state = CaptureState::default();
+    let mut upstream = PrefixThenTrickle { attempts: 0 };
+    let started = tokio::time::Instant::now();
+    let result = receive_with_retries_using(&mut sink, &mut state, 0, &mut upstream).await;
+    let elapsed = started.elapsed();
+    assert_eq!(result, Err(Failure::Network));
+    // Attempt 1 (healthy -> 32 s rate abort, consumes the 1 out-of-window reopen)
+    // + Attempt 2 (prefix-then-trickle -> 30 s rate abort, allowance already spent -> ends).
+    assert_eq!(
+        upstream.attempts, 2,
+        "out-of-window allowance must allow only 1 retry without whole media"
+    );
+    assert!(
+        elapsed <= Duration::from_secs(65),
+        "prefix-then-trickle must end within bound, took {elapsed:?}"
+    );
+    // Signal end to readers just as LiveInput's task does on return.
+    shared.lock().ended = Some(Failure::Network);
+    shared.changed.notify_waiters();
+    // Drain the 1 initial healthy chunk, then reader sees Err(Failure::Network).
+    let _ = reader.next().await.unwrap();
+    assert_eq!(reader.next().await, Err(Failure::Network));
+}
