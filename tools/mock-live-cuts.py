@@ -389,6 +389,27 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 listed = segment_numbers()
                 if listed and nxt < listed[0]:
                     nxt = listed[0]
+                if ARGS.burst_secs > 0 and not trickling(opened):
+                    burst_count = max(1, int(round(ARGS.burst_secs / 2.0)))
+                    if len(listed) < burst_count or (nxt + burst_count - 1) not in listed:
+                        if peer_closed(self.connection):
+                            log("TS client left %s waiting for burst after %.1f s"
+                                % (path, time.time() - opened))
+                            return
+                        time.sleep(0.1)
+                        continue
+                    for _ in range(burst_count):
+                        if time.time() - opened >= ARGS.ts_close_secs:
+                            break
+                        if dropped():
+                            log("TS cut %s (network down)" % path)
+                            return self.reset()
+                        with open(os.path.join(LIVE_DIR, "seg%d.ts" % nxt), "rb") as f:
+                            data = f.read()
+                        nxt += 1
+                        self.wfile.write(data)
+                        self.wfile.flush()
+                    continue
                 if nxt not in listed:
                     time.sleep(0.1)
                     continue
@@ -443,6 +464,8 @@ def main():
     p.add_argument("--ts-close-secs", type=float, default=70.0)
     p.add_argument("--burst-segs", type=int, default=1,
                    help="complete segments a TS connection starts with")
+    p.add_argument("--burst-secs", type=float, default=0.0,
+                   help="send TS in N-second full-speed bursts separated by N-second idle gaps")
     p.add_argument("--window", type=int, default=6, help="segments in the live playlist")
     p.add_argument("--open-delay-ms", type=int, default=0,
                    help="delay before answering /live/ (a slow provider)")
@@ -467,6 +490,9 @@ def main():
     p.add_argument("--alias", action="append", default=[],
                    help="map request path SRC=DST (e.g. /ch0/index.m3u8=/live/a.ts)")
     ARGS = p.parse_args()
+    if ARGS.burst_secs > 0:
+        min_window = int((ARGS.burst_secs + 1.99) // 2) + 4
+        ARGS.window = max(ARGS.window, min_window)
     for item in ARGS.alias:
         if "=" in item:
             src, dst = item.split("=", 1)

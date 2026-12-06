@@ -43,6 +43,10 @@ const PCR_BASE_MASK: u64 = (1u64 << 33) - 1;
 /// Largest plausible forward PCR step between consecutive packets before
 /// treating it as a splice/discontinuity and resetting the PCR window.
 const PCR_MAX_STEP_TICKS: u64 = 10 * 90_000;
+/// Upper bound for adaptive burst-cadence no-bytes timeout and PCR rate window.
+const TS_MAX_CADENCE_CAP: Duration = Duration::from_secs(30);
+/// Linear decay period for the observed healthy inter-arrival gap.
+const TS_CADENCE_DECAY: Duration = Duration::from_secs(180);
 /// Max wait between rate checks while awaiting the next HTTP body chunk.
 const RATE_CHECK_TICK: Duration = Duration::from_secs(1);
 
@@ -361,6 +365,13 @@ struct TsRateMonitor {
     window_bytes: usize,
     below_since: Option<tokio::time::Instant>,
     healthy_since: Option<tokio::time::Instant>,
+    // Adaptive burst-cadence state: longest healthy gap (decayed over 3 min)
+    // and PCR media-time credit so bursty TS restreams of HLS segments are not
+    // misclassified as silence or trickle.
+    healthy_gap: Duration,
+    healthy_gap_at: tokio::time::Instant,
+    pcr_credit_secs: f64,
+    last_pcr_at: Option<tokio::time::Instant>,
     // PCR media-time state (used whenever any PCR packet has been observed).
     pcr_pending: Vec<u8>,
     pcr_pid: Option<u16>,
@@ -392,6 +403,10 @@ impl TsRateMonitor {
             window_bytes: 0,
             below_since: None,
             healthy_since: None,
+            healthy_gap: Duration::ZERO,
+            healthy_gap_at: now,
+            pcr_credit_secs: 0.0,
+            last_pcr_at: None,
             pcr_pending: Vec::new(),
             pcr_pid: None,
             last_pcr: None,
@@ -399,6 +414,32 @@ impl TsRateMonitor {
             pcr_samples: VecDeque::new(),
             pcr_window_secs: 0.0,
         }
+    }
+
+    fn decayed_gap(&self, now: tokio::time::Instant) -> Duration {
+        if self.healthy_gap.is_zero() {
+            return Duration::ZERO;
+        }
+        let age = now.saturating_duration_since(self.healthy_gap_at);
+        if age >= TS_CADENCE_DECAY {
+            return Duration::ZERO;
+        }
+        let keep = 1.0 - (age.as_secs_f64() / TS_CADENCE_DECAY.as_secs_f64());
+        Duration::from_secs_f64((self.healthy_gap.as_secs_f64() * keep).max(0.0))
+    }
+
+    fn effective_cadence(&self, now: tokio::time::Instant) -> Duration {
+        TS_NO_BYTES_TIMEOUT
+            .max(self.decayed_gap(now).saturating_mul(2))
+            .min(TS_MAX_CADENCE_CAP)
+    }
+
+    fn remaining_pcr_credit(&self, now: tokio::time::Instant) -> Duration {
+        let Some(at) = self.last_pcr_at else {
+            return Duration::ZERO;
+        };
+        let elapsed = now.saturating_duration_since(at).as_secs_f64();
+        Duration::from_secs_f64((self.pcr_credit_secs - elapsed).max(0.0))
     }
 
     fn baseline_bps(&self) -> Option<f64> {
@@ -421,6 +462,12 @@ impl TsRateMonitor {
     fn record_byte_count(&mut self, bytes: usize, now: tokio::time::Instant) {
         if bytes == 0 {
             return;
+        }
+        let gap = now.saturating_duration_since(self.last_byte_at);
+        if gap >= Duration::from_secs(2) && gap <= TS_MAX_CADENCE_CAP && self.below_since.is_none()
+        {
+            self.healthy_gap = self.decayed_gap(now).max(gap);
+            self.healthy_gap_at = now;
         }
         self.last_byte_at = now;
         if self.baseline_bps.is_none()
@@ -454,6 +501,8 @@ impl TsRateMonitor {
             }
             let Some(prev) = self.last_pcr.replace(pcr_base) else {
                 self.pcr_window_start = Some(now);
+                self.pcr_credit_secs = 0.0;
+                self.last_pcr_at = Some(now);
                 self.pcr_samples.clear();
                 self.pcr_window_secs = 0.0;
                 self.below_since = None;
@@ -464,6 +513,8 @@ impl TsRateMonitor {
                 // Discontinuity, duplicate PCR, or large splice/jump: reset
                 // the PCR window cleanly so it never causes a false reconnect.
                 self.pcr_window_start = Some(now);
+                self.pcr_credit_secs = 0.0;
+                self.last_pcr_at = Some(now);
                 self.pcr_samples.clear();
                 self.pcr_window_secs = 0.0;
                 self.below_since = None;
@@ -472,11 +523,18 @@ impl TsRateMonitor {
             let media_secs = delta as f64 / PCR_CLOCK_HZ;
             self.pcr_samples.push_back((now, media_secs));
             self.pcr_window_secs += media_secs;
+            let wall_secs = self.last_pcr_at.map_or(0.0, |prev_at| {
+                now.saturating_duration_since(prev_at).as_secs_f64()
+            });
+            self.pcr_credit_secs = (self.pcr_credit_secs + media_secs - wall_secs)
+                .clamp(0.0, TS_MAX_CADENCE_CAP.as_secs_f64());
+            self.last_pcr_at = Some(now);
         }
         self.pcr_pending.drain(..whole);
     }
 
     fn check(&mut self, now: tokio::time::Instant) -> Result<bool, Failure> {
+        let cadence = self.effective_cadence(now);
         while let Some(&(at, bytes)) = self.buckets.front() {
             if now.saturating_duration_since(at) > TS_RATE_WINDOW {
                 self.buckets.pop_front();
@@ -486,14 +544,18 @@ impl TsRateMonitor {
             }
         }
         while let Some(&(at, secs)) = self.pcr_samples.front() {
-            if now.saturating_duration_since(at) > TS_RATE_WINDOW {
+            if now.saturating_duration_since(at) > cadence {
                 self.pcr_samples.pop_front();
                 self.pcr_window_secs = (self.pcr_window_secs - secs).max(0.0);
             } else {
                 break;
             }
         }
-        if now.saturating_duration_since(self.last_byte_at) >= TS_NO_BYTES_TIMEOUT {
+        let silence_deadline = self.last_byte_at + cadence;
+        let credit_deadline = self.last_pcr_at.map_or(self.last_byte_at, |at| {
+            at + Duration::from_secs_f64(self.pcr_credit_secs) + TS_NO_BYTES_TIMEOUT
+        });
+        if now >= silence_deadline.max(credit_deadline) {
             log::info!(
                 "iptv stream: progressive TS sent no bytes for {:.1} s; reopening",
                 now.saturating_duration_since(self.last_byte_at)
@@ -503,11 +565,16 @@ impl TsRateMonitor {
         }
         // Preferred path: media-time PCR advance against wall time.
         if let Some(pcr_start) = self.pcr_window_start {
+            if !self.remaining_pcr_credit(now).is_zero() {
+                self.below_since = None;
+                let since = *self.healthy_since.get_or_insert(now);
+                return Ok(now.saturating_duration_since(since) >= cadence);
+            }
             let pcr_elapsed = now.saturating_duration_since(pcr_start);
             if pcr_elapsed < TS_BASELINE_WARMUP {
                 return Ok(false);
             }
-            let window_secs = pcr_elapsed.min(TS_RATE_WINDOW).as_secs_f64().max(0.001);
+            let window_secs = pcr_elapsed.min(cadence).as_secs_f64().max(0.001);
             let ratio = self.pcr_window_secs / window_secs;
             if ratio < MIN_RATE_RATIO {
                 self.healthy_since = None;
@@ -523,7 +590,7 @@ impl TsRateMonitor {
             } else {
                 self.below_since = None;
                 let since = *self.healthy_since.get_or_insert(now);
-                return Ok(now.saturating_duration_since(since) >= TS_RATE_WINDOW);
+                return Ok(now.saturating_duration_since(since) >= cadence);
             }
         }
         // Fallback path when no PCR has been observed: byte rate against baseline.
@@ -1633,6 +1700,68 @@ mod tests {
         tokio::time::advance(p.stall_allowance() + Duration::from_secs(1)).await;
         let res = reload(&p, stall_start, p.wait, std::future::pending()).await;
         assert_eq!(res, Err(Failure::Network));
+    }
+
+    async fn run_burst_cadence(burst_secs: u64, total_secs: u64) -> (TsRateMonitor, u64) {
+        let mut m = TsRateMonitor::new(tokio::time::Instant::now());
+        let mut pcr: u64 = 90_000;
+        let bursts = total_secs / burst_secs;
+        let ticks_per_burst = burst_secs * 10; // 100 ms PCR steps inside each burst
+        for burst_idx in 0..bursts {
+            // Deliver `burst_secs` of media at full speed (in one instant).
+            let now = tokio::time::Instant::now();
+            for _ in 0..ticks_per_burst {
+                m.record_chunk(&pcr_packet(0x100, pcr, false), now);
+                pcr = pcr.wrapping_add(9_000) & PCR_BASE_MASK;
+            }
+            assert!(
+                m.check(now).is_ok(),
+                "{burst_secs}s burst #{burst_idx} must not reconnect on arrival"
+            );
+            // Idle for `burst_secs`, ticking rate checks every 500 ms.
+            for _ in 0..(burst_secs * 2) {
+                tokio::time::advance(Duration::from_millis(500)).await;
+                let now = tokio::time::Instant::now();
+                assert!(
+                    m.check(now).is_ok(),
+                    "{burst_secs}s burst cadence must not false-reconnect during idle gap"
+                );
+            }
+        }
+        (m, pcr)
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn ts_pcr_twelve_second_bursts_for_five_minutes_zero_reconnects() {
+        let _ = run_burst_cadence(12, 300).await;
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn ts_pcr_twenty_second_bursts_for_five_minutes_zero_reconnects() {
+        let _ = run_burst_cadence(20, 300).await;
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn ts_pcr_twelve_second_burst_then_real_silence_reopens_within_bound() {
+        let (mut m, _pcr) = run_burst_cadence(12, 60).await;
+        // Stop sending bytes after the last 12 s burst; silence must trigger
+        // within max(8 s, 2 * 12 s) = 24 s (we already idled 12 s in run_burst_cadence,
+        // so at most 12 s more from here, i.e. 24 s since last byte).
+        let extra_start = tokio::time::Instant::now();
+        let mut triggered_at = None;
+        for _ in 0..40 {
+            tokio::time::advance(Duration::from_millis(500)).await;
+            let now = tokio::time::Instant::now();
+            if m.check(now).is_err() {
+                triggered_at = Some(now.saturating_duration_since(extra_start));
+                break;
+            }
+        }
+        let extra = triggered_at.expect("real silence on 12 s burst cadence must trigger reopen");
+        assert!(
+            extra <= Duration::from_secs(13),
+            "expected reopen within 24 s of last byte (<=13 s past missed burst), took {extra:?}"
+        );
     }
 
     #[test]
