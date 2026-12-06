@@ -365,6 +365,7 @@ async fn receive_with_retries_using(
     upstream: &mut impl LiveReceive,
 ) -> Result<(), Failure> {
     let mut received = 0;
+    let mut out_of_window_reopen_used = false;
     let started_at = tokio::time::Instant::now();
     loop {
         let attempt_started = tokio::time::Instant::now();
@@ -376,21 +377,27 @@ async fn receive_with_retries_using(
         let made_progress = now > received;
         if made_progress {
             received = now;
+            out_of_window_reopen_used = false;
         }
         let quiet_since = last_media_at.unwrap_or(started_at);
         let rate_aborted = state.take_rate_aborted();
+        let within_window = quiet_since.elapsed() < RETRY_WINDOW;
+        let out_of_window_reopen = !within_window && rate_aborted && !out_of_window_reopen_used;
         let retry = result == Err(Failure::Network)
             // A first segment that fails ends the input, so its strikes can
             // send the stream to the provider's own transport.
             && sink.validated.is_none()
             && !state.hls_ended()
-            // Preserve the first proactive reopen after an allowed HLS playlist
-            // wait (which can be close to RETRY_WINDOW); repeated failures still
-            // end once quiet_since exceeds RETRY_WINDOW because rate_aborted is
-            // rate-limited by the 30 s floor.
-            && (quiet_since.elapsed() < RETRY_WINDOW || rate_aborted);
+            // Preserve one consumable proactive reopen after an allowed HLS
+            // playlist wait (which can be close to RETRY_WINDOW); reset only
+            // when whole media packets arrive so repeated prefix-then-trickle
+            // attempts cannot retry forever.
+            && (within_window || out_of_window_reopen);
         if !retry {
             return result;
+        }
+        if out_of_window_reopen {
+            out_of_window_reopen_used = true;
         }
         // Discard any torn trailing TS packet so the reopened response starts
         // cleanly on a 188-byte packet boundary.

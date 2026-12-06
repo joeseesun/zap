@@ -357,7 +357,7 @@ fn parse_ts_pcr(packet: &[u8; 188]) -> Option<(u16, bool, u64)> {
 /// 3. Fallback (when no PCR has been seen): compares bytes/s against the
 ///    stream's own running baseline, adopting a lasting reduced rate after one
 ///    proactive reconnect window so PCR-less streams do not loop every 30 s.
-struct TsRateMonitor {
+pub(crate) struct TsRateMonitor {
     started: tokio::time::Instant,
     last_byte_at: tokio::time::Instant,
     warmup_bytes: u64,
@@ -386,7 +386,7 @@ struct TsRateMonitor {
 
 impl TsRateMonitor {
     #[cfg(test)]
-    fn new(now: tokio::time::Instant) -> Self {
+    pub(crate) fn new(now: tokio::time::Instant) -> Self {
         Self::with_baseline(now, None, false)
     }
 
@@ -445,9 +445,12 @@ impl TsRateMonitor {
         Duration::from_secs_f64((self.pcr_credit_secs - elapsed).max(0.0))
     }
 
-    fn allowed_gap(&self, now: tokio::time::Instant) -> Duration {
+    pub(crate) fn allowed_gap(&self, now: tokio::time::Instant) -> Duration {
+        // Anchored to `last_media_at`: `pcr_credit_secs` is the surplus media
+        // time recorded at `last_pcr_at` and does not shrink across idle ticks,
+        // so `last_media_at + allowed_gap` stays constant during a credited burst gap.
         self.effective_cadence(now)
-            .max(self.remaining_pcr_credit(now))
+            .max(Duration::from_secs_f64(self.pcr_credit_secs))
             .min(TS_MAX_CADENCE_CAP)
     }
 
@@ -460,7 +463,7 @@ impl TsRateMonitor {
         self.record_byte_count(bytes, now);
     }
 
-    fn record_chunk(&mut self, chunk: &[u8], now: tokio::time::Instant) {
+    pub(crate) fn record_chunk(&mut self, chunk: &[u8], now: tokio::time::Instant) {
         if chunk.is_empty() {
             return;
         }
@@ -542,7 +545,7 @@ impl TsRateMonitor {
         self.pcr_pending.drain(..whole);
     }
 
-    fn check(&mut self, now: tokio::time::Instant) -> Result<bool, Failure> {
+    pub(crate) fn check(&mut self, now: tokio::time::Instant) -> Result<bool, Failure> {
         let cadence = self.effective_cadence(now);
         while let Some(&(at, bytes)) = self.buckets.front() {
             if now.saturating_duration_since(at) > TS_RATE_WINDOW {

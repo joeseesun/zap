@@ -2508,3 +2508,183 @@ async fn serve_returns_503_for_silent_input_within_bound() {
     );
     server.abort();
 }
+
+#[tokio::test(start_paused = true)]
+async fn ts_monitor_allowed_gap_stays_anchored_across_idle_ticks_and_covers_credited_burst() {
+    let mut monitor = crate::recording::TsRateMonitor::new(tokio::time::Instant::now());
+    let shared = Arc::new(Shared {
+        buffer: Mutex::default(),
+        changed: Notify::new(),
+    });
+    let mut sink = Fanout {
+        shared: shared.clone(),
+        ready: None,
+        validated: None,
+        pending: vec![],
+        first: Arc::new(AtomicBool::new(false)),
+        partial: false,
+    };
+    let mut keep_alive_reader = LiveReader::new(shared.clone());
+
+    // Build a 25 s PCR burst (251 PCR packets at 100 ms steps = 25.0 s media).
+    let pcr_pkt = |pcr_base: u64| -> [u8; 188] {
+        let mut pkt = [0xff; 188];
+        pkt[0] = 0x47;
+        pkt[1] = 0x01; // PID 0x100
+        pkt[2] = 0x00;
+        pkt[3] = 0x20; // adaptation field only
+        pkt[4] = 7;
+        pkt[5] = 0x10; // PCR flag
+        let base = pcr_base & ((1u64 << 33) - 1);
+        pkt[6] = ((base >> 25) & 0xff) as u8;
+        pkt[7] = ((base >> 17) & 0xff) as u8;
+        pkt[8] = ((base >> 9) & 0xff) as u8;
+        pkt[9] = ((base >> 1) & 0xff) as u8;
+        pkt[10] = (((base & 1) as u8) << 7) | 0x7e;
+        pkt[11] = 0;
+        pkt
+    };
+    let mut burst1 = Vec::with_capacity(251 * 188);
+    let mut pcr = 90_000_u64;
+    for _ in 0..251 {
+        burst1.extend_from_slice(&pcr_pkt(pcr));
+        pcr += 9_000;
+    }
+    let t0 = tokio::time::Instant::now();
+    monitor.record_chunk(&burst1, t0);
+    let initial_gap = monitor.allowed_gap(t0);
+    assert!(
+        initial_gap >= Duration::from_secs(25),
+        "expected >= 25 s credited gap, got {initial_gap:?}"
+    );
+    sink.set_allowed_gap(initial_gap);
+    sink.write(&burst1).await.unwrap();
+    let _ = keep_alive_reader.next().await.unwrap();
+
+    // Advance through 5 x 1 s idle ticks, republishing allowed_gap on every tick
+    // just as recording::receive does: the published gap must NOT shrink.
+    for _ in 0..5 {
+        tokio::time::advance(Duration::from_secs(1)).await;
+        let now = tokio::time::Instant::now();
+        assert!(monitor.check(now).is_ok());
+        let gap = monitor.allowed_gap(now);
+        assert!(
+            gap >= Duration::from_secs(25),
+            "published allowed_gap slid earlier to {gap:?} during idle tick"
+        );
+        sink.set_allowed_gap(gap);
+    }
+
+    // A second GET arrives at t=5 s (past 2 s pre-roll TTL). Burst 2 arrives at
+    // t=24 s (19 s wait > 10 s FIRST_CHUNK_TIMEOUT, still inside 25 s credit).
+    let listener = tokio::net::TcpListener::bind((Ipv4Addr::LOCALHOST, 0))
+        .await
+        .unwrap();
+    let addr = listener.local_addr().unwrap();
+    let weak = Arc::downgrade(&shared);
+    let server = tokio::spawn(async move {
+        let (socket, _) = listener.accept().await.unwrap();
+        let _ = serve(socket, "/live.ts", weak, addr.port()).await;
+    });
+    tokio::task::yield_now().await;
+
+    let mut client = tokio::net::TcpStream::connect(addr).await.unwrap();
+    client
+        .write_all(b"GET /live.ts HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n")
+        .await
+        .unwrap();
+
+    let producer = tokio::spawn(async move {
+        tokio::time::sleep(Duration::from_secs(19)).await;
+        sink.write(&packet(2).repeat(16)).await.unwrap();
+        sink
+    });
+
+    let mut buf = vec![0u8; 512];
+    let n = tokio::time::timeout(Duration::from_secs(22), client.read(&mut buf))
+        .await
+        .expect("GET at t=5 s must stay alive until credited burst at t=24 s")
+        .unwrap();
+    let head = String::from_utf8_lossy(&buf[..n]);
+    assert!(
+        head.starts_with("HTTP/1.1 200 OK\r\n"),
+        "expected 200 OK for burst at t=24 s, got: {head:?}"
+    );
+    let _sink = producer.await.unwrap();
+    drop(client);
+    drop(keep_alive_reader);
+    server.abort();
+}
+
+#[tokio::test(start_paused = true)]
+async fn out_of_window_rate_abort_allowance_is_consumed_when_no_whole_media_arrives() {
+    struct PrefixThenTrickle {
+        attempts: usize,
+    }
+    impl LiveReceive for PrefixThenTrickle {
+        async fn receive(
+            &mut self,
+            sink: &mut Fanout,
+            state: &mut CaptureState,
+        ) -> Result<(), Failure> {
+            self.attempts += 1;
+            if self.attempts == 1 {
+                // Initial healthy media at t=0, then an allowed 24 s playlist gap
+                // followed by a stalled segment that aborts at t=32 s.
+                sink.write(&packet(1).repeat(4)).await?;
+                sink.segment_complete();
+                tokio::time::sleep(Duration::from_secs(32)).await;
+                state.record_proactive_reconnect_for_test(tokio::time::Instant::now());
+                return Err(Failure::Network);
+            }
+            // Every replacement sends a 64-byte prefix (<188 B, no whole packet)
+            // then trickles 1 byte every 2 s until rate-aborted after 30 s floor.
+            let mut prefix = vec![0u8; 64];
+            prefix[0] = 0x47;
+            sink.write(&prefix).await?;
+            for _ in 0..15 {
+                tokio::time::sleep(Duration::from_secs(2)).await;
+                sink.write(&[0u8; 1]).await?;
+            }
+            state.record_proactive_reconnect_for_test(tokio::time::Instant::now());
+            Err(Failure::Network)
+        }
+        async fn cancel_inflight(&mut self) {}
+    }
+
+    let shared = Arc::new(Shared {
+        buffer: Mutex::default(),
+        changed: Notify::new(),
+    });
+    let mut reader = LiveReader::new(shared.clone());
+    let mut sink = Fanout {
+        shared: shared.clone(),
+        ready: None,
+        validated: None,
+        pending: vec![],
+        first: Arc::new(AtomicBool::new(false)),
+        partial: false,
+    };
+    let mut state = CaptureState::default();
+    let mut upstream = PrefixThenTrickle { attempts: 0 };
+    let started = tokio::time::Instant::now();
+    let result = receive_with_retries_using(&mut sink, &mut state, 0, &mut upstream).await;
+    let elapsed = started.elapsed();
+    assert_eq!(result, Err(Failure::Network));
+    // Attempt 1 (healthy -> 32 s rate abort, consumes the 1 out-of-window reopen)
+    // + Attempt 2 (prefix-then-trickle -> 30 s rate abort, allowance already spent -> ends).
+    assert_eq!(
+        upstream.attempts, 2,
+        "out-of-window allowance must allow only 1 retry without whole media"
+    );
+    assert!(
+        elapsed <= Duration::from_secs(65),
+        "prefix-then-trickle must end within bound, took {elapsed:?}"
+    );
+    // Signal end to readers just as LiveInput's task does on return.
+    shared.lock().ended = Some(Failure::Network);
+    shared.changed.notify_waiters();
+    // Drain the 1 initial healthy chunk, then reader sees Err(Failure::Network).
+    let _ = reader.next().await.unwrap();
+    assert_eq!(reader.next().await, Err(Failure::Network));
+}
