@@ -36,3 +36,14 @@ pub(crate) fn find(level: log::Level, prefix: &str) -> Option<String> {
         .find(|(at, line)| *at == level && line.starts_with(prefix))
         .map(|(_, line)| line.clone())
 }
+
+/// All lines logged at `level` that start with `prefix`.
+pub(crate) fn all(level: log::Level, prefix: &str) -> Vec<String> {
+    LINES
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .iter()
+        .filter(|(at, line)| *at == level && line.starts_with(prefix))
+        .map(|(_, line)| line.clone())
+        .collect()
+}
