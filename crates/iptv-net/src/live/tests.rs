@@ -2394,3 +2394,117 @@ async fn hls_slow_first_byte_at_one_and_a_half_extinf_completes_without_abort() 
     server.abort();
     input.shutdown().await;
 }
+
+#[tokio::test(start_paused = true)]
+async fn serve_waits_through_twelve_second_burst_gap_without_retiring_input() {
+    let shared = Arc::new(Shared {
+        buffer: Mutex::default(),
+        changed: Notify::new(),
+    });
+    let mut sink = Fanout {
+        shared: shared.clone(),
+        ready: None,
+        validated: None,
+        pending: vec![],
+        first: Arc::new(AtomicBool::new(false)),
+        partial: false,
+    };
+    // Simulate a 12 s bursty stream: burst 1 arrives at t=0, allowed_gap=24 s
+    // (2 * 12 s learned cadence).
+    let mut keep_alive_reader = LiveReader::new(shared.clone());
+    sink.set_allowed_gap(Duration::from_secs(24));
+    sink.write(&packet(1).repeat(16)).await.unwrap();
+    let _ = keep_alive_reader.next().await.unwrap();
+
+    // Advance 5 s into the gap (past the 2 s pre-roll TTL, so a new GET must
+    // wait for burst 2 instead of receiving pre-roll).
+    tokio::time::advance(Duration::from_secs(5)).await;
+
+    let listener = tokio::net::TcpListener::bind((Ipv4Addr::LOCALHOST, 0))
+        .await
+        .unwrap();
+    let addr = listener.local_addr().unwrap();
+    let weak = Arc::downgrade(&shared);
+    let server = tokio::spawn(async move {
+        let (socket, _) = listener.accept().await.unwrap();
+        let _ = serve(socket, "/live.ts", weak, addr.port()).await;
+    });
+    tokio::task::yield_now().await;
+
+    let mut client = tokio::net::TcpStream::connect(addr).await.unwrap();
+    client
+        .write_all(b"GET /live.ts HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n")
+        .await
+        .unwrap();
+
+    // Deliver burst 2 after 11 more seconds (11 s wait > 10 s base
+    // FIRST_CHUNK_TIMEOUT, still inside 24 s allowed gap).
+    let producer = tokio::spawn(async move {
+        tokio::time::sleep(Duration::from_secs(11)).await;
+        sink.write(&packet(2).repeat(16)).await.unwrap();
+        sink
+    });
+
+    let mut buf = vec![0u8; 512];
+    let n = tokio::time::timeout(Duration::from_secs(15), client.read(&mut buf))
+        .await
+        .expect("GET during allowed burst gap must receive 200 OK")
+        .unwrap();
+    let head = String::from_utf8_lossy(&buf[..n]);
+    assert!(
+        head.starts_with("HTTP/1.1 200 OK\r\n"),
+        "expected 200 OK during allowed burst gap, got: {head:?}"
+    );
+    assert!(
+        shared.lock().ended.is_none(),
+        "healthy bursty input must not be retired"
+    );
+    let _sink = producer.await.unwrap();
+    drop(client);
+    drop(keep_alive_reader);
+    server.abort();
+}
+
+#[tokio::test(start_paused = true)]
+async fn serve_returns_503_for_silent_input_within_bound() {
+    let shared = Arc::new(Shared {
+        buffer: Mutex::default(),
+        changed: Notify::new(),
+    });
+    // Steady stream (allowed_gap = 8 s) that goes silent.
+    {
+        let mut b = shared.lock();
+        b.last_media_at = Some(tokio::time::Instant::now());
+        b.allowed_gap = Duration::from_secs(8);
+    }
+    let listener = tokio::net::TcpListener::bind((Ipv4Addr::LOCALHOST, 0))
+        .await
+        .unwrap();
+    let addr = listener.local_addr().unwrap();
+    let weak = Arc::downgrade(&shared);
+    let server = tokio::spawn(async move {
+        let (socket, _) = listener.accept().await.unwrap();
+        let _ = serve(socket, "/live.ts", weak, addr.port()).await;
+    });
+    tokio::task::yield_now().await;
+
+    let started = tokio::time::Instant::now();
+    let mut client = tokio::net::TcpStream::connect(addr).await.unwrap();
+    client
+        .write_all(b"GET /live.ts HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n")
+        .await
+        .unwrap();
+    let mut response = Vec::new();
+    client.read_to_end(&mut response).await.unwrap();
+    let elapsed = started.elapsed();
+    let text = String::from_utf8_lossy(&response);
+    assert!(
+        text.starts_with("HTTP/1.1 503 Service Unavailable\r\n"),
+        "silent input must return 503, got: {text:?}"
+    );
+    assert!(
+        elapsed >= FIRST_CHUNK_TIMEOUT && elapsed <= FIRST_CHUNK_TIMEOUT + Duration::from_secs(1),
+        "expected 503 at ~10 s, got {elapsed:?}"
+    );
+    server.abort();
+}

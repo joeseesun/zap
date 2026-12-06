@@ -65,6 +65,8 @@ struct Buffer {
     received: u64,
     /// When the last whole media packets arrived from the provider.
     last_media_at: Option<tokio::time::Instant>,
+    /// Current allowed inter-arrival gap (TS burst cadence or HLS playlist allowance).
+    allowed_gap: Duration,
     ended: Option<Failure>,
     readers: BTreeMap<u64, u64>,
     reader_id: u64,
@@ -480,6 +482,9 @@ impl Sink for Fanout {
             let _ = validated.send(Some((Ok(()), Instant::now())));
         }
     }
+    fn set_allowed_gap(&mut self, gap: Duration) {
+        self.shared.lock().allowed_gap = gap;
+    }
     async fn write(&mut self, bytes: &[u8]) -> Result<(), Failure> {
         self.pending.extend_from_slice(bytes);
         let whole = self.pending.len() / 188 * 188;
@@ -721,7 +726,20 @@ async fn serve(
     } else if method == "HEAD" {
         None
     } else {
-        match tokio::time::timeout(FIRST_CHUNK_TIMEOUT, reader.next()).await {
+        // Wait at least FIRST_CHUNK_TIMEOUT, or through the input's currently
+        // allowed inter-arrival gap (e.g. a healthy bursty TS or HLS playlist
+        // gap), capped at RETRY_WINDOW so a silent input still returns 503.
+        let deadline = {
+            let now = tokio::time::Instant::now();
+            let buffer = reader.shared.lock();
+            let base = now + FIRST_CHUNK_TIMEOUT;
+            let cadence_deadline = buffer
+                .last_media_at
+                .map(|last| last + buffer.allowed_gap.min(RETRY_WINDOW))
+                .unwrap_or(base);
+            base.max(cadence_deadline).min(now + RETRY_WINDOW)
+        };
+        match tokio::time::timeout_at(deadline, reader.next()).await {
             Ok(Ok(bytes)) => Some(bytes),
             Ok(Err(_)) | Err(_) => return unavailable(&mut socket).await,
         }

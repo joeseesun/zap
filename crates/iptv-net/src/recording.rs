@@ -317,6 +317,9 @@ pub(crate) trait Sink {
     }
     /// A whole HLS segment (or a TS stream's first packets) passed its checks.
     fn segment_complete(&mut self) {}
+    /// Updates the stream's currently allowed inter-arrival gap so player GETs
+    /// waiting for their first chunk do not 503 during a healthy burst/playlist gap.
+    fn set_allowed_gap(&mut self, _gap: Duration) {}
     fn write(&mut self, bytes: &[u8]) -> impl Future<Output = Result<(), Failure>> + Send;
 }
 
@@ -440,6 +443,12 @@ impl TsRateMonitor {
         };
         let elapsed = now.saturating_duration_since(at).as_secs_f64();
         Duration::from_secs_f64((self.pcr_credit_secs - elapsed).max(0.0))
+    }
+
+    fn allowed_gap(&self, now: tokio::time::Instant) -> Duration {
+        self.effective_cadence(now)
+            .max(self.remaining_pcr_credit(now))
+            .min(TS_MAX_CADENCE_CAP)
     }
 
     fn baseline_bps(&self) -> Option<f64> {
@@ -781,7 +790,9 @@ pub(crate) async fn receive(
             )
         });
         if let Some(m) = monitor.as_mut() {
-            m.record_chunk(&head, tokio::time::Instant::now());
+            let now = tokio::time::Instant::now();
+            m.record_chunk(&head, now);
+            writer.set_allowed_gap(m.allowed_gap(now));
         }
         writer.write(&head).await?;
         writer.segment_complete();
@@ -793,6 +804,7 @@ pub(crate) async fn receive(
                         let now = tokio::time::Instant::now();
                         if let Some(m) = monitor.as_mut() {
                             let check = m.check(now);
+                            writer.set_allowed_gap(m.allowed_gap(now));
                             state.ts_baseline_bps = m.baseline_bps();
                             if check.is_err() && state.may_proactively_reconnect(now) {
                                 state.ts_adopt_after_reconnect = true;
@@ -813,6 +825,7 @@ pub(crate) async fn receive(
                 let now = tokio::time::Instant::now();
                 m.record_chunk(&chunk, now);
                 let check = m.check(now);
+                writer.set_allowed_gap(m.allowed_gap(now));
                 state.ts_baseline_bps = m.baseline_bps();
                 match check {
                     Ok(true) => {
@@ -1126,6 +1139,7 @@ async fn hls(
         .then(|| HlsRateMonitor::with_baseline(state.hls_bytes_per_media_sec));
     loop {
         let p = playlist(&bytes)?;
+        writer.set_allowed_gap(p.stall_allowance());
         let mut advanced = false;
         if p.variant.is_some() || p.segments.is_empty() {
             return Err(Failure::Unsupported);

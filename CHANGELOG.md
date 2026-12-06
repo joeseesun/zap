@@ -9,11 +9,11 @@ is below 1.0, a minor release may change behavior.
 
 ### Fixed
 
-- Stalled live streams (including slow trickling streams) now recover
-  automatically on a fresh provider connection instead of hanging on
-  "Reconnecting…"; when a stream is shared with an active recording or
-  multiview tile, viewers reattach to the shared input while it reconnects
-  upstream in place.
+- Stalled live streams now recover automatically on a fresh provider connection
+  instead of hanging on "Reconnecting…". When a stream is shared with an active
+  recording or multiview tile, viewers reattach to the shared input while it
+  reconnects upstream in place on silence or trickle (for streams with PCR or
+  an established baseline).
 - Picture in picture on Linux (Hyprland) now floats, pins, sizes, and positions
   the compact window when entering from a tiled or full-screen window, and
   restores the window's prior tiled or floating state when leaving.
