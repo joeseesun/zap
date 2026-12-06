@@ -1641,6 +1641,15 @@ async fn hls_trickle_at_five_percent_triggers_in_place_reopen() {
                     );
                     socket.write_all(resp.as_bytes()).await?;
                 } else if path == "/seg10.ts" || path == "/seg12.ts" {
+                    struct Active(Arc<AtomicUsize>);
+                    impl Drop for Active {
+                        fn drop(&mut self) {
+                            self.0.fetch_sub(1, Ordering::SeqCst);
+                        }
+                    }
+                    let current = active_c.fetch_add(1, Ordering::SeqCst) + 1;
+                    peak_c.fetch_max(current, Ordering::SeqCst);
+                    let _guard = Active(active_c);
                     let tag = if path == "/seg10.ts" { 1 } else { 3 };
                     let body = packet(tag).repeat(400); // ~75 KiB for 4 s segment
                     let resp = format!(
@@ -2244,7 +2253,9 @@ async fn playback_relay_cancel_inflight_closes_silent_upstream_immediately() {
         .await
         .unwrap();
     let url = format!("http://{}/live.ts", listener.local_addr().unwrap());
+    let (opened_tx, opened_rx) = tokio::sync::oneshot::channel::<()>();
     let (closed_tx, closed_rx) = tokio::sync::oneshot::channel::<()>();
+    let opened_tx = Arc::new(Mutex::new(Some(opened_tx)));
     let closed_tx = Arc::new(Mutex::new(Some(closed_tx)));
     let server = tokio::spawn(async move {
         let (mut socket, _) = listener.accept().await.unwrap();
@@ -2257,6 +2268,9 @@ async fn playback_relay_cancel_inflight_closes_silent_upstream_immediately() {
             .write_all(b"HTTP/1.1 200 OK\r\nContent-Type: video/mp2t\r\nConnection: close\r\n\r\n")
             .await
             .unwrap();
+        if let Some(tx) = opened_tx.lock().unwrap().take() {
+            let _ = tx.send(());
+        }
         let _ = socket.read_u8().await;
         if let Some(tx) = closed_tx.lock().unwrap().take() {
             let _ = tx.send(());
@@ -2277,10 +2291,14 @@ async fn playback_relay_cancel_inflight_closes_silent_upstream_immediately() {
         )
         .await
         .unwrap();
-    // Give the relay a moment to open the upstream connection and block in sniff().
-    tokio::time::sleep(Duration::from_millis(50)).await;
+    tokio::time::timeout(Duration::from_secs(2), opened_rx)
+        .await
+        .expect("relay must open upstream connection and receive headers")
+        .unwrap();
     drop(client);
-    relay.cancel_inflight().await;
+    tokio::time::timeout(Duration::from_secs(2), relay.cancel_inflight())
+        .await
+        .expect("cancel_inflight must acknowledge promptly");
     tokio::time::timeout(Duration::from_secs(2), closed_rx)
         .await
         .expect("cancel_inflight must close silent upstream before headers")

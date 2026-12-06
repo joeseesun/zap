@@ -1026,6 +1026,7 @@ async fn stream_segment(
     seg_start: tokio::time::Instant,
     seg_dur: Duration,
     monitor: Option<&HlsRateMonitor>,
+    cooldown_until: Option<tokio::time::Instant>,
 ) -> Result<usize, SegmentError> {
     let queue = std::sync::Mutex::new((std::collections::VecDeque::new(), false));
     let arrived = tokio::sync::Notify::new();
@@ -1034,6 +1035,7 @@ async fn stream_segment(
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
     };
+    let may_abort = || cooldown_until.is_none_or(|until| tokio::time::Instant::now() >= until);
     let receive = async {
         let mut size = 0usize;
         loop {
@@ -1041,7 +1043,9 @@ async fn stream_segment(
                 match tokio::time::timeout(RATE_CHECK_TICK, response.chunk()).await {
                     Ok(res) => res.map_err(|_| SegmentError::Failure(Failure::Network))?,
                     Err(_) => {
-                        if let Some(m) = monitor {
+                        if let Some(m) = monitor
+                            && may_abort()
+                        {
                             m.check_in_progress(seg_start.elapsed(), size, seg_dur)
                                 .map_err(|_| SegmentError::RateStalled)?;
                         }
@@ -1061,7 +1065,9 @@ async fn stream_segment(
                 return Err(SegmentError::Failure(Failure::Limit));
             }
             size += chunk.len();
-            if let Some(m) = monitor {
+            if let Some(m) = monitor
+                && may_abort()
+            {
                 m.check_in_progress(seg_start.elapsed(), size, seg_dur)
                     .map_err(|_| SegmentError::RateStalled)?;
             }
@@ -1151,10 +1157,13 @@ async fn hls(
             }
             let seg_dur = duration.unwrap_or(p.target_duration);
             let seg_start = tokio::time::Instant::now();
-            let active_monitor = monitor
-                .as_ref()
-                .filter(|m| m.is_armed() && state.may_proactively_reconnect(seg_start));
-            let mut response = if let Some(m) = active_monitor {
+            let armed_monitor = monitor.as_ref().filter(|m| m.is_armed());
+            let cooldown_until = state
+                .last_proactive_reconnect
+                .map(|at| at + PROACTIVE_RECONNECT_FLOOR);
+            let mut response = if let Some(m) = armed_monitor
+                && state.may_proactively_reconnect(seg_start)
+            {
                 let limit = m.segment_stall_limit(seg_dur);
                 match tokio::time::timeout(limit, get(client, relay, segment)).await {
                     Ok(res) => res?,
@@ -1192,7 +1201,16 @@ async fn hls(
                 writer.write(&data).await?;
                 data.len()
             } else {
-                match stream_segment(response, writer, seg_start, seg_dur, active_monitor).await {
+                match stream_segment(
+                    response,
+                    writer,
+                    seg_start,
+                    seg_dur,
+                    armed_monitor,
+                    cooldown_until,
+                )
+                .await
+                {
                     Ok(size) => size,
                     Err(SegmentError::RateStalled) => {
                         state.record_proactive_reconnect(tokio::time::Instant::now());

@@ -376,12 +376,17 @@ async fn receive_with_retries_using(
             received = now;
         }
         let quiet_since = last_media_at.unwrap_or(started_at);
+        let rate_aborted = state.take_rate_aborted();
         let retry = result == Err(Failure::Network)
             // A first segment that fails ends the input, so its strikes can
             // send the stream to the provider's own transport.
             && sink.validated.is_none()
             && !state.hls_ended()
-            && quiet_since.elapsed() < RETRY_WINDOW;
+            // Preserve the first proactive reopen after an allowed HLS playlist
+            // wait (which can be close to RETRY_WINDOW); repeated failures still
+            // end once quiet_since exceeds RETRY_WINDOW because rate_aborted is
+            // rate-limited by the 30 s floor.
+            && (quiet_since.elapsed() < RETRY_WINDOW || rate_aborted);
         if !retry {
             return result;
         }
@@ -395,9 +400,8 @@ async fn receive_with_retries_using(
         // A progressive live TS server that ended a sustained response is
         // reopened at once so the player's buffer bridges without a gap;
         // a client-side rate abort cancels any in-flight relay request and
-        // awaits its upstream teardown before opening its replacement (limit 1);
+        // awaits local upstream teardown before opening its replacement;
         // rapid EOFs and failures without new media back off to avoid spinning.
-        let rate_aborted = state.take_rate_aborted();
         let immediate =
             !state.resumes_hls() && made_progress && attempt_started.elapsed() >= RETRY_DELAY;
         if rate_aborted {
@@ -477,7 +481,6 @@ impl Sink for Fanout {
         }
     }
     async fn write(&mut self, bytes: &[u8]) -> Result<(), Failure> {
-        self.partial = true;
         self.pending.extend_from_slice(bytes);
         let whole = self.pending.len() / 188 * 188;
         if !self.pending[..whole]
@@ -491,6 +494,7 @@ impl Sink for Fanout {
         if whole == 0 {
             return Ok(());
         }
+        self.partial = true;
         for chunk in self.pending[..whole].chunks(CHUNK) {
             // Any advancing consumer keeps ingestion moving. Bound read-ahead
             // by the furthest cursor, so a stalled reader cannot stop healthy

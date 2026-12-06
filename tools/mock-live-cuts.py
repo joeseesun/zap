@@ -324,7 +324,9 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 log("HLS segment silent %s" % name)
                 while silent() and not dropped() and not peer_closed(self.connection):
                     time.sleep(0.1)
-                if dropped() or peer_closed(self.connection):
+                if dropped():
+                    return self.reset()
+                if peer_closed(self.connection):
                     return
             if trickling():
                 rate = max(TRICKLE["rate"], 0.001)
@@ -362,19 +364,18 @@ class Handler(http.server.BaseHTTPRequestHandler):
             return self.reply(503, b"starting")
         if not acquire_conn(path):
             return self.reply(ARGS.refuse_status, b"max connections reached")
-        log("TS open %s (closes in %.0f s)" % (path, ARGS.ts_close_secs))
-        self.send_response(200)
-        self.send_header("Content-Type", "video/mp2t")
-        self.send_header("Connection", "close")
-        self.end_headers()
-        if self.command == "HEAD":
-            release_conn(path)
-            return
-        self.close_connection = True
         opened = time.time()
-        # Like a provider's burst: the newest --burst-segs complete segments.
-        nxt = segs[-ARGS.burst_segs] if len(segs) >= ARGS.burst_segs else segs[0]
         try:
+            log("TS open %s (closes in %.0f s)" % (path, ARGS.ts_close_secs))
+            self.send_response(200)
+            self.send_header("Content-Type", "video/mp2t")
+            self.send_header("Connection", "close")
+            self.end_headers()
+            if self.command == "HEAD":
+                return
+            self.close_connection = True
+            # Like a provider's burst: the newest --burst-segs complete segments.
+            nxt = segs[-ARGS.burst_segs] if len(segs) >= ARGS.burst_segs else segs[0]
             while time.time() - opened < ARGS.ts_close_secs:
                 if dropped():
                     log("TS cut %s (network down)" % path)
