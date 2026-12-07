@@ -83,28 +83,23 @@ impl Observed {
     }
 }
 
-/// Set to show the main window again, as opening Patina again does.
-static REOPEN: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+/// Set to minimize the main window from inside the engine thread.
 static MINIMIZE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
-/// The app, with a way to bring its hidden main window back.
+/// The app, with a way to minimize its main window in headless tests.
 #[component]
 fn WindowHarness() -> impl IntoElement {
-    let window = nsh_core::element::desktop::main_window();
     let _timer = set_interval(Duration::from_millis(10), move || {
-        if REOPEN.swap(false, std::sync::atomic::Ordering::SeqCst) {
-            window.focus();
-        }
         if MINIMIZE.swap(false, std::sync::atomic::Ordering::SeqCst) {
-            window.minimize();
+            iptv_app::minimize_main_window_for_test();
         }
     });
     <iptv_app::App as nsh_core::element::Component>::element(())
 }
 
-/// Shows the hidden main window again and waits until it is visible.
+/// Shows the hidden main window again via `WindowEvent::Reopen` and waits until it is visible.
 fn reopen(app: &mut Headless) {
-    REOPEN.store(true, std::sync::atomic::Ordering::SeqCst);
+    step(app.reopen());
     let deadline = std::time::Instant::now() + Duration::from_secs(5);
     while !app
         .window_state("main")
@@ -234,14 +229,14 @@ fn start_with(
         .duration_since(std::time::UNIX_EPOCH)
         .unwrap()
         .as_secs() as i64;
-    for i in 0..recordings {
+    for (i, item) in parsed.channels.items.iter().enumerate().take(recordings) {
         let start = now + 3600 * (i as i64 + 1);
         store
             .schedule_recording(
                 iptv_core::recording::JobId(890 + i as i64),
                 &iptv_core::recording::Request {
                     source: source.0,
-                    channel: parsed.channels.items[i].id.as_str().into(),
+                    channel: item.id.as_str().into(),
                     channel_name: channel(i + 1),
                     title: format!("Generated recording {:02}", i + 1),
                     start,
@@ -487,11 +482,25 @@ fn the_wheel_scrolls_posters_and_a_right_click_on_one_plays_nothing() {
 
 /// The channel list's rows on screen ("12  Desk 12").
 fn list_rows(app: &Headless) -> Vec<String> {
-    let mut rows: Vec<String> = app
-        .screen()
-        .layout_nodes()
+    let nodes = app.screen().layout_nodes();
+    let viewport = nodes
+        .iter()
+        .find(|n| n.test_id.as_deref() == Some("channel-list"))
+        .map(|n| {
+            (
+                n.bounds.origin.y.0,
+                n.bounds.origin.y.0 + n.bounds.size.height.0,
+            )
+        });
+    let mut rows: Vec<String> = nodes
         .into_iter()
         .filter(|n| !n.hidden)
+        .filter(|n| {
+            viewport.is_none_or(|(top, bottom)| {
+                let y = n.bounds.origin.y.0;
+                y + n.bounds.size.height.0 > top && y < bottom
+            })
+        })
         .filter_map(|n| {
             let text = n.text.as_ref()?.text.text.to_string();
             text.contains("  Desk ").then_some(text)

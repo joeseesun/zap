@@ -22,7 +22,7 @@
 - **State ownership.** The runtime owns content and operations. Feature
   holders in `iptv-presentation` track focus by content identity. Views
   render state and send actions.
-- **NSH pin.** Use the Patina NSH fork (`teng-lin/nsh`, branch `patina`) at
+- **NSH pin.** Use upstream NSH (`longbridge/nsh`) at
   `../nsh-patina` and the exact revision in `nsh.rev`. Patina consumes TV input through
   `vendor/nsh-tv` and NSH's public keyboard API.
 - **Minimize test executables.** Each test target costs a separate link. Add
@@ -81,12 +81,20 @@
   - `RUSTDOCFLAGS="-D warnings" cargo doc --locked --workspace --no-deps`
   - `cargo test --locked -p iptv-app --features test-support --test app -- architecture:: catalog_lint::`
     (the source-scanning ratchets: UI parameter counts, shell statics,
-    user-visible text outside the catalog)
+    user-visible text outside the catalog, and `app-size.tsv` baselines —
+    re-run after any `crates/iptv-app/src/` edit before pushing)
 
   When the change touches `tools/` or `.github/`, also run `bash tools/ci/lint.sh`
   and the matching `python3 tools/ci/test-*.py` helper tests. When it touches
   `hosts/tizen-nsh` or a dependency, also run
   `cargo clippy --locked --manifest-path hosts/tizen-nsh/Cargo.toml --target wasm32-unknown-unknown -- -D warnings`.
+  When it touches `nsh.rev` or `hosts/android/`, also run local Gradle unit
+  tests and lint (`./gradlew :app:testDebugUnitTest :app:lintDebug` in
+  `hosts/android/`).
+  Before committing any fix or multi-match edit, inspect `git diff` whenever an
+  edit makes more than one replacement (and prefer unique surrounding context),
+  and verify upstream/dependency constants directly rather than assuming on
+  first-pass CI fixes.
   Clippy here sees only this host's `cfg(target_os)` code, so a change to
   another platform's code still needs that platform's CI lane. `tools/check.sh`
   runs the complete plan.

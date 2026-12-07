@@ -131,7 +131,6 @@ fn interface_language_changes_live_persists_and_can_be_recovered() {
     step(app.press("text:/Español/"));
     step(app.wait_for("text:Ajustes"));
     step(app.wait_for("text:Idioma"));
-    step(app.wait_for("role:grid[Todos los canales]"));
     step(app.wait_for("text:TV en directo"));
     step(app.wait_for("id:navigation-rail >> text:Películas"));
     step(app.wait_for("id:navigation-rail >> text:Series"));
@@ -195,6 +194,7 @@ fn interface_language_changes_live_persists_and_can_be_recovered() {
         step(app.back());
     }
     step(app.wait_for_within("text:★ Local A", Duration::from_secs(5)));
+    step(app.wait_for("role:grid[All channels]"));
 }
 
 /// The playlists screen in German: counts, the organization screen, a
@@ -251,9 +251,17 @@ fn playlists_organization_and_failures_speak_the_interface_language() {
     shown(app, &de.t("Move to first"));
     shown(app, &de.t("Use provider name"));
     press(app, &de.t("Hide group"));
+    step(app.wait_for_gone(
+        &format!("text:{}", de.t("Hide group")),
+        Duration::from_secs(5),
+    ));
     shown(app, &de.t("Hidden"));
     step(app.press("id:organization-row-0"));
     press(app, &de.t("Show group"));
+    step(app.wait_for_gone(
+        &format!("text:{}", de.t("Show group")),
+        Duration::from_secs(5),
+    ));
     step(app.back());
     step(app.wait_for_gone("id:organization-screen", Duration::from_secs(3)));
     // A refresh that fails says so, and why, in German. Refresh returns

@@ -39,6 +39,12 @@ pub use host::diagnostics::{flush as flush_diagnostics, install as install_diagn
 pub use host::set_tui_mode;
 #[cfg(feature = "test-support")]
 pub use kit::i18n::pseudo_fixed_for_test;
+/// Test support: minimizes the main desktop window.
+#[cfg(feature = "test-support")]
+pub fn minimize_main_window_for_test() {
+    shell::desktop::with_window(nsh_core::element::desktop::WindowRef::minimize);
+}
+
 /// Take keys as an Android remote's raw Down/Repeat/Up phases (headless tests).
 #[cfg(feature = "test-support")]
 pub use kit::input::use_remote_key_phases;

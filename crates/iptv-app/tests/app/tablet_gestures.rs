@@ -51,7 +51,7 @@ fn guide(now: i64) -> String {
         let len = LENGTHS[(n - 1) % LENGTHS.len()] * 60;
         // Program 0 began a third of its length ago.
         let first = now - len / 3;
-        let count = (14 * 3600 / len).max(4);
+        let count = (24 * 3600 / len).max(12);
         for k in -count..count {
             let start = first + k * len;
             xml.push_str(&format!(
@@ -223,6 +223,9 @@ fn cancel_touches(app: &mut Headless) {
             pressure: TouchPoint::default_pressure(TouchPhase::Cancel, true),
             tilt_x: 0.0,
             tilt_y: 0.0,
+            barrel: false,
+            eraser: false,
+            coalesced: Vec::new(),
         }],
         modifiers: Default::default(),
         activated: None,
@@ -320,6 +323,17 @@ fn tablet_drags_scroll_and_pan_without_playing_or_recording() {
     step(app.wait(SETTLE));
     nothing_activated(&app, &tuned, &db, "horizontal drag");
     step(app.wait_for("text:Now"));
+    let at_now_max = at_now.iter().copied().max();
+    step(
+        app.wait_until("panned later programs", Duration::from_secs(5), |screen| {
+            screen
+                .texts()
+                .into_iter()
+                .filter_map(|t| t.strip_prefix("C1 P")?.parse::<i64>().ok())
+                .max()
+                > at_now_max
+        }),
+    );
     let later = shown(&app);
     assert!(
         later.iter().max() > at_now.iter().max(),

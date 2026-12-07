@@ -265,8 +265,8 @@ fn exercise(home: crate::isolated::Home, idiom: Idiom) {
         jobs.iter()
             .any(|j| j.id.0 == 2 && j.status == Status::Canceled)
     });
+    step(app.wait_for_gone("text:Cancel recording", Duration::from_secs(5)));
     if idiom == Idiom::Tv {
-        step(app.wait_for_gone("text:Cancel recording", Duration::from_secs(5)));
         step(app.press_key("down"));
         step(app.press_key("enter"));
         step(app.wait_for("text:Cancel recording"));
@@ -308,6 +308,7 @@ fn exercise(home: crate::isolated::Home, idiom: Idiom) {
     wait_for_jobs(&mut app, &path, "the one-off job is deleted", |jobs| {
         jobs.len() == 1 && jobs[0].id.0 == 2
     });
+    step(app.wait_for_gone("id:recording-delete-confirmation", Duration::from_secs(5)));
     step(app.back());
     step(app.wait_for_gone("id:recordings-screen", Duration::from_secs(2)));
 }
@@ -747,6 +748,11 @@ fn play_bar_records_immediately_without_a_form_or_reopening_the_player() {
     step(app.press("text:A"));
     step(app.press("text:A"));
     step(app.wait_for_within("text:▶", Duration::from_secs(15)));
+    step(app.wait_outside(
+        "initial playback opened before Record",
+        Duration::from_secs(10),
+        || iptv_app::player_opens(0) > 0,
+    ));
     step(app.wait_for("label:Video"));
     step(app.press("label:Video"));
     step(app.wait_for("label:Record"));

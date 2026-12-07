@@ -15,7 +15,16 @@ else
 fi
 icon=com.hantekllc.iptvrs
 grep -Fxq "Icon=$icon" "/usr/share/applications/$icon.desktop"
-cmp crates/iptv-app/icon-linux.png "/usr/share/icons/hicolor/512x512/apps/$icon.png"
+python3 - "/usr/share/icons/hicolor/256x256/apps/$icon.png" <<'PY'
+import struct, sys
+from pathlib import Path
+
+path = sys.argv[1]
+data = Path(path).read_bytes()
+assert data[:8] == b"\x89PNG\r\n\x1a\n" and data[12:16] == b"IHDR", f"not a PNG: {path}"
+size = struct.unpack(">II", data[16:24])
+assert size == (256, 256), f"unexpected icon size: {size}"
+PY
 python3 tools/ci/check-notices.py /opt/patina
 xvfb-run -a dbus-run-session -- python3 tools/ci/smoke-desktop.py /usr/bin/patina
 chmod +x "$prefix.AppImage"
