@@ -77,6 +77,8 @@ mod gtk_pip;
 #[cfg(any(target_os = "linux", all(test, target_os = "macos")))]
 #[cfg_attr(test, allow(dead_code))]
 mod gtk_placement;
+#[cfg(target_os = "linux")]
+mod gtk_surface;
 #[cfg(all(target_os = "linux", not(test)))]
 mod x11;
 #[cfg(all(target_os = "linux", not(test)))]
@@ -119,6 +121,20 @@ pub type Policy = fn(bool) -> iptv_net::playback::PlaybackPolicy;
 
 thread_local! {
     static POLICY: Cell<Policy> = const { Cell::new(default_policy) };
+}
+
+#[cfg(all(target_os = "linux", feature = "test-support"))]
+thread_local! {
+    static FRESH_FRAMES: RefCell<Weak<Cell<u64>>> = const { RefCell::new(Weak::new()) };
+}
+
+/// Count successful renders of new mpv pictures on this thread while the
+/// handle lives. The native cadence scenario runs one player in its own process.
+#[cfg(all(target_os = "linux", feature = "test-support"))]
+pub fn observe_fresh_video_frames() -> Rc<Cell<u64>> {
+    let frames = Rc::new(Cell::new(0));
+    FRESH_FRAMES.with_borrow_mut(|observer| *observer = Rc::downgrade(&frames));
+    frames
 }
 
 fn default_policy(public_only: bool) -> iptv_net::playback::PlaybackPolicy {
@@ -285,6 +301,7 @@ struct Inner {
     worker: RefCell<Option<Worker>>,
     /// A control thread that ended, kept until its replacement starts.
     dead: RefCell<Option<Worker>>,
+    playback_diagnostics: Cell<bool>,
     render: Cell<*mut ffi::mpv_render_context>,
     #[cfg(not(windows))]
     gl: Cell<Option<gl::Gl>>,
@@ -345,6 +362,7 @@ impl Inner {
             mpv,
             worker: RefCell::new(worker),
             dead: RefCell::default(),
+            playback_diagnostics: Cell::new(false),
             render: Cell::new(std::ptr::null_mut()),
             #[cfg(not(windows))]
             gl: Cell::new(None),
@@ -433,6 +451,13 @@ impl Inner {
 
     /// Prop `name` of the contract changed; any other name is ignored.
     fn set_prop(&self, name: &str, value: Option<&Value>) {
+        if name == crate::PLAYBACK_DIAGNOSTICS_PROP {
+            let enabled = value.and_then(Value::as_bool).unwrap_or(false);
+            if self.playback_diagnostics.replace(enabled) != enabled {
+                self.send(Cmd::PlaybackDiagnostics(enabled));
+            }
+            return;
+        }
         let Some(prop) = PlayerProp::from_wire(name) else {
             return;
         };
@@ -541,6 +566,7 @@ impl Inner {
             }
         };
         log::info!("iptv mpv {}: started a new control thread", self.id);
+        replacement.send(Cmd::PlaybackDiagnostics(self.playback_diagnostics.get()));
         *self.worker.borrow_mut() = Some(replacement);
         // The new thread has the handle's properties, not the old one's
         // HTTP options (they belong to its relay).
@@ -790,6 +816,10 @@ impl Inner {
         // pending non-redraw/non-repeat video frame as well as current entry identity.
         // SAFETY: this render context is live and this thread owns the GL context.
         let update = unsafe { ffi::mpv_render_context_update(render) };
+        #[cfg(all(target_os = "linux", feature = "test-support"))]
+        let observing = FRESH_FRAMES.with_borrow(Weak::upgrade);
+        #[cfg(all(target_os = "linux", feature = "test-support"))]
+        let pending_evidence = pending_evidence || observing.is_some();
         let fresh = if pending_evidence && update & ffi::MPV_RENDER_UPDATE_FRAME != 0 {
             let mut frame = ffi::mpv_render_frame_info {
                 flags: 0,
@@ -812,6 +842,13 @@ impl Inner {
         };
         let target = held.target(view, width, height);
         let rendered = Self::render_into(render, target.unwrap_or(view), width, height);
+        #[cfg(all(target_os = "linux", feature = "test-support"))]
+        if rendered
+            && fresh
+            && let Some(count) = observing
+        {
+            count.set(count.get() + 1);
+        }
         if target.is_some() {
             held.show(view, width, height);
         }

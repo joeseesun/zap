@@ -311,11 +311,16 @@ class Plan(unittest.TestCase):
         for name in ["workspace-tests", "workspace-doctests"]:
             self.assertNotIn("--ignored", self.by_name[name])
 
+    def test_wayland_cadence_requires_linux(self):
+        with patch.object(sys, "platform", "darwin"), redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):
+            checks.main(["wayland-cadence"])
+
     def test_exact_filters_name_existing_ignored_tests(self):
         sources = {
             checks.REPAIR: "crates/iptv-runtime/src/guide_repair/tests.rs",
             checks.INSPECTION: "crates/iptv-runtime/tests/it/foundation_inspection.rs",
             checks.GTK_LIFECYCLE: "crates/iptv-app/tests/native_player.rs",
+            checks.WAYLAND_CADENCE: "crates/iptv-app/tests/native_player.rs",
             checks.LATENCY: "crates/iptv-app/tests/app/store_latency.rs",
             checks.BUSY_READER: "crates/iptv-app/tests/app/store_latency.rs",
         }

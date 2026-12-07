@@ -7,6 +7,10 @@ is below 1.0, a minor release may change behavior.
 
 ## [Unreleased]
 
+### Added
+
+- Desktop users can turn on playback diagnostics in Settings to record frame rates,
+  dropped frames and buffering in the local diagnostic log.
 ### Changed
 
 - In fullscreen live playback, D-pad Up / Down, CH+ / CH−, Page Up / Page Down,
@@ -20,6 +24,8 @@ is below 1.0, a minor release may change behavior.
 
 - Resuming the last-watched channel also restores its guide group when the
   group still contains the channel.
+- On fractionally scaled Wayland displays, the player sizes its video buffer
+  to the output’s physical pixels, avoiding unnecessary rendering work.
 - Stalled live streams now recover automatically on a fresh provider connection
   instead of hanging on "Reconnecting…". When a stream is shared with an active
   recording or multiview tile, viewers reattach to the shared input while it
