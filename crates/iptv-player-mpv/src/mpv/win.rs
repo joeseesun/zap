@@ -9,16 +9,19 @@ use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
 use std::ffi::c_void;
 use std::rc::{Rc, Weak};
+use std::sync::atomic::{AtomicIsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
+use super::frame_timing::now_us;
+use super::win_diagnostics::{Drawn, Timing};
 use super::{Inner, NAME, ffi, find, on_frame, param, pip, win_angle};
 use crate::PlayerEvent;
 pub use nsh_platform_windows::ComponentContext;
 use nsh_platform_windows::{Components, NativeComponent, windows};
 use serde_json::Value;
 use windows::Win32::{
-    Foundation::HWND,
+    Foundation::{HWND, LPARAM, LRESULT, WPARAM},
     Graphics::{
         Direct2D::{
             Common::{
@@ -29,9 +32,12 @@ use windows::Win32::{
         },
         Dxgi::Common::DXGI_FORMAT_B8G8R8A8_UNORM,
     },
-    UI::WindowsAndMessaging::SetTimer,
+    UI::WindowsAndMessaging::{
+        CreateWindowExW, DefWindowProcW, HWND_MESSAGE, PostMessageW, RegisterClassW, SetTimer,
+        WINDOW_EX_STYLE, WINDOW_STYLE, WM_APP, WNDCLASSW,
+    },
 };
-use windows::core::Interface;
+use windows::core::{Interface, w};
 
 // mpv/render.h: the stable software render parameters.
 const SW_SIZE: i32 = 17;
@@ -40,6 +46,9 @@ const SW_STRIDE: i32 = 19;
 const SW_POINTER: i32 = 20;
 type Job = Box<dyn FnOnce() + Send>;
 static QUEUE: Mutex<Vec<Job>> = Mutex::new(Vec::new());
+/// The UI thread's message-only window ([`create_wake_window`]), 0 without one.
+static WAKE_WINDOW: AtomicIsize = AtomicIsize::new(0);
+const WM_WAKE: u32 = WM_APP;
 thread_local! {
     static TIMER: Cell<usize> = const { Cell::new(0) };
     /// The live `tv.pip` hosts, one per window showing a player.
@@ -110,6 +119,9 @@ pub fn register(components: &Components) {
             let id = unsafe { SetTimer(None, 0, 16, Some(pump)) };
             assert_ne!(id, 0, "Could not start the player UI timer");
             timer.set(id);
+            if let Err(e) = create_wake_window() {
+                log::warn!("iptv mpv: no wake window ({e}); frames wait for the player timer");
+            }
         }
     });
     components.register(
@@ -139,20 +151,81 @@ pub(super) fn on_main(f: impl FnOnce() + Send + 'static) {
         .lock()
         .unwrap_or_else(|e| e.into_inner())
         .push(Box::new(f));
+    // The timer alone is too coarse for video: Windows rounds its period up to
+    // the system tick (often two, about 31 ms), and mpv drops each frame the
+    // next one overtakes. It still runs the job should this post fail.
+    let window = WAKE_WINDOW.load(Ordering::Acquire);
+    if window != 0 {
+        // SAFETY: posting to another thread's window is allowed and fails if
+        // the window is gone.
+        let _ =
+            unsafe { PostMessageW(Some(HWND(window as *mut _)), WM_WAKE, WPARAM(0), LPARAM(0)) };
+    }
 }
 
-/// The UI timer: runs the jobs queued for the main thread, then ticks the
-/// players. Windows calls it from its message dispatch, and a panic must
-/// not unwind out of an `extern "system"` function (the process aborts):
-/// a job or a round of ticks that panics is logged and dropped, and the
-/// next ones run.
-unsafe extern "system" fn pump(_: HWND, _: u32, _: usize, _: u32) {
+/// Makes the window [`on_main`] posts to, on the UI thread. A window's
+/// messages, unlike a thread's, are also dispatched by the system's modal
+/// loops (moving or resizing a window, menus).
+fn create_wake_window() -> windows::core::Result<()> {
+    let class = w!("PatinaPlayerWake");
+    // SAFETY: a static class name and a window procedure with the Win32 ABI.
+    // The window lives as long as this thread.
+    let window = unsafe {
+        RegisterClassW(&WNDCLASSW {
+            lpfnWndProc: Some(wake_proc),
+            lpszClassName: class,
+            ..Default::default()
+        });
+        CreateWindowExW(
+            WINDOW_EX_STYLE(0),
+            class,
+            None,
+            WINDOW_STYLE(0),
+            0,
+            0,
+            0,
+            0,
+            Some(HWND_MESSAGE),
+            None,
+            None,
+            None,
+        )?
+    };
+    WAKE_WINDOW.store(window.0 as isize, Ordering::Release);
+    Ok(())
+}
+
+unsafe extern "system" fn wake_proc(
+    window: HWND,
+    message: u32,
+    wparam: WPARAM,
+    lparam: LPARAM,
+) -> LRESULT {
+    if message == WM_WAKE {
+        run_jobs();
+        return LRESULT(0);
+    }
+    // SAFETY: the arguments Windows passed.
+    unsafe { DefWindowProcW(window, message, wparam, lparam) }
+}
+
+/// Runs the jobs queued for the main thread. Windows calls this from its
+/// message dispatch, and a panic must not unwind out of an `extern "system"`
+/// function (the process aborts): a job that panics is logged and dropped,
+/// and the next ones run.
+fn run_jobs() {
     let jobs = std::mem::take(&mut *QUEUE.lock().unwrap_or_else(|e| e.into_inner()));
     for job in jobs {
         if std::panic::catch_unwind(std::panic::AssertUnwindSafe(job)).is_err() {
-            log::error!("iptv mpv: a main-thread job panicked; the player timer goes on");
+            log::error!("iptv mpv: a main-thread job panicked; the next ones run");
         }
     }
+}
+
+/// The UI timer: ticks the players, after any job whose wake-up did not
+/// arrive. A round of ticks that panics is dropped, as in [`run_jobs`].
+unsafe extern "system" fn pump(_: HWND, _: u32, _: usize, _: u32) {
+    run_jobs();
     let ticked = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
         let players: Vec<_> =
             super::PLAYERS.with(|p| p.borrow().values().filter_map(|p| p.upgrade()).collect());
@@ -160,6 +233,7 @@ unsafe extern "system" fn pump(_: HWND, _: u32, _: usize, _: u32) {
             if player.video.tick.get().elapsed() >= Duration::from_secs(1) {
                 player.video.tick.set(Instant::now());
                 player.tick();
+                player.video.timing.borrow_mut().report(&player);
             }
         }
     }));
@@ -198,6 +272,7 @@ pub(super) struct Video {
     pending_first_render: Cell<Option<(i64, u64)>>,
     angle: RefCell<Option<win_angle::AngleContext>>,
     frame: RefCell<Frame>,
+    timing: RefCell<Timing>,
 }
 #[derive(Default)]
 struct Frame {
@@ -220,6 +295,7 @@ impl Video {
             pending_first_render: Cell::new(None),
             angle: RefCell::new(None),
             frame: RefCell::default(),
+            timing: RefCell::default(),
         }
     }
     pub(super) fn redraw(&self) {
@@ -353,33 +429,6 @@ impl Inner {
         }
     }
 
-    fn next_frame_is_fresh(
-        &self,
-        render: *mut ffi::mpv_render_context,
-        pending_evidence: bool,
-    ) -> bool {
-        // SAFETY: `render` is a live render context owned by this UI thread.
-        let update = unsafe { ffi::mpv_render_context_update(render) };
-        if !pending_evidence || update & ffi::MPV_RENDER_UPDATE_FRAME == 0 {
-            return false;
-        }
-        let mut frame = ffi::mpv_render_frame_info {
-            flags: 0,
-            target_time: 0,
-        };
-        // SAFETY: `frame` is a valid writable `mpv_render_frame_info`.
-        let info = unsafe {
-            ffi::mpv_render_context_get_info(
-                render,
-                param(ffi::MPV_RENDER_PARAM_NEXT_FRAME_INFO, &mut frame),
-            )
-        };
-        info >= 0
-            && frame.flags & ffi::MPV_RENDER_FRAME_INFO_PRESENT != 0
-            && frame.flags & (ffi::MPV_RENDER_FRAME_INFO_REDRAW | ffi::MPV_RENDER_FRAME_INFO_REPEAT)
-                == 0
-    }
-
     fn mark_first_render_if_fresh(&self, rendered: bool, fresh: bool) {
         if !rendered || !fresh {
             return;
@@ -449,7 +498,30 @@ impl Inner {
         self.create_software_render()
     }
 
+    /// Draws the player, timing a fresh frame while diagnostics are on.
     fn draw_windows(&self, dc: &ID2D1DeviceContext, size: (f32, f32), pip_view: bool) {
+        if !self.video.timing.borrow_mut().follow(self) {
+            self.draw_observed(dc, size, pip_view, None);
+            return;
+        }
+        let start = now_us();
+        let mut drawn = Drawn::default();
+        self.draw_observed(dc, size, pip_view, Some(&mut drawn));
+        if drawn.fresh {
+            let angle = &self.video.angle;
+            let gpu = angle.borrow_mut().as_mut().map(|angle| angle.gpu());
+            let mut timing = self.video.timing.borrow_mut();
+            timing.drew(self, dc, start, pip_view, gpu, &drawn);
+        }
+    }
+
+    fn draw_observed(
+        &self,
+        dc: &ID2D1DeviceContext,
+        size: (f32, f32),
+        pip_view: bool,
+        mut drawn: Option<&mut Drawn>,
+    ) {
         let is_gpu = self.video.angle.borrow().is_some();
         let (mut dpi_x, mut dpi_y) = (96.0f32, 96.0f32);
         // SAFETY: live Direct2D device context on the UI thread.
@@ -520,6 +592,7 @@ impl Inner {
         if is_gpu {
             let mut gpu_failed: Option<&'static str> = None;
             let mut drew_generation: Option<u64> = None;
+            let mut fresh_frame = false;
             {
                 let mut angle_guard = self.video.angle.borrow_mut();
                 if let Some(angle) = angle_guard.as_mut() {
@@ -527,7 +600,11 @@ impl Inner {
                     if playing && (size_changed || self.video.dirty.get()) {
                         if angle.begin_frame(width, height) {
                             self.video.dirty.set(false);
-                            let fresh = self.next_frame_is_fresh(render, pending_evidence);
+                            let fresh = self.next_frame_is_fresh(
+                                render,
+                                pending_evidence,
+                                drawn.as_deref_mut().map(|drawn| &mut drawn.requested_at),
+                            );
                             let mut fbo = ffi::mpv_opengl_fbo {
                                 fbo: 0,
                                 w: width,
@@ -550,8 +627,17 @@ impl Inner {
                                 ffi::mpv_render_context_render(render, params.as_mut_ptr())
                             };
                             if rc >= 0 {
+                                let finish = now_us();
                                 angle.finish_and_flip();
-                                if fresh && let Some(gen_id) = angle.front_generation() {
+                                fresh_frame = fresh;
+                                if let Some(drawn) = drawn.as_deref_mut() {
+                                    drawn.size = [width, height];
+                                    drawn.finish_us = Some(now_us() - finish);
+                                }
+                                if pending_evidence
+                                    && fresh
+                                    && let Some(gen_id) = angle.front_generation()
+                                {
                                     self.video
                                         .pending_first_render
                                         .set(Some((current_token, gen_id)));
@@ -582,6 +668,9 @@ impl Inner {
                                     );
                                 }
                                 drew_generation = angle.front_generation();
+                                if let Some(drawn) = drawn.as_deref_mut() {
+                                    drawn.fresh = fresh_frame;
+                                }
                             }
                             Ok(None) => {}
                             Err(()) => {
@@ -607,11 +696,16 @@ impl Inner {
         // Software fallback: render into CPU buffer and reuse a persistent D2D bitmap.
         let mut frame = self.video.frame.borrow_mut();
         let changed = (frame.width, frame.height) != (width, height);
+        let mut fresh_frame = false;
         if playing && (self.video.dirty.replace(false) || changed) {
             if changed {
                 frame.bitmaps.clear();
             }
-            let fresh = self.next_frame_is_fresh(render, pending_evidence);
+            let fresh = self.next_frame_is_fresh(
+                render,
+                pending_evidence,
+                drawn.as_deref_mut().map(|drawn| &mut drawn.requested_at),
+            );
             frame.width = width;
             frame.height = height;
             // 64-byte aligned stride is accepted by the software renderer.
@@ -636,7 +730,8 @@ impl Inner {
             let rc = unsafe { ffi::mpv_render_context_render(render, params.as_mut_ptr()) };
             if rc >= 0 {
                 frame.generation = frame.generation.wrapping_add(1);
-                if fresh {
+                fresh_frame = fresh;
+                if pending_evidence && fresh {
                     self.video
                         .pending_first_render
                         .set(Some((current_token, frame.generation)));
@@ -709,6 +804,11 @@ impl Inner {
                     None,
                     None,
                 );
+            }
+            if let Some(drawn) = drawn {
+                // A failed upload draws the bitmap's older picture.
+                drawn.fresh = fresh_frame && bmp_gen == fgen;
+                drawn.size = [fw, fh];
             }
             if self.video.pending_first_render.get() == Some((current_token, bmp_gen)) {
                 self.video.pending_first_render.set(None);
@@ -836,6 +936,49 @@ mod tests {
             output_size_capped((7680.0, 4320.0), false, false, true),
             Some((3840, 2160))
         );
+    }
+
+    #[test]
+    fn a_job_from_another_thread_wakes_the_ui_thread_without_its_timer() {
+        use windows::Win32::UI::WindowsAndMessaging::{
+            DestroyWindow, DispatchMessageW, MSG, MWMO_INPUTAVAILABLE, MsgWaitForMultipleObjectsEx,
+            PM_REMOVE, PeekMessageW, QS_ALLINPUT,
+        };
+        create_wake_window().expect("a message-only window");
+        let ran = Rc::new(Cell::new(0));
+        thread_local! {
+            static RAN: RefCell<Option<Rc<Cell<u32>>>> = const { RefCell::new(None) };
+        }
+        RAN.set(Some(ran.clone()));
+        let count = || RAN.with_borrow(|ran| ran.as_ref().map(|ran| ran.set(ran.get() + 1)));
+        // A job that panics takes neither the thread nor the next job with it.
+        std::thread::spawn(move || {
+            on_main(|| panic!("synthetic job failure"));
+            on_main(move || {
+                count().expect("the UI thread runs the job");
+            });
+        })
+        .join()
+        .unwrap();
+        let deadline = Instant::now() + Duration::from_secs(10);
+        while ran.get() == 0 {
+            assert!(
+                Instant::now() < deadline,
+                "the job never reached this thread"
+            );
+            let mut message = MSG::default();
+            // SAFETY: this thread's own queue and a writable message.
+            unsafe {
+                MsgWaitForMultipleObjectsEx(None, 1_000, QS_ALLINPUT, MWMO_INPUTAVAILABLE);
+                while PeekMessageW(&mut message, None, 0, 0, PM_REMOVE).as_bool() {
+                    DispatchMessageW(&message);
+                }
+            }
+        }
+        assert_eq!(ran.get(), 1);
+        let window = WAKE_WINDOW.swap(0, Ordering::AcqRel);
+        // SAFETY: the window this thread made above.
+        unsafe { DestroyWindow(HWND(window as *mut _)) }.unwrap();
     }
 
     #[test]

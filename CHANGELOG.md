@@ -7,11 +7,21 @@ is below 1.0, a minor release may change behavior.
 
 ## [Unreleased]
 
+### Added
+
+- Playback diagnostics on Linux and Windows include frame timing and display
+  details to help track down bursts of dropped video frames.
+
 ### Changed
 
 - The App updates panel left-aligns its contents and gives the release notes a
   larger heading with more space above it.
 - The Patina icon fills more of its slot on the Windows taskbar.
+
+### Fixed
+
+- Video on Windows no longer drops frames while waiting for the app to draw
+  them. 50 and 60 fps channels were affected the most.
 
 ## [0.2.2] - 2026-12-06
 

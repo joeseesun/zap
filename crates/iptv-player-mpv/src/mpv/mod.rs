@@ -54,6 +54,12 @@
 //! player.
 
 mod ffi;
+// macOS and iOS time no surface yet, nor do Linux's unit tests.
+#[cfg_attr(
+    not(any(windows, all(target_os = "linux", not(test)))),
+    allow(dead_code)
+)]
+mod frame_timing;
 #[cfg(not(windows))]
 mod gl;
 mod handle;
@@ -66,12 +72,16 @@ mod stats;
 mod win;
 #[cfg(windows)]
 mod win_angle;
+#[cfg(windows)]
+mod win_diagnostics;
 mod worker;
 #[cfg(windows)]
 use win as platform;
 
 #[cfg(all(target_os = "linux", not(test)))]
 mod gtk;
+#[cfg(all(target_os = "linux", not(test)))]
+mod gtk_diagnostics;
 #[cfg(all(target_os = "linux", not(test)))]
 mod gtk_pip;
 #[cfg(any(target_os = "linux", all(test, target_os = "macos")))]
@@ -205,6 +215,7 @@ struct Waker {
     id: u64,
     events: AtomicBool,
     frame: AtomicBool,
+    frame_request: frame_timing::FrameRequest,
 }
 
 /// Runs `f` on the main loop once per burst of `flag` wake-ups (never
@@ -223,8 +234,10 @@ unsafe extern "C" fn on_frame(data: *mut c_void) {
     // SAFETY: `data` is the player's `Waker`, alive until the render context
     // is freed.
     let w = unsafe { &*(data as *const Waker) };
+    w.frame_request.notify();
     wake(&w.frame, w.id, |p| {
         p.waker.frame.store(false, Ordering::Release);
+        p.waker.frame_request.reached_main();
         p.video.redraw();
     });
 }
@@ -234,6 +247,7 @@ struct State {
     url: Option<String>,
     token: i64,
     seek_id: u64,
+    diagnostics_seek_ack: u64,
     #[cfg(windows)]
     last_seekable_ms: Option<u64>,
     first_rendered: bool,
@@ -351,10 +365,11 @@ impl Inner {
             id,
             events: AtomicBool::new(false),
             frame: AtomicBool::new(false),
+            frame_request: frame_timing::FrameRequest::new(),
         });
         let worker = mpv
             .as_ref()
-            .map(|mpv| Worker::spawn(mpv.clone(), Self::notify(&waker)));
+            .map(|mpv| Worker::spawn(mpv.clone(), id, Self::notify(&waker)));
         let inner = Rc::new(Inner {
             id,
             video,
@@ -372,6 +387,7 @@ impl Inner {
                 url: None,
                 token: 0,
                 seek_id: 0,
+                diagnostics_seek_ack: 0,
                 #[cfg(windows)]
                 last_seekable_ms: None,
                 first_rendered: false,
@@ -455,6 +471,7 @@ impl Inner {
             let enabled = value.and_then(Value::as_bool).unwrap_or(false);
             if self.playback_diagnostics.replace(enabled) != enabled {
                 self.send(Cmd::PlaybackDiagnostics(enabled));
+                self.waker.frame_request.set_enabled(enabled);
             }
             return;
         }
@@ -479,6 +496,7 @@ impl Inner {
                 }
                 state.seek_id = request.id;
                 drop(state);
+                self.waker.frame_request.reset();
                 self.send(Cmd::Seek {
                     id: request.id,
                     ms: request.ms,
@@ -487,7 +505,12 @@ impl Inner {
             }
             PlayerProp::Paused => {
                 let paused = value.and_then(Value::as_bool).unwrap_or(false);
-                self.state.borrow_mut().paused = paused;
+                let mut state = self.state.borrow_mut();
+                if state.paused != paused {
+                    self.waker.frame_request.reset();
+                }
+                state.paused = paused;
+                drop(state);
                 self.send(Cmd::Set("pause", if paused { "yes" } else { "no" }.into()));
                 #[cfg(target_os = "ios")]
                 ios_pip::paused(self, paused);
@@ -560,7 +583,7 @@ impl Inner {
             match (worker.as_ref(), &self.mpv) {
                 (Some(_), _) | (None, None) => return,
                 (None, Some(mpv)) => self.dead.take().map_or_else(
-                    || Worker::spawn(mpv.clone(), Self::notify(&self.waker)),
+                    || Worker::spawn(mpv.clone(), self.id, Self::notify(&self.waker)),
                     |dead| dead.replacement(Self::notify(&self.waker)),
                 ),
             }
@@ -613,6 +636,7 @@ impl Inner {
             st.token = token;
             if changed {
                 st.seek_id = 0;
+                st.diagnostics_seek_ack = 0;
                 #[cfg(windows)]
                 {
                     st.last_seekable_ms = None;
@@ -784,6 +808,50 @@ impl Inner {
         st.deferred = st.url.is_some();
     }
 
+    /// Takes mpv's pending update before a render: whether it is a new
+    /// picture, asked only for first-render evidence (`pending_evidence`) or
+    /// frame timing, whose `request` gets when mpv asked for the draw. A
+    /// successful render can merely redraw a retained frame, so this requires
+    /// a pending frame that is neither a redraw nor a repeat.
+    fn next_frame_is_fresh(
+        &self,
+        render: *mut ffi::mpv_render_context,
+        pending_evidence: bool,
+        request: Option<&mut i64>,
+    ) -> bool {
+        let wanted = pending_evidence || request.is_some();
+        let pending_since = self.waker.frame_request.pending_since();
+        // SAFETY: the render context is live and owned by this thread, with
+        // the platform's GL context, if any, current.
+        let update = unsafe { ffi::mpv_render_context_update(render) };
+        if request.is_some() {
+            // Read before the update, so this call covers it. Without a frame,
+            // an earlier draw took the frame before its request was noted.
+            self.waker.frame_request.consume(pending_since);
+        }
+        if !wanted || update & ffi::MPV_RENDER_UPDATE_FRAME == 0 {
+            return false;
+        }
+        if let Some(request) = request {
+            *request = pending_since;
+        }
+        let mut frame = ffi::mpv_render_frame_info {
+            flags: 0,
+            target_time: 0,
+        };
+        // SAFETY: the parameter points to a correctly sized writable frame-info value.
+        let info = unsafe {
+            ffi::mpv_render_context_get_info(
+                render,
+                param(ffi::MPV_RENDER_PARAM_NEXT_FRAME_INFO, &mut frame),
+            )
+        };
+        info >= 0
+            && frame.flags & ffi::MPV_RENDER_FRAME_INFO_PRESENT != 0
+            && frame.flags & (ffi::MPV_RENDER_FRAME_INFO_REDRAW | ffi::MPV_RENDER_FRAME_INFO_REPEAT)
+                == 0
+    }
+
     /// Draws into the bound framebuffer, `width`×`height` pixels: the
     /// stream's picture; black behind the shutter; while mpv has no
     /// picture of the stream (a live stream dropped, a reopen of the same
@@ -791,9 +859,16 @@ impl Inner {
     /// ([`held`]). The platform's GL context is current.
     #[cfg(not(windows))]
     fn draw(&self, width: i32, height: i32) {
-        let Some(gl) = self.gl.get() else { return };
+        self.draw_observed(width, height, None);
+    }
+
+    #[cfg(not(windows))]
+    fn draw_observed(&self, width: i32, height: i32, request: Option<&mut i64>) -> bool {
+        let Some(gl) = self.gl.get() else {
+            return false;
+        };
         if width <= 0 || height <= 0 {
-            return;
+            return false;
         }
         let render = self.render.get();
         let (shutter, playing, pending_evidence) = {
@@ -802,7 +877,7 @@ impl Inner {
         };
         if render.is_null() || shutter {
             gl.black();
-            return;
+            return false;
         }
         let view = gl.framebuffer();
         let mut held = self.held.borrow_mut();
@@ -810,36 +885,13 @@ impl Inner {
             if !held.show(view, width, height) {
                 gl.black();
             }
-            return;
+            return false;
         }
-        // A successful render can merely redraw a retained frame. Require mpv's
-        // pending non-redraw/non-repeat video frame as well as current entry identity.
-        // SAFETY: this render context is live and this thread owns the GL context.
-        let update = unsafe { ffi::mpv_render_context_update(render) };
         #[cfg(all(target_os = "linux", feature = "test-support"))]
         let observing = FRESH_FRAMES.with_borrow(Weak::upgrade);
         #[cfg(all(target_os = "linux", feature = "test-support"))]
         let pending_evidence = pending_evidence || observing.is_some();
-        let fresh = if pending_evidence && update & ffi::MPV_RENDER_UPDATE_FRAME != 0 {
-            let mut frame = ffi::mpv_render_frame_info {
-                flags: 0,
-                target_time: 0,
-            };
-            // SAFETY: the parameter points to a correctly sized writable frame-info value.
-            let info = unsafe {
-                ffi::mpv_render_context_get_info(
-                    render,
-                    param(ffi::MPV_RENDER_PARAM_NEXT_FRAME_INFO, &mut frame),
-                )
-            };
-            info >= 0
-                && frame.flags & ffi::MPV_RENDER_FRAME_INFO_PRESENT != 0
-                && frame.flags
-                    & (ffi::MPV_RENDER_FRAME_INFO_REDRAW | ffi::MPV_RENDER_FRAME_INFO_REPEAT)
-                    == 0
-        } else {
-            false
-        };
+        let fresh = self.next_frame_is_fresh(render, pending_evidence, request);
         let target = held.target(view, width, height);
         let rendered = Self::render_into(render, target.unwrap_or(view), width, height);
         #[cfg(all(target_os = "linux", feature = "test-support"))]
@@ -872,6 +924,7 @@ impl Inner {
         if let Some(token) = token {
             self.emit(vec![PlayerEvent::FirstRender { token }.wire()]);
         }
+        rendered && fresh
     }
 
     /// mpv draws its current frame into framebuffer `fbo`.
@@ -1023,6 +1076,9 @@ impl Inner {
             Note::Restarted { audio_out } => self.restarted(audio_out, out),
             Note::Buffering(on) => {
                 let mut st = self.state.borrow_mut();
+                if st.buffering != on {
+                    self.waker.frame_request.reset();
+                }
                 st.buffering = on;
                 if st.playing && self.current(&st) {
                     st.state(
@@ -1121,6 +1177,13 @@ impl Inner {
                     self.current(&state) && !state.live && state.token as u64 == token
                 };
                 if matches {
+                    {
+                        let mut state = self.state.borrow_mut();
+                        if state.seek_id == seek_id && state.diagnostics_seek_ack != seek_id {
+                            state.diagnostics_seek_ack = seek_id;
+                            self.waker.frame_request.reset();
+                        }
+                    }
                     let ms = (seconds.max(0.0) * 1000.0).round() as u64;
                     #[cfg(windows)]
                     if seekable {
