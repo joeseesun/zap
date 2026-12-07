@@ -600,8 +600,9 @@ The summaries are periodic, so playback can stop before a partial interval
 is written.
 Windows adds `renderer` (`angle` on the GPU, or `software`),
 `max_request_to_ui_us` (the part of the wait before the UI thread heard of the
-update) and `max_gpu_finish_us` (the part of the draw spent waiting for the
-GPU). Its presentation fields are null.
+update) and `max_gpu_finish_us` (the part of the draw the UI thread spent
+waiting for the GPU; null when GPU fences make that wait unnecessary). Its
+presentation fields are null.
 macOS reports the draw duration before Core Animation flushes the OpenGL
 context. Its presentation and refresh-rate fields are null.
 `display_max_fps` is the maximum rate the current screen supports.
