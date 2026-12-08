@@ -5,15 +5,25 @@ Runs selected `iptv-app --test app` scenario modules with the boundary-delay
 environment variables (`IPTV_TEST_BOUNDARY_DELAY_MS`,
 `IPTV_TEST_BOUNDARY_DELAY_OPERATION`, `IPTV_TEST_BOUNDARY_DELAY_LOG`), parses
 the per-scenario JSONL hit logs written by `crates/iptv-runtime/src/boundary_delay.rs`,
-and classifies every executed scenario as:
+and classifies every executed scenario and target:
 
-  - `passed (covered)`      -- test passed and recorded >= 1 matching seam hit
-  - `not covered (0 hits)`  -- test passed with 0 recorded hits (never a pass!)
-  - `failed`                -- test failed or the test binary exited non-zero
+  - `passed (covered)`           -- test passed and recorded >= 1 matching seam hit
+  - `not exercised (0 hits)`     -- test passed with 0 recorded delayed calls
+  - `failed`                     -- test failed with >= 1 matching seam hit
+  - `failed (not exercised, ...)`-- test failed with 0 recorded delayed calls
+
+Failed scenarios at delays above 60 ms are automatically re-run alone at 60 ms:
+  - failures at 60 ms not in `tools/ci/boundary-delay-known-failures.txt` fail
+    the nightly run;
+  - listed failures at 60 ms are reported with their issue number;
+  - listed tests that pass emit a warning so the list shrinks;
+  - failures only at higher delays (e.g. 250 ms, passing at 60 ms) are reported
+    without failing the job.
 """
 from __future__ import annotations
 
 import argparse
+from collections.abc import Callable
 from dataclasses import dataclass
 import json
 import os
@@ -27,6 +37,8 @@ import time
 ROOT = Path(__file__).resolve().parents[2]
 APP_TEST_FEATURES = "iptv-runtime/test-support,iptv-app/test-support"
 DEFAULT_DELAY_MS = 250
+TRIAGE_DELAY_MS = 60
+DEFAULT_KNOWN_FAILURES_PATH = ROOT / "tools/ci/boundary-delay-known-failures.txt"
 
 # Environment variables consumed by crates/iptv-runtime/src/boundary_delay.rs.
 DELAY_MS_ENV = "IPTV_TEST_BOUNDARY_DELAY_MS"
@@ -50,6 +62,9 @@ KNOWN_OPERATIONS = (
 DEFAULT_NIGHTLY_OPERATIONS = KNOWN_OPERATIONS
 
 # Scenario modules in crates/iptv-app/tests/app/ exercised per operation.
+# For `store_results`, nightly sweeps discover every scenario module from the
+# test binary's `--list` output (minus NON_SCENARIO_APP_MODULES); the tuple
+# below remains the PR/default mapping seed.
 NIGHTLY_SWEEP_TARGETS: dict[str, tuple[str, ...]] = {
     "source_preparation": (
         "casting",
@@ -368,7 +383,9 @@ CHANGED_FILE_RULES: tuple[MappingRule, ...] = (
 )
 
 TEST_LINE_RE = re.compile(r"^test\s+(\S+)\s+\.\.\.\s+(ok|FAILED|ignored)\b")
+TEST_LIST_LINE_RE = re.compile(r"^([a-zA-Z0-9_]+)::.+:\s+test$")
 APP_TEST_FILE_RE = re.compile(r"^crates/iptv-app/tests/app/([a-zA-Z0-9_]+)\.rs$")
+ISSUE_REF_RE = re.compile(r"^#\d+$")
 
 
 @dataclass(frozen=True)
@@ -380,6 +397,7 @@ class SweepTarget:
     operation: str
     delay_ms: int
     phase: str | None = None
+    exact: bool = False
 
     def slug(self) -> str:
         safe_filter = re.sub(r"[^a-zA-Z0-9_.-]+", "_", self.filter_expr).strip("_") or "all"
@@ -397,6 +415,8 @@ class SweepTarget:
         }
         if self.phase:
             data["phase"] = self.phase
+        if self.exact:
+            data["exact"] = True
         return data
 
 
@@ -471,6 +491,61 @@ def changed_files_from_git(base_ref: str, root: Path = ROOT) -> list[str]:
     raise RuntimeError(f"git diff against base ref {base_ref!r} failed: {proc.stderr.strip()}")
 
 
+def parse_app_test_list(output: str) -> tuple[str, ...]:
+    """Extract sorted scenario module names from `iptv-app --test app -- --list`."""
+    modules: set[str] = set()
+    for line in output.splitlines():
+        match = TEST_LIST_LINE_RE.match(line.strip())
+        if match:
+            module = match.group(1)
+            if module not in NON_SCENARIO_APP_MODULES:
+                modules.add(module)
+    return tuple(sorted(modules))
+
+
+def list_app_scenario_modules(root: Path = ROOT) -> tuple[str, ...]:
+    """Discover all scenario modules from the compiled `iptv-app --test app` binary."""
+    cmd = [
+        "cargo",
+        "test",
+        "--locked",
+        "-p",
+        "iptv-app",
+        "--features",
+        APP_TEST_FEATURES,
+        "--test",
+        "app",
+        "--",
+        "--list",
+    ]
+    proc = subprocess.run(cmd, cwd=root, capture_output=True, text=True)
+    if proc.returncode != 0:
+        raise RuntimeError(
+            f"failed to list iptv-app scenarios (exit {proc.returncode}): {proc.stderr.strip()}"
+        )
+    modules = parse_app_test_list(proc.stdout)
+    if not modules:
+        raise RuntimeError("`iptv-app --test app -- --list` produced zero scenario modules")
+    return modules
+
+
+def discover_app_modules_from_fs(root: Path = ROOT) -> tuple[str, ...]:
+    """Discover scenario modules from `crates/iptv-app/tests/app/` without building."""
+    app_tests_dir = root / "crates/iptv-app/tests/app"
+    modules: set[str] = set()
+    if app_tests_dir.is_dir():
+        for entry in app_tests_dir.iterdir():
+            if entry.is_file() and entry.suffix == ".rs":
+                name = entry.stem
+            elif entry.is_dir() and (entry / "mod.rs").is_file():
+                name = entry.name
+            else:
+                continue
+            if name not in NON_SCENARIO_APP_MODULES:
+                modules.add(name)
+    return tuple(sorted(modules))
+
+
 def parse_delay_list(raw: str) -> list[int]:
     values: list[int] = []
     for part in raw.split(","):
@@ -505,6 +580,68 @@ def parse_operations(raw: str | None, mode: str) -> tuple[str, ...]:
     return tuple(ops)
 
 
+def parse_shard(raw: str | None) -> tuple[int, int] | None:
+    if not raw or not raw.strip():
+        return None
+    parts = raw.strip().split("/")
+    if len(parts) != 2 or not parts[0].isdigit() or not parts[1].isdigit():
+        raise ValueError(f"invalid shard {raw!r}; expected '<index>/<total>' (1-based)")
+    index, total = int(parts[0]), int(parts[1])
+    if total < 1 or index < 1 or index > total:
+        raise ValueError(f"invalid shard {raw!r}; expected 1 <= index <= total")
+    return (index, total)
+
+
+def shard_targets(
+    targets: list[SweepTarget],
+    shard: tuple[int, int] | None,
+) -> list[SweepTarget]:
+    if shard is None:
+        return list(targets)
+    index, total = shard
+    return targets[index - 1 :: total]
+
+
+def parse_known_failures(text: str, source: str = "<known-failures>") -> dict[tuple[str, str], str]:
+    """Parse known-failure lines of the form `<operation> <scenario> <#issue>`."""
+    entries: dict[tuple[str, str], str] = {}
+    for lineno, raw_line in enumerate(text.splitlines(), start=1):
+        line = raw_line.split("#", 1)[0].strip() if raw_line.lstrip().startswith("#") else raw_line.strip()
+        if not line:
+            continue
+        fields = line.split()
+        if len(fields) != 3:
+            raise ValueError(
+                f"{source}:{lineno}: expected '<operation> <scenario> <#issue>', got {raw_line!r}"
+            )
+        operation, scenario, issue = fields
+        if operation not in KNOWN_OPERATIONS:
+            raise ValueError(
+                f"{source}:{lineno}: unknown operation {operation!r} (expected one of {', '.join(KNOWN_OPERATIONS)})"
+            )
+        if "::" not in scenario:
+            raise ValueError(
+                f"{source}:{lineno}: scenario must be module-qualified (got {scenario!r})"
+            )
+        if not ISSUE_REF_RE.match(issue):
+            raise ValueError(
+                f"{source}:{lineno}: issue reference must look like '#123' (got {issue!r})"
+            )
+        key = (operation, scenario)
+        if key in entries:
+            raise ValueError(f"{source}:{lineno}: duplicate known failure for {operation} {scenario}")
+        entries[key] = issue
+    return entries
+
+
+def load_known_failures(path: Path | None) -> dict[tuple[str, str], str]:
+    if path is None:
+        return {}
+    if not path.is_file():
+        raise ValueError(f"known-failures file not found: {path}")
+    return parse_known_failures(path.read_text(encoding="utf-8"), source=str(path))
+
+
 def build_targets(
     mode: str,
     delays_ms: list[int],
@@ -512,6 +649,7 @@ def build_targets(
     changed_files: list[str] | None = None,
     filter_expr: str | None = None,
     phase: str | None = None,
+    store_results_modules: tuple[str, ...] | None = None,
 ) -> list[SweepTarget]:
     """Construct the ordered list of SweepTarget invocations."""
     targets: list[SweepTarget] = []
@@ -554,7 +692,15 @@ def build_targets(
                         )
                     )
                 else:
-                    for mod in NIGHTLY_SWEEP_TARGETS.get(op, ()):
+                    if op == "store_results":
+                        modules = (
+                            store_results_modules
+                            if store_results_modules is not None
+                            else discover_app_modules_from_fs(ROOT)
+                        )
+                    else:
+                        modules = NIGHTLY_SWEEP_TARGETS.get(op, ())
+                    for mod in modules:
                         targets.append(
                             SweepTarget(
                                 module=mod,
@@ -570,13 +716,28 @@ def build_targets(
 
 
 def parse_cargo_test_output(output: str) -> list[tuple[str, str]]:
-    """Extract `(scenario_name, raw_status)` pairs from `cargo test` output."""
-    results: list[tuple[str, str]] = []
-    for line in output.splitlines():
-        match = TEST_LINE_RE.match(line.strip())
-        if match:
-            results.append((match.group(1), match.group(2)))
-    return results
+    """Extract deduplicated top-level `(scenario_name, raw_status)` pairs.
+
+    Stops before libtest's `failures:` diagnostics section so replayed stdout
+    from `isolated!` child processes is never double-counted or retried.
+    """
+    status_rank = {"ignored": 0, "ok": 1, "FAILED": 2}
+    order: list[str] = []
+    by_name: dict[str, str] = {}
+    for raw_line in output.splitlines():
+        stripped = raw_line.strip()
+        if stripped == "failures:" or stripped.startswith("test result:"):
+            break
+        match = TEST_LINE_RE.match(stripped)
+        if not match:
+            continue
+        name, status = match.group(1), match.group(2)
+        if name not in by_name:
+            order.append(name)
+            by_name[name] = status
+        elif status_rank.get(status, -1) > status_rank.get(by_name[name], -1):
+            by_name[name] = status
+    return [(name, by_name[name]) for name in order]
 
 
 def load_hit_logs(
@@ -637,7 +798,7 @@ def classify_target_run(
 
     scenarios: list[dict] = []
     passed_covered = 0
-    not_covered = 0
+    not_exercised = 0
     failed = 0
     ignored = 0
 
@@ -647,6 +808,7 @@ def classify_target_run(
         cancelled = sum(1 for r in scenario_hits if r.get("outcome") == "cancelled")
         phases = sorted({str(r["phase"]) for r in scenario_hits if "phase" in r})
         surfaces = sorted({int(r["surface"]) for r in scenario_hits if isinstance(r.get("surface"), int)})
+        exercised = len(scenario_hits) > 0
 
         if raw_status == "ignored":
             ignored += 1
@@ -656,17 +818,17 @@ def classify_target_run(
         elif raw_status == "FAILED":
             failed += 1
             status = "failed"
-            label = "failed"
-            covered = len(scenario_hits) > 0
-        elif len(scenario_hits) > 0:
+            label = "failed" if exercised else "failed (not exercised, 0 hits)"
+            covered = exercised
+        elif exercised:
             passed_covered += 1
             status = "passed"
             label = "passed (covered)"
             covered = True
         else:
-            not_covered += 1
-            status = "not_covered"
-            label = "not covered (0 hits)"
+            not_exercised += 1
+            status = "not_exercised"
+            label = "not exercised (0 hits)"
             covered = False
 
         scenarios.append({
@@ -674,6 +836,7 @@ def classify_target_run(
             "status": status,
             "label": label,
             "covered": covered,
+            "exercised": exercised,
             "hits": len(scenario_hits),
             "completed_hits": completed,
             "cancelled_hits": cancelled,
@@ -684,14 +847,17 @@ def classify_target_run(
     total_hits = len(hits)
     completed_hits = sum(1 for r in hits if r.get("outcome") == "completed")
     cancelled_hits = sum(1 for r in hits if r.get("outcome") == "cancelled")
+    target_exercised = total_hits > 0
 
-    # Never report a targeted seam run with zero hits as a pass.
+    # Never report a targeted seam run with zero delayed calls as a covered pass,
+    # and mark failed runs with zero delayed calls as not exercised so they are
+    # not blamed on the delayed operation.
     if returncode != 0 or failed > 0:
         target_status = "failed"
-        target_label = "failed"
-    elif total_hits == 0 or (passed_covered == 0 and not_covered > 0):
-        target_status = "not_covered"
-        target_label = "not covered (0 hits)"
+        target_label = "failed" if target_exercised else "failed (not exercised, 0 hits)"
+    elif not target_exercised or (passed_covered == 0 and not_exercised > 0):
+        target_status = "not_exercised"
+        target_label = "not exercised (0 hits)"
     else:
         target_status = "passed"
         target_label = "passed (covered)"
@@ -700,6 +866,7 @@ def classify_target_run(
     result.update({
         "status": target_status,
         "label": target_label,
+        "exercised": target_exercised,
         "returncode": returncode,
         "duration_s": round(duration_s, 3),
         "log_dir": str(log_dir),
@@ -709,9 +876,9 @@ def classify_target_run(
         "unattributed_hits": len(unattributed_hits),
         "malformed_log_lines": malformed_lines,
         "counts": {
-            "executed": passed_covered + not_covered + failed,
+            "executed": passed_covered + not_exercised + failed,
             "passed_covered": passed_covered,
-            "not_covered": not_covered,
+            "not_exercised": not_exercised,
             "failed": failed,
             "ignored": ignored,
         },
@@ -736,8 +903,10 @@ def build_cargo_command(
         "app",
         "--",
         target.filter_expr,
-        "--format=pretty",
     ]
+    if target.exact:
+        cmd.append("--exact")
+    cmd.append("--format=pretty")
     if test_threads is not None:
         cmd.append(f"--test-threads={test_threads}")
     return cmd
@@ -766,29 +935,224 @@ def build_target_env(
     return env
 
 
+def triage_target_failures(
+    target_result: dict,
+    log_root: Path,
+    root: Path = ROOT,
+    triage_delay_ms: int = TRIAGE_DELAY_MS,
+    dry_run: bool = False,
+    runner: Callable[[SweepTarget, Path, Path, int | None, bool], dict] | None = None,
+    triage_cache: dict[tuple[str, str], dict] | None = None,
+) -> dict:
+    """Re-run each failed scenario alone at `triage_delay_ms` (default 60 ms)."""
+    run_fn = run_target if runner is None else runner
+    operation = target_result["operation"]
+    delay_ms = int(target_result["delay_ms"])
+    phase = target_result.get("phase")
+    triage_log_root = log_root / "triage" / f"from-{delay_ms}ms"
+
+    for scenario in target_result["scenarios"]:
+        if scenario["status"] != "failed":
+            continue
+        scenario_name = scenario["scenario"]
+        cache_key = (operation, scenario_name)
+        if triage_cache is not None and cache_key in triage_cache:
+            scenario["triage"] = dict(triage_cache[cache_key])
+            continue
+
+        if delay_ms <= triage_delay_ms:
+            triage = {
+                "delay_ms": delay_ms,
+                "status": "failed_at_triage_delay",
+                "rerun": False,
+                "exercised": scenario["exercised"],
+                "hits": scenario["hits"],
+            }
+            scenario["triage"] = triage
+            if triage_cache is not None:
+                triage_cache[cache_key] = dict(triage)
+            continue
+
+        module = scenario_name.split("::", 1)[0]
+        rerun_target = SweepTarget(
+            module=module,
+            filter_expr=scenario_name,
+            operation=operation,
+            delay_ms=triage_delay_ms,
+            phase=phase,
+            exact=True,
+        )
+        rerun_result = run_fn(rerun_target, triage_log_root, root, 1, dry_run)
+        rerun_failed = (
+            rerun_result["returncode"] != 0
+            or rerun_result["counts"]["failed"] > 0
+            or rerun_result["status"] == "failed"
+        )
+        triage = {
+            "delay_ms": triage_delay_ms,
+            "status": "failed_at_triage_delay" if rerun_failed else "passed_at_triage_delay",
+            "rerun": True,
+            "exercised": rerun_result["exercised"],
+            "hits": rerun_result["total_hits"],
+            "duration_s": rerun_result["duration_s"],
+        }
+        scenario["triage"] = triage
+        if triage_cache is not None:
+            triage_cache[cache_key] = dict(triage)
+
+    return target_result
+
+
 def summarize_results(
     mode: str,
     target_results: list[dict],
     changed_files: list[str] | None = None,
+    known_failures: dict[tuple[str, str], str] | None = None,
+    triage_delay_ms: int = TRIAGE_DELAY_MS,
 ) -> dict:
+    known = known_failures or {}
+    new_failures_at_triage: list[dict] = []
+    known_failures_hit: list[dict] = []
+    high_delay_only_failures: list[dict] = []
+    known_failure_warnings: list[dict] = []
+
+    seen_new: set[tuple[str, str]] = set()
+    seen_known_hit: set[tuple[str, str]] = set()
+    seen_high_only: set[tuple[str, str]] = set()
+    passed_exercised_delay: dict[tuple[str, str], int] = {}
+    failed_at_triage_keys: set[tuple[str, str]] = set()
+
+    for target in target_results:
+        op = target["operation"]
+        delay_ms = int(target["delay_ms"])
+        failed_scenarios_in_target = 0
+
+        for scenario in target["scenarios"]:
+            if scenario["status"] == "ignored":
+                continue
+            name = scenario["scenario"]
+            key = (op, name)
+
+            if scenario["status"] == "passed":
+                # Passed with >= 1 matching seam hit (exercised).
+                passed_exercised_delay[key] = delay_ms
+                continue
+            if scenario["status"] != "failed":
+                # `not_exercised` (0 hits): never count as a passing known failure.
+                continue
+            failed_scenarios_in_target += 1
+
+            triage = scenario.get("triage")
+            if triage is None:
+                # Default when triage wasn't run: treat as untriaged failure so
+                # failures are never silently dropped.
+                triage_status = "failed_at_triage_delay"
+                triage_ms = min(delay_ms, triage_delay_ms)
+                triage_exercised = scenario.get("exercised", scenario.get("hits", 0) > 0)
+            else:
+                triage_status = triage["status"]
+                triage_ms = int(triage["delay_ms"])
+                triage_exercised = bool(triage.get("exercised", False))
+
+            if triage_status == "passed_at_triage_delay":
+                if triage_exercised:
+                    passed_exercised_delay[key] = triage_ms
+                if key not in seen_high_only:
+                    seen_high_only.add(key)
+                    high_delay_only_failures.append({
+                        "operation": op,
+                        "scenario": name,
+                        "delay_ms": delay_ms,
+                        "triage_delay_ms": triage_ms,
+                        "exercised": bool(scenario.get("exercised", False)),
+                    })
+            else:
+                failed_at_triage_keys.add(key)
+                if key in known:
+                    if key not in seen_known_hit:
+                        seen_known_hit.add(key)
+                        known_failures_hit.append({
+                            "operation": op,
+                            "scenario": name,
+                            "issue": known[key],
+                            "delay_ms": delay_ms,
+                            "triage_delay_ms": triage_ms,
+                            "exercised": triage_exercised,
+                        })
+                else:
+                    if key not in seen_new:
+                        seen_new.add(key)
+                        new_failures_at_triage.append({
+                            "operation": op,
+                            "scenario": name,
+                            "delay_ms": delay_ms,
+                            "triage_delay_ms": triage_ms,
+                            "exercised": triage_exercised,
+                        })
+
+        # If a target exited non-zero without reporting individual FAILED scenarios
+        # (e.g. process abort or harness error), treat it as an unlisted failure.
+        if target["returncode"] != 0 and failed_scenarios_in_target == 0:
+            sentinel = f"<target:{target['filter']}>"
+            key = (op, sentinel)
+            if key not in seen_new:
+                seen_new.add(key)
+                new_failures_at_triage.append({
+                    "operation": op,
+                    "scenario": sentinel,
+                    "delay_ms": delay_ms,
+                    "triage_delay_ms": delay_ms,
+                    "returncode": target["returncode"],
+                    "untriaged": True,
+                    "exercised": bool(target.get("exercised", False)),
+                })
+
+    # If a scenario failed at triage delay in any target, keep it out of
+    # high_delay_only_failures so it is never reported in both buckets.
+    if failed_at_triage_keys:
+        high_delay_only_failures = [
+            item
+            for item in high_delay_only_failures
+            if (item["operation"], item["scenario"]) not in failed_at_triage_keys
+        ]
+
+    for (op, name), issue in sorted(known.items()):
+        key = (op, name)
+        if key in passed_exercised_delay and key not in failed_at_triage_keys:
+            known_failure_warnings.append({
+                "operation": op,
+                "scenario": name,
+                "issue": issue,
+                "delay_ms": passed_exercised_delay[key],
+            })
+
     summary = {
         "targets_total": len(target_results),
         "targets_passed": sum(1 for t in target_results if t["status"] == "passed"),
-        "targets_not_covered": sum(1 for t in target_results if t["status"] == "not_covered"),
+        "targets_not_exercised": sum(1 for t in target_results if t["status"] == "not_exercised"),
         "targets_failed": sum(1 for t in target_results if t["status"] == "failed"),
         "scenarios_executed": sum(t["counts"]["executed"] for t in target_results),
         "scenarios_passed_covered": sum(t["counts"]["passed_covered"] for t in target_results),
-        "scenarios_not_covered": sum(t["counts"]["not_covered"] for t in target_results),
+        "scenarios_not_exercised": sum(t["counts"]["not_exercised"] for t in target_results),
         "scenarios_failed": sum(t["counts"]["failed"] for t in target_results),
+        "new_failures_at_60ms": len(new_failures_at_triage),
+        "known_failures_at_60ms": len(known_failures_hit),
+        "high_delay_only_failures": len(high_delay_only_failures),
+        "known_failure_warnings": len(known_failure_warnings),
         "total_hits": sum(t["total_hits"] for t in target_results),
         "completed_hits": sum(t["completed_hits"] for t in target_results),
         "cancelled_hits": sum(t["cancelled_hits"] for t in target_results),
     }
     return {
-        "schema_version": 1,
+        "schema_version": 2,
         "mode": mode,
+        "triage_delay_ms": triage_delay_ms,
         "changed_files": list(changed_files or []),
         "summary": summary,
+        "new_failures_at_60ms": new_failures_at_triage,
+        "known_failures_at_60ms": known_failures_hit,
+        "high_delay_only_failures": high_delay_only_failures,
+        "known_failure_warnings": known_failure_warnings,
         "targets": target_results,
     }
 
@@ -797,6 +1161,7 @@ def render_markdown_summary(report: dict) -> str:
     mode = report["mode"]
     summary = report["summary"]
     targets = report["targets"]
+    triage_ms = report.get("triage_delay_ms", TRIAGE_DELAY_MS)
     lines = [f"## Boundary Delay Sweep (`{mode}`)", ""]
 
     if not targets:
@@ -810,16 +1175,20 @@ def render_markdown_summary(report: dict) -> str:
     lines.extend([
         f"- **Targets:** {summary['targets_total']} total "
         f"({summary['targets_passed']} passed (covered), "
-        f"{summary['targets_not_covered']} not covered (0 hits), "
+        f"{summary['targets_not_exercised']} not exercised (0 hits), "
         f"{summary['targets_failed']} failed)",
         f"- **Scenarios:** {summary['scenarios_executed']} executed "
         f"({summary['scenarios_passed_covered']} passed (covered), "
-        f"{summary['scenarios_not_covered']} not covered (0 hits), "
+        f"{summary['scenarios_not_exercised']} not exercised (0 hits), "
         f"{summary['scenarios_failed']} failed)",
+        f"- **Triage ({triage_ms} ms):** {summary['new_failures_at_60ms']} new failure(s), "
+        f"{summary['known_failures_at_60ms']} known failure(s), "
+        f"{summary['high_delay_only_failures']} high-delay-only failure(s), "
+        f"{summary['known_failure_warnings']} passing known-failure warning(s)",
         f"- **Seam hits:** {summary['total_hits']} total "
         f"({summary['completed_hits']} completed, {summary['cancelled_hits']} cancelled)",
         "",
-        "| Module / Filter | Operation | Delay (ms) | Status | Passed (covered) | Not covered (0 hits) | Failed | Hits | Duration (s) |",
+        "| Module / Filter | Operation | Delay (ms) | Status | Passed (covered) | Not exercised (0 hits) | Failed | Hits | Duration (s) |",
         "| --- | --- | ---: | --- | ---: | ---: | ---: | ---: | ---: |",
     ])
 
@@ -827,32 +1196,82 @@ def render_markdown_summary(report: dict) -> str:
         counts = target["counts"]
         lines.append(
             f"| `{target['filter']}` | `{target['operation']}` | {target['delay_ms']} | "
-            f"{target['label']} | {counts['passed_covered']} | {counts['not_covered']} | "
+            f"{target['label']} | {counts['passed_covered']} | {counts['not_exercised']} | "
             f"{counts['failed']} | {target['total_hits']} | {target['duration_s']:.1f} |"
         )
 
-    failed_scenarios = [
-        (t["operation"], t["delay_ms"], s["scenario"])
-        for t in targets
-        for s in t["scenarios"]
-        if s["status"] == "failed"
-    ]
-    if failed_scenarios:
-        lines.extend(["", "### Failed scenarios", ""])
-        for op, delay_ms, name in failed_scenarios:
-            lines.append(f"- `{name}` (`{op}` @ {delay_ms} ms)")
-
-    uncovered_targets = [t for t in targets if t["status"] == "not_covered"]
-    if uncovered_targets:
-        lines.extend(["", "### Uncovered targets (0 hits)", ""])
-        for target in uncovered_targets:
+    new_failures = report.get("new_failures_at_60ms", [])
+    if new_failures:
+        lines.extend(["", f"### New failures at {triage_ms} ms (fail the job)", ""])
+        for item in new_failures:
+            note = "" if item.get("exercised", True) else " — **not exercised** (0 delayed calls)"
+            if item.get("untriaged"):
+                detail = f"exited {item.get('returncode', '?')} without FAILED line (untriaged)"
+            elif item["delay_ms"] == item["triage_delay_ms"]:
+                detail = f"failed at {item['delay_ms']} ms"
+            else:
+                detail = f"confirmed at {item['triage_delay_ms']} ms"
             lines.append(
-                f"- `{target['filter']}` (`{target['operation']}` @ {target['delay_ms']} ms): "
-                "0 seam hits recorded (reported as **not covered**, never a pass)"
+                f"- `{item['scenario']}` (`{item['operation']}` @ {item['delay_ms']} ms, {detail}){note}"
             )
+
+    known_hits = report.get("known_failures_at_60ms", [])
+    if known_hits:
+        lines.extend(["", f"### Known failures at {triage_ms} ms", ""])
+        for item in known_hits:
+            note = "" if item.get("exercised", True) else " — **not exercised** (0 delayed calls)"
+            lines.append(
+                f"- `{item['scenario']}` (`{item['operation']}` @ {item['delay_ms']} ms, "
+                f"{item['issue']}){note}"
+            )
+
+    high_only = report.get("high_delay_only_failures", [])
+    if high_only:
+        lines.extend(["", f"### Failures only at higher delay (passed at {triage_ms} ms)", ""])
+        for item in high_only:
+            note = "" if item.get("exercised", True) else " — **not exercised** (0 delayed calls)"
+            lines.append(
+                f"- `{item['scenario']}` (`{item['operation']}` @ {item['delay_ms']} ms only; "
+                f"passed at {item['triage_delay_ms']} ms){note}"
+            )
+
+    warnings = report.get("known_failure_warnings", [])
+    if warnings:
+        lines.extend(["", "### Warnings: known failures that passed", ""])
+        for item in warnings:
+            passed_ms = item.get("delay_ms", triage_ms)
+            lines.append(
+                f"- WARNING: `{item['scenario']}` (`{item['operation']}`, {item['issue']}) "
+                f"passed at {passed_ms} ms — consider removing it from the known-failures list"
+            )
+
+    not_exercised_targets = [t for t in targets if not t.get("exercised", False)]
+    if not_exercised_targets:
+        lines.extend(["", "### Not exercised (0 delayed calls)", ""])
+        for target in not_exercised_targets:
+            if target["status"] == "failed":
+                lines.append(
+                    f"- `{target['filter']}` (`{target['operation']}` @ {target['delay_ms']} ms): "
+                    "failed with **0 delayed calls** (not exercised; do not blame this operation)"
+                )
+            else:
+                lines.append(
+                    f"- `{target['filter']}` (`{target['operation']}` @ {target['delay_ms']} ms): "
+                    "0 delayed calls recorded (reported as **not exercised**, never a covered pass)"
+                )
 
     lines.append("")
     return "\n".join(lines)
+
+
+def emit_github_warnings(report: dict) -> None:
+    if os.environ.get("GITHUB_ACTIONS", "").lower() != "true":
+        return
+    for item in report.get("known_failure_warnings", []):
+        print(
+            f"::warning::Known boundary-delay failure passed: "
+            f"{item['operation']} {item['scenario']} ({item['issue']})"
+        )
 
 
 def prebuild_app_harness(root: Path = ROOT) -> int:
@@ -881,6 +1300,10 @@ def run_target(
 ) -> dict:
     log_dir = log_root / target.slug()
     log_dir.mkdir(parents=True, exist_ok=True)
+    # Remove stale hit logs from any previous run into the same directory so
+    # 0-hit runs can never inherit hits from an earlier invocation.
+    for old_log in log_dir.glob("*.jsonl"):
+        old_log.unlink(missing_ok=True)
     if dry_run:
         return classify_target_run(target, 0, "", "", log_dir, duration_s=0.0)
 
@@ -889,6 +1312,9 @@ def run_target(
     started = time.monotonic()
     proc = subprocess.run(cmd, cwd=root, env=env, capture_output=True, text=True)
     duration = time.monotonic() - started
+    if proc.returncode != 0:
+        (log_dir / "stdout.log").write_text(proc.stdout, encoding="utf-8")
+        (log_dir / "stderr.log").write_text(proc.stderr, encoding="utf-8")
     return classify_target_run(
         target,
         returncode=proc.returncode,
@@ -932,6 +1358,22 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         "--delay-ms",
         default=str(DEFAULT_DELAY_MS),
         help="Delay in milliseconds, or comma-separated list (default: 250).",
+    )
+    parser.add_argument(
+        "--triage-delay-ms",
+        type=int,
+        default=TRIAGE_DELAY_MS,
+        help="Delay in milliseconds for solo re-runs of failed tests (default: 60).",
+    )
+    parser.add_argument(
+        "--known-failures",
+        default=str(DEFAULT_KNOWN_FAILURES_PATH),
+        help="Path to the known-failures list (<operation> <scenario> <#issue>).",
+    )
+    parser.add_argument(
+        "--shard",
+        default="",
+        help="Optional 1-based shard selector '<index>/<total>' to split large sweeps across jobs.",
     )
     parser.add_argument(
         "--phase",
@@ -993,7 +1435,7 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser.add_argument(
         "--report-only",
         action="store_true",
-        help="Always exit 0 after writing reports, even if scenarios fail or are uncovered.",
+        help="Always exit 0 after writing reports, even if new failures occur at 60 ms.",
     )
     return parser.parse_args(argv)
 
@@ -1003,6 +1445,9 @@ def main(argv: list[str] | None = None) -> int:
         args = parse_args(argv)
         delays_ms = parse_delay_list(args.delay_ms)
         operations = parse_operations(args.operations, args.mode)
+        shard = parse_shard(args.shard)
+        known_path = Path(args.known_failures) if args.known_failures else None
+        known_failures = load_known_failures(known_path)
     except ValueError as err:
         print(f"error: {err}", file=sys.stderr)
         return 2
@@ -1023,16 +1468,19 @@ def main(argv: list[str] | None = None) -> int:
                 return 2
 
     phase = args.phase.strip() or None
-    targets = build_targets(
-        mode=args.mode,
-        delays_ms=delays_ms,
-        operations=operations,
-        changed_files=changed_files,
-        filter_expr=args.filter,
-        phase=phase,
-    )
 
     if args.plan_only:
+        targets = shard_targets(
+            build_targets(
+                mode=args.mode,
+                delays_ms=delays_ms,
+                operations=operations,
+                changed_files=changed_files,
+                filter_expr=args.filter,
+                phase=phase,
+            ),
+            shard,
+        )
         plan_payload = {
             "mode": args.mode,
             "changed_files": changed_files,
@@ -1041,7 +1489,13 @@ def main(argv: list[str] | None = None) -> int:
         }
         print(json.dumps(plan_payload, indent=2))
         if not targets:
-            report = summarize_results(args.mode, [], changed_files=changed_files)
+            report = summarize_results(
+                args.mode,
+                [],
+                changed_files=changed_files,
+                known_failures=known_failures,
+                triage_delay_ms=args.triage_delay_ms,
+            )
             markdown = render_markdown_summary(report)
             write_summary(markdown, Path(args.summary_out) if args.summary_out else None)
             if args.json_out:
@@ -1050,8 +1504,46 @@ def main(argv: list[str] | None = None) -> int:
                 out_path.write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
         return 0
 
+    if not args.dry_run and not args.skip_build:
+        build_rc = prebuild_app_harness()
+        if build_rc != 0:
+            print(f"error: failed to build iptv-app test harness (exit {build_rc})", file=sys.stderr)
+            return 0 if args.report_only else build_rc
+
+    store_results_modules: tuple[str, ...] | None = None
+    if (
+        args.mode == "nightly"
+        and "store_results" in operations
+        and not args.filter.strip()
+        and not args.dry_run
+    ):
+        try:
+            store_results_modules = list_app_scenario_modules()
+        except RuntimeError as err:
+            print(f"error: {err}", file=sys.stderr)
+            return 0 if args.report_only else 2
+
+    targets = shard_targets(
+        build_targets(
+            mode=args.mode,
+            delays_ms=delays_ms,
+            operations=operations,
+            changed_files=changed_files,
+            filter_expr=args.filter,
+            phase=phase,
+            store_results_modules=store_results_modules,
+        ),
+        shard,
+    )
+
     if not targets:
-        report = summarize_results(args.mode, [], changed_files=changed_files)
+        report = summarize_results(
+            args.mode,
+            [],
+            changed_files=changed_files,
+            known_failures=known_failures,
+            triage_delay_ms=args.triage_delay_ms,
+        )
         markdown = render_markdown_summary(report)
         print(markdown)
         write_summary(markdown, Path(args.summary_out) if args.summary_out else None)
@@ -1060,12 +1552,6 @@ def main(argv: list[str] | None = None) -> int:
             out_path.parent.mkdir(parents=True, exist_ok=True)
             out_path.write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
         return 0
-
-    if not args.dry_run and not args.skip_build:
-        build_rc = prebuild_app_harness()
-        if build_rc != 0:
-            print(f"error: failed to build iptv-app test harness (exit {build_rc})", file=sys.stderr)
-            return 0 if args.report_only else build_rc
 
     temp_dir: tempfile.TemporaryDirectory[str] | None = None
     if args.log_dir:
@@ -1076,22 +1562,37 @@ def main(argv: list[str] | None = None) -> int:
         log_root = Path(temp_dir.name)
 
     try:
-        results = [
-            run_target(
+        results = []
+        triage_cache: dict[tuple[str, str], dict] = {}
+        for target in targets:
+            result = run_target(
                 target,
                 log_root=log_root,
                 test_threads=args.test_threads,
                 dry_run=args.dry_run,
             )
-            for target in targets
-        ]
+            if result["status"] == "failed" and not args.dry_run:
+                triage_target_failures(
+                    result,
+                    log_root=log_root,
+                    triage_delay_ms=args.triage_delay_ms,
+                    triage_cache=triage_cache,
+                )
+            results.append(result)
     finally:
         if temp_dir is not None:
             temp_dir.cleanup()
 
-    report = summarize_results(args.mode, results, changed_files=changed_files)
+    report = summarize_results(
+        args.mode,
+        results,
+        changed_files=changed_files,
+        known_failures=known_failures,
+        triage_delay_ms=args.triage_delay_ms,
+    )
     markdown = render_markdown_summary(report)
     print(markdown)
+    emit_github_warnings(report)
     write_summary(markdown, Path(args.summary_out) if args.summary_out else None)
     if args.json_out:
         out_path = Path(args.json_out)
@@ -1100,7 +1601,7 @@ def main(argv: list[str] | None = None) -> int:
 
     if args.report_only:
         return 0
-    return 1 if report["summary"]["targets_failed"] > 0 else 0
+    return 1 if report["summary"]["new_failures_at_60ms"] > 0 else 0
 
 
 if __name__ == "__main__":
