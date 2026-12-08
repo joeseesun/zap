@@ -554,7 +554,7 @@ fn a_settings_write_failure_is_localized_once_and_keeps_the_previous_value() {
     );
     assert!(
         !app.screen()
-            .matches("text:/Could not save settings/")
+            .matches("text:/Settings could not be saved/")
             .unwrap()
     );
 }

@@ -785,8 +785,14 @@ fn rust_tokens_with_strings(source: &str) -> Vec<&str> {
             }
             continue;
         }
-        if b == b'r' {
-            let mut j = i + 1;
+        let raw_start = if b == b'r' {
+            Some(i + 1)
+        } else if b == b'b' && bytes.get(i + 1) == Some(&b'r') {
+            Some(i + 2)
+        } else {
+            None
+        };
+        if let Some(mut j) = raw_start {
             let mut hashes = 0usize;
             while bytes.get(j) == Some(&b'#') {
                 hashes += 1;
@@ -814,8 +820,14 @@ fn rust_tokens_with_strings(source: &str) -> Vec<&str> {
                 continue;
             }
         }
-        if b == b'"' {
-            let mut j = i + 1;
+        let str_start = if b == b'"' {
+            Some(i + 1)
+        } else if b == b'b' && bytes.get(i + 1) == Some(&b'"') {
+            Some(i + 2)
+        } else {
+            None
+        };
+        if let Some(mut j) = str_start {
             while j < bytes.len() {
                 if bytes[j] == b'\\' {
                     j += 2;
@@ -937,7 +949,8 @@ fn shows_with_selector_calls(source: &str) -> Vec<String> {
                 || receiver.contains("screen")
                 || receiver == "app";
         let is_support_t = uses_support_t && receiver == "t";
-        if is_screen_or_app || (!defines_local_shows && !is_support_t) {
+        let is_local_helper = defines_local_shows && matches!(receiver, "s" | "r" | "self");
+        if is_screen_or_app || (!is_local_helper && !is_support_t) {
             hits.push(lit.to_owned());
         }
     }

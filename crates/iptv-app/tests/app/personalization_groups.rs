@@ -329,7 +329,7 @@ fn guide_group_controls_and_channel_visibility_work_without_a_pin() {
     step(app.wait_for("id:organization-row-0 >> text:Unblocked"));
     step(app.press_key("enter"));
     step(app.wait_for("id:organization-row-0 >> text:Blocked"));
-    assert!(!app.screen().matches("id:parental-screen").unwrap());
+    assert!(!app.screen().matches("id:parental-card").unwrap());
     step(app.back());
     step(app.press_key("enter"));
     step(app.wait_for("text:Unblock this channel to play it."));
