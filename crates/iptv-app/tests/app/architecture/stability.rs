@@ -902,9 +902,15 @@ fn selector_arg_literal<'a>(tokens: &[&'a str], open_paren: usize) -> Option<&'a
 
 fn shows_with_selector_calls(source: &str) -> Vec<String> {
     let tokens = rust_tokens_with_strings(source);
-    let defines_local_shows = tokens
-        .windows(2)
-        .any(|window| window[0] == "fn" && window[1] == "shows");
+    let defines_local_shows = (0..tokens.len().saturating_sub(4)).any(|i| {
+        tokens[i] == "fn"
+            && tokens[i + 1] == "shows"
+            && tokens[i + 2] == "("
+            && (tokens[i + 3] == "self"
+                || (tokens[i + 3] == "&"
+                    && (tokens[i + 4] == "self"
+                        || (tokens[i + 4] == "mut" && tokens.get(i + 5) == Some(&"self")))))
+    });
     let uses_support_t = tokens
         .windows(2)
         .any(|window| window[0] == "T" && window[1] == "::")

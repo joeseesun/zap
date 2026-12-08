@@ -175,7 +175,7 @@ fn rate_match_enabled_display_source_dwell_switch_and_trial_prompt() {
         .borrow()
         .last()
         .copied()
-        .expect("clean 24 fps pacing must request a mode switch")
+        .expect("clean 50 fps pacing must request a mode switch")
     else {
         panic!(
             "expected a concrete mode id to be requested; calls={:?} requested={:?}",
@@ -261,7 +261,7 @@ fn rate_match_rejected_switch_and_missing_memory_do_not_open_prompt() {
         .borrow()
         .last()
         .copied()
-        .expect("clean 24 fps pacing must request a mode switch before rejection")
+        .expect("clean 50 fps pacing must request a mode switch before rejection")
     else {
         panic!(
             "expected a concrete mode id to be requested; calls={:?} requested={:?}",
@@ -270,8 +270,17 @@ fn rate_match_rejected_switch_and_missing_memory_do_not_open_prompt() {
         );
     };
 
-    // Rejecting the requested mode leaves prompt closed and never announces.
+    // Rejecting the requested mode clears the pending request, leaves prompt closed,
+    // and never announces.
     store.acknowledged(serial, Ack::Rejected, Some(1));
+    assert!(
+        matches!(
+            state.requested_modes.borrow().last().copied(),
+            Some((None, cleared_serial)) if cleared_serial != serial
+        ),
+        "rejecting a mode switch must clear the pending request: {:?}",
+        state.requested_modes.borrow()
+    );
     assert!(!store.prompt_open());
     assert_eq!(state.announced.get(), 0);
 

@@ -308,7 +308,10 @@ async fn strangers_cannot_force_large_frames_or_end_the_session() {
         .await
         .unwrap();
     // Keep `send` open until `read_msg` rejects the header.
-    let err = accept.await.unwrap();
+    let err = timeout(WAIT, accept)
+        .await
+        .expect("read_msg must reject oversized header without waiting for stream close")
+        .unwrap();
     assert!(
         matches!(
             err,

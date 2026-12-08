@@ -940,7 +940,7 @@ fn playlist_popup_hides_and_settings_restores_the_original_playlist() {
         step(app.wait_for_gone(hide, Duration::from_secs(5)));
         assert!(
             !app.screen()
-                .matches("id:playlist-menu-panel >> text:Show")
+                .matches("id:playlist-menu-panel >> text:/^Show( |$)/")
                 .unwrap()
         );
     };
@@ -1078,7 +1078,7 @@ fn playlist_popup_hides_and_settings_restores_the_original_playlist() {
         step(app.wait_for_gone(hide, Duration::from_secs(5)));
         assert!(
             !app.screen()
-                .matches("id:playlist-menu-panel >> text:Show")
+                .matches("id:playlist-menu-panel >> text:/^Show( |$)/")
                 .unwrap()
         );
     };

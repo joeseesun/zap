@@ -241,14 +241,23 @@ fn external_player_maybe_open_checks_group_membership_and_supersedes_ticket() {
                 let _guard = HandlerGuard;
                 assert!(crate::host::external_player_available());
                 let before = root::external_player::request_untracked(ui);
-                assert!(external_player::maybe_open(ui, 0, None));
-                assert_eq!(
-                    root::external_player::request_untracked(ui),
-                    before + 1,
-                    "maybe_open must bump request ticket via cancel_pending"
-                );
-                external_player::cancel_pending(ui);
-                assert_eq!(root::external_player::request_untracked(ui), before + 2);
+                if crate::host::EXTERNAL_PLAYER {
+                    assert!(external_player::maybe_open(ui, 0, None));
+                    assert_eq!(
+                        root::external_player::request_untracked(ui),
+                        before + 1,
+                        "maybe_open must bump request ticket via cancel_pending"
+                    );
+                    external_player::cancel_pending(ui);
+                    assert_eq!(root::external_player::request_untracked(ui), before + 2);
+                } else {
+                    assert!(!external_player::maybe_open(ui, 0, None));
+                    assert_eq!(
+                        root::external_player::request_untracked(ui),
+                        before,
+                        "unsupported hosts must not bump the external-player ticket"
+                    );
+                }
 
                 fx.dispose();
             })

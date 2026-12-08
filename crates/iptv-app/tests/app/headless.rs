@@ -691,8 +691,6 @@ impl Headless {
         }
     }
 
-    /// The step `waitFor(<selector>)`: applies batches until a view on
-    /// screen matches `selector`, waiting scaled [`nsh_testing::WAIT`] at most.
     /// Checks whether the screen currently displays an exact plain text string.
     ///
     /// Rejects selector prefixes (`id:`, `text:`, `role:`, `label:`, `view:`)
@@ -710,6 +708,8 @@ impl Headless {
         self.0.shows(text)
     }
 
+    /// The step `waitFor(<selector>)`: applies batches until a view on
+    /// screen matches `selector`, waiting scaled [`nsh_testing::WAIT`] at most.
     pub fn wait_for(&mut self, selector: &str) -> Result<(), String> {
         self.wait_for_within(selector, nsh_testing::WAIT)
     }
@@ -871,6 +871,9 @@ impl Headless {
         period: Duration,
         done: impl Fn(&Screen) -> bool,
     ) -> Result<(), String> {
+        if !self.clock().is_manual() {
+            return self.wait_until(what, timeout, done);
+        }
         self.paced(timeout, period, |app, look| {
             app.try_wait_until_fixed_clock(what, look, &done)
         })
@@ -878,6 +881,7 @@ impl Headless {
 
     /// Waits for an import's result at the pace of real time.
     pub fn wait_for_import(&mut self, selector: &str) -> Result<(), String> {
+        let _ = self.screen().matches(selector)?;
         if !self.clock().is_manual() {
             return self.wait_for_within(selector, IMPORT);
         }
@@ -896,10 +900,15 @@ impl Headless {
         mut look: impl FnMut(&mut Self, Duration) -> Result<(), String>,
     ) -> Result<(), String> {
         let scaled = crate::isolated::scaled_duration(timeout);
+        let scale = crate::isolated::wait_scale().max(1);
         let deadline = Instant::now() + scaled;
         loop {
             let left = deadline.saturating_duration_since(Instant::now());
-            match look(self, period.min(left)) {
+            let slice = period.min(left);
+            // Inner wait helpers apply `scaled_duration` again; divide once so
+            // each look lasts `slice` of real time rather than `scale * slice`.
+            let unscaled_slice = (slice / scale).max(Duration::from_millis(1));
+            match look(self, unscaled_slice) {
                 Ok(()) => return Ok(()),
                 Err(err) if !err.contains(" never happened in ") => return Err(err),
                 Err(err) if Instant::now() >= deadline => {
