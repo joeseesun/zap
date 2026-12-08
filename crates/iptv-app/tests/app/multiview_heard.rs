@@ -170,6 +170,14 @@ fn multiview_focus_never_moves_the_sound_and_listen_to_this_does() {
     menu(app, 5, "Full screen");
     step(app.wait_for_gone("id:multiview-tile", Duration::from_secs(2)));
     only_heard(app, &seen, 3, 0, "the detour's full-screen tile");
+    // Wait for the surface-0/surface-1 trade's asynchronous source preparation
+    // to finish before snapshotting `detour`, so returning to the grid only
+    // checks that going back itself opens nothing more.
+    step(app.wait_outside(
+        "detour swap opened traded surfaces",
+        Duration::from_secs(10),
+        || iptv_app::player_opens(0) > opened[0] && iptv_app::player_opens(1) > opened[1],
+    ));
     let detour = opens(3);
     step(app.back());
     step(app.wait_for(&tile(7)));
@@ -477,12 +485,16 @@ fn one_of_the_main_player_and_its_windows_is_heard_and_each_shows_it() {
         !app.screen().matches(&listen).unwrap(),
         "the heard window offers no Listen to this"
     );
-    // That window to the operating system's full screen and back (a
-    // double click on its video): the sound stays.
+    // That window to the operating system's full screen and back: the sound stays.
     use nsh_core::desktop::WindowMode;
     let mode = |app: &mut Headless| app.window_state("player-window-1").unwrap().unwrap().mode;
-    step(app.press(&format!("{} >> label:Video", aux(1))));
-    step(app.press(&format!("{} >> label:Video", aux(1))));
+    let fullscreen = format!("{} >> id:play-bar-fullscreen", aux(1));
+    step(app.hover(&format!("{} >> label:Video", aux(1))));
+    if !app.screen().matches(&fullscreen).unwrap() {
+        step(app.press(&format!("{} >> label:Video", aux(1))));
+    }
+    step(app.wait_for(&fullscreen));
+    step(app.press(&fullscreen));
     app.settle();
     assert_eq!(mode(app), WindowMode::FullScreen);
     only_heard(app, &seen, 3, 1, "a window's full screen");
@@ -507,7 +519,12 @@ fn one_of_the_main_player_and_its_windows_is_heard_and_each_shows_it() {
 
     // Closing the heard window: back to the one heard before it.
     step(app.press_window_close("player-window-2"));
-    app.idle(Duration::from_millis(300)).unwrap();
+    step(app.wait_for_gone("id:auxiliary-player-2", Duration::from_secs(5)));
+    step(app.wait_outside(
+        "player-window-2 surface freed",
+        Duration::from_secs(5),
+        || !iptv_app::player_has_source(2),
+    ));
     assert!(app.window_state("player-window-2").unwrap().is_none());
     only_heard(app, &seen, 2, 1, "the heard window closed");
     assert_eq!(seen.title("player-window-1"), "Desk 05");

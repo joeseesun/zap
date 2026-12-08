@@ -203,6 +203,7 @@ fn watch(home: crate::isolated::Home, at: At, autoplay: bool, lock: Lock) -> Run
     let surface = player(&app);
     crate::browse_fixture::open_rail_item(&mut app, "Shows");
     step(app.wait_for("id:vod-screen"));
+    step(app.wait_for(SERIES));
     step(app.press(SERIES));
     if lock == Lock::Series {
         unlock(&mut app);
@@ -265,7 +266,7 @@ fn revoking_a_series_grant_hides_existing_and_pending_details() {
     let surface = player(&app);
     crate::browse_fixture::open_rail_item(&mut app, "Shows");
     step(app.wait_for("id:vod-screen"));
-
+    step(app.wait_for(SERIES));
     step(app.press(SERIES));
     unlock(&mut app);
     step(app.wait_outside(

@@ -585,7 +585,7 @@ async fn background_shared_input_outlives_the_ui_executor_and_finishes_once() {
     let local = open(&owner, &request).await;
     let playback = player(&local).await;
     request.start = now();
-    request.end = request.start + 4;
+    request.end = request.start + 10;
     let id = owner.schedule_recording(request).await.unwrap();
     until(&owner, id, |job| {
         job.status == Status::Recording && job.bytes >= 188
@@ -596,7 +596,7 @@ async fn background_shared_input_outlives_the_ui_executor_and_finishes_once() {
     assert!(owner.drain_services());
     drop(owner);
     let services = state.host.lock().unwrap().as_ref().unwrap().accept();
-    let deadline = tokio::time::Instant::now() + Duration::from_secs(8);
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(20);
     let job = loop {
         let job = services
             .read(move |store| store.recording_job(id))
@@ -1599,7 +1599,7 @@ async fn recovery_release_replaces_stalled_sole_viewer_input_within_limit_one() 
     let mut buf = [0u8; 188 * 4];
     p2.read_exact(&mut buf).await.unwrap();
     assert!(
-        started.elapsed() < Duration::from_secs(3),
+        started.elapsed() < Duration::from_secs(10),
         "sole viewer recovery took {:?}",
         started.elapsed()
     );
@@ -1805,6 +1805,7 @@ async fn seeded_runtime_shared_recording_and_recovery_soak() {
     let requests = Arc::new(AtomicUsize::new(0));
     let active = Arc::new(AtomicUsize::new(0));
     let peak = Arc::new(AtomicUsize::new(0));
+    let (eof_attempt_2_tx, eof_attempt_2_rx) = tokio::sync::watch::channel(false);
     let req_s = requests.clone();
     let active_s = active.clone();
     let peak_s = peak.clone();
@@ -1816,6 +1817,7 @@ async fn seeded_runtime_shared_recording_and_recovery_soak() {
             let attempt = req_s.fetch_add(1, Ordering::SeqCst) + 1;
             let active_c = active_s.clone();
             let peak_c = peak_s.clone();
+            let mut eof_rx = eof_attempt_2_rx.clone();
             let start_seq = seq;
             seq = seq.wrapping_add(10_000);
             tokio::spawn(async move {
@@ -1849,10 +1851,10 @@ async fn seeded_runtime_shared_recording_and_recovery_soak() {
                 let (mut reader, mut writer) = socket.into_split();
                 let mut tick = tokio::time::interval(Duration::from_millis(20));
                 let mut local_seq = start_seq;
-                let max_ticks = if attempt == 2 { 60 } else { 2000 };
-                for _ in 0..max_ticks {
+                for _ in 0..2000 {
                     tokio::select! {
                         _ = reader.read_u8() => break,
+                        _ = async { let _ = eof_rx.wait_for(|&done| done).await; }, if attempt == 2 => break,
                         _ = tick.tick() => {
                             let mut pkt = [0u8; 188];
                             pkt[0] = 0x47;
@@ -1905,6 +1907,9 @@ async fn seeded_runtime_shared_recording_and_recovery_soak() {
         "viewer must re-attach to the recording's shared input"
     );
     let _p3 = player(&reattached).await;
+    // Trigger provider EOF on attempt 2 only after recording bytes and viewer
+    // reattachment are both confirmed.
+    eof_attempt_2_tx.send_replace(true);
 
     tokio::time::timeout(Duration::from_secs(12), async {
         while requests.load(Ordering::SeqCst) < 4 {

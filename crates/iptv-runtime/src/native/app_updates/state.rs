@@ -14,7 +14,7 @@ use chrono::{DateTime, Months, Utc};
 
 use super::github::{CheckError, ReleaseCheck, ReleaseStatus};
 
-pub use crate::update_model::{Frequency, Snapshot, Trigger};
+pub use crate::update_model::{Channel, Frequency, Snapshot, Trigger};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct CheckToken(u64);
@@ -40,6 +40,7 @@ pub struct Controller {
     notice: Option<ReleaseCheck>,
     active: Option<CheckToken>,
     active_startup: bool,
+    active_manual: bool,
     next_token: u64,
     startup_attempted: bool,
     startup_pending: bool,
@@ -139,7 +140,10 @@ impl Controller {
         self.startup_attempted |= startup;
         self.startup_pending = false;
         if trigger == Trigger::Manual {
+            self.active_manual = true;
             self.manual_requested = false;
+        } else {
+            self.active_manual = false;
         }
         self.error = None;
         self.durable.last_attempt = Some(now);
@@ -161,6 +165,7 @@ impl Controller {
             return false;
         }
         self.active = None;
+        self.active_manual = false;
         let was_startup = std::mem::replace(&mut self.active_startup, false);
         match result {
             Ok(check) => {
@@ -218,6 +223,27 @@ impl Controller {
             self.durable.pending_version = None;
         }
         self.acknowledge_notice();
+    }
+
+    /// Clears cached discovery state when the user changes update channel.
+    pub fn invalidate_cache(&mut self) {
+        self.active = None;
+        self.active_startup = false;
+        if std::mem::take(&mut self.active_manual) {
+            self.manual_requested = true;
+        }
+        // Requeue an OnLaunch check on the new channel; Frequency::Never still
+        // refuses automatic checks in begin_check.
+        self.startup_attempted = false;
+        self.startup_pending = true;
+        self.cached = None;
+        self.error = None;
+        self.notice = None;
+        self.durable.last_success = None;
+        self.durable.pending_version = None;
+        self.durable.retry_after = None;
+        self.durable.failures = 0;
+        self.revision += 1;
     }
 
     /// Called after the notice is shown or dismissed, not merely after fetching.
@@ -372,6 +398,14 @@ impl crate::Runtime {
             .controller
             .borrow_mut()
             .acknowledge_notice();
+    }
+
+    pub fn invalidate_app_update_cache(&self) {
+        self.lifecycle
+            .app_updates
+            .controller
+            .borrow_mut()
+            .invalidate_cache();
     }
 
     /// Call once, before starting scheduled or manual discovery. Errors leave the

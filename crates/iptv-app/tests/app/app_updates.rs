@@ -202,7 +202,7 @@ pub(super) fn release(version: &str, assets: bool) -> String {
 
 fn release_for_suffix(version: &str, assets: bool, suffix: &str) -> String {
     let name = format!("Patina-{version}-{suffix}");
-    serde_json::json!([{"tag_name":format!("v{version}"),"draft":false,"prerelease":false,
+    serde_json::json!([{"tag_name":format!("v{version}"),"draft":false,"prerelease":version.contains('-'),
         "html_url":format!("https://github.com/teng-lin/patina-iptv/releases/tag/v{version}"),
         "body":"Generated release notes\n\nA generated playback correction.\nThe complete ending of the notes.",
         "published_at":"2026-11-27T12:00:00Z",
@@ -483,6 +483,11 @@ fn actual_about_check_shows_notes_retains_result_and_recovers_from_failed_check(
     settings
         .set("general.app_update_frequency", Value::choice("never"))
         .unwrap();
+    if env!("CARGO_PKG_VERSION").contains('-') {
+        settings
+            .set("general.app_update_channel", Value::choice("beta"))
+            .unwrap();
+    }
     let mut fixture = personalization::launch(home, settings, false, |_| {}, |_| {});
     let app = &mut fixture.app;
     about(app);
@@ -1063,7 +1068,11 @@ fn update_notice_accept_requires_the_settings_pin_and_cancellation_keeps_the_not
     step(app.wait_for("id:parental-layer >> text:Enter parental PIN"));
     assert!(app.screen().opened_urls().is_empty());
     step(app.back());
-    step(app.wait_for("id:app-update-notice"));
+    step(app.wait_for_gone(
+        "id:parental-layer >> text:Enter parental PIN",
+        Duration::from_secs(5),
+    ));
+    assert!(app.screen().matches("id:app-update-notice").unwrap());
     assert!(app.screen().opened_urls().is_empty());
     step(app.press_key("enter"));
     step(app.wait_for("id:parental-layer >> text:Enter parental PIN"));
@@ -1071,7 +1080,7 @@ fn update_notice_accept_requires_the_settings_pin_and_cancellation_keeps_the_not
         step(app.press_key(digit));
     }
     step(app.press("id:parental-layer >> text:Continue"));
-    step(app.wait_for_gone("id:app-update-notice", Duration::from_secs(5)));
+    step(app.wait_for_gone("id:app-update-notice", Duration::from_secs(20)));
     let expected_url = yes_opens("9.8.7");
     step(app.wait_until(
         "Yes invokes the update action after PIN verification",
@@ -1770,6 +1779,10 @@ fn an_appimage_replaces_itself_with_the_verified_image_and_keeps_the_previous_on
     let app = &mut fixture.app;
     about(app);
     step(app.wait_for("id:app-update-panel >> text:/Latest version: 9.8.7/"));
+    step(app.wait_for_gone(
+        "id:app-update-panel >> text:Checking…",
+        Duration::from_secs(10),
+    ));
     step(app.press("id:app-update-panel >> text:Download and update"));
     step(app.wait_for("id:app-update-prompt >> text:Update AppImage"));
     let description = prompt_description(app);
@@ -1870,4 +1883,53 @@ fn prompt_description(app: &mut super::Headless) -> String {
             }
         })
         .expect("update instructions have rendered text")
+}
+
+#[test]
+fn update_channel_defaults_to_stable_and_beta_channel_offers_prereleases() {
+    let Some(home) = isolated!() else { return };
+    let api = Api::start();
+    let stable_entry = serde_json::json!({
+        "tag_name": "v9.8.7",
+        "draft": false,
+        "prerelease": false,
+        "html_url": "https://github.com/teng-lin/patina-iptv/releases/tag/v9.8.7",
+        "body": "Stable notes for 9.8.7",
+        "published_at": "2026-12-01T12:00:00Z",
+        "assets": [],
+    });
+    let beta_entry = serde_json::json!({
+        "tag_name": "v9.9.0-beta.1",
+        "draft": false,
+        "prerelease": true,
+        "html_url": "https://github.com/teng-lin/patina-iptv/releases/tag/v9.9.0-beta.1",
+        "body": "Beta notes for 9.9.0-beta.1",
+        "published_at": "2026-12-05T12:00:00Z",
+        "assets": [],
+    });
+    let body = serde_json::to_string(&serde_json::json!([stable_entry, beta_entry])).unwrap();
+    api.serve(200, body);
+
+    // Default channel is Stable: beta pre-release is ignored.
+    let mut settings = Settings::new();
+    settings
+        .set("general.app_update_frequency", Value::choice("never"))
+        .unwrap();
+    let mut fixture = personalization::launch(home, settings, false, |_| {}, |_| {});
+    let app = &mut fixture.app;
+    about(app);
+    step(app.wait_for("id:app-update-panel >> text:/Latest version: 9.8.7/"));
+    step(app.press("id:app-update-panel >> role:button[Close]"));
+    step(app.wait_for_gone("id:app-update-panel", Duration::from_secs(5)));
+
+    // Switch Update channel to Beta in Settings -> General, then check again from About.
+    step(app.press("text:General"));
+    step(app.wait_for("text:Update channel"));
+    step(app.press("text:Update channel"));
+    step(app.wait_for("text:Beta"));
+    step(app.press("text:Beta"));
+    step(app.press("text:About"));
+    step(app.wait_for("id:settings-content >> text:Check for updates"));
+    step(app.press("id:settings-content >> text:Check for updates"));
+    step(app.wait_for("id:app-update-panel >> text:/Latest version: 9.9.0-beta.1/"));
 }

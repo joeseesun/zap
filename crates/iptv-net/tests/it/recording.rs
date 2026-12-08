@@ -466,7 +466,7 @@ async fn four_stalled_recording_clients_expire_and_a_paused_player_can_reopen_a_
     }
     // Let the local send buffers fill before advancing the idle clock. The
     // sockets remain owned and unread throughout the later successful request.
-    tokio::time::sleep(Duration::from_millis(200)).await;
+    tokio::time::sleep(Duration::from_millis(300)).await;
     match recording_response(&relay.url, "GET", Some("bytes=10-19")).await {
         Ok(bytes) => assert!(
             bytes.is_empty(),

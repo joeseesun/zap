@@ -330,6 +330,46 @@ fn skipped_and_seen_versions_survive_restart_but_manual_check_still_shows_them()
 }
 
 #[test]
+fn invalidate_cache_drops_inflight_check_clears_state_and_requeues_startup() {
+    let mut state = Controller::default();
+    let startup_token = state
+        .begin_check(100, Trigger::Startup, Frequency::OnLaunch)
+        .unwrap();
+    state.invalidate_cache();
+    // Stale completion from the previous channel is discarded.
+    assert!(!state.finish_check(startup_token, 101, Ok(release("2.0.0"))));
+    assert!(state.snapshot().cached.is_none());
+    // Startup check was requeued for the new channel, while Frequency::Never is still honored.
+    assert!(
+        state
+            .begin_check(102, Trigger::Automatic, Frequency::Never)
+            .is_none()
+    );
+    let retried = state
+        .begin_check(102, Trigger::Automatic, Frequency::OnLaunch)
+        .unwrap();
+    assert!(state.finish_check(retried, 103, Ok(release("2.0.0-beta.1"))));
+    assert_eq!(state.snapshot().last_success, Some(103));
+    assert!(state.snapshot().cached.is_some());
+
+    // A later channel switch clears cached release, notice, and last_success.
+    state.invalidate_cache();
+    let snap = state.snapshot();
+    assert!(snap.cached.is_none());
+    assert!(snap.notice.is_none());
+    assert!(snap.last_success.is_none());
+
+    // Switching channels during an in-flight manual check requeues manual intent.
+    let manual = state
+        .begin_check(104, Trigger::Manual, Frequency::Never)
+        .unwrap();
+    assert!(!state.manual_check_pending());
+    state.invalidate_cache();
+    assert!(!state.finish_check(manual, 105, Ok(release("2.0.0"))));
+    assert!(state.manual_check_pending());
+}
+
+#[test]
 fn stale_completions_cannot_clear_or_replace_current_check() {
     let mut state = Controller::default();
     let first = state

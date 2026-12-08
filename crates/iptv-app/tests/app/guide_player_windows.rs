@@ -66,6 +66,20 @@ fn has_published_source(props: &Props, surface: usize) -> bool {
     })
 }
 
+fn open_in_new_window(app: &mut crate::Headless) {
+    let open_item = "id:menu-panel >> role:menuitem[Open in new window]";
+    step(app.wait_until(
+        "Open in new window enabled",
+        Duration::from_secs(5),
+        |screen| {
+            screen
+                .accessibility_state(open_item)
+                .is_ok_and(|state| !state.disabled)
+        },
+    ));
+    step(app.press(open_item));
+}
+
 fn compact_prop(props: &Props, surface: usize) -> Value {
     let id = pip_host(props, surface);
     props.lock().unwrap()[&id]["compact"].clone()
@@ -716,8 +730,7 @@ fn guide_context_menu_scenario(mut app: crate::Headless, props: Props) {
 
     // Reopen B: reuse its free surface with a fresh session/window identity.
     step(app.right_click("id:guide-row >> text:Local B"));
-    step(app.wait_for("text:Open in new window"));
-    step(app.press("text:Open in new window"));
+    open_in_new_window(&mut app);
     step(app.wait_for_within("id:auxiliary-player-3", Duration::from_secs(60)));
     step(
         app.wait_outside("player-window-3 mounted", Duration::from_secs(60), || {
@@ -775,6 +788,11 @@ fn guide_context_menu_scenario(mut app: crate::Headless, props: Props) {
     assert_eq!(iptv_app::player_opens(1), tuned);
     step(app.press_window_close("player-window-3"));
     step(app.wait_for_gone("id:auxiliary-player-3", Duration::from_secs(60)));
+    step(app.wait_outside(
+        "player-window-3 surface freed",
+        Duration::from_secs(60),
+        || !iptv_app::player_has_source(1),
+    ));
     assert!(app.window_state("player-window-3").unwrap().is_none());
     // Stop and G act on this window only, and leave it open on its guide:
     // Stop with nothing playing, G with its channel in the preview. Keyboard
@@ -783,7 +801,7 @@ fn guide_context_menu_scenario(mut app: crate::Headless, props: Props) {
     for session in [4, 6] {
         let root = format!("auxiliary-player-{session}");
         step(app.right_click("id:app-ui >> id:guide-row >> text:Local B"));
-        step(app.press("text:Open in new window"));
+        open_in_new_window(&mut app);
         step(app.wait_for(&format!("id:{root} >> label:Video")));
         step(app.wait_outside(
             "the reopened window source is published",
@@ -812,7 +830,7 @@ fn guide_context_menu_scenario(mut app: crate::Headless, props: Props) {
             // Stopped, it holds no stream: with the account's three in use
             // (main, C and another window), its guide plays nothing.
             step(app.right_click("id:app-ui >> id:guide-row >> text:Local B"));
-            step(app.press("text:Open in new window"));
+            open_in_new_window(&mut app);
             step(
                 app.wait_outside("the third stream plays", Duration::from_secs(5), || {
                     iptv_app::player_has_source(3)
@@ -844,11 +862,16 @@ fn guide_context_menu_scenario(mut app: crate::Headless, props: Props) {
         }
         step(app.press_window_close(&window));
         step(app.wait_for_gone(&format!("id:{root}"), Duration::from_secs(60)));
+        step(app.wait_outside(
+            "auxiliary window surface freed",
+            Duration::from_secs(60),
+            || !iptv_app::player_has_source(1),
+        ));
         assert!(app.window_state(&window).unwrap().is_none());
     }
     // Stop while compact: the window comes back as it was, on its guide.
     step(app.right_click("id:app-ui >> id:guide-row >> text:Local B"));
-    step(app.press("text:Open in new window"));
+    open_in_new_window(&mut app);
     step(app.wait_for("id:auxiliary-player-7 >> label:Video"));
     let normal = app.window_state("player-window-7").unwrap().unwrap();
     enter_popup_pip(&mut app, 7);
@@ -1223,6 +1246,7 @@ fn closing_a_player_window_mid_source_preparation_does_not_panic() {
     ));
     assert!(app.window_state("player-window-1").unwrap().is_some());
     step(app.press_window_close("player-window-1"));
+    step(app.wait_for_gone("id:auxiliary-player-1", Duration::from_secs(5)));
     assert!(app.window_state("player-window-1").unwrap().is_none());
     drop(live_prep);
     app.settle();
@@ -1252,6 +1276,12 @@ fn closing_a_player_window_mid_source_preparation_does_not_panic() {
         || independent_prep.wait_entered(Duration::ZERO),
     ));
     step(app.press_window_close("player-window-2"));
+    step(app.wait_for_gone("id:auxiliary-player-2", Duration::from_secs(5)));
+    step(app.wait_outside(
+        "player-window-2 surface freed",
+        Duration::from_secs(5),
+        || !iptv_app::player_has_source(1),
+    ));
     assert!(app.window_state("player-window-2").unwrap().is_none());
     drop(independent_prep);
     app.settle();
@@ -1291,6 +1321,11 @@ fn closing_during_live_authorization_does_not_publish_to_the_reused_surface() {
         || policy.is_entered(),
     ));
     step(app.press_window_close("player-window-1"));
+    step(app.wait_outside(
+        "player-window-1 surface freed",
+        Duration::from_secs(5),
+        || !iptv_app::player_has_source(1),
+    ));
     open_local_b(&mut app);
     step(app.wait_outside(
         "replacement auxiliary source",
@@ -1312,7 +1347,7 @@ fn a_closed_windows_digit_timeout_does_not_tune_its_replacement() {
     let open_local_b = |app: &mut crate::Headless| {
         step(app.wait_for("id:guide-row >> text:Local B"));
         step(app.right_click("id:guide-row >> text:Local B"));
-        step(app.press("text:Open in new window"));
+        open_in_new_window(app);
     };
     open_local_b(&mut app);
     step(
@@ -1323,6 +1358,11 @@ fn a_closed_windows_digit_timeout_does_not_tune_its_replacement() {
     step(app.press_key("3"));
     step(app.wait_for("id:auxiliary-player-1 >> id:window-notice >> text:3"));
     step(app.press_window_close("player-window-1"));
+    step(app.wait_outside(
+        "player-window-1 surface freed",
+        Duration::from_secs(5),
+        || !iptv_app::player_has_source(1),
+    ));
     open_local_b(&mut app);
     step(app.wait_outside(
         "replacement auxiliary source",
@@ -1344,7 +1384,7 @@ fn a_closed_windows_browse_timer_does_not_tune_its_replacement() {
     let open_local_b = |app: &mut crate::Headless| {
         step(app.wait_for("id:guide-row >> text:Local B"));
         step(app.right_click("id:guide-row >> text:Local B"));
-        step(app.press("text:Open in new window"));
+        open_in_new_window(app);
         step(
             app.wait_outside("auxiliary source", Duration::from_secs(5), || {
                 iptv_app::player_has_source(1)
@@ -1368,6 +1408,11 @@ fn a_closed_windows_browse_timer_does_not_tune_its_replacement() {
 
     step(app.press_key("up"));
     step(app.press_window_close("player-window-1"));
+    step(app.wait_outside(
+        "player-window-1 surface freed",
+        Duration::from_secs(5),
+        || !iptv_app::player_has_source(1),
+    ));
     open_local_b(&mut app);
     let replacement = prop(&props, 1, "source");
     let opens = iptv_app::player_opens(1);
