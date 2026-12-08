@@ -55,6 +55,8 @@ is below 1.0, a minor release may change behavior.
   on a playlist checkbox reverses the first even while it is saving.
 - Guide menus stay open during background updates while their channel or group
   is still available.
+- The guide timeline stays where you scroll when a new page of listings arrives.
+  It also stays in place when you hold a drag still before lifting.
 
 ## [0.2.2] - 2026-12-06
 

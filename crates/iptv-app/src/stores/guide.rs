@@ -295,6 +295,7 @@ impl Default for GuideHooks {
 #[derive(Clone, Copy)]
 pub(crate) struct GuideStore {
     focus: Signal<Focus>,
+    navigation_revision: Signal<u64>,
     browse_playback: Signal<BrowsePlayback>,
     autoplay_held: Signal<Option<Option<String>>>,
     pan_anchor: Signal<Option<PanAnchor>>,
@@ -309,6 +310,7 @@ impl GuideStore {
     pub(crate) fn new(initial_list: Rc<ChannelList>, hooks: GuideHooks) -> Self {
         Self {
             focus: signal(Focus::default()),
+            navigation_revision: signal(0),
             browse_playback: signal(BrowsePlayback::default()),
             autoplay_held: signal(None),
             pan_anchor: signal(None),
@@ -332,6 +334,7 @@ impl GuideStore {
         }
         Self {
             focus: signal(focus),
+            navigation_revision: signal(0),
             browse_playback: signal(BrowsePlayback::default()),
             autoplay_held: signal(None),
             pan_anchor: signal(None),
@@ -359,6 +362,16 @@ impl GuideStore {
         self.focus.get_untracked()
     }
 
+    /// Explicit navigation can keep the same focus window during a wheel pan.
+    pub(crate) fn navigation_revision(&self) -> u64 {
+        self.navigation_revision.get()
+    }
+
+    fn note_navigation(&self) {
+        self.navigation_revision
+            .update(|revision| *revision = revision.wrapping_add(1));
+    }
+
     pub(crate) fn focus_now(&self) -> i32 {
         self.focus.with(|f| f.now)
     }
@@ -373,10 +386,6 @@ impl GuideStore {
 
     pub(crate) fn focus_channel_untracked(&self) -> usize {
         self.focus.with_untracked(|f| f.channel)
-    }
-
-    pub(crate) fn focus_visible(&self) -> i32 {
-        self.focus.with(|f| f.visible)
     }
 
     pub(crate) fn focus_pane(&self) -> Pane {
@@ -462,28 +471,34 @@ impl GuideStore {
     }
 
     pub(crate) fn step_focus(&self, cols: &Columns, view: &ListView, step: FocusStep) -> Outcome {
-        let mut out = Outcome::None;
-        self.focus.update(|f| {
-            out = match step {
-                FocusStep::Navigate(mv) => f.navigate(mv, cols, view),
-                FocusStep::Ok => f.ok(cols, view),
-                FocusStep::Back => f.back(cols, view),
-                FocusStep::OpenRail => {
-                    f.open_rail(cols);
-                    Outcome::Moved
-                }
-                FocusStep::TapEntry(entry) => f.tap_entry(entry, cols),
-                FocusStep::PreviewList(entry) => {
-                    if f.preview_list(entry, cols) {
-                        Outcome::Preview
-                    } else {
-                        Outcome::None
+        batch(|| {
+            let direction = matches!(step, FocusStep::Navigate(_));
+            let mut out = Outcome::None;
+            self.focus.update(|f| {
+                out = match step {
+                    FocusStep::Navigate(mv) => f.navigate(mv, cols, view),
+                    FocusStep::Ok => f.ok(cols, view),
+                    FocusStep::Back => f.back(cols, view),
+                    FocusStep::OpenRail => {
+                        f.open_rail(cols);
+                        Outcome::Moved
                     }
-                }
-                FocusStep::TapRail(index) => f.tap_rail(index, cols, view),
-            };
-        });
-        out
+                    FocusStep::TapEntry(entry) => f.tap_entry(entry, cols),
+                    FocusStep::PreviewList(entry) => {
+                        if f.preview_list(entry, cols) {
+                            Outcome::Preview
+                        } else {
+                            Outcome::None
+                        }
+                    }
+                    FocusStep::TapRail(index) => f.tap_rail(index, cols, view),
+                };
+            });
+            if direction && out != Outcome::None {
+                self.note_navigation();
+            }
+            out
+        })
     }
 
     pub(crate) fn focus_preview(&self, has_active_playback: bool) -> bool {
@@ -528,12 +543,14 @@ impl GuideStore {
                     f.toggle_groups(&view);
                 });
             }
-            GuideCommand::StepTime { minutes, view } => {
+            GuideCommand::StepTime { minutes, view } => batch(|| {
                 self.focus.update(|f| f.step_time(minutes, &view));
-            }
-            GuideCommand::JumpToNow => {
+                self.note_navigation();
+            }),
+            GuideCommand::JumpToNow => batch(|| {
                 self.focus.update(Focus::jump_to_now);
-            }
+                self.note_navigation();
+            }),
             GuideCommand::PanTo { window, view } => {
                 // Keep anchor and focus as two separate writes (matching
                 // `Pan::settle` before store extraction) so consecutive pans
@@ -560,12 +577,13 @@ impl GuideStore {
             GuideCommand::AdoptRows { first, last } => {
                 self.focus.update(|f| f.adopt_rows(first, last));
             }
-            GuideCommand::Page { delta } => {
+            GuideCommand::Page { delta } => batch(|| {
                 let len = self.list.with_untracked(|l| l.len());
                 self.focus.update(|f| {
                     f.channel = page_row(f.channel, len, delta);
                 });
-            }
+                self.note_navigation();
+            }),
             GuideCommand::SetVisibleSpan { span, view } => {
                 self.focus.update(|f| f.set_visible(span, &view));
             }
