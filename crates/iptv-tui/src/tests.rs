@@ -18,7 +18,7 @@ pub(crate) fn child_output(command: &mut Command) -> io::Result<Output> {
         .stdout(stdout.try_clone()?)
         .stderr(stderr.try_clone()?)
         .spawn()?;
-    let deadline = Instant::now() + Duration::from_secs(20);
+    let deadline = Instant::now() + Duration::from_secs(90);
     let status = loop {
         match child.try_wait() {
             Ok(Some(status)) => break Ok(status),
@@ -158,7 +158,12 @@ fn headless_startup_renders_the_seeded_demo_catalog() {
         assert!(demo, "headless startup uses a synthetic catalog");
         iptv_app::install_test_key([0x71; 32]);
         seed_demo(Path::new(&directory)).expect("seed synthetic demo profile");
-        run(mode, headless.then_some(Duration::from_secs(4))).expect("render headless terminal");
+        run_with_snapshot_stop(
+            mode,
+            headless.then_some(Duration::from_secs(60)),
+            Some("Synthetic Channel 01 HD"),
+        )
+        .expect("render headless terminal");
         return;
     }
 

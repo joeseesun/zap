@@ -1100,7 +1100,14 @@ async fn listen(
 async fn bind(mode: TransportMode, accepting: bool) -> Result<Endpoint, SyncError> {
     let mut builder = match mode {
         TransportMode::Network => Endpoint::builder(presets::N0),
-        TransportMode::LoopbackOnly => Endpoint::builder(presets::Minimal),
+        TransportMode::LoopbackOnly => Endpoint::builder(presets::Minimal)
+            .clear_ip_transports()
+            .bind_addr(std::net::SocketAddrV4::new(
+                std::net::Ipv4Addr::LOCALHOST,
+                0,
+            ))
+            .map_err(|err| SyncError::Transport(format!("could not bind loopback address: {err}")))?
+            .portmapper_config(iroh::endpoint::PortmapperConfig::Disabled),
     };
     // One stream is all there is. The rest would only let a stranger fill this
     // device's memory with data nobody reads.

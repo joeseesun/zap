@@ -267,6 +267,7 @@ async fn live_capture_uses_one_incoming_and_keeps_it_after_playback_stops() {
         until(&owner, id, |job| !job.status.active()).await.status,
         Status::Completed
     );
+    wait(|| !owner.recordings.shared().lock().active.contains_key(&id)).await;
     owner.recordings.shared().retire_unused().await;
     assert_eq!(fixture.peak.load(Ordering::SeqCst), 1);
     assert!(owner.recordings.shared().lock().inputs.is_empty());
@@ -381,6 +382,7 @@ async fn shared_transport_failure_retains_partial_media_and_frees_playback_retry
     fixture.generation.fetch_add(1, Ordering::SeqCst);
     let job = until(&owner, id, |job| !job.status.active()).await;
     assert_eq!(job.status, Status::Partial);
+    wait(|| !owner.recordings.shared().lock().active.contains_key(&id)).await;
     assert!(job.bytes >= 188);
     assert_eq!(job.bytes % 188, 0);
     fixture.fail_next.store(false, Ordering::SeqCst);

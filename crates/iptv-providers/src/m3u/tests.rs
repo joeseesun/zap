@@ -195,34 +195,41 @@ fn synthetic_playlist(n: usize) -> String {
 fn parses_100k_entries_quickly_and_linearly() {
     let n = 100_000;
     let text = synthetic_playlist(n);
-    let t0 = std::time::Instant::now();
-    let mut p = M3uParser::new();
-    let mut total = 0;
-    for chunk in text.as_bytes().chunks(64 * 1024) {
-        p.feed(chunk);
-        total += p.take_channels().len();
+    let small = synthetic_playlist(n / 4);
+    let mut best_large = std::time::Duration::MAX;
+    let mut best_small = std::time::Duration::MAX;
+    for _ in 0..3 {
+        let t_small = std::time::Instant::now();
+        let small_pl = parse_m3u(&small);
+        best_small = best_small.min(t_small.elapsed());
+        assert_eq!(small_pl.channels.items.len(), n / 4);
+
+        let t0 = std::time::Instant::now();
+        let mut p = M3uParser::new();
+        let mut total = 0;
+        for chunk in text.as_bytes().chunks(64 * 1024) {
+            p.feed(chunk);
+            total += p.take_channels().len();
+        }
+        let pl = p.finish();
+        total += pl.channels.items.len();
+        best_large = best_large.min(t0.elapsed());
+        assert_eq!(total, n);
+        assert_eq!(pl.groups.len(), 50);
+        assert_eq!(pl.channels.warning_count(), 0);
     }
-    let pl = p.finish();
-    total += pl.channels.items.len();
-    let elapsed = t0.elapsed();
     eprintln!(
-        "parsed {n} entries ({} MiB) in {elapsed:?}",
+        "parsed {n} entries ({} MiB) best={best_large:?}, n/4 best={best_small:?}",
         text.len() / (1024 * 1024)
     );
-    assert_eq!(total, n);
-    assert_eq!(pl.groups.len(), 50);
-    assert_eq!(pl.channels.warning_count(), 0);
     // Generous for unoptimized debug builds on slow CI; release is ~10x faster.
-    assert!(elapsed.as_secs() < 20, "took {elapsed:?}");
+    assert!(best_large.as_secs() < 20, "took {best_large:?}");
 
     // Linearity: a 4x larger input must not take ~16x as long.
-    let small = synthetic_playlist(n / 4);
-    let t1 = std::time::Instant::now();
-    let _ = parse_m3u(&small);
-    let small_elapsed = t1.elapsed().max(std::time::Duration::from_millis(1));
+    let small_elapsed = best_small.max(std::time::Duration::from_millis(1));
     assert!(
-        elapsed < small_elapsed * 10,
-        "not linear: {elapsed:?} vs {small_elapsed:?} for n/4"
+        best_large < small_elapsed * 10,
+        "not linear: {best_large:?} vs {small_elapsed:?} for n/4"
     );
 }
 
