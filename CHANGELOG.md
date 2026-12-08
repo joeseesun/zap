@@ -48,6 +48,7 @@ is below 1.0, a minor release may change behavior.
   lets you retry an empty search.
 - Video on Windows no longer drops frames while waiting for the app to draw
   them. 50 and 60 fps channels were affected the most.
+- Search keeps focus on the query field when new program results arrive.
 
 ## [0.2.2] - 2026-12-06
 

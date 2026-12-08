@@ -270,9 +270,10 @@ impl crate::Runtime {
     ) -> impl std::future::Future<Output = Result<ProgramIndex, crate::Error>> + use<> {
         let services = self.services();
         async move {
-            programs_native(&services, sources, rows, from)
-                .await
-                .map_err(crate::Error::from)
+            let index = programs_native(&services, sources, rows, from).await;
+            #[cfg(feature = "test-support")]
+            crate::boundary_delay::wait_for_hold("search", "program_index").await;
+            index.map_err(crate::Error::from)
         }
     }
 }

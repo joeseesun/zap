@@ -91,6 +91,39 @@ fn search_blurs_only_after_the_floating_keyboard_was_shown_and_hidden() {
 }
 
 #[test]
+fn a_late_program_index_keeps_the_dismissed_search_field_focused() {
+    fn here() {}
+    let Some(mut fixture) = fixture(std::any::type_name_of_val(&here)) else {
+        return;
+    };
+    let app = &mut fixture.app;
+    let index = iptv_runtime::boundary_delay::hold_next("search", "program_index");
+
+    step(app.press_remote(RemoteKey::Search));
+    step(app.wait_for("id:search-field"));
+    visibility(app, true);
+    step(app.type_text("id:search-field", "Local"));
+    let tab = "id:search-screen >> text:Channels · 3";
+    step(app.wait_for(tab));
+    step(app.wait_outside(
+        "program index ready to publish",
+        Duration::from_secs(5),
+        || index.is_entered(),
+    ));
+    visibility(app, false);
+
+    index.release();
+    step(app.wait_for("id:search-screen >> text:Programs · 0"));
+    let before = app.screen().span_style(tab).unwrap().color;
+    step(app.press_key("down"));
+    assert_ne!(
+        app.screen().span_style(tab).unwrap().color,
+        before,
+        "Down should move from the search field to the tabs"
+    );
+}
+
+#[test]
 fn multiview_picker_blurs_after_the_floating_keyboard_is_hidden() {
     fn here() {}
     let Some(mut fixture) = fixture(std::any::type_name_of_val(&here)) else {
