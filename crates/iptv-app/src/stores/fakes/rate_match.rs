@@ -90,18 +90,18 @@ fn sample_display() -> Display {
         hz: 60.0,
         hdr: None,
     };
-    let m24 = Mode {
+    let m50 = Mode {
         id: 2,
         width: 1920,
         height: 1080,
-        hz: 24.0,
+        hz: 50.0,
         hdr: None,
     };
     Display {
         identity: Some("disp-1".to_owned()),
         connection: Connection::Direct,
         active: m60.clone(),
-        modes: vec![m60, m24],
+        modes: vec![m60, m50],
         preference: Preference::Always,
     }
 }
@@ -137,9 +137,26 @@ fn rate_match_enabled_display_source_dwell_switch_and_trial_prompt() {
         focused_overlay: false,
         foreground: true,
     });
+    store.pacing(iptv_presentation::rate_match::Pacing {
+        token: 1,
+        measured: Some(50.0),
+        hdr: iptv_presentation::rate_match::Hdr::Sdr,
+        speed: 1.0,
+        clean: true,
+        rendered: 50.0,
+        presented: Some(50.0),
+    });
 
     // Drain scheduled timers as virtual clock advances through dwell & notice.
     for _ in 0..5 {
+        if state
+            .requested_modes
+            .borrow()
+            .last()
+            .is_some_and(|(m, _)| m.is_some())
+        {
+            break;
+        }
         let pending: Vec<_> = state.timeouts.borrow_mut().drain(..).collect();
         if pending.is_empty() {
             break;
@@ -152,19 +169,32 @@ fn rate_match_enabled_display_source_dwell_switch_and_trial_prompt() {
         }
     }
 
-    // If a mode switch was requested, acknowledge it and verify trial prompt / key flow.
-    if let Some((Some(mode_id), serial)) = state.requested_modes.borrow().last().copied() {
-        store.acknowledged(serial, Ack::Applied, Some(mode_id));
-        if store.prompt_open() {
-            assert!(state.announced.get() >= 1);
-            assert!(store.remaining_seconds() <= 10);
-            store.key(Action::MoveRight);
-            assert_eq!(store.focus(), 1);
-            store.key(Action::Select);
-            assert!(!store.prompt_open());
-            assert!(!state.saved_memories.borrow().is_empty());
-        }
-    }
+    // A mode switch must have been requested; acknowledge it and verify trial prompt / key flow.
+    let (Some(mode_id), serial) = state
+        .requested_modes
+        .borrow()
+        .last()
+        .copied()
+        .expect("clean 24 fps pacing must request a mode switch")
+    else {
+        panic!(
+            "expected a concrete mode id to be requested; calls={:?} requested={:?}",
+            state.calls.borrow(),
+            state.requested_modes.borrow()
+        );
+    };
+    store.acknowledged(serial, Ack::Applied, Some(mode_id));
+    assert!(
+        store.prompt_open(),
+        "applying an unremembered mode must open the trial prompt"
+    );
+    assert!(state.announced.get() >= 1);
+    assert_eq!(store.remaining_seconds(), 15);
+    store.key(Action::MoveRight);
+    assert_eq!(store.focus(), 1);
+    store.key(Action::Select);
+    assert!(!store.prompt_open());
+    assert!(!state.saved_memories.borrow().is_empty());
 
     owner.dispose();
 }
@@ -197,9 +227,51 @@ fn rate_match_rejected_switch_and_missing_memory_do_not_open_prompt() {
         focused_overlay: false,
         foreground: true,
     });
+    store.pacing(iptv_presentation::rate_match::Pacing {
+        token: 1,
+        measured: Some(50.0),
+        hdr: iptv_presentation::rate_match::Hdr::Sdr,
+        speed: 1.0,
+        clean: true,
+        rendered: 50.0,
+        presented: Some(50.0),
+    });
+    for _ in 0..5 {
+        if state
+            .requested_modes
+            .borrow()
+            .last()
+            .is_some_and(|(m, _)| m.is_some())
+        {
+            break;
+        }
+        let pending: Vec<_> = state.timeouts.borrow_mut().drain(..).collect();
+        if pending.is_empty() {
+            break;
+        }
+        for (dur, cb) in pending {
+            state
+                .now_ms
+                .set(state.now_ms.get().saturating_add(dur.as_millis() as u64));
+            cb();
+        }
+    }
+    let (Some(_mode_id), serial) = state
+        .requested_modes
+        .borrow()
+        .last()
+        .copied()
+        .expect("clean 24 fps pacing must request a mode switch before rejection")
+    else {
+        panic!(
+            "expected a concrete mode id to be requested; calls={:?} requested={:?}",
+            state.calls.borrow(),
+            state.requested_modes.borrow()
+        );
+    };
 
-    // Rejecting any mode request leaves prompt closed and never announces.
-    store.acknowledged(1, Ack::Rejected, Some(1));
+    // Rejecting the requested mode leaves prompt closed and never announces.
+    store.acknowledged(serial, Ack::Rejected, Some(1));
     assert!(!store.prompt_open());
     assert_eq!(state.announced.get(), 0);
 

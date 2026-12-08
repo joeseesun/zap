@@ -331,8 +331,12 @@ fn recordings_open_and_delete_failures_notify_and_preserve_job() {
             .any(|c| c == "open_recording(7)")
     );
     assert_eq!(state.played.get(), 0);
+    assert!(
+        store.read_screen(|s| s.error.is_some()),
+        "open_recording failure while open must surface an error on the screen"
+    );
 
-    // 2. delete_recording failure preserves the job and emits a notice.
+    // 2. delete_recording failure preserves the job and surfaces an error while open.
     store.request_delete(JobId(7));
     store.confirm_delete();
     assert!(
@@ -343,6 +347,20 @@ fn recordings_open_and_delete_failures_notify_and_preserve_job() {
             .any(|c| c == "delete_recording(7)")
     );
     assert_eq!(state.jobs.borrow().len(), 1);
+    assert!(
+        store.read_screen(|s| s.error.is_some()),
+        "delete_recording failure while open must surface an error on the screen"
+    );
+
+    // 3. When the screen is closed, a failing action emits RecordingActionFailed.
+    store.close();
+    assert!(!store.is_open());
+    store.row_action(JobId(7), RecordingAction::Play);
+    assert_eq!(
+        *state.notices.borrow(),
+        vec![StoreNotice::RecordingActionFailed],
+        "open_recording failure while closed must emit RecordingActionFailed"
+    );
 
     owner.dispose();
 }

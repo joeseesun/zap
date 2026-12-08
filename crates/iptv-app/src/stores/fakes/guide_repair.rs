@@ -262,7 +262,11 @@ fn guide_repair_recent_repairs_failure_keeps_screen_open() {
             .iter()
             .any(|c| c.starts_with("recent_repairs(1,"))
     );
-    assert!(store.read_screen(|_| true).is_some());
+    assert_eq!(
+        store.read_screen(|s| s.error.is_some() && !s.busy),
+        Some(true),
+        "recent_repairs failure must surface an error and clear busy"
+    );
     assert!(store.back());
     assert!(!store.is_open());
 

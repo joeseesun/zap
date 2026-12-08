@@ -338,7 +338,15 @@ mod tests {
         let reads_before_close = Rc::new(Cell::new(0));
         let baseline = reads_before_close.clone();
         let reads = indicator_reads.clone();
+        let verified = signal(false);
         view()
+            .child(text(move || {
+                if verified.get() {
+                    "verified"
+                } else {
+                    "pending"
+                }
+            }))
             .child(
                 view()
                     .label("Retire the recovery window")
@@ -361,6 +369,7 @@ mod tests {
                         assert_eq!(retrying.health.get_untracked(), initial.0);
                         assert_eq!(stalling.health.get_untracked(), initial.1);
                         assert_eq!(retrying.parked.get_untracked(), None);
+                        verified.set(true);
                     }),
             )
     }
@@ -375,5 +384,6 @@ mod tests {
         app.press("label:Retire the recovery window").unwrap();
         app.fast_forward(Duration::from_millis(50)).unwrap();
         app.press("label:Verify recovery timers").unwrap();
+        app.wait_for("text:verified").unwrap();
     }
 }

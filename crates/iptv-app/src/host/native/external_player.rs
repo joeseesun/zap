@@ -7,12 +7,12 @@ pub(crate) const EXTERNAL_PLAYER: bool = cfg!(any(target_os = "android", target_
 
 /// What the headless tests say about the handler, in place of the probe:
 /// 0 probes, 1 reports none, 2 reports one.
-#[cfg(feature = "test-support")]
+#[cfg(any(test, feature = "test-support"))]
 static TEST_HANDLER: std::sync::atomic::AtomicU8 = std::sync::atomic::AtomicU8::new(0);
 
 /// Pretends a handler is (`Some(true)`) or is not (`Some(false)`) installed,
 /// or probes again (`None`), for the headless tests.
-#[cfg(feature = "test-support")]
+#[cfg(any(test, feature = "test-support"))]
 pub(crate) fn set_external_player_handler(handler: Option<bool>) {
     let value = match handler {
         None => 0,
@@ -27,7 +27,7 @@ pub(crate) fn set_external_player_handler(handler: Option<bool>) {
 /// change while Patina runs (a player installed or removed), so callers ask
 /// each time they offer or start a handoff rather than keeping it.
 pub(crate) fn external_player_available() -> bool {
-    #[cfg(feature = "test-support")]
+    #[cfg(any(test, feature = "test-support"))]
     match TEST_HANDLER.load(std::sync::atomic::Ordering::Relaxed) {
         1 => return false,
         2 => return true,
