@@ -984,6 +984,11 @@ mod tests {
             started.elapsed(),
             prompt_limit
         );
+        let panics = app.into_panics();
+        assert!(
+            panics.iter().any(|p| p.contains("simulated app stop")),
+            "expected simulated app stop panic: {panics:?}"
+        );
 
         // Advancing wait_outside_advancing also returns promptly when engine stops mid-wait.
         let mut config =
@@ -1010,6 +1015,11 @@ mod tests {
             "wait_outside_advancing spun after app stop: {:?} (limit {:?})",
             started.elapsed(),
             prompt_limit
+        );
+        let panics = app.into_panics();
+        assert!(
+            panics.iter().any(|p| p.contains("simulated app stop")),
+            "expected simulated app stop panic: {panics:?}"
         );
     }
 
@@ -1160,6 +1170,11 @@ mod tests {
             "fixed-clock screen wait spun after app stop: {:?} (limit {:?})",
             started.elapsed(),
             prompt_limit
+        );
+        let panics = app.into_panics();
+        assert!(
+            panics.iter().any(|p| p.contains("simulated app stop")),
+            "expected simulated app stop panic: {panics:?}"
         );
     }
 

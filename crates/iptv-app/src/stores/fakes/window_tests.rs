@@ -191,6 +191,7 @@ fn WindowStoreFixture(props: WindowStoreFixtureProps) -> impl IntoElement {
         "search" => search_history_is_shared_but_open_screens_are_window_local(),
         "disposed" => window_entry_points_discard_calls_after_the_owner_is_disposed(),
         "construction" => a_secondary_cannot_resolve_the_main_store_set(),
+        "absent-bindings" => moved_playback_bindings_handle_absent_stores(),
         other => panic!("unknown window store test case {other}"),
     }
     view().child(text("Window store checks finished"))
@@ -319,7 +320,9 @@ fn run_window_store_fixture(case: &'static str) {
     let root = Root::new::<WindowStoreFixture>(move || WindowStoreFixtureProps {
         case: case.to_owned(),
     });
-    let mut app = nsh_testing::Headless::start(nsh_engine::EngineConfig::new(root)).unwrap();
+    let mut app =
+        crate::test_support::headless::Headless::start(nsh_engine::EngineConfig::new(root))
+            .unwrap();
     app.wait_for("text:Window store checks finished").unwrap();
 }
 
@@ -578,8 +581,10 @@ fn w_absent_window_stores_keep_entry_point_fallbacks() {
 
 #[test]
 fn w_moved_playback_bindings_handle_absent_stores() {
-    let rt = Runtime::default();
-    let _entered = rt.enter();
+    run_window_store_fixture("absent-bindings");
+}
+
+fn moved_playback_bindings_handle_absent_stores() {
     let directory = tempfile::tempdir().unwrap();
     let app = Rc::new(crate::wiring::runtime_owner::new_runtime(
         directory.path().to_owned(),

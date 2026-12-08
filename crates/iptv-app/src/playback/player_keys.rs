@@ -419,9 +419,9 @@ mod tests {
 
     #[test]
     fn stopping_main_clears_playing_then_source_then_returns_to_the_guide() {
-        let mut app = nsh_testing::Headless::start(nsh_engine::EngineConfig::new(
-            nsh_core::element::Root::of::<StopOrderHarness>(),
-        ))
+        let mut app = crate::test_support::headless::Headless::start(
+            nsh_engine::EngineConfig::new(nsh_core::element::Root::of::<StopOrderHarness>()),
+        )
         .unwrap();
         app.wait_for("text:Ready").unwrap();
         app.press("label:Stop").unwrap();

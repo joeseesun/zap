@@ -87,6 +87,7 @@ fn recover_on_error_and_retry_surface_order_parked_clear_before_health_retry() {
         assert!(!samples.is_empty(), "expected health retry write");
         assert!(samples[0].0 > initial_session);
         assert!(!samples[0].1);
+        drop(samples);
 
         // failed() and surface_failed() read health untracked (do not subscribe).
         let read_trace = record_effect(ui, move || player::surface_failed(ui, 0));

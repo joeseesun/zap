@@ -22,8 +22,8 @@ pub(crate) mod root;
 mod screens;
 mod shell;
 mod stores;
-#[cfg(feature = "test-support")]
-mod test_support;
+#[cfg(any(test, feature = "test-support"))]
+pub(crate) mod test_support;
 pub mod theme;
 mod ui;
 mod wiring;
@@ -69,6 +69,9 @@ pub use shell::input::keyboard_repeats;
 pub use stores::backup::{Pickers, set_pickers_for_test};
 #[cfg(feature = "test-support")]
 pub use test_support::pages::{mount_page_state, page_state_names};
+#[cfg(feature = "test-support")]
+#[doc(hidden)]
+pub use test_support::panic_guard;
 pub use time::clock;
 pub use ui::{Input, Playback, Stats, ViewMode, channel_name, drag_editing, in_archive, tint};
 pub use wiring::runtime_owner::schedule;

@@ -1825,7 +1825,9 @@ fn DesktopPopupFixture(props: DesktopPopupProps) -> impl IntoElement {
 #[test]
 fn menu_store_recorded_rows_match_baseline_table() {
     let root = Root::new::<TableFixture>(|| ());
-    let mut app = nsh_testing::Headless::start(nsh_engine::EngineConfig::new(root)).unwrap();
+    let mut app =
+        crate::test_support::headless::Headless::start(nsh_engine::EngineConfig::new(root))
+            .unwrap();
     app.wait_for("text:Table recorded").unwrap();
 
     let recorded = std::mem::take(&mut *TABLE_RESULTS.lock().unwrap());
@@ -1838,7 +1840,9 @@ fn menu_store_recorded_rows_match_baseline_table() {
 #[test]
 fn menu_store_description_view_matches_baseline() {
     let root = Root::new::<DescriptionFixture>(|| ());
-    let mut app = nsh_testing::Headless::start(nsh_engine::EngineConfig::new(root)).unwrap();
+    let mut app =
+        crate::test_support::headless::Headless::start(nsh_engine::EngineConfig::new(root))
+            .unwrap();
     app.wait_for("text:Description recorded").unwrap();
 
     let (main_view, sec_view) = DESC_RESULTS.lock().unwrap().take().unwrap();
@@ -1865,7 +1869,9 @@ fn menu_store_description_view_matches_baseline() {
 #[test]
 fn recordings_and_favorites_activations_pin_hooks_args_order_and_close() {
     let root = Root::new::<ActivationFixture>(|| ());
-    let mut app = nsh_testing::Headless::start(nsh_engine::EngineConfig::new(root)).unwrap();
+    let mut app =
+        crate::test_support::headless::Headless::start(nsh_engine::EngineConfig::new(root))
+            .unwrap();
     app.wait_for("text:Activations recorded").unwrap();
 
     let actual = std::mem::take(&mut *ACTIVATION_RESULTS.lock().unwrap());
@@ -2124,7 +2130,7 @@ fn desktop_menu_bar_matches_recorded_items() {
         let mut config = nsh_engine::EngineConfig::new(root);
         config.environment.idiom = nsh_core::platform::Idiom::Desktop;
         config.environment.os = nsh_core::platform::Os::MacOs;
-        let mut app = nsh_testing::Headless::start(config).unwrap();
+        let mut app = crate::test_support::headless::Headless::start(config).unwrap();
         app.wait_for("text:Desktop menu mounted").unwrap();
         app.right_click("text:Desktop menu mounted").unwrap();
         let entries = app.menu().expect("decoded desktop menu entries");
@@ -2300,6 +2306,8 @@ fn LateMenuReplyFixture() -> impl IntoElement {
 #[test]
 fn guide_menu_targets_and_focus_survive_only_a_compatible_catalog_reply() {
     let root = Root::of::<LateMenuReplyFixture>();
-    let mut app = nsh_testing::Headless::start(nsh_engine::EngineConfig::new(root)).unwrap();
+    let mut app =
+        crate::test_support::headless::Headless::start(nsh_engine::EngineConfig::new(root))
+            .unwrap();
     app.wait_for("text:Late menu replies checked").unwrap();
 }

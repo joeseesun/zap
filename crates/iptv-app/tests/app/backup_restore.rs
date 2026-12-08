@@ -1023,10 +1023,7 @@ fn exercise_compatibility_failures(
 
 #[test]
 fn root_disposal_and_engine_drop_with_pending_backup_do_not_invoke_ui_callbacks() {
-    use std::sync::{
-        Arc, Mutex,
-        atomic::{AtomicUsize, Ordering},
-    };
+    use std::sync::atomic::Ordering;
 
     #[component]
     fn MountableApp() -> impl IntoElement {
@@ -1047,23 +1044,6 @@ fn root_disposal_and_engine_drop_with_pending_backup_do_not_invoke_ui_callbacks(
     }
 
     let Some(home) = isolated!() else { return };
-    // Capture panics on any thread (including `nsh-engine`) so disposed-signal
-    // callbacks during root disposal or engine destruction fail loudly.
-    let panic_count = Arc::new(AtomicUsize::new(0));
-    let panic_messages = Arc::new(Mutex::new(Vec::<String>::new()));
-    {
-        let count = Arc::clone(&panic_count);
-        let messages = Arc::clone(&panic_messages);
-        let prev = std::panic::take_hook();
-        std::panic::set_hook(Box::new(move |info| {
-            count.fetch_add(1, Ordering::SeqCst);
-            messages
-                .lock()
-                .unwrap_or_else(|e| e.into_inner())
-                .push(info.to_string());
-            prev(info);
-        }));
-    }
 
     let mut settings = Settings::new();
     settings
@@ -1140,16 +1120,15 @@ fn root_disposal_and_engine_drop_with_pending_backup_do_not_invoke_ui_callbacks(
             callbacks_before,
             "root disposal with a pending backup must invoke zero runtime UI callbacks"
         );
+        let caught = app.into_panics();
+        assert!(
+            caught.is_empty(),
+            "root disposal with pending backup panicked: {caught:?}"
+        );
     }
     assert!(
         !first_archive.exists(),
         "the pending backup must be cancelled rather than written before disposal"
-    );
-    assert_eq!(
-        panic_count.load(Ordering::SeqCst),
-        0,
-        "root disposal with pending backup panicked: {:?}",
-        panic_messages.lock().unwrap_or_else(|e| e.into_inner())
     );
     assert!(
         !crate::isolated::open_database(&path)
@@ -1192,22 +1171,20 @@ fn root_disposal_and_engine_drop_with_pending_backup_do_not_invoke_ui_callbacks(
         assert!(app.pending_dialog().is_some());
         let ui_callbacks = iptv_app::ui_callback_counter();
         let callbacks_before = ui_callbacks.load(Ordering::SeqCst);
-        drop(app);
+        let caught = app.into_panics();
         assert_eq!(
             ui_callbacks.load(Ordering::SeqCst),
             callbacks_before,
             "engine destruction with a pending backup must invoke zero runtime UI callbacks"
         );
+        assert!(
+            caught.is_empty(),
+            "engine destruction with pending backup panicked: {caught:?}"
+        );
     }
     assert!(
         !second_archive.exists(),
         "the pending backup must be cancelled rather than written before engine drop"
-    );
-    assert_eq!(
-        panic_count.load(Ordering::SeqCst),
-        0,
-        "engine destruction with pending backup panicked: {:?}",
-        panic_messages.lock().unwrap_or_else(|e| e.into_inner())
     );
     assert_eq!(
         crate::isolated::open_database(&path)

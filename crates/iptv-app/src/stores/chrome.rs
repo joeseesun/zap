@@ -290,9 +290,9 @@ mod tests {
             assert_eq!(store.stats().max_us, 420);
             view().child(text("verified"))
         }
-        let mut app = nsh_testing::Headless::start(nsh_engine::EngineConfig::new(
-            nsh_core::element::Root::of::<Probe>(),
-        ))
+        let mut app = crate::test_support::headless::Headless::start(
+            nsh_engine::EngineConfig::new(nsh_core::element::Root::of::<Probe>()),
+        )
         .unwrap();
         app.wait_for("text:verified").unwrap();
         drop(app);

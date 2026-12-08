@@ -257,7 +257,7 @@ pub(super) fn run_seeded_async(
         nsh_core::geometry::Points(720.0),
     );
     config.clock = nsh_core::time::Clock::manual(SystemTime::UNIX_EPOCH);
-    let mut app = nsh_testing::Headless::start(config).unwrap();
+    let mut app = crate::test_support::headless::Headless::start(config).unwrap();
     app.wait_for_within("text:SeededAsyncHost ready", HOST_WAIT)
         .unwrap();
     if let Some(payload) = lock(&PANIC).take() {
@@ -351,7 +351,7 @@ pub(super) fn run_seeded_clock(
         nsh_core::geometry::Points(720.0),
     );
     config.clock = nsh_core::time::Clock::manual(SystemTime::UNIX_EPOCH);
-    let mut app = nsh_testing::Headless::start(config).unwrap();
+    let mut app = crate::test_support::headless::Headless::start(config).unwrap();
     for &(label, advance) in steps {
         app.wait_for_within(&format!("text:{label}"), HOST_WAIT)
             .unwrap();
