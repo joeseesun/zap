@@ -257,7 +257,61 @@ http://example.test/e
 fn open_inline_order(app: &mut crate::headless::Headless) {
     menu(app, "Reorder channel");
     step(app.wait_for("id:guide-reorder-handle"));
+    step(app.wait_for("id:organization-screen >> text:Save"));
     assert!(!app.screen().matches("id:organization-row-0").unwrap());
+}
+
+#[test]
+fn inline_reorder_waits_for_its_rows_and_back_works_while_loading() {
+    use nsh_tv::RemoteKey;
+
+    let Some(home) = isolated!() else { return };
+    let mut fixture = start(home, Settings::new(), false);
+    let app = &mut fixture.app;
+    let groups = "id:organization-screen";
+    let grip = "id:guide-reorder-handle";
+    let save = "id:organization-screen >> text:Save";
+    group(app, "Favorites");
+
+    let hold_load = |app: &mut crate::Headless| {
+        crate::personalization::open_program_menu(app);
+        let command = "id:menu-panel >> text:Reorder channel";
+        step(app.wait_for(command));
+        let load = iptv_runtime::boundary_delay::hold_next("store_results", "read");
+        step(app.press(command));
+        step(
+            app.wait_outside("the reorder reply is held", Duration::from_secs(5), || {
+                load.is_entered()
+            }),
+        );
+        step(app.wait_for(groups));
+        assert!(
+            !app.shows(grip),
+            "the catalog rows are still shown without grips"
+        );
+        assert!(!app.shows(save), "the draft is still loading");
+        load
+    };
+
+    for back in [None, Some(RemoteKey::Back)] {
+        let load = hold_load(app);
+        if let Some(back) = back {
+            step(app.press_remote(back));
+            // The host delivers its platform Back event after the short key.
+            step(app.back());
+        } else {
+            step(app.press_key("down"));
+            step(app.press_key("enter"));
+            step(app.press_key("backspace"));
+        }
+        step(app.wait_for_gone(groups, Duration::from_secs(5)));
+        load.release();
+    }
+
+    let load = hold_load(app);
+    load.release();
+    step(app.wait_for(grip));
+    step(app.wait_for(save));
 }
 
 fn reorder_favorites(app: &mut crate::headless::Headless, row: usize) {

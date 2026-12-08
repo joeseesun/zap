@@ -58,6 +58,8 @@ is below 1.0, a minor release may change behavior.
 - The guide timeline stays where you scroll when a new page of listings arrives.
   It also stays in place when you hold a drag still before lifting.
 - Custom group channel counts update after you copy or move channels and go Back.
+- Channel reorder handles appear when the order has loaded. You can go Back
+  while it loads.
 
 ## [0.2.2] - 2026-12-06
 
