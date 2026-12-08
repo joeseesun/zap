@@ -76,6 +76,14 @@ See [docs/README.md](docs/README.md) for the full documentation map.
   - `cargo test --locked -p iptv-app --features test-support --test app -- architecture:: catalog_lint::`
     (re-run after any `crates/iptv-app/src/` or `tests/app/` edit to verify
     ratchets and `app-size.tsv`)
+- **Look at view changes.** When a change alters how a screen looks, take
+  its picture before and after (on Linux; the tool needs `sway`) and look at
+  both before calling it done:
+  `tools/ui-shot.py render STATE` for a page with a page state,
+  `tools/ui-shot.py app NAME STEP...` for the guide, the player and the play
+  bar. Name the states or steps in the PR description. A PR that adds or
+  reshapes a page adds its state. See
+  [See a view change](docs/development.md#see-a-view-change).
 - **Scoped extra checks:**
   - `tools/` or `.github/` changes: `bash tools/ci/lint.sh` and matching
     `python3 tools/ci/test-*.py`.

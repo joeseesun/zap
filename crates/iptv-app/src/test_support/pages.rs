@@ -12,14 +12,18 @@ use nsh_core::{element::Root, prelude::*};
 
 use crate::{
     Input,
+    host::qr_scan::{CameraKind, PhotoScan},
     kit::{
         facts::{InputFacts, Kit, ThemeFacts, TouchHook},
         toast::{self, Placement},
     },
-    library_ui::guide_assign_view,
+    library_ui::{device_sync as device_sync_view, guide_assign_view},
     screens::{settings_view, vod_view},
     shell::ports::{LiveKeyboardPort, LiveNoticePort},
     stores::{
+        device_sync::{
+            DeviceSyncPort, DeviceSyncStore, SyncDevice, SyncPhase, SyncRole, SyncScope, SyncStatus,
+        },
         fakes::{guide_assign::FakePort, settings, vod},
         guide_assign::{GuideAssignStore, LoadedGuideData},
         ports::{BoxFuture, TaskPort},
@@ -41,31 +45,43 @@ enum State {
     SettingsGeneral,
     SettingsFontSize,
     SettingsClearHistory,
+    SyncImport,
+    SyncShare,
 }
+
+/// Every page state by name, in the order [`page_state_names`] lists them.
+const STATES: [(&str, State); 11] = [
+    ("vod-empty", State::VodEmpty),
+    ("vod-loaded", State::VodLoaded),
+    ("vod-error", State::VodError),
+    ("guide-assign-matched", State::GuideMatched),
+    ("guide-assign-no-data", State::GuideNoData),
+    ("guide-assign-filtered", State::GuideFiltered),
+    ("settings-general", State::SettingsGeneral),
+    ("settings-font-size", State::SettingsFontSize),
+    ("settings-clear-history", State::SettingsClearHistory),
+    ("sync-import", State::SyncImport),
+    ("sync-share", State::SyncShare),
+];
 
 impl State {
     fn named(name: &str) -> Option<Self> {
-        Some(match name {
-            "vod-empty" => Self::VodEmpty,
-            "vod-loaded" => Self::VodLoaded,
-            "vod-error" => Self::VodError,
-            "guide-assign-matched" => Self::GuideMatched,
-            "guide-assign-no-data" => Self::GuideNoData,
-            "guide-assign-filtered" => Self::GuideFiltered,
-            "settings-general" => Self::SettingsGeneral,
-            "settings-font-size" => Self::SettingsFontSize,
-            "settings-clear-history" => Self::SettingsClearHistory,
-            _ => return None,
-        })
+        STATES
+            .iter()
+            .find(|(known, _)| *known == name)
+            .map(|&(_, state)| state)
     }
+}
+
+/// The names [`mount_page_state`] accepts.
+pub fn page_state_names() -> impl Iterator<Item = &'static str> {
+    STATES.iter().map(|&(name, _)| name)
 }
 
 /// Mount a real page with synthetic data and isolated in-memory ports.
 ///
-/// Supported states are `vod-empty`, `vod-loaded`, `vod-error`,
-/// `guide-assign-matched`, `guide-assign-no-data`, `guide-assign-filtered`,
-/// `settings-general`, `settings-font-size`, and `settings-clear-history`.
-/// An unknown state returns an invalid-input error.
+/// [`page_state_names`] lists the supported states. An unknown state
+/// returns an invalid-input error.
 pub fn mount_page_state(name: &str) -> io::Result<Root> {
     if State::named(name).is_none() {
         return Err(io::Error::new(
@@ -113,23 +129,31 @@ fn PageFixture(props: PageFixtureProps) -> impl IntoElement {
     );
     let touch = TouchHook::new(|| {});
     let tasks = FixtureTasks(Owner::current());
-    let notice = toast::layer(|| Placement::Bottom);
-    let page = match state {
-        State::VodEmpty | State::VodLoaded | State::VodError => {
-            mount_vod(state, tasks, kit, touch).into_element()
-        }
-        State::GuideMatched | State::GuideNoData | State::GuideFiltered => {
-            mount_guide(state, kit, touch).into_element()
-        }
-        State::SettingsGeneral | State::SettingsFontSize | State::SettingsClearHistory => {
-            mount_settings(state, settings, tasks, kit, touch).into_element()
-        }
-    };
-    view()
-        .flex_1()
-        .bg(rgb(theme.background.window))
-        .child(page)
-        .child(notice)
+    // A Rust root has no window of its own: without this one the page
+    // renders into NSH's hidden host and the desktops show nothing.
+    nsh_core::element::desktop::window()
+        .id("main")
+        .content(move || {
+            let page = match state {
+                State::VodEmpty | State::VodLoaded | State::VodError => {
+                    mount_vod(state, tasks, kit, touch).into_element()
+                }
+                State::GuideMatched | State::GuideNoData | State::GuideFiltered => {
+                    mount_guide(state, kit, touch).into_element()
+                }
+                State::SettingsGeneral | State::SettingsFontSize | State::SettingsClearHistory => {
+                    mount_settings(state, settings, tasks, kit, touch).into_element()
+                }
+                State::SyncImport | State::SyncShare => {
+                    mount_sync(state, tasks, kit, touch).into_element()
+                }
+            };
+            view()
+                .flex_1()
+                .bg(rgb(theme.background.window))
+                .child(page)
+                .child(toast::layer(|| Placement::Bottom))
+        })
 }
 
 fn mount_vod(state: State, tasks: FixtureTasks, kit: Kit, touch: TouchHook) -> impl IntoElement {
@@ -245,4 +269,90 @@ fn mount_settings(
         _ => {}
     }
     settings_view::layer(store, kit, touch, || false)
+}
+
+/// A device without a camera, whose code is on screen on either side.
+struct FixtureSyncPort {
+    status: SyncStatus,
+    tasks: FixtureTasks,
+}
+
+impl DeviceSyncPort for FixtureSyncPort {
+    fn current_status(&self) -> SyncStatus {
+        self.status.clone()
+    }
+    fn set_scope(&self, _scope: SyncScope) {}
+    fn show_code(&self, _role: SyncRole) {}
+    fn answer(&self, _approve: bool) {}
+    fn find_devices(&self, _role: SyncRole) {}
+    fn use_code(&self, _role: SyncRole, _code: &str) {}
+    fn connect(&self, _id: &str, _number: Option<String>) {}
+    fn cancel(&self) {}
+    fn leave(&self) {}
+    fn has_text(&self) -> bool {
+        idiom() != nsh_core::platform::Idiom::Tv
+    }
+    fn camera(&self) -> BoxFuture<CameraKind> {
+        Box::pin(async { CameraKind::None })
+    }
+    fn take_photo(&self) -> BoxFuture<PhotoScan> {
+        Box::pin(std::future::pending())
+    }
+    fn can_share_text(&self) -> BoxFuture<bool> {
+        Box::pin(async { false })
+    }
+    fn share_text(&self, _text: String) -> BoxFuture<bool> {
+        Box::pin(async { false })
+    }
+    fn copy_text(&self, _text: String) -> BoxFuture<bool> {
+        Box::pin(async { true })
+    }
+    fn copied_text(&self) -> BoxFuture<String> {
+        Box::pin(async { String::new() })
+    }
+    fn spawn(&self, task: BoxFuture<()>) {
+        self.tasks.spawn(task);
+    }
+}
+
+fn mount_sync(state: State, tasks: FixtureTasks, kit: Kit, touch: TouchHook) -> impl IntoElement {
+    let share = matches!(state, State::SyncShare);
+    // Not a code any device accepts.
+    let ticket = "PATINA-SYNC:SYNTHETIC".to_owned();
+    let (phase, found) = if share {
+        let phase = SyncPhase::Sharing {
+            ticket,
+            device_name: Some("Synthetic desk".into()),
+            request: None,
+        };
+        (phase, vec!["Living room TV"])
+    } else {
+        let phase = SyncPhase::Receiving {
+            ticket,
+            device_name: "Synthetic desk".into(),
+            number: Some("123456".into()),
+        };
+        (phase, vec!["Synthetic study", "Synthetic tablet"])
+    };
+    let store = DeviceSyncStore::new(Rc::new(FixtureSyncPort {
+        status: SyncStatus {
+            phase,
+            scope: SyncScope::default(),
+            nearby: found
+                .into_iter()
+                .map(|name| SyncDevice {
+                    id: name.into(),
+                    device_name: name.into(),
+                })
+                .collect(),
+            searching: true,
+        },
+        tasks,
+    }));
+    if share {
+        store.open_share();
+    } else {
+        store.open_import();
+    }
+    device_sync_view::layer(store, kit, touch, || false)
 }

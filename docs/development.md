@@ -179,6 +179,86 @@ verify wrapper delegation, this portable inventory, coverage arguments and this
 map's local links. They run on Linux, macOS and Windows; they do not execute
 the Rust commands or prove the semantic completeness of an impact assessment.
 
+## See a view change
+
+`tools/ui-shot.py` saves pictures of the UI on a hidden display, so a view
+change can be looked at before it is pushed. It takes them two ways.
+
+A page state is one real page and its store on synthetic in-memory data,
+mounted by name without the rest of the app
+(`crates/iptv-app/src/test_support/pages.rs`):
+
+```sh
+tools/ui-shot.py list                                   # the states
+tools/ui-shot.py render sync-share                      # target/ui-shots/sync-share@1280x720.png
+tools/ui-shot.py render sync-share --size 1920x1080 --size 360x792
+tools/ui-shot.py render                                 # every state
+tools/ui-shot.py watch sync-share                       # again after every source or asset change in crates/ or vendor/ that builds
+tools/ui-shot.py watch sync-share --window               # and a live window, replaced after each build
+```
+
+The guide, the player and the play bar reach the runtime through the window
+root and have no page state. For those, `app` starts the whole app on a
+generated library (the `guide_window_preview` example), presses the keys
+given, and saves the screen:
+
+```sh
+# Into the grid, play the channel, open the player, show the play bar, move right.
+tools/ui-shot.py app play-bar Return Return wait:5 Return wait:2 Return shot:bar Right
+# target/ui-shots/app-play-bar.bar@1280x720.png and app-play-bar@1280x720.png
+```
+
+A step is a key (`Return`, `Down`, `Escape`, `m`: a keysym name),
+`wait:SECONDS`, or `shot:LABEL` for one more picture on the way; the last
+picture is taken when the steps end. Channels play the synthetic streams of
+`fixtures/hls` (`bash tools/make-hls-fixtures.sh`); in a worktree without
+them, pass `--streams` the main checkout's `fixtures/hls`. Those streams
+are 30 s long and then end, so a script that waits longer pictures an ended
+stream. The steps are
+timed, not checked: a step that needs loading or playback wants a `wait`
+after it, and a picture that shows the wrong screen usually needs a longer
+one. A debug build shows the key-timing line in the guide's header.
+
+Both need `sway`, `dbus-run-session` and the pinned player runtime
+(`AGENTS.md`); `app` also needs `grim` and `wtype`. The preview runs in a
+headless sway session with a home, a runtime directory and a D-Bus session
+of its own, so nothing shows on the desktop, the viewer's profile, keyring
+and portal are never reached, and several runs can go at once. The one
+exception is `watch --window`: an ordinary window on your display and your
+session bus (it follows the desktop's colour scheme), still on a private
+home, as `tools/preview-guide-windows.py` runs. To compare a change, render
+to two folders with `--out` before and after it.
+
+What a picture is and is not:
+
+- It is the page as GTK draws it on Linux, with GTK's software renderer and
+  fixed font settings. On one machine a page state gives the same pixels
+  for the same commit, so a difference between two pictures is the change.
+  Another machine's GTK and font libraries can draw text a little
+  differently. The whole app shows the clock and a moving video, so two of
+  its pictures always differ there.
+- A picture is taken once the bundled fonts are in and the window has
+  stopped drawing. A page still drawing after 15 s (a spinner) is saved as
+  it is, with a warning. A window that never paints, or whose fonts never
+  arrive, fails. So does an `app` script in which the app ends, a step runs
+  out of time or a picture is missing: none of that run's pictures is kept. A page that mounts nothing is not a failure:
+  it is saved as its plain background, so look at the picture.
+- A Linux window always reports a desktop. `--size 1920x1080` or
+  `--size 360x792` shows the desktop layout at that size, not the TV's or
+  the phone's own layout, and Android lays text out differently. Check those
+  on a device or an emulator ([Testing](testing.md)).
+- `watch` is not hot reload: each change is rebuilt and the page starts
+  again in its named state, so scroll position, focus and typed text are
+  lost.
+
+Add a state in the pull request that adds or reshapes a page: a variant of
+`State`, its name in `STATES` (and the table's length), its arm in
+`PageFixture`, and a `mount_*` function that builds the store on a fake port
+and returns the page's `layer`. Give it a page test in
+`tests/app/page_states.rs`, which keeps the fixture working, and the test's
+row in `tests/app/architecture-data/test-tiers.tsv`; the compiler and the
+architecture checks say which of these is missing.
+
 ## Place new behavior
 
 Keep durable selection, transitions and policy in the appropriate portable
