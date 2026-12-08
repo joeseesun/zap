@@ -25,7 +25,6 @@ use nsh_core::{
 };
 use nsh_engine::EngineConfig;
 
-const IMPORT: Duration = Duration::from_secs(30);
 const CHANNELS: usize = 30;
 /// Program lengths in minutes, by channel: long cells and short ones
 /// whose boundaries sit a few dp apart.
@@ -264,6 +263,7 @@ fn start(home: &crate::isolated::Home) -> (Headless, Tuned, std::path::PathBuf) 
 
     let mut config = EngineConfig {
         viewport: Size::new(px(1280.0), px(800.0)),
+        clock: nsh_core::time::Clock::manual(SystemTime::now()),
         ..EngineConfig::new(Root::of::<iptv_app::App>())
     };
     config.environment.idiom = Idiom::Pad;
@@ -286,9 +286,9 @@ fn start(home: &crate::isolated::Home) -> (Headless, Tuned, std::path::PathBuf) 
     step(app.press("text:Choose a file…"));
     step(app.wait_for("text:synthetic.m3u"));
     step(app.press("text:Add playlist"));
-    step(app.wait_for_within("text:Playlist added", IMPORT));
+    step(app.wait_for_import("text:Playlist added"));
     step(app.press("text:Watch"));
-    step(app.wait_for_within("text:C1 P0", IMPORT));
+    step(app.wait_for_import("text:C1 P0"));
     (app, tuned, db)
 }
 
@@ -299,6 +299,7 @@ fn tablet_drags_scroll_and_pan_without_playing_or_recording() {
     // Autoplay previews the first channel: the baseline. (The generated
     // stream never plays headless, so the player retries it meanwhile:
     // what counts is which channels were tuned.)
+    step(app.wait(SETTLE));
     let baseline = tuned.clone();
     step(app.wait_outside(
         "baseline autoplay preview",
@@ -536,6 +537,7 @@ fn tablet_drags_scroll_and_pan_without_playing_or_recording() {
         "id:guide-timeline >> text:C5 P0",
         Point::new(px(-420.0), px(4.0)),
     ));
+    step(app.wait(SETTLE));
     let chosen = tuned.clone();
     step(
         app.wait_outside("the tap tuned", Duration::from_secs(5), move || {
@@ -594,6 +596,12 @@ fn tablet_long_press_menus_tune_nothing_until_the_focus_moves() {
     let Some(home) = isolated!() else { return };
     let (mut app, tuned, db) = start(&home);
     step(app.wait(SETTLE));
+    let baseline = tuned.clone();
+    step(app.wait_outside(
+        "baseline autoplay preview",
+        Duration::from_secs(60),
+        move || !baseline.lock().unwrap().is_empty(),
+    ));
     nothing_activated(&app, &tuned, &db, "start");
 
     let channel_menu = "id:menu-panel >> text:Channel options…";
@@ -633,6 +641,7 @@ fn tablet_long_press_menus_tune_nothing_until_the_focus_moves() {
 
     // A key moves the focus on: autoplay previews that channel.
     step(app.press_key("down"));
+    step(app.wait(SETTLE));
     let seen = tuned.clone();
     step(
         app.wait_outside("autoplay resumes", Duration::from_secs(5), move || {
