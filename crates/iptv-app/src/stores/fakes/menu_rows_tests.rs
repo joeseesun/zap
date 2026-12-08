@@ -5,7 +5,7 @@
 //! Expected rows are written out verbatim in this test (never generated from
 //! the code under test) as a baseline for round two's menu pilot (step M).
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 use std::sync::Mutex;
 use std::task::{Context, Waker};
@@ -26,6 +26,17 @@ use crate::stores::{
     ports::{BoxFuture, NoticePort, StoreNotice, TaskPort},
 };
 
+#[derive(Clone, Copy, Default)]
+enum CatalogReply {
+    #[default]
+    Pending,
+    Reordered,
+    ChannelRemoved,
+    GroupRemoved,
+    PlaylistRemoved,
+    ProgramReplaced,
+}
+
 /// Fixed synthetic schedule with 3 channels in 1 named group (`Sports`) and
 /// 3 programs per channel at `now = 90`:
 /// - `[0, 60)`: ended (`"Past News"`)
@@ -34,15 +45,20 @@ use crate::stores::{
 struct FixedSchedule {
     catchup_days: u8,
     group_overridden: bool,
+    reply: CatalogReply,
 }
 
 impl Schedule for FixedSchedule {
     fn channel_count(&self) -> usize {
-        3
+        if matches!(self.reply, CatalogReply::ChannelRemoved) {
+            2
+        } else {
+            3
+        }
     }
 
     fn group_count(&self) -> usize {
-        1
+        usize::from(!matches!(self.reply, CatalogReply::GroupRemoved))
     }
 
     fn group_start(&self, _group: usize) -> usize {
@@ -50,10 +66,16 @@ impl Schedule for FixedSchedule {
     }
 
     fn group_name_overridden(&self, _group: usize) -> bool {
-        self.group_overridden
+        self.group_overridden || matches!(self.reply, CatalogReply::Reordered)
     }
 
     fn program_at(&self, _channel: usize, minute: i32) -> Program {
+        if matches!(self.reply, CatalogReply::ProgramReplaced) {
+            return Program {
+                start: -60,
+                end: 180,
+            };
+        }
         if minute < 60 {
             Program { start: 0, end: 60 }
         } else if minute < 120 {
@@ -88,11 +110,17 @@ impl Schedule for FixedSchedule {
     }
 
     fn channel_name(&self, channel: usize) -> String {
-        format!("Channel {}", channel + 1)
+        let key = self.channel_key(channel).unwrap_or_default();
+        format!("Channel {}", key.trim_start_matches("ch-"))
     }
 
     fn channel_key(&self, channel: usize) -> Option<String> {
-        Some(format!("ch-{}", channel + 1))
+        let ids: &[usize] = match self.reply {
+            CatalogReply::Reordered => &[3, 2, 1],
+            CatalogReply::ChannelRemoved => &[2, 3],
+            _ => &[1, 2, 3],
+        };
+        ids.get(channel).map(|id| format!("ch-{id}"))
     }
 
     fn group_label(&self, _group: usize) -> GroupName {
@@ -123,6 +151,7 @@ struct RecordedMenuPort {
     external_player_supported: bool,
     external_player_available: bool,
     log: Rc<RefCell<Vec<String>>>,
+    reply: Rc<Cell<CatalogReply>>,
 }
 
 impl Default for RecordedMenuPort {
@@ -140,6 +169,7 @@ impl Default for RecordedMenuPort {
             external_player_supported: false,
             external_player_available: false,
             log: Rc::new(RefCell::new(Vec::new())),
+            reply: Rc::default(),
         }
     }
 }
@@ -149,11 +179,19 @@ impl MenuPort for RecordedMenuPort {
         Rc::new(FixedSchedule {
             catchup_days: self.catchup_days,
             group_overridden: self.group_overridden,
+            reply: self.reply.get(),
         })
     }
 
     fn playlists(&self) -> Vec<Playlist> {
-        self.playlists.clone()
+        self.playlists
+            .iter()
+            .filter(|playlist| {
+                playlist.id != SourceId(1)
+                    || !matches!(self.reply.get(), CatalogReply::PlaylistRemoved)
+            })
+            .cloned()
+            .collect()
     }
 
     fn combined_active(&self) -> bool {
@@ -193,7 +231,7 @@ impl MenuPort for RecordedMenuPort {
     }
 
     fn external_player_available(&self) -> bool {
-        self.external_player_available
+        self.external_player_available || matches!(self.reply.get(), CatalogReply::Reordered)
     }
 
     fn toggle_favorite(&self, channel: usize) {
@@ -2118,4 +2156,150 @@ fn desktop_menu_bar_matches_recorded_items() {
             "decoded menu entries for new_window_enabled={new_window_enabled}"
         );
     }
+}
+
+#[component]
+fn LateMenuReplyFixture() -> impl IntoElement {
+    use iptv_nav::Action;
+
+    let port = RecordedMenuPort {
+        combined_active: false,
+        player_popups_supported: true,
+        external_player_supported: true,
+        ..Default::default()
+    };
+    let reply = port.reply.clone();
+    let source = Rc::new(Cell::new(Some(SourceId(1))));
+    let mut hooks = base_hooks(
+        90,
+        GROUP_ENTRY,
+        false,
+        false,
+        None,
+        false,
+        false,
+        source.get(),
+    );
+    hooks.shown_source = {
+        let source = source.clone();
+        Rc::new(move || source.get())
+    };
+    hooks.can_open_player_window = Rc::new(|_| true);
+    let store = MenuStore::new(0, port, ReadyTasks, QuietNotices, hooks);
+
+    // A result produced before the menu opened is delivered to its ordinary
+    // catalog observer only after the viewer has opened and focused a row.
+    let publish = |result| {
+        reply.set(result);
+        store.catalog_changed();
+    };
+    let focus = || {
+        let panel = store.panel_view();
+        panel.focus.and_then(|index| panel.rows[index].item)
+    };
+    let enabled = |item| {
+        store
+            .panel_view()
+            .rows
+            .iter()
+            .any(|row| row.item == Some(item) && row.enabled)
+    };
+
+    store.open_channel(0);
+    store.key_menu(Action::MoveDown);
+    let before = focus();
+    publish(CatalogReply::Reordered);
+    assert_eq!(
+        store.panel_view().fixed_heading.as_deref(),
+        Some("Channel 1")
+    );
+    assert_eq!(focus(), before);
+    publish(CatalogReply::ChannelRemoved);
+    assert!(!store.is_menu_open());
+
+    reply.set(CatalogReply::Pending);
+    store.open();
+    assert!(enabled(MenuItem::Description));
+    assert!(enabled(MenuItem::AssignEpg));
+    publish(CatalogReply::ProgramReplaced);
+    assert!(store.is_menu_open());
+    assert!(!enabled(MenuItem::Description));
+    assert!(enabled(MenuItem::AssignEpg));
+    assert!(enabled(MenuItem::WatchInNewWindow));
+    store.perform(MenuItem::Description);
+    assert!(
+        store.is_menu_open(),
+        "a stale program action cannot be activated"
+    );
+
+    reply.set(CatalogReply::Pending);
+    store.open_channel(0);
+    source.set(Some(SourceId(2)));
+    publish(CatalogReply::Pending);
+    assert!(
+        !store.is_menu_open(),
+        "the same channel key belongs to another source"
+    );
+
+    assert!(store.open_group_options(GROUP_ENTRY));
+    assert!(!enabled(MenuItem::ResetGroupName));
+    publish(CatalogReply::Reordered);
+    assert!(enabled(MenuItem::ResetGroupName));
+    publish(CatalogReply::GroupRemoved);
+    assert!(!store.is_menu_open());
+
+    reply.set(CatalogReply::Pending);
+    store.open();
+    store.perform(MenuItem::GroupOptions);
+    store.perform(MenuItem::GroupSettings);
+    assert!(!enabled(MenuItem::GroupExternalPlayer));
+    publish(CatalogReply::Reordered);
+    assert!(enabled(MenuItem::GroupExternalPlayer));
+    store.perform(MenuItem::GroupEpgOffset);
+    store.perform(MenuItem::IncreaseEpgOffset);
+    let edited = store.panel_view().fixed_heading.unwrap();
+    assert!(edited.contains("+0:15"), "{edited}");
+    publish(CatalogReply::Pending);
+    assert_eq!(
+        store.panel_view().fixed_heading.as_deref(),
+        Some(edited.as_str())
+    );
+    store.back();
+    assert!(
+        !enabled(MenuItem::GroupExternalPlayer),
+        "Back shows refreshed settings"
+    );
+    store.back();
+    assert!(
+        !enabled(MenuItem::ResetGroupName),
+        "Back shows refreshed group options"
+    );
+
+    reply.set(CatalogReply::Pending);
+    store.open_playlist_order(SourceId(1));
+    let order = record(store);
+    publish(CatalogReply::Reordered);
+    assert_eq!(record(store), order);
+    publish(CatalogReply::PlaylistRemoved);
+    assert!(!store.is_menu_open());
+
+    reply.set(CatalogReply::Pending);
+    store.offer_external_player_reset(ListId::Group("Sports".to_owned()));
+    publish(CatalogReply::Reordered);
+    assert_eq!(focus(), Some(MenuItem::StopExternalPlayer));
+    reply.set(CatalogReply::GroupRemoved);
+    store.perform(MenuItem::StopExternalPlayer);
+    assert!(
+        !store.is_menu_open(),
+        "activation rechecks that the group still exists"
+    );
+
+    view().child(text("Late menu replies checked"))
+}
+
+#[test]
+fn guide_menu_targets_and_focus_survive_only_a_compatible_catalog_reply() {
+    let root = Root::of::<LateMenuReplyFixture>();
+    let mut app = nsh_testing::Headless::start(nsh_engine::EngineConfig::new(root)).unwrap();
+    app.wait_for("text:Late menu replies checked").unwrap();
 }

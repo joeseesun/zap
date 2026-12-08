@@ -703,9 +703,17 @@ fn manual_guide_updates_keep_the_backoff_that_refused_work_canceled() {
 }
 
 #[test]
-fn a_catalog_refresh_closes_the_open_channel_menu() {
+fn a_catalog_refresh_keeps_the_open_channel_menu_for_the_same_channel() {
     let Some(home) = isolated!() else { return };
     let mut s = Scenario::start(&home, false, false);
+    let copy = copy_of(&s.data, "first.m3u");
+    replace_copy(
+        &s.data,
+        copy,
+        channels().replace("Alpha Two", "Refreshed Alpha Two"),
+    )
+    .unwrap();
+    s.server.serve(guide("Refreshed", &["a1", "a2"]));
     iptv_app::hold_reports(true);
     s.refresh();
     step(
@@ -718,11 +726,17 @@ fn a_catalog_refresh_closes_the_open_channel_menu() {
     step(s.app.open_guide_groups());
     step(s.app.press_key("right"));
     step(s.app.press_key("m"));
-    let action = "id:menu-panel >> text:Choose guide data…";
+    let action = "id:menu-panel >> role:menuitem[Choose guide data…]";
     step(s.app.wait_for(action));
+    assert!(s.shows("id:menu-panel >> text:Alpha One"));
     iptv_app::hold_reports(false);
-    step(s.app.wait_for_gone(action, IMPORT));
-    step(s.app.wait_for_within("text:Alpha Now", IMPORT));
+    step(s.app.wait_until_paced(
+        "the refreshed guide is on screen",
+        IMPORT,
+        PROGRESS_FRAME,
+        |screen| screen.matches("text:Refreshed Now").unwrap(),
+    ));
+    assert!(s.shows(action), "the catalog kept the channel's action");
 }
 
 /// A refresh reads its stored guide, then reports its channels with it.

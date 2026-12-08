@@ -1,6 +1,7 @@
 //! Pure view for the guide's context menus as scrolling side panels, and
 //! the program description popover (`MenuStore`).
 
+use iptv_presentation::menu::MenuItem;
 use nsh_core::Checked;
 use nsh_core::prelude::*;
 
@@ -87,7 +88,9 @@ fn menu_layer(
     let size = Scale::new();
     let focus = computed(move || panel.with(|p| p.focus));
     effect(move || {
-        if let Some(i) = focus.get() {
+        if kit.keys_shown()
+            && let Some(i) = focus.get()
+        {
             list.scroll_to_index(i as u32, percentage(0.5), px(0.0), false);
         }
     });
@@ -157,7 +160,12 @@ fn menu_layer(
                 ))
                 .child(
                     nsh_core::element::list(count, move |at| {
-                        menu_row(store, kit, touch, size, panel, focus, at)
+                        // A recycled cell's position can change before the
+                        // host delivers a press for the row it displayed.
+                        let item = computed(move || {
+                            panel.with(|p| p.rows.get(at.index()).and_then(|r| r.item))
+                        });
+                        dynamic(move || menu_row(store, kit, touch, size, panel, at, item.get()))
                     })
                     .keys(move || panel.with(|p| p.rows.iter().map(|r| r.key).collect::<Vec<_>>()))
                     .estimated_item_size(list_rows::pitch(size, ROW))
@@ -180,11 +188,11 @@ fn menu_row(
     touch: TouchHook,
     size: Scale,
     panel: Memo<MenuPanelView>,
-    focus: Memo<Option<usize>>,
     at: Position,
+    item: Option<MenuItem>,
 ) -> View {
     let row = move || panel.with(|p| p.rows.get(at.index()).cloned());
-    let focused = move || kit.keys_shown() && focus.get() == Some(at.index());
+    let focused = move || kit.keys_shown() && panel.with(|p| p.focus) == Some(at.index());
     let mark = move || Mark::of(focused(), false);
     let heading = move || row().is_some_and(|r| r.is_heading);
     let playlist_checked = move || row().and_then(|r| r.playlist_checked);
@@ -259,11 +267,7 @@ fn menu_row(
     ))
     .on_press(move || {
         touch.notify();
-        if let Some(item) = panel.with(|p| {
-            p.rows
-                .get(at.index())
-                .and_then(|r| r.enabled.then_some(r.item).flatten())
-        }) {
+        if let Some(item) = item {
             store.perform(item);
         }
     })
