@@ -1144,6 +1144,9 @@ fn playlist_order_options_apply_distinct_guide_orders_and_keep_the_custom_order(
     config.environment.os = nsh_core::platform::Os::Linux;
     let mut app = Headless::start(config).unwrap();
     step(app.open_guide_groups());
+    for heading in ["Mike", "Zulu", "Alpha"] {
+        step(app.wait_for(&format!("id:guide-groups >> role:tab[{heading}]")));
+    }
     let mut method = "Custom order";
     for (next, order) in [
         ("By date added", ["Zulu", "Alpha", "Mike"]),
