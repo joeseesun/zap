@@ -14,6 +14,7 @@ type LinkClientCache = Arc<Mutex<Option<(crate::network::NetworkConfig, crate::n
 type ScheduleParts = BTreeMap<SourceId, Rc<EpgSchedule>>;
 type ProviderLimits = BTreeMap<SourceId, Option<u32>>;
 type ShowWaiter = futures_channel::oneshot::Receiver<()>;
+type PlaylistVisibility = BTreeMap<(SourceId, String), crate::data::PendingVisibility>;
 
 pub(super) struct State {
     account_streams: Cell<Option<u32>>,
@@ -21,6 +22,7 @@ pub(super) struct State {
     resolve_ticket: Cell<u64>,
     link_client: LinkClientCache,
     library: Slot<RefCell<Option<LibrarySnapshot>>>,
+    pub(crate) playlist_visibility: RefCell<PlaylistVisibility>,
     parts: RefCell<ScheduleParts>,
     single: Slot<RefCell<Option<SingleSchedule>>>,
     schedule: RefCell<Rc<dyn Schedule>>,
@@ -40,6 +42,7 @@ impl State {
             resolve_ticket: Cell::new(0),
             link_client: Arc::new(Mutex::new(None)),
             library: Slot::default(),
+            playlist_visibility: RefCell::default(),
             parts: RefCell::default(),
             single: Slot::default(),
             schedule: RefCell::new(schedule),

@@ -59,7 +59,7 @@ impl SettingsPort for FakeSettingsPort {
         Vec::new()
     }
 
-    fn update_playlist_enabled(&self, _id: SourceId, _show: bool) -> BoxFuture<Result<(), bool>> {
+    fn toggle_playlist_enabled(&self, _id: SourceId) -> BoxFuture<Result<(), bool>> {
         Box::pin(async { Err(false) })
     }
 

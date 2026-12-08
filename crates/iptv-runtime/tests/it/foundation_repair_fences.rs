@@ -692,6 +692,462 @@ fn run_with_boundary_holds(test: &str, run: impl FnOnce()) {
 }
 
 #[test]
+fn playlist_visibility_is_applied_across_consecutive_save_sequences() {
+    run_with_boundary_holds(
+        "playlist_visibility_is_applied_across_consecutive_save_sequences",
+        || {
+            use iptv_runtime::boundary_delay::hold_next;
+
+            let now = SystemTime::now()
+                .duration_since(UNIX_EPOCH)
+                .unwrap()
+                .as_secs() as i64;
+            let server = Server::new(now);
+            let host = Host::new();
+            let owner = &host.owner;
+            let (_, channel) = import_fixture(&host, &server, now);
+            let id = channel.source;
+
+            let metadata = hold_next("store_results", "read");
+            let hide = data::toggle_playlist_visibility(owner, id);
+            host.until(|| metadata.is_entered());
+            let availability = hold_next("store_results", "read");
+            metadata.release();
+            host.until(|| availability.is_entered());
+
+            let show_write = hold_next("store_results", "write");
+            let show = data::toggle_playlist_visibility(owner, id);
+            availability.release();
+            host.until(|| show_write.is_entered());
+            let hide_again = data::toggle_playlist_visibility(owner, id);
+            show_write.release();
+            host.drive(hide).unwrap();
+            host.drive(show).unwrap();
+            host.drive(hide_again).unwrap();
+
+            assert!(!data::playlists(owner).unwrap()[0].policy.enabled);
+            assert_eq!(owner.shown_source(), None);
+            assert_eq!(owner.schedule().channel_count(), 0);
+        },
+    );
+}
+
+#[test]
+fn a_failed_visibility_save_keeps_the_last_saved_choice_in_the_guide() {
+    run_with_boundary_holds(
+        "a_failed_visibility_save_keeps_the_last_saved_choice_in_the_guide",
+        || {
+            use iptv_core::parental::Pin;
+            use iptv_runtime::boundary_delay::hold_next;
+            use iptv_settings::{Value, keys};
+
+            let now = SystemTime::now()
+                .duration_since(UNIX_EPOCH)
+                .unwrap()
+                .as_secs() as i64;
+            let server = Server::new(now);
+            let host = Host::new();
+            let owner = &host.owner;
+            let (_, channel) = import_fixture(&host, &server, now);
+            let id = channel.source;
+            host.drive(owner.parental_change_pin(None, Pin::parse("2468").unwrap()))
+                .unwrap();
+            host.drive(owner.set_setting_and_wait(
+                keys::PARENTAL_REQUIRE_PIN_FOR.as_str(),
+                Value::choice("blocked_content_and_settings"),
+            ))
+            .unwrap();
+            assert!(owner.parental_settings_allowed());
+
+            let metadata = hold_next("store_results", "read");
+            let hide = data::toggle_playlist_visibility(owner, id);
+            host.until(|| metadata.is_entered());
+            let availability = hold_next("store_results", "read");
+            metadata.release();
+            host.until(|| availability.is_entered());
+
+            let show = data::toggle_playlist_visibility(owner, id);
+            owner.parental_lock();
+            availability.release();
+            let (hide, show) = host.drive(async { (hide.await, show.await) });
+            assert_eq!(hide, Ok(data::PlaylistVisibilityOutcome::Saved));
+            assert_eq!(show, Err(data::PlaylistVisibilityError::SettingsLocked));
+            assert!(!data::playlists(owner).unwrap()[0].policy.enabled);
+            assert_eq!(owner.shown_source(), None);
+            assert_eq!(owner.schedule().channel_count(), 0);
+        },
+    );
+}
+
+#[test]
+fn a_queued_visibility_save_cannot_change_a_replacement_playlist() {
+    run_with_boundary_holds(
+        "a_queued_visibility_save_cannot_change_a_replacement_playlist",
+        || {
+            let now = SystemTime::now()
+                .duration_since(UNIX_EPOCH)
+                .unwrap()
+                .as_secs() as i64;
+            let server = Server::new(now);
+            let host = Host::new();
+            let owner = &host.owner;
+            let (_, channel) = import_fixture(&host, &server, now);
+            let id = channel.source;
+
+            let held = iptv_runtime::boundary_delay::hold_next("store_results", "write");
+            let hide = data::toggle_playlist_visibility(owner, id);
+            host.until(|| held.is_entered());
+            let show = data::toggle_playlist_visibility(owner, id);
+            // The hold delays the visibility reply. Pause the writer too so
+            // the fixture can replace the saved source on a separate connection.
+            let writer = owner.host_handle().hold_writer().unwrap();
+            assert!(writer.wait_entered(Duration::from_secs(5)));
+            let mut store = iptv_store_sqlite::Store::open_encrypted(
+                host._directory.path().join("iptv.sqlite"),
+                &DatabaseKey::from_bytes(KEY),
+            )
+            .unwrap();
+            assert!(!store.source_policy(id).unwrap().enabled);
+            assert!(store.delete_source(id).unwrap());
+            let replacement = store
+                .add_source(&crate::common::m3u_source("Generated replacement"))
+                .unwrap();
+            assert_eq!(replacement, id);
+            store
+                .set_source_policy(
+                    id,
+                    iptv_library::SourcePolicy {
+                        enabled: false,
+                        ..Default::default()
+                    },
+                )
+                .unwrap();
+
+            writer.release();
+            held.release();
+            let (hide, show) = host.drive(async { (hide.await, show.await) });
+            assert_eq!(hide, Ok(data::PlaylistVisibilityOutcome::Saved));
+            assert_eq!(show, Err(data::PlaylistVisibilityError::SaveFailed));
+            assert!(!store.source_policy(id).unwrap().enabled);
+        },
+    );
+}
+
+#[test]
+fn dropping_a_visibility_task_clears_intent_and_releases_its_callers() {
+    let now = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap()
+        .as_secs() as i64;
+    let server = Server::new(now);
+    let host = Host::new();
+    let owner = &host.owner;
+    let (_, channel) = import_fixture(&host, &server, now);
+    let id = channel.source;
+
+    let first = data::hide_playlist(owner, id);
+    let task = host.tasks.borrow_mut().pop_back().unwrap();
+    let joined = data::hide_playlist(owner, id);
+    assert!(!data::playlist_visibility_rows(owner)[0].policy.enabled);
+    drop(task);
+    let failed = Err(data::PlaylistVisibilityError::SaveFailed);
+    assert_eq!(host.drive(first), failed);
+    assert_eq!(host.drive(joined), failed);
+    assert!(data::playlist_visibility_rows(owner)[0].policy.enabled);
+
+    let hide = data::hide_playlist(owner, id);
+    let show = data::toggle_playlist_visibility(owner, id);
+    let (hide, show) = host.drive(async { (hide.await, show.await) });
+    assert_eq!(hide, Ok(data::PlaylistVisibilityOutcome::Superseded));
+    assert_eq!(show, Ok(data::PlaylistVisibilityOutcome::Saved));
+
+    assert!(host.drive(data::hide_playlist(owner, id)).is_ok());
+    assert!(!data::playlists(owner).unwrap()[0].policy.enabled);
+}
+
+#[test]
+fn an_authorized_hide_survives_an_older_denied_hide_reply() {
+    run_with_boundary_holds(
+        "an_authorized_hide_survives_an_older_denied_hide_reply",
+        || {
+            use iptv_core::parental::{Pin, Target};
+            use iptv_runtime::boundary_delay::hold_next;
+            use iptv_settings::{Value, keys};
+
+            let now = SystemTime::now()
+                .duration_since(UNIX_EPOCH)
+                .unwrap()
+                .as_secs() as i64;
+            let server = Server::new(now);
+            let host = Host::new();
+            let owner = &host.owner;
+            let (_, channel) = import_fixture(&host, &server, now);
+            let id = channel.source;
+            let pin = Pin::parse("2468").unwrap();
+            host.drive(owner.parental_change_pin(None, pin.clone()))
+                .unwrap();
+            host.drive(owner.set_setting_and_wait(
+                keys::PARENTAL_REQUIRE_PIN_FOR.as_str(),
+                Value::choice("blocked_content_and_settings"),
+            ))
+            .unwrap();
+            assert!(owner.parental_settings_allowed());
+
+            let denied = hold_next("store_results", "write");
+            let first = data::hide_playlist(owner, id);
+            owner.parental_lock();
+            host.until(|| denied.is_entered());
+            let grant = host.drive(owner.parental_verify_pin(Target::settings(), pin));
+            owner.parental_grant(grant.unwrap()).unwrap();
+            let newer = data::hide_playlist(owner, id);
+            assert!(!data::playlist_visibility_rows(owner)[0].policy.enabled);
+            denied.release();
+
+            let (older, newer) = host.drive(async { (first.await, newer.await) });
+            assert_eq!(older, Err(data::PlaylistVisibilityError::SettingsLocked));
+            assert_eq!(newer, Ok(data::PlaylistVisibilityOutcome::Saved));
+            assert!(!data::playlists(owner).unwrap()[0].policy.enabled);
+            assert_eq!(owner.schedule().channel_count(), 0);
+        },
+    );
+}
+
+#[test]
+fn a_queued_visibility_change_cannot_use_a_later_parental_grant() {
+    use iptv_core::parental::{Pin, Target};
+    use iptv_settings::{Value, keys};
+
+    let now = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap()
+        .as_secs() as i64;
+    let server = Server::new(now);
+    let host = Host::new();
+    let owner = &host.owner;
+    let (_, channel) = import_fixture(&host, &server, now);
+    let id = channel.source;
+    let pin = Pin::parse("2468").unwrap();
+    host.drive(owner.parental_change_pin(None, pin.clone()))
+        .unwrap();
+    host.drive(owner.set_setting_and_wait(
+        keys::PARENTAL_REQUIRE_PIN_FOR.as_str(),
+        Value::choice("blocked_content_and_settings"),
+    ))
+    .unwrap();
+    assert!(owner.parental_settings_allowed());
+
+    let pending = data::hide_playlist(owner, id);
+    let task = host.tasks.borrow_mut().pop_back().unwrap();
+    owner.parental_lock();
+    let grant = host.drive(owner.parental_verify_pin(Target::settings(), pin));
+    owner.parental_grant(grant.unwrap()).unwrap();
+    host.tasks.borrow_mut().push_back(task);
+    assert_eq!(
+        host.drive(pending),
+        Err(data::PlaylistVisibilityError::SettingsLocked)
+    );
+    assert!(data::playlists(owner).unwrap()[0].policy.enabled);
+    assert_eq!(owner.shown_source(), Some(id));
+
+    assert_eq!(
+        host.drive(data::hide_playlist(owner, id)),
+        Ok(data::PlaylistVisibilityOutcome::Saved)
+    );
+    assert!(!data::playlists(owner).unwrap()[0].policy.enabled);
+}
+
+#[test]
+fn restoring_visibility_loads_the_playlist_missing_from_the_combined_guide() {
+    run_with_boundary_holds(
+        "restoring_visibility_loads_the_playlist_missing_from_the_combined_guide",
+        || {
+            use iptv_runtime::boundary_delay::hold_next;
+
+            let now = SystemTime::now()
+                .duration_since(UNIX_EPOCH)
+                .unwrap()
+                .as_secs() as i64;
+            let server = Server::new(now);
+            let host = Host::new();
+            let owner = &host.owner;
+            let (source, channel) = import_fixture(&host, &server, now);
+            let id = channel.source;
+            add_visibility_fixture_playlists(&host, &source);
+
+            let metadata = hold_next("store_results", "read");
+            let hide = data::hide_playlist(owner, id);
+            host.until(|| metadata.is_entered());
+            let availability = hold_next("store_results", "read");
+            metadata.release();
+            host.until(|| availability.is_entered());
+
+            data::switch_all(owner);
+            host.until(|| owner.shown_source().is_none() && owner.schedule().channel_count() == 2);
+            let show = data::toggle_playlist_visibility(owner, id);
+            availability.release();
+            host.drive(async {
+                hide.await.unwrap();
+                show.await.unwrap();
+            });
+            wait_for_visibility_part(&host, id);
+        },
+    );
+}
+
+#[test]
+fn restoring_visibility_reads_saved_channels_during_a_failing_refresh() {
+    run_with_boundary_holds(
+        "restoring_visibility_reads_saved_channels_during_a_failing_refresh",
+        || {
+            let now = SystemTime::now()
+                .duration_since(UNIX_EPOCH)
+                .unwrap()
+                .as_secs() as i64;
+            let server = Server::new(now);
+            let host = Host::new();
+            let owner = &host.owner;
+            let (mut source, channel) = import_fixture(&host, &server, now);
+            let id = channel.source;
+            add_visibility_fixture_playlists(&host, &source);
+
+            host.drive(data::hide_playlist(owner, id)).unwrap();
+            data::switch_all(owner);
+            host.until(|| owner.shown_source().is_none() && owner.schedule().channel_count() == 2);
+
+            // Try alternate details on the hidden source. This endpoint is held
+            // and then fails without changing the saved playlist or channels.
+            let SourceConfig::M3u(config) = &mut source.config else {
+                panic!("expected the M3U fixture");
+            };
+            config.location = server.url("/guide.xml");
+            let (request_entered, release_request) = server.hold_next_guide();
+            let refresh_failed = Rc::new(Cell::new(false));
+            let failed = refresh_failed.clone();
+            data::start_import(
+                owner,
+                data::Job {
+                    source,
+                    epg_url: None,
+                    stored: Some(id),
+                    purpose: data::Purpose::Background,
+                    edit: true,
+                },
+                move |update| {
+                    if matches!(update, data::Update::Done(Err(_))) {
+                        failed.set(true);
+                    }
+                },
+            );
+            host.until(|| request_entered.load(Ordering::SeqCst));
+            let refresh = owner.pending_import_completion(id).unwrap();
+
+            host.drive(data::toggle_playlist_visibility(owner, id))
+                .unwrap();
+            server.fail_guides.store(true, Ordering::SeqCst);
+            release_request.send(()).unwrap();
+            host.drive(refresh);
+            assert!(refresh_failed.get());
+            wait_for_visibility_part(&host, id);
+        },
+    );
+}
+
+#[test]
+fn restoring_visibility_reopens_a_catalog_discarded_while_hidden() {
+    run_with_boundary_holds(
+        "restoring_visibility_reopens_a_catalog_discarded_while_hidden",
+        || {
+            use iptv_runtime::boundary_delay::hold_next;
+
+            let now = SystemTime::now()
+                .duration_since(UNIX_EPOCH)
+                .unwrap()
+                .as_secs() as i64;
+            let server = Server::new(now);
+            let host = Host::new();
+            let owner = &host.owner;
+            let (source, channel) = import_fixture(&host, &server, now);
+            let id = channel.source;
+            add_visibility_fixture_playlists(&host, &source);
+
+            let metadata = hold_next("store_results", "read");
+            let hide = data::hide_playlist(owner, id);
+            host.until(|| metadata.is_entered());
+            let availability = hold_next("store_results", "read");
+            metadata.release();
+            host.until(|| availability.is_entered());
+
+            data::switch_all(owner);
+            host.until(|| owner.shown_source().is_none() && owner.schedule().channel_count() == 2);
+            let catalog_reported = Rc::new(Cell::new(false));
+            let reported = catalog_reported.clone();
+            let (guide_entered, release_guide) = server.hold_next_guide();
+            data::start_import(
+                owner,
+                data::Job {
+                    source,
+                    epg_url: None,
+                    stored: Some(id),
+                    purpose: data::Purpose::Background,
+                    edit: false,
+                },
+                move |update| {
+                    if matches!(update, data::Update::Done(Ok(_))) {
+                        reported.set(true);
+                    }
+                },
+            );
+            host.until(|| catalog_reported.get() && guide_entered.load(Ordering::SeqCst));
+            assert_eq!(owner.schedule().channel_count(), 2);
+            let old = owner.pending_import_completion(id).unwrap();
+
+            let show = data::toggle_playlist_visibility(owner, id);
+            availability.release();
+            host.drive(async {
+                hide.await.unwrap();
+                show.await.unwrap();
+            });
+            server.fail_guides.store(true, Ordering::SeqCst);
+            release_guide.send(()).unwrap();
+            host.drive(old);
+            wait_for_visibility_part(&host, id);
+        },
+    );
+}
+
+fn wait_for_visibility_part(host: &Host, id: iptv_library::SourceId) {
+    let owner = &host.owner;
+    if owner.schedule().channel_count() != 3 {
+        let loaded = owner
+            .pending_import_completion(id)
+            .expect("the newly eligible playlist needs a combined catalog");
+        host.drive(loaded);
+    }
+    assert_eq!(owner.schedule().channel_count(), 3);
+}
+
+fn add_visibility_fixture_playlists(host: &Host, source: &Source) {
+    let owner = &host.owner;
+    let writer = owner.host_handle().hold_writer().unwrap();
+    assert!(writer.wait_entered(Duration::from_secs(5)));
+    {
+        let mut store = iptv_store_sqlite::Store::open_encrypted(
+            host._directory.path().join("iptv.sqlite"),
+            &DatabaseKey::from_bytes(KEY),
+        )
+        .unwrap();
+        for name in ["Generated first choice", "Generated second choice"] {
+            let mut extra = source.clone();
+            extra.name = name.into();
+            store.add_source(&extra).unwrap();
+        }
+    }
+    writer.release();
+    data::refresh_guide_status(owner);
+    host.until(|| data::playlists(owner).is_ok_and(|rows| rows.len() == 3));
+}
+
+#[test]
 fn manual_guide_update_survives_a_held_edit_reload() {
     run_with_boundary_holds("manual_guide_update_survives_a_held_edit_reload", || {
         update_during_guide_edit("read");

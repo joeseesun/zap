@@ -120,6 +120,22 @@ fn aggregate_playlist_reorder_requires_the_settings_pin() {
     step(app.wait_for("id:guide-header-details >> text:First playlist · News"));
     let app = &mut app;
     step(app.open_guide_groups());
+    let all_playlists = "id:guide-groups >> role:tab[All playlists]";
+    let first = "id:menu-panel >> role:checkbox[First playlist]";
+    step(app.long_press(all_playlists));
+    step(app.wait_for(first));
+    step(app.press(first));
+    wait(app, "Enter parental PIN");
+    step(app.press("id:parental-cancel"));
+    step(app.wait_for_gone("text:Enter parental PIN", Duration::from_secs(5)));
+    assert_eq!(
+        app.screen().accessibility_state(first).unwrap().checked,
+        Some(nsh_core::Checked::True),
+        "cancelling the PIN keeps the original checkbox value",
+    );
+    step(app.back());
+    step(app.wait_for_gone(first, Duration::from_secs(5)));
+
     let reorder = |app: &mut Headless| {
         step(app.long_press("id:guide-groups >> role:tab[All playlists]"));
         step(app.press("id:menu-panel >> text:Reorder playlists"));

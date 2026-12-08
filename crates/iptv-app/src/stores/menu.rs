@@ -138,7 +138,7 @@ pub(crate) trait MenuPort {
     fn listing_text(&self, schedule: &dyn Schedule, channel: usize, program: Program) -> String;
     fn save_playlist_sort(&self, value: &'static str)
     -> Result<(), iptv_runtime::model::SaveError>;
-    fn update_playlist_enabled(&self, id: SourceId, show: bool) -> BoxFuture<Result<(), bool>>;
+    fn toggle_playlist_enabled(&self, id: SourceId) -> BoxFuture<Result<(), bool>>;
     fn notify_raw(&self, message: &str);
 }
 
@@ -1442,13 +1442,12 @@ impl MenuStore {
                     menu.focus_on(item);
                 }
             });
-            if let Some(playlist) = port.playlists().into_iter().find(|p| p.id == id) {
-                let show = !playlist.policy.enabled;
+            if port.playlists().iter().any(|p| p.id == id) {
                 let port_save = Rc::clone(&port);
                 let tasks = self.tasks();
                 let notices = self.notices();
                 (hooks.settings_guarded)(Box::new(move || {
-                    let fut = port_save.update_playlist_enabled(id, show);
+                    let fut = port_save.toggle_playlist_enabled(id);
                     tasks.spawn(Box::pin(async move {
                         if let Err(locked) = fut.await {
                             if locked {

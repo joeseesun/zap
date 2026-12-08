@@ -27,6 +27,8 @@ impl GuideSourceRead {
 pub struct ImportWork {
     pub(crate) finished: Cell<bool>,
     pub(crate) catalog_done: Cell<bool>,
+    /// The combined guide generation still expecting this stored catalog.
+    pub(crate) stored_catalog_generation: Cell<Option<u64>>,
     /// Configuration admission for a standalone guide update.
     pub(crate) guide_source_read: Cell<Option<GuideSourceRead>>,
     pub cancel: CancelToken,

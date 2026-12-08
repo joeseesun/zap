@@ -53,11 +53,25 @@ pub fn policy(
 pub(super) async fn update_policy(
     owner: &Rc<crate::Runtime>,
     id: SourceId,
+    incarnation: Option<&str>,
+    access: crate::parental::Snapshot,
     edit: impl FnOnce(&mut crate::model::SourcePolicy) + Send + 'static,
 ) -> Result<(crate::model::SourcePolicy, bool), StoreError> {
-    let (policy, visibility_changed) = crate::library::update_policy(owner, id, edit).await?;
+    let (policy, visibility_changed) =
+        crate::library::update_policy(owner, id, incarnation.map(str::to_owned), access, edit)
+            .await?;
+    #[cfg(feature = "test-support")]
+    if incarnation.is_some() {
+        crate::boundary_delay::wait_for_hold("playlist_visibility", "write").await;
+    }
     refresh_after_commit(owner, |snapshot| {
-        if let Some(playlist) = snapshot.playlists.iter_mut().find(|p| p.id == id) {
+        if incarnation.is_none_or(|expected| {
+            snapshot
+                .details
+                .get(&id)
+                .is_some_and(|source| source.incarnation == expected)
+        }) && let Some(playlist) = snapshot.playlists.iter_mut().find(|p| p.id == id)
+        {
             playlist.policy = policy;
         }
     })

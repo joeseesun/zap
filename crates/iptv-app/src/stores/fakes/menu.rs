@@ -106,7 +106,7 @@ impl MenuPort for FakeMenuPort {
         panic!("this fake only writes playlist visibility")
     }
 
-    fn update_playlist_enabled(&self, id: SourceId, show: bool) -> BoxFuture<Result<(), bool>> {
+    fn toggle_playlist_enabled(&self, id: SourceId) -> BoxFuture<Result<(), bool>> {
         let playlists = Rc::clone(&self.playlists);
         Box::pin(async move {
             let mut playlists = playlists.borrow_mut();
@@ -114,7 +114,7 @@ impl MenuPort for FakeMenuPort {
                 .iter_mut()
                 .find(|playlist| playlist.id == id)
                 .ok_or(false)?;
-            playlist.policy.enabled = show;
+            playlist.policy.enabled = !playlist.policy.enabled;
             Ok(())
         })
     }

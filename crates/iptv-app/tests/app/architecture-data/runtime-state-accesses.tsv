@@ -8,6 +8,7 @@ data	catalog	catalog	data/combined.rs::store_part	1
 data	import_state	imports	data/combined.rs::invalidate_rebuild	2
 data	import_state	imports	data/combined.rs::reset_epoch	1
 data	import_state	imports	data/refresh_scheduler.rs::can_update	1
+data	import_state	imports	data/refresh_scheduler.rs::current_update	1
 data	import_state	imports	data/refresh_scheduler.rs::settled_guide_revision	1
 data	import_state	imports	data/schedule_view.rs::generation	1
 data	import_state	imports	data/stored.rs::has_enabled_guides	1

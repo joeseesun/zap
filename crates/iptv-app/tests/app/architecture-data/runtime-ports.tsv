@@ -164,7 +164,7 @@ menu	save_playlist_sort
 menu	schedule
 menu	set_group_preference
 menu	toggle_favorite
-menu	update_playlist_enabled
+menu	toggle_playlist_enabled
 menu	visible_favorite_count
 organization	channel_name
 organization	channel_playlist
@@ -318,8 +318,8 @@ settings	shown_sources_summary
 settings	switch_all_playlists
 settings	system_never_matches_frame_rate
 settings	text_factor
+settings	toggle_playlist_enabled
 settings	update_guide_now
-settings	update_playlist_enabled
 updates	acknowledge
 updates	automatic_install_supported
 updates	available

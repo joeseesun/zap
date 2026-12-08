@@ -15,6 +15,7 @@ pub fn import_completion(cancel: CancelToken) -> ImportCompletion {
     Rc::new(ImportWork {
         finished: Cell::new(false),
         catalog_done: Cell::new(false),
+        stored_catalog_generation: Cell::new(None),
         guide_source_read: Cell::new(None),
         cancel,
         guide: CancelToken::new(),
@@ -273,15 +274,17 @@ pub fn snapshot(
     owner.services().catalog().snapshot()
 }
 
-pub fn update_policy(
+pub(crate) fn update_policy(
     owner: &super::Runtime,
     id: SourceId,
+    incarnation: Option<String>,
+    access: crate::parental::Snapshot,
     edit: impl FnOnce(&mut iptv_library::SourcePolicy) + Send + 'static,
 ) -> impl std::future::Future<Output = Result<(iptv_library::SourcePolicy, bool), StoreError>> {
     owner
         .services()
         .catalog()
-        .update_source_policy(id, owner.parental_snapshot(), edit)
+        .update_source_policy(id, access, incarnation, edit)
 }
 
 pub fn remember_shown(

@@ -1,6 +1,7 @@
 use super::*;
 use crate::Runtime;
 use crate::model::{StoreError, StoredSource};
+use futures_channel::oneshot;
 use iptv_library::SourceId;
 use iptv_providers::model::{Source, SourceConfig};
 use std::rc::Rc;
@@ -19,29 +20,36 @@ pub async fn update_policy(
     id: SourceId,
     edit: impl FnOnce(&mut crate::model::SourcePolicy) + Send + 'static,
 ) -> Result<(), StoreError> {
-    let (policy, visibility_changed) = library::update_policy(owner, id, edit).await?;
-    if !visibility_changed {
-        return Ok(());
+    let (policy, visibility_changed) =
+        library::update_policy(owner, id, None, owner.parental_snapshot(), edit).await?;
+    if visibility_changed {
+        crate::favorites::refresh_vod_availability(owner).await;
+        apply_visibility(owner, id, policy.enabled)?;
     }
-    crate::favorites::refresh_vod_availability(owner).await;
-    // The checkbox can be changed again while metadata and availability
-    // reload. Only apply playback changes for the current visibility.
-    if !library::policy(owner, id).is_ok_and(|current| current.enabled == policy.enabled) {
+    Ok(())
+}
+
+fn apply_visibility(owner: &Rc<Runtime>, id: SourceId, enabled: bool) -> Result<(), StoreError> {
+    // Ignore a policy superseded during the library reload.
+    if !library::policy(owner, id).is_ok_and(|current| current.enabled == enabled) {
         return Ok(());
     }
     if combined::active(owner) {
-        if !policy.enabled {
+        if !enabled {
             crate::library::cancel_running(owner, id);
         }
         rebuild_combined(owner);
-        if policy.enabled
+        if enabled
+            && combined::part(owner, id).is_none_or(|part| part.source_authority().is_none())
+            && !crate::library::pending_import(owner, id)
+                .is_some_and(|job| job.stored_catalog_generation.get() == Some(generation(owner)))
             && let Some(source) = crate::library::load(owner, id)
         {
             run_import(owner, source, Purpose::Combined, false);
         }
         return Ok(());
     }
-    if !policy.enabled {
+    if !enabled {
         crate::library::cancel_running(owner, id);
         if owner.catalog.shown_source() == Some(id) {
             let next = crate::library::newest(owner)?;
@@ -53,6 +61,255 @@ pub async fn update_policy(
         }
     }
     Ok(())
+}
+
+/// A visibility change was refused by the writer.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum PlaylistVisibilityError {
+    SettingsLocked,
+    SaveFailed,
+}
+
+/// Completion of a visibility request.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum PlaylistVisibilityOutcome {
+    /// The request's value was saved or already present.
+    Saved,
+    /// A newer request replaced the value before it reached the writer.
+    Superseded,
+}
+
+type VisibilityResult = Result<PlaylistVisibilityOutcome, PlaylistVisibilityError>;
+type VisibilityKey = (SourceId, String);
+
+pub(crate) struct PendingVisibility {
+    wanted: bool,
+    access: crate::parental::Snapshot,
+    requests: Vec<VisibilityRequest>,
+}
+
+struct VisibilityRequest {
+    wanted: bool,
+    reply: oneshot::Sender<VisibilityResult>,
+    outcome: Option<VisibilityResult>,
+}
+
+impl PendingVisibility {
+    fn settle_through(&mut self, count: usize, value: bool, outcome: VisibilityResult) {
+        for request in &mut self.requests[..count] {
+            request.outcome.get_or_insert(if request.wanted == value {
+                outcome
+            } else {
+                Ok(PlaylistVisibilityOutcome::Superseded)
+            });
+        }
+    }
+}
+
+struct VisibilitySave {
+    owner: Rc<Runtime>,
+    key: VisibilityKey,
+    active: bool,
+}
+
+impl VisibilitySave {
+    fn take_pending(&mut self) -> Option<PendingVisibility> {
+        self.active = false;
+        self.owner
+            .catalog
+            .playlist_visibility
+            .borrow_mut()
+            .remove(&self.key)
+    }
+}
+
+impl Drop for VisibilitySave {
+    fn drop(&mut self) {
+        if self.active && self.take_pending().is_some() {
+            self.owner.emit(crate::RuntimeEvent::LibraryChanged);
+        }
+    }
+}
+
+/// Playlist rows reflect pending visibility while the guide uses saved policies.
+pub fn playlist_visibility_rows(owner: &Rc<Runtime>) -> Vec<Playlist> {
+    let mut rows = playlists(owner).unwrap_or_default();
+    let pending = owner.catalog.playlist_visibility.borrow();
+    for ((id, incarnation), request) in pending.iter() {
+        if same_incarnation(owner, *id, incarnation)
+            && let Some(row) = rows.iter_mut().find(|row| row.id == *id)
+        {
+            row.policy.enabled = request.wanted;
+        }
+    }
+    rows
+}
+
+fn same_incarnation(owner: &Runtime, id: SourceId, expected: &str) -> bool {
+    crate::library::load(owner, id).is_some_and(|source| source.incarnation == expected)
+}
+
+/// Flip the latest requested visibility, even during a pending save.
+pub fn toggle_playlist_visibility(
+    owner: &Rc<Runtime>,
+    id: SourceId,
+) -> impl Future<Output = VisibilityResult> + use<> {
+    request_visibility(owner, id, |visible| !visible)
+}
+
+/// Hide the playlist through the same writer as the visibility checkboxes.
+pub fn hide_playlist(
+    owner: &Rc<Runtime>,
+    id: SourceId,
+) -> impl Future<Output = VisibilityResult> + use<> {
+    request_visibility(owner, id, |_| false)
+}
+
+fn request_visibility(
+    owner: &Rc<Runtime>,
+    id: SourceId,
+    change: fn(bool) -> bool,
+) -> impl Future<Output = VisibilityResult> + use<> {
+    let (done, result) = oneshot::channel();
+    if owner.has_tasks()
+        && let Ok(policy) = library::policy(owner, id)
+        && let Some(source) = crate::library::load(owner, id)
+    {
+        let initial = policy.enabled;
+        let key = (id, source.incarnation);
+        let access = owner.parental_snapshot();
+        let mut pending = owner.catalog.playlist_visibility.borrow_mut();
+        let entry = pending
+            .entry(key.clone())
+            .or_insert_with(|| PendingVisibility {
+                wanted: initial,
+                access: access.clone(),
+                requests: Vec::new(),
+            });
+        let start = entry.requests.is_empty();
+        entry.wanted = change(entry.wanted);
+        entry.access = access;
+        entry.requests.push(VisibilityRequest {
+            wanted: entry.wanted,
+            reply: done,
+            outcome: None,
+        });
+        drop(pending);
+        if start {
+            let save = VisibilitySave {
+                owner: owner.clone(),
+                key,
+                active: true,
+            };
+            owner.spawn(async move {
+                save_visibility(save, initial).await;
+            });
+        }
+        owner.emit(crate::RuntimeEvent::LibraryChanged);
+    }
+    async move {
+        result
+            .await
+            .unwrap_or(Err(PlaylistVisibilityError::SaveFailed))
+    }
+}
+
+async fn save_visibility(mut save: VisibilitySave, initial: bool) {
+    let owner = &save.owner;
+    let key = &save.key;
+    let (id, incarnation) = (key.0, key.1.as_str());
+    let mut saved = initial;
+    let mut wrote = false;
+    let saved_outcome = Ok(PlaylistVisibilityOutcome::Saved);
+    loop {
+        let (wanted, revision, access) = {
+            let pending = owner.catalog.playlist_visibility.borrow();
+            let entry = &pending[key];
+            (entry.wanted, entry.requests.len(), entry.access.clone())
+        };
+        if wanted != saved {
+            match library::update_policy(owner, id, Some(incarnation), access, move |p| {
+                p.enabled = wanted;
+            })
+            .await
+            {
+                Ok((policy, _)) => {
+                    saved = policy.enabled;
+                    wrote = true;
+                    owner
+                        .catalog
+                        .playlist_visibility
+                        .borrow_mut()
+                        .get_mut(key)
+                        .expect("visibility worker owns its key")
+                        .settle_through(revision, saved, saved_outcome);
+                    continue;
+                }
+                Err(error) => {
+                    let error = visibility_error(error);
+                    let current = {
+                        let mut pending = owner.catalog.playlist_visibility.borrow_mut();
+                        let entry = pending
+                            .get_mut(key)
+                            .expect("visibility worker owns its key");
+                        entry.settle_through(revision, wanted, Err(error));
+                        // A new request may hold a fresh parental grant even
+                        // when it wants the same value as the denied request.
+                        if entry.requests.len() != revision {
+                            false
+                        } else {
+                            entry.wanted = saved;
+                            true
+                        }
+                    };
+                    if !current {
+                        continue;
+                    }
+                    owner.emit(crate::RuntimeEvent::LibraryChanged);
+                }
+            }
+        }
+        if wrote {
+            crate::favorites::refresh_vod_availability(owner).await;
+        }
+        let mut pending = owner.catalog.playlist_visibility.borrow_mut();
+        let entry = pending
+            .get_mut(key)
+            .expect("visibility worker owns its key");
+        if entry.wanted == saved {
+            entry.settle_through(entry.requests.len(), saved, saved_outcome);
+            break;
+        }
+    }
+    // Apply the final saved choice, even if it matches the starting value.
+    let current = same_incarnation(owner, id, incarnation);
+    let pending = save.take_pending().expect("visibility worker owns its key");
+    let owner = &save.owner;
+    let applied = if wrote && current {
+        apply_visibility(owner, id, saved).map_err(visibility_error)
+    } else {
+        Ok(())
+    };
+    owner.emit(crate::RuntimeEvent::LibraryChanged);
+    for request in pending.requests {
+        let outcome = request
+            .outcome
+            .expect("final visibility settles every request");
+        let result = match outcome {
+            Ok(PlaylistVisibilityOutcome::Saved) => applied.and(outcome),
+            _ => outcome,
+        };
+        let _ = request.reply.send(result);
+    }
+}
+
+fn visibility_error(error: StoreError) -> PlaylistVisibilityError {
+    log::warn!("iptv library: playlist visibility could not be saved: {error}");
+    if error.settings_locked() {
+        PlaylistVisibilityError::SettingsLocked
+    } else {
+        PlaylistVisibilityError::SaveFailed
+    }
 }
 
 /// Shows stored playlist `id`: its stored channels and guide at once,

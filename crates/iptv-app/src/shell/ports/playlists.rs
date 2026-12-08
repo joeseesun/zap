@@ -127,6 +127,17 @@ impl PlaylistsPort for LivePlaylistsPort {
         id: SourceId,
         edit: PolicyEdit,
     ) -> BoxFuture<Result<(), PlaylistSaveError>> {
+        if edit == PolicyEdit::Hide {
+            let saved = data::hide_playlist(&self.runtime, id);
+            return Box::pin(async move {
+                saved.await.map(|_| ()).map_err(|error| match error {
+                    data::PlaylistVisibilityError::SettingsLocked => {
+                        PlaylistSaveError::ParentalLocked
+                    }
+                    data::PlaylistVisibilityError::SaveFailed => PlaylistSaveError::Other,
+                })
+            });
+        }
         let runtime = Rc::clone(&self.runtime);
         Box::pin(async move {
             data::update_policy(&runtime, id, move |p| edit.apply(p))

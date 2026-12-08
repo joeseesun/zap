@@ -1,5 +1,5 @@
 use super::*;
-use crate::imports::{Imported, Msg, pipeline};
+use crate::imports::{Imported, Msg, Streams, pipeline};
 use crate::store_service::Services;
 use crate::time::now_unix;
 use iptv_core::add_playlist::{FailureKind, ImportFailure};
@@ -49,6 +49,12 @@ pub(crate) fn start_import_with(
     } else {
         owner.imports.generation.with(Cell::get)
     };
+    if purpose.shows_stored_first()
+        && let Some(source) = import_source
+        && combined_includes(owner, source)
+    {
+        completion.stored_catalog_generation.set(Some(generation));
+    }
     // Only the startup refresh may start the last channel.
     let resume = purpose == Purpose::Startup;
     let (tx, mut rx) = unbounded_channel();
@@ -233,16 +239,23 @@ pub(crate) fn start_import_with(
                                 }
                                 Err(error) => Err(error),
                             };
+                            completion.stored_catalog_generation.set(None);
                             failed = result.is_err();
                             on_update(Update::Done(result));
                         }
                         Ok(Msg::Guide(imported)) => {
+                            let stored_catalog = matches!(&imported.playback, Streams::New(..));
                             if crate::library::import_is_current(
                                 &owner,
                                 imported.source,
                                 &completion,
                             ) {
                                 show(imported, None).await;
+                            }
+                            if stored_catalog {
+                                // This cached catalog may have been discarded
+                                // while hidden. A network refresh can still fail.
+                                completion.stored_catalog_generation.set(None);
                             }
                         }
                         Ok(Msg::FirstScreen(imported, held, shown)) => {

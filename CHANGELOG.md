@@ -51,6 +51,8 @@ is below 1.0, a minor release may change behavior.
 - Search keeps focus on the query field when new program results arrive.
 - Updating the guide right after editing its sources uses the saved sources
   and keeps the requested update running.
+- Guide-source actions stay in place while their sheet is open. A second press
+  on a playlist checkbox reverses the first even while it is saving.
 
 ## [0.2.2] - 2026-12-06
 
