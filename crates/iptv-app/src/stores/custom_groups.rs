@@ -152,6 +152,7 @@ pub(crate) struct CustomGroupsStore {
     state: Signal<Option<Open>>,
     status: Signal<CustomGroupsStatus>,
     epoch: Stored<u64>,
+    reload_revision: Stored<u64>,
     deps: Stored<Rc<Deps>>,
 }
 
@@ -167,6 +168,7 @@ impl CustomGroupsStore {
             state: signal(None),
             status: signal(CustomGroupsStatus::None),
             epoch: stored(0),
+            reload_revision: stored(0),
             deps: stored(Rc::new(Deps {
                 port: Rc::new(port),
                 tasks: Rc::new(tasks),
@@ -202,17 +204,32 @@ impl CustomGroupsStore {
         if !self.owner.is_live() {
             return;
         }
-        let Some((source, scope)) = self.read(|s| (s.source, s.scope.clone())) else {
+        let Some((source, page, scope)) =
+            self.read(|s| (s.source, s.page.clone(), s.scope.clone()))
+        else {
             return;
         };
-        let deps = self.deps();
-        self.request(deps.port.group_members(source, scope), |store, result| {
-            if let Ok((groups, rows)) = result {
-                store.update(|s| s.reload_members(groups, rows));
-            } else {
-                store.status.set(CustomGroupsStatus::ReloadFailed);
-            }
-        });
+        let revision = self.next_reload_revision();
+        let port = Rc::clone(&self.deps().port);
+        if matches!(page, Page::Members | Page::Destination(_)) {
+            self.request(port.group_members(source, scope), move |store, result| {
+                if store.reload_revision.get() == revision {
+                    match result {
+                        Ok((groups, rows)) => store.update(|s| s.reload_members(groups, rows)),
+                        Err(()) => store.status.set(CustomGroupsStatus::ReloadFailed),
+                    }
+                }
+            });
+        } else {
+            self.request(port.custom_groups(source), move |store, result| {
+                if store.reload_revision.get() == revision {
+                    match result {
+                        Ok(groups) => store.update(|s| s.reload_groups(groups)),
+                        Err(()) => store.status.set(CustomGroupsStatus::ReloadFailed),
+                    }
+                }
+            });
+        }
     }
 
     pub(crate) fn back(self) -> bool {
@@ -226,10 +243,14 @@ impl CustomGroupsStore {
         };
         if editing {
             self.cancel_text();
+            self.reload();
         } else if root {
             self.close();
         } else {
             self.update(Open::back_page);
+            // Back invalidates a reply for the previous page. Read the data
+            // for the page the viewer returned to.
+            self.reload();
         }
         true
     }
@@ -614,37 +635,60 @@ impl CustomGroupsStore {
         self.next_epoch();
         self.status.set(CustomGroupsStatus::None);
         self.state.set(Some(Open::new(source)));
-        self.request(
-            deps.port.custom_groups(source),
-            move |store, result| match result {
-                Ok(groups) => {
-                    store.update(|s| s.reload_groups(groups));
-                    if let Some(scope) = members {
-                        store.show_members(scope);
+        let revision = self.next_reload_revision();
+        self.request(deps.port.custom_groups(source), move |store, result| {
+            let current = store.reload_revision.get() == revision;
+            if current {
+                match result {
+                    Ok(groups) => store.update(|s| s.reload_groups(groups)),
+                    Err(()) => {
+                        store.close();
+                        return;
                     }
                 }
-                Err(()) => store.close(),
-            },
-        );
+            }
+            if let Some(scope) = members {
+                store.load_members(scope, !current);
+            }
+        });
     }
 
     fn show_members(self, scope: ChannelScope) {
+        self.load_members(scope, false);
+    }
+
+    fn load_members(self, scope: ChannelScope, refresh_after_load: bool) {
         self.next_epoch();
         let Some(source) = self.read(|s| s.source) else {
             return;
         };
         let deps = self.deps();
+        let revision = self.reload_revision.get();
         let loaded_scope = scope.clone();
         self.request(
             deps.port.members(source, loaded_scope),
-            move |store, result| match result {
-                Ok(rows) => {
-                    store.status.set(CustomGroupsStatus::None);
-                    store.update(|s| s.enter_members(scope, rows));
+            move |store, result| {
+                match result {
+                    Ok(rows) => {
+                        store.status.set(CustomGroupsStatus::None);
+                        store.update(|s| s.enter_members(scope, rows));
+                    }
+                    Err(()) => store.report(Err(())),
                 }
-                Err(()) => store.report(Err(())),
+                if refresh_after_load || store.reload_revision.get() != revision {
+                    // A reload during navigation could only refresh the old
+                    // page. Read the page that is visible after this reply.
+                    store.reload();
+                }
             },
         );
+    }
+
+    fn next_reload_revision(self) -> u64 {
+        self.reload_revision.with(|revision| {
+            *revision = revision.wrapping_add(1);
+            *revision
+        })
     }
 
     fn report(self, result: Result<(), ()>) {
@@ -687,6 +731,13 @@ impl CustomGroupsStore {
             }
             if self.is_current(generation) {
                 done(self, result);
+            } else if result.is_ok()
+                && self.owner.is_live()
+                && self.read(|open| open.source) == Some(source)
+            {
+                // A write can finish after Back requested its first read.
+                // Refresh the open page without replaying the old transition.
+                self.reload();
             }
         }));
     }
@@ -764,11 +815,14 @@ mod tests {
     use super::*;
     use nsh_core::element::{Runtime, create_root};
     use std::cell::{Cell, RefCell};
+    use std::collections::VecDeque;
     use std::task::{Context, Waker};
 
     #[derive(Default)]
     struct FakeState {
         groups: Vec<CustomGroup>,
+        members: Vec<Member>,
+        fail_member_load: bool,
         changed_sources: Vec<SourceId>,
         needs_parental: bool,
         dismissed_keyboard: usize,
@@ -788,7 +842,9 @@ mod tests {
             _source: SourceId,
             _scope: ChannelScope,
         ) -> BoxFuture<Result<Vec<Member>, ()>> {
-            Box::pin(async { Ok(Vec::new()) })
+            let state = self.0.borrow();
+            let rows = (!state.fail_member_load).then(|| state.members.clone());
+            Box::pin(async move { rows.ok_or(()) })
         }
         #[allow(clippy::type_complexity)]
         fn group_members(
@@ -796,8 +852,9 @@ mod tests {
             _source: SourceId,
             _scope: ChannelScope,
         ) -> BoxFuture<Result<(Vec<CustomGroup>, Vec<Member>), ()>> {
-            let groups = self.0.borrow().groups.clone();
-            Box::pin(async move { Ok((groups, Vec::new())) })
+            let state = self.0.borrow();
+            let (groups, rows) = (state.groups.clone(), state.members.clone());
+            Box::pin(async move { Ok((groups, rows)) })
         }
         fn save_custom_group(
             &self,
@@ -811,19 +868,32 @@ mod tests {
         fn remove_custom_members(
             &self,
             _group: CustomGroupId,
-            _ids: Vec<ContentId>,
+            ids: Vec<ContentId>,
         ) -> BoxFuture<Result<(), ()>> {
-            Box::pin(async { Ok(()) })
+            let state = self.0.clone();
+            Box::pin(async move {
+                state
+                    .borrow_mut()
+                    .members
+                    .retain(|row| !ids.iter().any(|id| id.as_str() == row.id));
+                Ok(())
+            })
         }
         fn transfer_custom_members(
             &self,
             _source: SourceId,
             _from: Option<CustomGroupId>,
-            _to: CustomGroupId,
+            to: CustomGroupId,
             ids: Vec<ContentId>,
             _moving: bool,
         ) -> BoxFuture<Result<usize, ()>> {
-            Box::pin(async move { Ok(ids.len()) })
+            let state = self.0.clone();
+            Box::pin(async move {
+                if let Some(group) = state.borrow_mut().groups.iter_mut().find(|g| g.id == to) {
+                    group.channel_count += ids.len() as u32;
+                }
+                Ok(ids.len())
+            })
         }
         fn delete_custom_group(&self, _group: CustomGroupId) -> BoxFuture<Result<(), ()>> {
             Box::pin(async { Ok(()) })
@@ -936,6 +1006,182 @@ mod tests {
                 assert!(!parental_prompted.get());
             });
             root.dispose();
+        }
+    }
+
+    #[derive(Default, Clone)]
+    struct QueuedTasks(Rc<RefCell<VecDeque<BoxFuture<()>>>>);
+    impl TaskPort for QueuedTasks {
+        fn spawn(&self, task: BoxFuture<()>) {
+            self.0.borrow_mut().push_back(task);
+        }
+    }
+    impl QueuedTasks {
+        fn next(&self) -> BoxFuture<()> {
+            self.0
+                .borrow_mut()
+                .pop_front()
+                .expect("expected a queued store reply")
+        }
+
+        fn drain(&self) {
+            while !self.0.borrow().is_empty() {
+                ImmediateTasks.spawn(self.next());
+            }
+        }
+    }
+
+    #[test]
+    fn returning_to_members_does_not_restore_a_channel_removed_during_the_load() {
+        let runtime = Runtime::default();
+        let _entered = runtime.enter();
+        let state = Rc::new(RefCell::new(FakeState {
+            groups: vec![sample_group(1, "Generated group")],
+            members: ["removed", "kept"]
+                .map(|id| Member {
+                    id: id.into(),
+                    name: format!("Generated {id} channel"),
+                })
+                .into(),
+            ..Default::default()
+        }));
+        let tasks = QueuedTasks::default();
+        let (owner, ()) = create_root(|| {
+            let store = CustomGroupsStore::new(
+                FakePort(state.clone()),
+                tasks.clone(),
+                FakeKeyboard(state),
+                CustomGroupsHooks::default(),
+            );
+            store.open(SourceId(1));
+            tasks.drain();
+            store.act(2); // Open the group.
+            store.act(0); // Edit members.
+            tasks.drain();
+
+            store.toggle_member("removed");
+            store.act(5); // Remove the selected channel.
+            let write = tasks.next();
+            assert!(store.back());
+            tasks.drain();
+            store.act(0); // Reopen Edit members before the write commits.
+            let previous_members = tasks.next();
+            ImmediateTasks.spawn(write);
+            ImmediateTasks.spawn(previous_members);
+            tasks.drain();
+
+            let view = store.view().unwrap();
+            assert!(view.on_members_page);
+            assert_eq!(view.members_len, 1);
+            assert_eq!(store.member_at(0).unwrap().id, "kept");
+        });
+        owner.dispose();
+    }
+
+    #[test]
+    fn a_failed_copy_member_load_recovers_groups_after_a_background_reload() {
+        let runtime = Runtime::default();
+        let _entered = runtime.enter();
+        let state = Rc::new(RefCell::new(FakeState {
+            groups: vec![sample_group(1, "Generated group")],
+            fail_member_load: true,
+            ..Default::default()
+        }));
+        let tasks = QueuedTasks::default();
+        let (owner, ()) = create_root(|| {
+            let store = CustomGroupsStore::new(
+                FakePort(state.clone()),
+                tasks.clone(),
+                FakeKeyboard(state),
+                CustomGroupsHooks::default(),
+            );
+            store.open_copy(SourceId(1), ChannelScope::All);
+            let initial_groups = tasks.next();
+            store.reload();
+            ImmediateTasks.spawn(initial_groups);
+            tasks.drain();
+
+            let view = store.view().unwrap();
+            assert_eq!(view.status, CustomGroupsStatus::SaveFailed);
+            assert_eq!(view.summary, CustomGroupsSummary::Groups { count: 1 });
+            assert_eq!(
+                store.control_at(2),
+                Some(ControlFact::Group {
+                    name: "Generated group".into(),
+                    channels: 3,
+                })
+            );
+        });
+        owner.dispose();
+    }
+
+    #[test]
+    fn backing_out_during_a_copy_or_its_reload_updates_the_count_and_keeps_focus() {
+        for (back_before_save, hold_back_reply) in [(false, false), (true, false), (true, true)] {
+            let runtime = Runtime::default();
+            let _entered = runtime.enter();
+            let state = Rc::new(RefCell::new(FakeState {
+                groups: vec![
+                    sample_group(1, "Generated first"),
+                    sample_group(2, "Generated next"),
+                ],
+                ..Default::default()
+            }));
+            let tasks = QueuedTasks::default();
+            let (owner, ()) = create_root(|| {
+                let store = CustomGroupsStore::new(
+                    FakePort(state.clone()),
+                    tasks.clone(),
+                    FakeKeyboard(state.clone()),
+                    CustomGroupsHooks::default(),
+                );
+                store.open(SourceId(1));
+                tasks.drain();
+                store.update(|screen| {
+                    let member = Member {
+                        id: "synthetic".into(),
+                        name: "Generated channel".into(),
+                    };
+                    screen.enter_members(ChannelScope::All, vec![member]);
+                    screen.members.select_filtered();
+                    screen.show_page(Page::Destination(false), 0);
+                });
+                store.act(1);
+                let write = tasks.next();
+                let held = if back_before_save {
+                    write
+                } else {
+                    ImmediateTasks.spawn(write);
+                    tasks.next()
+                };
+
+                if back_before_save {
+                    assert!(store.back(), "Back from the destination picker");
+                }
+                assert!(store.back(), "Back to the group list");
+                let back_reply = hold_back_reply.then(|| {
+                    ImmediateTasks.spawn(tasks.next()); // obsolete Members reply
+                    tasks.next() // current Groups snapshot
+                });
+                tasks.drain();
+                store.key(Action::MoveDown);
+                assert_eq!(store.view().unwrap().focused_control, Some(2));
+
+                ImmediateTasks.spawn(held);
+                tasks.drain();
+                if let Some(back_reply) = back_reply {
+                    ImmediateTasks.spawn(back_reply);
+                }
+                assert_eq!(store.view().unwrap().focused_control, Some(2));
+                assert_eq!(
+                    store.control_at(2),
+                    Some(ControlFact::Group {
+                        name: "Generated first".into(),
+                        channels: 4,
+                    })
+                );
+            });
+            owner.dispose();
         }
     }
 }
