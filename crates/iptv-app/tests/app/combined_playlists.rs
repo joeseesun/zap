@@ -2169,7 +2169,7 @@ fn automatic_join_keeps_account_format_limit_and_the_original_guide_job_and_time
         step(app.submit(&format!("text:{value}")));
     }
     step(app.press("text:Add playlist"));
-    step(app.wait_for_within("text:Playlist added", Duration::from_secs(20)));
+    step(app.wait_for_import("text:Playlist added"));
     step(app.press("text:Watch"));
     step(app.wait_for_within("role:grid[All playlists]", Duration::from_secs(20)));
     step(app.wait_for("text:Imported Beta Two"));
@@ -2305,7 +2305,7 @@ fn automatic_join_reloads_previous_source_whose_account_refresh_is_still_pending
     step(app.press("text:Choose a file…"));
     step(app.wait_for("text:Alpha.m3u"));
     step(app.press("text:Add playlist"));
-    step(app.wait_for_within("text:Playlist added", Duration::from_secs(20)));
+    step(app.wait_for_import("text:Playlist added"));
     step(app.press("text:Watch"));
     step(app.wait_for_within("role:grid[All playlists]", Duration::from_secs(20)));
     step(app.wait_for_within("text:Imported Beta Two", Duration::from_secs(20)));
@@ -2508,7 +2508,7 @@ fn exercise_previous_guide_handoff(home: &super::isolated::Home, action: Previou
     step(app.press("text:Choose a file…"));
     step(app.wait_for("text:Second.m3u"));
     step(app.press("text:Add playlist"));
-    step(app.wait_for_within("text:Playlist added", Duration::from_secs(20)));
+    step(app.wait_for_import("text:Playlist added"));
     step(app.press("text:Watch"));
     step(app.wait_for_within("role:grid[All playlists]", Duration::from_secs(20)));
     step(app.wait_for("text:Previous original guide"));

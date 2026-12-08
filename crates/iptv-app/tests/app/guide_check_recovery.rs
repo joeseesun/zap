@@ -205,7 +205,7 @@ impl Scenario {
         step(app.press("id:wizard-field-EpgUrl"));
         enter_text(&mut app, &server.link);
         step(app.press("text:Add playlist"));
-        step(app.wait_for_within("text:Playlist added", IMPORT));
+        step(app.wait_for_import("text:Playlist added"));
         step(app.press("text:Watch"));
         step(app.wait_for_within("text:Alpha Now", IMPORT));
         let source = store(&data).sources().unwrap()[0].id;
@@ -433,7 +433,7 @@ fn a_failed_refresh_over_a_canceled_guide_download_keeps_the_guide_timer() {
     // The second fails before any guide work.
     s.break_playlist();
     act(&mut s.app, "first", "Refresh now");
-    step(s.app.wait_for_within("text:/ · Refresh failed/", IMPORT));
+    step(s.app.wait_for_import("text:/ · Refresh failed/"));
     s.until_pending("the failed refresh kept a guide check");
     s.check_downloads("Fresh", RETRY);
 }
@@ -509,7 +509,7 @@ fn a_guide_check_due_during_a_refresh_waits_for_it() {
     s.break_playlist();
     to_guide(&mut s.app);
     rail(&mut s.app, "Playlists");
-    step(s.app.wait_for_within("text:/ · Refresh failed/", IMPORT));
+    step(s.app.wait_for_import("text:/ · Refresh failed/"));
     assert!(s.pending(), "the failed refresh left the waiting check");
     s.check_downloads("Again", RETRY);
 }
@@ -601,7 +601,7 @@ fn manual_guide_updates_arm_no_check_after_failed_work() {
     s.until_asked(asked);
     s.break_playlist();
     act(&mut s.app, "first", "Refresh now");
-    step(s.app.wait_for_within("text:/ · Refresh failed/", IMPORT));
+    step(s.app.wait_for_import("text:/ · Refresh failed/"));
     s.server.serve(guide("Fresh", &["a1", "a2"]));
     let asked = s.server.requests();
     to_guide(&mut s.app);
