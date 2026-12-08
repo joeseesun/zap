@@ -715,8 +715,232 @@ fn direct_nsh_headless_starts(source: &str) -> usize {
     count
 }
 
-/// Every app scenario must start `Headless` through `crate::headless::Headless`
-/// so `IPTV_TEST_WAIT_SCALE`, late-pick handling, and wait failure diagnostics
+fn direct_nsh_headless_uses(source: &str) -> usize {
+    let tokens = rust_tokens(source);
+    let (imported, crate_aliases) = imported_nsh_headless_names(&tokens);
+    let mut count = imported.len();
+    let mut i = 0usize;
+    while i + 2 < tokens.len() {
+        if crate_aliases.contains(tokens[i])
+            && tokens[i + 1] == "::"
+            && tokens[i + 2] == "Headless"
+            && (i == 0 || tokens[i - 1] != "use")
+        {
+            count += 1;
+            i += 3;
+            continue;
+        }
+        i += 1;
+    }
+    count
+}
+
+const SELECTOR_PREFIXES: &[&str] = &["id:", "text:", "role:", "label:", "view:"];
+
+fn string_literal_body(token: &str) -> Option<&str> {
+    if let Some(rest) = token.strip_prefix('"').and_then(|s| s.strip_suffix('"')) {
+        return Some(rest);
+    }
+    let rest = token.strip_prefix('r')?;
+    let hashes = rest.bytes().take_while(|&b| b == b'#').count();
+    let rest = &rest[hashes..];
+    let rest = rest.strip_prefix('"')?;
+    let suffix_len = 1 + hashes;
+    (rest.len() >= suffix_len && rest.as_bytes()[rest.len() - suffix_len] == b'"')
+        .then(|| &rest[..rest.len() - suffix_len])
+}
+
+/// Tokenizes Rust source like [`rust_tokens`], preserving string literal text so
+/// selector prefixes passed to `.shows(...)` can be inspected.
+fn rust_tokens_with_strings(source: &str) -> Vec<&str> {
+    let bytes = source.as_bytes();
+    let mut out = Vec::new();
+    let mut i = 0usize;
+    while i < bytes.len() {
+        let b = bytes[i];
+        if b.is_ascii_whitespace() {
+            i += 1;
+            continue;
+        }
+        if b == b'/' && bytes.get(i + 1) == Some(&b'/') {
+            i += 2;
+            while i < bytes.len() && bytes[i] != b'\n' {
+                i += 1;
+            }
+            continue;
+        }
+        if b == b'/' && bytes.get(i + 1) == Some(&b'*') {
+            i += 2;
+            let mut depth = 1usize;
+            while i + 1 < bytes.len() && depth > 0 {
+                if bytes[i] == b'/' && bytes[i + 1] == b'*' {
+                    depth += 1;
+                    i += 2;
+                } else if bytes[i] == b'*' && bytes[i + 1] == b'/' {
+                    depth -= 1;
+                    i += 2;
+                } else {
+                    i += 1;
+                }
+            }
+            continue;
+        }
+        if b == b'r' {
+            let mut j = i + 1;
+            let mut hashes = 0usize;
+            while bytes.get(j) == Some(&b'#') {
+                hashes += 1;
+                j += 1;
+            }
+            if bytes.get(j) == Some(&b'"') {
+                j += 1;
+                while j < bytes.len() {
+                    if bytes[j] == b'"' {
+                        let mut k = j + 1;
+                        let mut matched = 0usize;
+                        while matched < hashes && bytes.get(k) == Some(&b'#') {
+                            matched += 1;
+                            k += 1;
+                        }
+                        if matched == hashes {
+                            j = k;
+                            break;
+                        }
+                    }
+                    j += 1;
+                }
+                out.push(&source[i..j]);
+                i = j;
+                continue;
+            }
+        }
+        if b == b'"' {
+            let mut j = i + 1;
+            while j < bytes.len() {
+                if bytes[j] == b'\\' {
+                    j += 2;
+                } else if bytes[j] == b'"' {
+                    j += 1;
+                    break;
+                } else {
+                    j += 1;
+                }
+            }
+            out.push(&source[i..j]);
+            i = j;
+            continue;
+        }
+        if b == b'\'' {
+            if bytes.get(i + 1) == Some(&b'\\') {
+                let mut j = i + 2;
+                while j < bytes.len() && bytes[j] != b'\'' {
+                    j += 1;
+                }
+                if j < bytes.len() {
+                    j += 1;
+                }
+                out.push(&source[i..j]);
+                i = j;
+                continue;
+            }
+            if bytes.get(i + 2) == Some(&b'\'') {
+                out.push(&source[i..i + 3]);
+                i += 3;
+                continue;
+            }
+        }
+        let ch = source[i..].chars().next().unwrap();
+        if is_word(ch) {
+            let start = i;
+            i += ch.len_utf8();
+            while i < bytes.len() {
+                let next = source[i..].chars().next().unwrap();
+                if is_word(next) {
+                    i += next.len_utf8();
+                } else {
+                    break;
+                }
+            }
+            out.push(&source[start..i]);
+            continue;
+        }
+        if b == b':' && bytes.get(i + 1) == Some(&b':') {
+            out.push("::");
+            i += 2;
+            continue;
+        }
+        out.push(&source[i..i + ch.len_utf8()]);
+        i += ch.len_utf8();
+    }
+    out
+}
+
+fn selector_arg_literal<'a>(tokens: &[&'a str], open_paren: usize) -> Option<&'a str> {
+    let args = call_arguments(tokens, open_paren);
+    let &(start, end) = args.first()?;
+    let mut arg = &tokens[start..end];
+    if arg.first() == Some(&"&") {
+        arg = &arg[1..];
+    }
+    let lit = if let Some(first) = arg.first().copied().and_then(string_literal_body) {
+        first
+    } else if arg.len() >= 4 && arg[0] == "format" && arg[1] == "!" && arg[2] == "(" {
+        let fmt_args = call_arguments(arg, 2);
+        let &(f_start, f_end) = fmt_args.first()?;
+        arg[f_start..f_end]
+            .first()
+            .copied()
+            .and_then(string_literal_body)?
+    } else {
+        return None;
+    };
+    SELECTOR_PREFIXES
+        .iter()
+        .any(|prefix| lit.starts_with(prefix))
+        .then_some(lit)
+}
+
+fn shows_with_selector_calls(source: &str) -> Vec<String> {
+    let tokens = rust_tokens_with_strings(source);
+    let defines_local_shows = tokens
+        .windows(2)
+        .any(|window| window[0] == "fn" && window[1] == "shows");
+    let uses_support_t = tokens
+        .windows(2)
+        .any(|window| window[0] == "T" && window[1] == "::")
+        || tokens
+            .windows(2)
+            .any(|window| window[0] == ":" && window[1] == "T")
+        || tokens
+            .windows(3)
+            .any(|window| window[0] == "&" && window[1] == "mut" && window[2] == "T")
+        || tokens
+            .windows(2)
+            .any(|window| window[0] == "&" && window[1] == "T");
+    let mut hits = Vec::new();
+    for i in 1..tokens.len().saturating_sub(2) {
+        if tokens[i] != "." || tokens[i + 1] != "shows" || tokens[i + 2] != "(" {
+            continue;
+        }
+        let Some(lit) = selector_arg_literal(&tokens, i + 2) else {
+            continue;
+        };
+        let receiver = tokens[i - 1];
+        let is_screen_or_app =
+            (i >= 3 && tokens[i - 3] == "screen" && tokens[i - 2] == "(" && receiver == ")")
+                || receiver.contains("screen")
+                || receiver == "app";
+        let is_support_t = uses_support_t && receiver == "t";
+        if is_screen_or_app || (!defines_local_shows && !is_support_t) {
+            hits.push(lit.to_owned());
+        }
+    }
+    hits
+}
+
+/// Every app scenario must use `crate::headless::Headless` (never import or
+/// accept `nsh_testing::Headless` directly) so `IPTV_TEST_WAIT_SCALE`,
+/// late-pick handling, `shows` selector guards, and wait failure diagnostics
 /// are never bypassed.
 #[test]
 fn app_tests_start_headless_through_wrapper() {
@@ -730,12 +954,85 @@ fn app_tests_start_headless_through_wrapper() {
             continue;
         }
         let source = std::fs::read_to_string(&file).unwrap();
-        let hits = direct_nsh_headless_starts(&source);
+        let starts = direct_nsh_headless_starts(&source);
         assert_eq!(
-            hits, 0,
-            "tests/app/{name} starts `nsh_testing::Headless` directly ({hits} call(s)); use `crate::headless::Headless`"
+            starts, 0,
+            "tests/app/{name} starts `nsh_testing::Headless` directly ({starts} call(s)); use `crate::headless::Headless`"
+        );
+        let uses = direct_nsh_headless_uses(&source);
+        assert_eq!(
+            uses, 0,
+            "tests/app/{name} references `nsh_testing::Headless` directly ({uses} reference(s)); use `crate::headless::Headless`"
         );
     }
+}
+
+/// `shows(...)` compares exact plain text; passing a selector prefix (`id:`,
+/// `text:`, `role:`, `label:`, `view:`) always returns `false`. The wrapper
+/// catches `app.shows(...)` at runtime, and this scan rejects direct
+/// `screen().shows(...)` / `screen.shows(...)` calls in source.
+#[test]
+fn shows_never_takes_selector() {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/app");
+    let mut files = Vec::new();
+    sources(&root, &mut files);
+    files.sort();
+    let mut violations = Vec::new();
+    for file in files {
+        let name = file_name(&root, &file);
+        if name == "headless.rs" || is_architecture_source(&name) {
+            continue;
+        }
+        let source = std::fs::read_to_string(&file).unwrap();
+        for lit in shows_with_selector_calls(&source) {
+            violations.push(format!("tests/app/{name}: .shows({lit:?})"));
+        }
+    }
+    assert!(
+        violations.is_empty(),
+        "`shows` compares plain text; use `screen().matches(...)` for selectors:\n{}",
+        violations.join("\n")
+    );
+}
+
+#[test]
+fn shows_selector_detector_catches_screen_and_raw_headless_forms() {
+    let source = r#"
+        // screen.shows("id:commented");
+        assert!(!app.screen().shows("id:menu-panel"));
+        assert!(!screen.shows("text:Channel 1"));
+        assert!(!app.shows(&format!("role:button[{x}]")));
+        assert!(screen.shows("Plain exact text"));
+    "#;
+    assert_eq!(
+        shows_with_selector_calls(source),
+        vec!["id:menu-panel", "text:Channel 1", "role:button[{x}]"]
+    );
+
+    let with_local_helper = r#"
+        impl Rig {
+            fn shows(&self, selector: &str) -> bool {
+                self.app.screen().matches(selector).unwrap()
+            }
+        }
+        fn case(r: &Rig, screen: &Screen) {
+            assert!(r.shows("id:allowed-by-local-helper"));
+            assert!(!screen.shows("id:still-caught"));
+            assert!(!r.app.screen().shows("label:also-caught"));
+        }
+    "#;
+    assert_eq!(
+        shows_with_selector_calls(with_local_helper),
+        vec!["id:still-caught", "label:also-caught"]
+    );
+
+    let raw_headless = r#"
+        use nsh_testing::Headless;
+        fn helper(app: &nsh_testing::Headless) {
+            let _ = app.shows("id:bypassed");
+        }
+    "#;
+    assert!(direct_nsh_headless_uses(raw_headless) >= 2);
 }
 
 #[test]

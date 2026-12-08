@@ -297,9 +297,21 @@ fn guide_keys(app: &mut Headless) {
     // Recordings and Settings follow (the playlists are in the settings).
     const SETTINGS: &str = "text:▲▼ page   ▶ OK its settings   Back close";
     const PLAYLIST_ROW: &str = "text:▲▼ move   OK show or hide   Menu its settings   ◀ Back pages";
-    assert!(!app.shows("id:navigation-rail >> label:Movies"));
-    assert!(!app.shows("id:navigation-rail >> label:Shows"));
-    assert!(!app.shows("id:navigation-rail >> label:Playlists"));
+    assert!(
+        !app.screen()
+            .matches("id:navigation-rail >> label:Movies")
+            .unwrap()
+    );
+    assert!(
+        !app.screen()
+            .matches("id:navigation-rail >> label:Shows")
+            .unwrap()
+    );
+    assert!(
+        !app.screen()
+            .matches("id:navigation-rail >> label:Playlists")
+            .unwrap()
+    );
     step(app.press_key("up"));
     step(app.press_key("up"));
     step(app.press_key("down")); // Live TV

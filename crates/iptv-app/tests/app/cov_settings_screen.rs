@@ -674,6 +674,6 @@ fn favorites_bulk_removal_keeps_other_lists() {
     step(app.press("text:Done"));
     crate::personalization::group(app, "Favorites");
     step(app.wait_for("text:Local C"));
-    assert!(!app.shows("text:Local A"));
-    assert!(!app.shows("text:Local B"));
+    assert!(!app.screen().matches("text:Local A").unwrap());
+    assert!(!app.screen().matches("text:Local B").unwrap());
 }

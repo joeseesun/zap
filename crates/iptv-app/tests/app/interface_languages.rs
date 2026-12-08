@@ -135,7 +135,11 @@ fn interface_language_changes_live_persists_and_can_be_recovered() {
     step(app.wait_for("id:navigation-rail >> text:Películas"));
     step(app.wait_for("id:navigation-rail >> text:Series"));
     // The playlists are in the settings, not on the rail.
-    assert!(!app.shows("id:navigation-rail >> text:Listas de reproducción"));
+    assert!(
+        !app.screen()
+            .matches("id:navigation-rail >> text:Listas de reproducción")
+            .unwrap()
+    );
     step(app.wait_for("text:Reproducir el último canal al iniciar"));
     let language_help =
         "Interface language: `system` follows the device, otherwise a language tag.";
@@ -224,7 +228,7 @@ fn playlists_organization_and_failures_speak_the_interface_language() {
         pattern(&de.t("Saved copy of a file")),
         pattern(&three)
     )));
-    assert!(!app.shows("3 channels"));
+    assert!(!app.screen().matches("text:/3 channels/").unwrap());
     // Its actions (a long press on its row).
     step(app.long_press("role:checkbox[/^Synthetic personalization/]"));
     shown(app, &de.t("Hide"));
@@ -274,7 +278,7 @@ fn playlists_organization_and_failures_speak_the_interface_language() {
     step(app.wait_for_gone("id:playlists-list", Duration::from_secs(3)));
     let failed = de.f("Refresh failed: {reason}", &[("reason", "".into())]);
     step(app.wait_for_within(&format!("text:/ · {}/", pattern(&failed)), IMPORT));
-    assert!(!app.shows("Refresh failed"));
+    assert!(!app.screen().matches("text:/Refresh failed/").unwrap());
     // An import that fails: a file that is not a playlist.
     let picks = Arc::new(AtomicUsize::new(0));
     let answered = picks.clone();
@@ -548,7 +552,11 @@ fn a_settings_write_failure_is_localized_once_and_keeps_the_previous_value() {
         [notice],
         "one localized announcement"
     );
-    assert!(!app.shows("Could not save settings"));
+    assert!(
+        !app.screen()
+            .matches("text:/Could not save settings/")
+            .unwrap()
+    );
 }
 
 /// Real catalog bindings with a deliberately doubled/accented test fixture.

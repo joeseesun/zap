@@ -1,12 +1,12 @@
 //! The native accessibility props must exclude opacity-only UI and modal
 //! underlays. Headless pointer/text selectors deliberately still see those
 //! mounted nodes, so inspect the actual native props and their ancestors.
+use crate::headless::Headless;
 use crate::personalization::{self, Fixture, step};
 use iptv_settings::{Settings, Value};
 use nsh_core::{
     AccessibilityRole, MountBatch, MountItem, NodeId, Size, ViewProps, platform::Idiom, prelude::px,
 };
-use nsh_testing::Headless;
 use std::{
     collections::HashMap,
     sync::{Arc, Mutex},

@@ -82,7 +82,7 @@ fn older_days_are_read_in_when_browsing_back() {
 
     // Now: the day held with the guide.
     step(app.wait_for_within("text:Recent Show", IMPORT));
-    assert!(!app.shows("text:Archive Show"));
+    assert!(!app.screen().matches("text:Archive Show").unwrap());
 
     // Back a day and more (an hour per step): that day is read in.
     let back = |app: &mut Headless| {
@@ -92,7 +92,7 @@ fn older_days_are_read_in_when_browsing_back() {
     };
     back(&mut app);
     step(app.wait_for_within("text:Archive Show", Duration::from_secs(5)));
-    assert!(!app.shows("text:No information"));
+    assert!(!app.screen().matches("text:No information").unwrap());
 
     // And forward to now again.
     for _ in 0..27 {

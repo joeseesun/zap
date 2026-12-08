@@ -693,6 +693,23 @@ impl Headless {
 
     /// The step `waitFor(<selector>)`: applies batches until a view on
     /// screen matches `selector`, waiting scaled [`nsh_testing::WAIT`] at most.
+    /// Checks whether the screen currently displays an exact plain text string.
+    ///
+    /// Rejects selector prefixes (`id:`, `text:`, `role:`, `label:`, `view:`)
+    /// because [`nsh_testing::Headless::shows`] compares plain text; passing a
+    /// selector always returns `false`. Use `app.screen().matches(selector).unwrap()`
+    /// for selectors.
+    #[track_caller]
+    pub fn shows(&self, text: &str) -> bool {
+        assert!(
+            !["id:", "text:", "role:", "label:", "view:"]
+                .iter()
+                .any(|p| text.starts_with(p)),
+            "`shows` compares plain text; use `screen().matches({text:?})`"
+        );
+        self.0.shows(text)
+    }
+
     pub fn wait_for(&mut self, selector: &str) -> Result<(), String> {
         self.wait_for_within(selector, nsh_testing::WAIT)
     }

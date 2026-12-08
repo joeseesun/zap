@@ -693,7 +693,7 @@ fn fullscreen_channel_order(home: crate::isolated::Home, overlay: bool) {
     step(app.press("id:menu-panel >> text:Reorder channel"));
     step(app.wait_for("id:organization-screen"));
     step(app.wait_for("id:guide-reorder-handle"));
-    assert!(!app.shows("id:organization-row-0"));
+    assert!(!app.screen().matches("id:organization-row-0").unwrap());
     step(app.wait_for("id:guide-row >> nth=0 >> text:★ Local B"));
     step(app.press("id:organization-screen >> text:Cancel"));
     step(app.wait_for_gone("id:organization-screen", Duration::from_secs(5)));

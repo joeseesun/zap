@@ -233,7 +233,10 @@ fn cold_start(home: crate::isolated::Home, hold_preparation: bool) {
         assert!(!iptv_app::player_has_source(0));
         preparation.release();
     }
-    assert!(!app.shows("text:Channel 1"), "the synthetic guide showed");
+    assert!(
+        !app.screen().matches("text:Channel 1").unwrap(),
+        "the synthetic guide showed"
+    );
     step(app.wait_for_within("text:Test Channel Two", IMPORT));
     step(
         app.wait_outside("the last channel source is published", IMPORT, || {

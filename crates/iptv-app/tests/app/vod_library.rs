@@ -1984,13 +1984,19 @@ fn an_m3u_only_library_offers_no_movies_or_shows_on_desktop_and_tv() {
             nsh_core::prelude::px(w),
             nsh_core::prelude::px(h),
         )));
-        if !app.shows("id:navigation-rail >> label:Search") {
+        if !app
+            .screen()
+            .matches("id:navigation-rail >> label:Search")
+            .unwrap()
+        {
             step(app.open_guide_groups());
         }
         step(app.wait_for("id:navigation-rail >> label:Search"));
         for label in ["Movies", "Shows"] {
             assert!(
-                !app.shows(&format!("id:navigation-rail >> label:{label}")),
+                !app.screen()
+                    .matches(&format!("id:navigation-rail >> label:{label}"))
+                    .unwrap(),
                 "{label} is not offered on {idiom:?}"
             );
         }
