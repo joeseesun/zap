@@ -41,6 +41,7 @@ struct Server {
     stopped: Arc<AtomicBool>,
     guides: Arc<AtomicUsize>,
     fail_guides: Arc<AtomicBool>,
+    new_guides: Arc<AtomicUsize>,
     barrier: Arc<Mutex<Option<GuideBarrier>>>,
     task: Option<thread::JoinHandle<()>>,
 }
@@ -54,6 +55,8 @@ impl Server {
         let count = guides.clone();
         let fail_guides = Arc::new(AtomicBool::new(false));
         let failed = fail_guides.clone();
+        let new_guides = Arc::new(AtomicUsize::new(0));
+        let new_count = new_guides.clone();
         let barrier: Arc<Mutex<Option<GuideBarrier>>> = Arc::default();
         let held = barrier.clone();
         let xml = format!(
@@ -88,6 +91,9 @@ impl Server {
                         let _ = release.recv_timeout(Duration::from_secs(10));
                     }
                     xml.as_str()
+                } else if request.starts_with(b"GET /new.xml ") {
+                    new_count.fetch_add(1, Ordering::SeqCst);
+                    xml.as_str()
                 } else {
                     "#EXTM3U\n#EXTINF:-1 tvg-id=\"amber.main\",Synthetic Amber\n\
                      https://synthetic.invalid/amber.ts\n"
@@ -110,6 +116,7 @@ impl Server {
             stopped,
             guides,
             fail_guides,
+            new_guides,
             barrier,
             task: Some(task),
         }
@@ -660,4 +667,428 @@ fn a_failed_postcommit_refresh_recovers_without_repeating_the_saved_mutation() {
         "recovery refresh must not create another saved repair"
     );
     assert_eq!(history[0].id, saved.commit.id);
+}
+
+/// Store boundary holds are process-wide. Other runtime tests may use the
+/// same writer and reader phases while Cargo runs this module in parallel.
+fn run_with_boundary_holds(test: &str, run: impl FnOnce()) {
+    const CHILD: &str = "IPTV_FOUNDATION_FENCE_SCENARIO";
+    let name = format!("foundation_repair_fences::{test}");
+    if std::env::var(CHILD).as_deref() == Ok(name.as_str()) {
+        run();
+        return;
+    }
+    let child = std::process::Command::new(std::env::current_exe().unwrap())
+        .args([name.as_str(), "--exact", "--nocapture"])
+        .env(CHILD, &name)
+        .output()
+        .unwrap();
+    assert!(
+        child.status.success(),
+        "{name} failed: {}{}",
+        String::from_utf8_lossy(&child.stdout),
+        String::from_utf8_lossy(&child.stderr)
+    );
+}
+
+#[test]
+fn manual_guide_update_survives_a_held_edit_reload() {
+    run_with_boundary_holds("manual_guide_update_survives_a_held_edit_reload", || {
+        update_during_guide_edit("read");
+    });
+}
+
+#[test]
+fn manual_guide_update_survives_a_held_edit_write_reply() {
+    run_with_boundary_holds(
+        "manual_guide_update_survives_a_held_edit_write_reply",
+        || {
+            update_during_guide_edit("write");
+        },
+    );
+}
+
+#[test]
+fn an_unchanged_feed_edit_keeps_the_active_manual_guide_update() {
+    run_with_boundary_holds(
+        "an_unchanged_feed_edit_keeps_the_active_manual_guide_update",
+        || repeat_update_during_held_feed_edit(false),
+    );
+}
+
+#[test]
+fn a_changed_feed_edit_restarts_the_repeated_manual_guide_update() {
+    run_with_boundary_holds(
+        "a_changed_feed_edit_restarts_the_repeated_manual_guide_update",
+        || repeat_update_during_held_feed_edit(true),
+    );
+}
+
+fn repeat_update_during_held_feed_edit(changed: bool) {
+    let now = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap()
+        .as_secs() as i64;
+    let server = Server::new(now);
+    let host = Host::new();
+    let owner = &host.owner;
+    let (_, channel) = import_fixture(&host, &server, now);
+    let source = channel.source;
+    data::refresh_guide_status(owner);
+    host.until(|| !owner.source_lines(source).is_empty());
+    let feed = &owner.source_lines(source)[0].source;
+    let change = if changed {
+        data::guides::Edit::Add {
+            url: server.url("/new.xml"),
+            name: Some("Generated second feed".into()),
+        }
+    } else {
+        data::guides::Edit::SetEnabled(feed.feed, feed.enabled)
+    };
+
+    let (requested, respond) = server.hold_next_guide();
+    let original = Rc::new(Cell::new(None));
+    let result = original.clone();
+    assert!(data::update_source_guide(owner, source, move |accepted| {
+        result.set(Some(accepted));
+    }));
+    host.until(|| requested.load(Ordering::SeqCst));
+    let requests = server.guides.load(Ordering::SeqCst);
+
+    let held = iptv_runtime::boundary_delay::hold_next("store_results", "write");
+    let mut edit = std::pin::pin!(data::edit_guides(owner, source, &change));
+    host.drive(poll_fn(|cx| {
+        assert!(edit.as_mut().poll(cx).is_pending());
+        if held.is_entered() {
+            Poll::Ready(())
+        } else {
+            Poll::Pending
+        }
+    }));
+    let repeated = Rc::new(Cell::new(None));
+    let result = repeated.clone();
+    assert!(data::update_source_guide(owner, source, move |accepted| {
+        result.set(Some(accepted));
+    }));
+
+    held.release();
+    assert_eq!(host.drive(edit).unwrap(), changed);
+    respond.send(()).unwrap();
+    host.until(|| original.get().is_some() && repeated.get().is_some());
+    assert_eq!(
+        original.get(),
+        Some(!changed),
+        "only a changed edit revokes the active download"
+    );
+    assert_eq!(repeated.get(), Some(changed));
+    assert_eq!(
+        server.guides.load(Ordering::SeqCst),
+        requests + usize::from(changed)
+    );
+    assert_eq!(
+        server.new_guides.load(Ordering::SeqCst),
+        usize::from(changed)
+    );
+}
+
+#[test]
+fn a_second_guide_edit_keeps_the_manual_update_waiting_for_configuration() {
+    run_with_boundary_holds(
+        "a_second_guide_edit_keeps_the_manual_update_waiting_for_configuration",
+        || {
+            let now = SystemTime::now()
+                .duration_since(UNIX_EPOCH)
+                .unwrap()
+                .as_secs() as i64;
+            let server = Server::new(now);
+            let host = Host::new();
+            let owner = &host.owner;
+            let (_, channel) = import_fixture(&host, &server, now);
+            let source = channel.source;
+            data::refresh_guide_status(owner);
+            host.until(|| !owner.source_lines(source).is_empty());
+            let feed = owner.source_lines(source)[0].source.feed;
+
+            let held = iptv_runtime::boundary_delay::hold_next("store_results", "write");
+            let add = data::guides::Edit::Add {
+                url: server.url("/new.xml"),
+                name: Some("Generated guide".into()),
+            };
+            let mut first = std::pin::pin!(data::edit_guides(owner, source, &add));
+            host.drive(poll_fn(|cx| {
+                assert!(first.as_mut().poll(cx).is_pending());
+                if held.is_entered() {
+                    Poll::Ready(())
+                } else {
+                    Poll::Pending
+                }
+            }));
+
+            let result = Rc::new(Cell::new(None));
+            let saved = result.clone();
+            assert!(data::update_source_guide(owner, source, move |accepted| {
+                saved.set(Some(accepted));
+            }));
+            let first_feed_requests = server.guides.load(Ordering::SeqCst);
+            let disable = data::guides::Edit::SetEnabled(feed, false);
+            assert!(
+                host.drive(data::edit_guides(owner, source, &disable))
+                    .unwrap()
+            );
+
+            held.release();
+            assert!(host.drive(first).unwrap());
+            host.until(|| result.get().is_some());
+            assert_eq!(result.get(), Some(true));
+            assert_eq!(server.new_guides.load(Ordering::SeqCst), 1);
+            assert_eq!(server.guides.load(Ordering::SeqCst), first_feed_requests);
+        },
+    );
+}
+
+#[test]
+fn manual_guide_update_reads_the_first_enabled_feed_before_status_catches_up() {
+    run_with_boundary_holds(
+        "manual_guide_update_reads_the_first_enabled_feed_before_status_catches_up",
+        || {
+            let now = SystemTime::now()
+                .duration_since(UNIX_EPOCH)
+                .unwrap()
+                .as_secs() as i64;
+            let server = Server::new(now);
+            let host = Host::new();
+            let owner = &host.owner;
+            let (_, channel) = import_fixture(&host, &server, now);
+            let source = channel.source;
+            data::refresh_guide_status(owner);
+            host.until(|| !owner.source_lines(source).is_empty());
+            let feed = owner.source_lines(source)[0].source.feed;
+            let disable = data::guides::Edit::SetEnabled(feed, false);
+            assert!(
+                host.drive(data::edit_guides(owner, source, &disable))
+                    .unwrap()
+            );
+            data::refresh_guide_status(owner);
+            host.until(|| !owner.source_lines(source)[0].source.enabled);
+
+            let held = iptv_runtime::boundary_delay::hold_next("store_results", "read");
+            let add = data::guides::Edit::Add {
+                url: server.url("/new.xml"),
+                name: Some("Generated enabled feed".into()),
+            };
+            let mut edit = std::pin::pin!(data::edit_guides(owner, source, &add));
+            host.drive(poll_fn(|cx| {
+                assert!(edit.as_mut().poll(cx).is_pending());
+                if held.is_entered() {
+                    Poll::Ready(())
+                } else {
+                    Poll::Pending
+                }
+            }));
+            let result = Rc::new(Cell::new(None));
+            let saved = result.clone();
+            assert!(data::update_source_guide(owner, source, move |accepted| {
+                saved.set(Some(accepted));
+            }));
+            held.release();
+            assert!(host.drive(edit).unwrap());
+            host.until(|| result.get().is_some());
+            assert_eq!(result.get(), Some(true));
+            assert_eq!(server.new_guides.load(Ordering::SeqCst), 1);
+        },
+    );
+}
+
+fn update_during_guide_edit(phase: &str) {
+    let now = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap()
+        .as_secs() as i64;
+    let server = Server::new(now);
+    let host = Host::new();
+    let owner = &host.owner;
+    let (_, channel) = import_fixture(&host, &server, now);
+    let source = channel.source;
+    data::refresh_guide_status(owner);
+    host.until(|| !owner.source_lines(source).is_empty());
+
+    let held = iptv_runtime::boundary_delay::hold_next("store_results", phase);
+    let change = data::guides::Edit::Add {
+        url: server.url("/new.xml"),
+        name: Some("Generated second feed".into()),
+    };
+    let mut edit = std::pin::pin!(data::edit_guides(owner, source, &change));
+    let mut follow_up = None;
+    host.drive(poll_fn(|cx| {
+        let queued = host.tasks.borrow().len();
+        assert!(edit.as_mut().poll(cx).is_pending());
+        if host.tasks.borrow().len() > queued {
+            // The edit queued its follow-up. Keep it available to poll
+            // after the viewer's update has completed.
+            follow_up = host.tasks.borrow_mut().pop_back();
+        }
+        if held.is_entered() {
+            Poll::Ready(())
+        } else {
+            Poll::Pending
+        }
+    }));
+    let (requested, respond) = server.hold_next_guide();
+    let result = Rc::new(Cell::new(None));
+    let saved = result.clone();
+    assert!(data::update_source_guide(owner, source, move |accepted| {
+        saved.set(Some(accepted));
+    }));
+    if phase == "read" {
+        host.until(|| requested.load(Ordering::SeqCst));
+    }
+
+    held.release();
+    assert!(host.drive(edit).unwrap());
+    respond.send(()).unwrap();
+    host.until(|| result.get().is_some());
+    assert_eq!(
+        result.get(),
+        Some(true),
+        "the edit must leave the viewer's update running"
+    );
+    assert_eq!(
+        server.new_guides.load(Ordering::SeqCst),
+        1,
+        "the update used the committed feeds"
+    );
+
+    if phase == "read" {
+        let mut follow_up = follow_up.expect("the edit schedules a follow-up check");
+        host.drive(poll_fn(|cx| {
+            let queued = host.tasks.borrow().len();
+            let result = follow_up.as_mut().poll(cx);
+            assert_eq!(
+                host.tasks.borrow().len(),
+                queued,
+                "the follow-up must leave the completed viewer update in charge of the next check"
+            );
+            result
+        }));
+    }
+}
+
+#[test]
+fn the_guide_edit_check_downloads_the_new_sources_without_a_manual_update() {
+    run_with_boundary_holds(
+        "the_guide_edit_check_downloads_the_new_sources_without_a_manual_update",
+        check_reads_edited_feeds,
+    );
+}
+
+#[test]
+fn the_edit_rechecks_feeds_after_an_accepted_update_cannot_read_matching() {
+    run_with_boundary_holds(
+        "the_edit_rechecks_feeds_after_an_accepted_update_cannot_read_matching",
+        || {
+            let now = SystemTime::now()
+                .duration_since(UNIX_EPOCH)
+                .unwrap()
+                .as_secs() as i64;
+            let server = Server::new(now);
+            let host = Host::new();
+            let owner = &host.owner;
+            let (_, channel) = import_fixture(&host, &server, now);
+            let source = channel.source;
+            host.drive(
+                owner
+                    .set_setting_and_wait("epg.update", iptv_settings::Value::choice("on_request")),
+            )
+            .unwrap();
+            data::refresh_guide_status(owner);
+            host.until(|| !owner.source_lines(source).is_empty());
+
+            let reply = iptv_runtime::boundary_delay::hold_next("store_results", "read");
+            let change = data::guides::Edit::Add {
+                url: server.url("/new.xml"),
+                name: Some("Generated second feed".into()),
+            };
+            let mut edit = std::pin::pin!(data::edit_guides(owner, source, &change));
+            let mut follow_up = None;
+            host.drive(poll_fn(|cx| {
+                let queued = host.tasks.borrow().len();
+                assert!(edit.as_mut().poll(cx).is_pending());
+                if host.tasks.borrow().len() > queued {
+                    follow_up = host.tasks.borrow_mut().pop_back();
+                }
+                if reply.is_entered() {
+                    Poll::Ready(())
+                } else {
+                    Poll::Pending
+                }
+            }));
+            reply.release();
+            assert!(host.drive(edit).unwrap());
+
+            // Temporarily make matching, which reads channel_overlays, fail
+            // after admission has already read the enabled feed configuration.
+            let database =
+                rusqlite::Connection::open(host._directory.path().join("iptv.sqlite")).unwrap();
+            database
+                .pragma_update(None, "key", format!("x'{}'", "71".repeat(32)))
+                .unwrap();
+            database
+                .execute_batch("ALTER TABLE channel_overlays RENAME TO held_channel_overlays")
+                .unwrap();
+            let result = Rc::new(Cell::new(None));
+            let accepted = result.clone();
+            assert!(data::update_source_guide(owner, source, move |success| {
+                accepted.set(Some(success));
+            }));
+            host.until(|| result.get().is_some());
+            assert_eq!(result.get(), Some(true), "the worker was admitted");
+            assert_eq!(server.new_guides.load(Ordering::SeqCst), 0);
+
+            database
+                .execute_batch("ALTER TABLE held_channel_overlays RENAME TO channel_overlays")
+                .unwrap();
+            let mut follow_up = follow_up.expect("a committed edit schedules a follow-up check");
+            host.drive(poll_fn(|cx| {
+                let queued = host.tasks.borrow().len();
+                let ready = follow_up.as_mut().poll(cx);
+                if ready.is_ready() {
+                    assert_eq!(
+                        host.tasks.borrow().len(),
+                        queued + 1,
+                        "a worker that did not answer cannot suppress the edit's check"
+                    );
+                }
+                ready
+            }));
+            host.until(|| server.new_guides.load(Ordering::SeqCst) == 1);
+        },
+    );
+}
+
+fn check_reads_edited_feeds() {
+    let now = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap()
+        .as_secs() as i64;
+    let server = Server::new(now);
+    let host = Host::new();
+    let owner = &host.owner;
+    let (_, channel) = import_fixture(&host, &server, now);
+    let held = iptv_runtime::boundary_delay::hold_next("store_results", "read");
+    let change = data::guides::Edit::Add {
+        url: server.url("/new.xml"),
+        name: Some("Generated second feed".into()),
+    };
+    let mut edit = std::pin::pin!(data::edit_guides(owner, channel.source, &change));
+    host.drive(poll_fn(|cx| {
+        assert!(edit.as_mut().poll(cx).is_pending());
+        if held.is_entered() {
+            Poll::Ready(())
+        } else {
+            Poll::Pending
+        }
+    }));
+    host.until(|| server.new_guides.load(Ordering::SeqCst) == 1);
+    held.release();
+    assert!(host.drive(edit).unwrap());
 }

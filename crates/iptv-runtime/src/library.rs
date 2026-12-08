@@ -15,6 +15,7 @@ pub fn import_completion(cancel: CancelToken) -> ImportCompletion {
     Rc::new(ImportWork {
         finished: Cell::new(false),
         catalog_done: Cell::new(false),
+        guide_source_read: Cell::new(None),
         cancel,
         guide: CancelToken::new(),
         superseded: Cell::new(false),
@@ -80,6 +81,20 @@ pub fn import_is_current(
     })
 }
 pub fn revoke_import_handoff(owner: &super::Runtime, source: SourceId) {
+    if let Some(writes) = owner
+        .imports
+        .guide_source_writes
+        .borrow_mut()
+        .get_mut(&source)
+    {
+        writes.update_epoch = writes.update_epoch.wrapping_add(1);
+    }
+    revoke_guide_source_handoff(owner, source);
+}
+
+/// A committed feed edit revokes old work without canceling a viewer
+/// update that is waiting to see whether the feed changed.
+pub(crate) fn revoke_guide_source_handoff(owner: &super::Runtime, source: SourceId) {
     owner.repairs.borrow_mut().revoke(source);
     if let Some(job) = owner.imports.completions.with(|jobs| {
         jobs.borrow_mut()
@@ -111,6 +126,9 @@ pub fn replace_import(owner: &super::Runtime, source: SourceId) -> Option<Import
     supersede_import(owner, source)
 }
 pub fn reset_imports(owner: &super::Runtime) {
+    for writes in owner.imports.guide_source_writes.borrow_mut().values_mut() {
+        writes.update_epoch = writes.update_epoch.wrapping_add(1);
+    }
     owner.imports.completions.with(|jobs| {
         for job in jobs
             .borrow_mut()

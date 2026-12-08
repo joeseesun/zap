@@ -214,11 +214,7 @@ pub async fn edit_guides(
     id: SourceId,
     edit: &guides::Edit,
 ) -> Result<bool, StoreError> {
-    let edited = library::edit_guides(owner, id, edit).await?;
-    if edited {
-        guides_changed(owner, id);
-    }
-    Ok(edited)
+    library::edit_guides(owner, id, edit).await
 }
 
 /// The fallback the guide would show after deleting the current playlist.

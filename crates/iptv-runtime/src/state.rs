@@ -9,9 +9,26 @@ use std::{
     rc::{Rc, Weak},
 };
 
+#[derive(Clone, Copy)]
+pub(crate) enum GuideSourceRead {
+    Waiting,
+    Reading(u64),
+}
+
+impl GuideSourceRead {
+    pub(crate) fn includes(self, revision: u64) -> bool {
+        match self {
+            Self::Waiting => true,
+            Self::Reading(read) => read >= revision,
+        }
+    }
+}
+
 pub struct ImportWork {
     pub(crate) finished: Cell<bool>,
     pub(crate) catalog_done: Cell<bool>,
+    /// Configuration admission for a standalone guide update.
+    pub(crate) guide_source_read: Cell<Option<GuideSourceRead>>,
     pub cancel: CancelToken,
     /// Stops the guide phase alone, at once, also while the playlist is
     /// still being fetched (which goes on): the worker then downloads and

@@ -20,6 +20,13 @@ pub(super) fn load_status(owner: &Rc<Runtime>) -> impl Future<Output = Option<bo
         .status_revision
         .set(owner.imports.status_revision.get().wrapping_add(1));
     let expected = owner.imports.status_revision.get();
+    let guide_revisions: Vec<_> = owner
+        .imports
+        .guide_source_writes
+        .borrow()
+        .iter()
+        .map(|(&source, edits)| (source, edits.committed))
+        .collect();
     let loaded = crate::commands::guide_status_snapshot(owner);
     let owner = owner.clone();
     async move {
@@ -32,6 +39,12 @@ pub(super) fn load_status(owner: &Rc<Runtime>) -> impl Future<Output = Option<bo
             .take()
             .is_some_and(|snapshot| crate::library::install(&owner, snapshot));
         *owner.imports.status.borrow_mut() = snapshot;
+        let mut writes = owner.imports.guide_source_writes.borrow_mut();
+        for (source, revision) in guide_revisions {
+            if let Some(edits) = writes.get_mut(&source) {
+                edits.status_revision = edits.status_revision.max(revision);
+            }
+        }
         Some(changed)
     }
 }
