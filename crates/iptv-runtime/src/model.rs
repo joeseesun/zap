@@ -2,6 +2,7 @@
 pub use crate::Error as StoreError;
 use crate::file_writer::WriteError;
 use iptv_core::add_playlist::{ImportCounts, ImportFailure, ImportProgress};
+use iptv_core::vod::{Category, DiscoveryPage, DiscoveryQuery, Key, Query, Shelf, Source};
 use iptv_epg::{FeedId, UnixTime};
 use iptv_import::CancelToken;
 pub use iptv_library::{
@@ -20,6 +21,17 @@ pub struct LastWatched {
     pub channel: String,
     /// Group content key in that same catalog, when tuned from a named group.
     pub group: Option<String>,
+}
+
+/// Whether the recorder has jobs that require a quit or update decision.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum RecordingBackground {
+    /// The recorder has active jobs.
+    Needed,
+    /// There is no recorder running or it has no active jobs.
+    NotNeeded,
+    /// The recorder is still loading its jobs.
+    Unknown,
 }
 
 /// Supported SQLite catalog schema version, exposed for diagnostic headers.
@@ -138,6 +150,17 @@ impl std::fmt::Display for SaveError {
 
 impl std::error::Error for SaveError {}
 
+/// Admission capacity for a live channel on the current account.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum LiveViewingCapacity {
+    /// The stream can be reserved now.
+    Available,
+    /// The stream fits once superseded connections retire.
+    Closing,
+    /// Retiring connections cannot make this stream fit.
+    Full,
+}
+
 /// Who the resolved stream is for. Each purpose holds at most one pending
 /// resolution per slot; starting a new one cancels the previous one.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -163,6 +186,46 @@ pub enum ResolveFailure {
     Portal(ImportErrorKind),
     /// The channel has no playable stream.
     Unavailable,
+}
+
+/// A page of the on-demand catalog or a discovery shelf.
+#[derive(Clone)]
+pub enum VodListQuery {
+    Catalog {
+        query: Query,
+        offset: u32,
+        at_least: u32,
+    },
+    Discovery(DiscoveryQuery),
+    Around {
+        shelf: Shelf,
+        key: Key,
+    },
+    DiscoveryWindow {
+        shelf: Shelf,
+        anchor: Option<Key>,
+        start: u32,
+        loaded: u32,
+    },
+}
+
+impl VodListQuery {
+    /// Whether the list reflects the viewer's unfinished playback progress.
+    pub fn continues_watching(&self) -> bool {
+        match self {
+            Self::Catalog { query, .. } => query.continue_watching,
+            Self::Discovery(query) => query.shelf == Shelf::ContinueWatching,
+            Self::Around { shelf, .. } | Self::DiscoveryWindow { shelf, .. } => {
+                *shelf == Shelf::ContinueWatching
+            }
+        }
+    }
+}
+
+/// A list page and the available filters when browsing the catalog.
+pub struct VodListPage {
+    pub page: DiscoveryPage,
+    pub filters: Option<(Vec<Source>, Vec<Category>)>,
 }
 
 /// The maximum number of past program days a stored guide can contain.

@@ -120,6 +120,19 @@ impl Runtime {
     pub(crate) fn recorded_provider_limit(&self, _source: SourceId) -> Option<u32> {
         None
     }
+    /// This platform has no recorder to stop.
+    pub fn request_recording_host_shutdown(&self) {}
+
+    /// This platform never needs the recorder to keep running.
+    pub fn recording_background(&self) -> crate::model::RecordingBackground {
+        crate::model::RecordingBackground::NotNeeded
+    }
+
+    /// No recorder needs to load jobs on this platform.
+    pub async fn wait_for_recording_background(&self) -> crate::model::RecordingBackground {
+        self.recording_background()
+    }
+
     pub fn start_recordings(&self) {}
     pub fn sync_recording_contexts(&self) {}
     pub(crate) fn account_streams_reported(&self, _limit: Option<u32>) {}
@@ -223,6 +236,30 @@ impl Runtime {
     ) -> bool {
         !self.recordings.is_detached()
     }
+    /// No worker-owned connections here can be closing.
+    pub fn live_viewing_capacity(
+        &self,
+        replacing: Option<usize>,
+        source: SourceId,
+        channel: &str,
+    ) -> crate::model::LiveViewingCapacity {
+        if self.live_viewing_fits(replacing, source, channel) {
+            crate::model::LiveViewingCapacity::Available
+        } else {
+            crate::model::LiveViewingCapacity::Full
+        }
+    }
+
+    /// No worker-owned connection needs a retirement wait.
+    pub fn wait_for_live_viewing_capacity(
+        &self,
+        _replacing: Option<usize>,
+        _source: SourceId,
+        _channel: String,
+    ) -> impl std::future::Future<Output = ()> + use<> {
+        std::future::ready(())
+    }
+
     /// The player opens the source itself; nothing on this side owns it.
     pub fn owns_viewing_source(&self, _surface: usize, _source: &PlaySource) -> bool {
         false

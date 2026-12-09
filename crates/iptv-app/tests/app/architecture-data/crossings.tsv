@@ -414,7 +414,7 @@ panels	player	playback	callback
 panels	player	playing	callback
 panels	player	seek_target	callback
 panels	player	surface	effect
-panels	recordings	recording_active	callback
+panels	recordings	recording_control	callback
 panels	runtime	schedule	callback
 panels	shared	PanelsHooks::channel_name	callback
 panels	shared	epoch	argument
@@ -489,7 +489,7 @@ play_bar	playback	seek::to	callback
 play_bar	player	paused	callback
 play_bar	player	playback	callback
 play_bar	player	playing	callback
-play_bar	recordings	recording_active	callback
+play_bar	recordings	recording_control	callback
 play_bar	runtime	schedule	callback
 play_bar	shared	PlayBarHooks::channel_name	callback
 play_bar	shared	epoch	argument
@@ -586,6 +586,7 @@ playback	menu	close	method
 playback	menu	close_silent	method
 playback	menu	offer_external_player_reset	method
 playback	multiview	audible_surface	method
+playback	multiview	begin_pick	method
 playback	multiview	command::MultiviewCommand::CancelPick	enum-variant
 playback	multiview	command::MultiviewCommand::Clear	enum-variant
 playback	multiview	command::MultiviewCommand::DismissHint	enum-variant
@@ -601,7 +602,6 @@ playback	multiview	pick_from	method
 playback	multiview	picker_command	method
 playback	multiview	picker_is_open	method
 playback	multiview	picking	method
-playback	multiview	replacing_surface	method
 playback	multiview	retain_surfaces	method
 playback	multiview	session	method
 playback	multiview	state	method
@@ -1128,6 +1128,7 @@ shell	playback	multiview::detour	method
 shell	playback	multiview::is_open	method
 shell	playback	multiview::key	method
 shell	playback	multiview::mounted	method
+shell	playback	multiview::picking	method
 shell	playback	multiview::resume	method
 shell	playback	on_demand::flush	method
 shell	playback	picker::Picker::new	method

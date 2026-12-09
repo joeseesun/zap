@@ -252,6 +252,15 @@ impl Data {
         self.capacity_for(&self.lease(source), replacing, input)
     }
     fn capacity_for(&self, wanted: &Lease, replacing: Option<usize>, input: Option<u64>) -> bool {
+        self.capacity_count(wanted, replacing, input, true)
+    }
+    fn capacity_count(
+        &self,
+        wanted: &Lease,
+        replacing: Option<usize>,
+        input: Option<u64>,
+        count_retiring: bool,
+    ) -> bool {
         let source = wanted.source;
         let same = |lease: &Lease| same_account(&lease.account, &wanted.account);
         // A replacement may retire its sole old viewer owner before opening.
@@ -285,9 +294,12 @@ impl Data {
             .chain(self.cast_viewers.values())
             .chain(
                 self.inputs
-                    .values()
-                    .filter(|registered| registered.lease.connection() != superseded)
-                    .map(|input| &input.lease),
+                    .iter()
+                    .filter(|(id, registered)| {
+                        Some(**id) != superseded
+                            && (count_retiring || (!registered.closing && self.retained(**id)))
+                    })
+                    .map(|(_, input)| &input.lease),
             )
             .chain(
                 self.suspended_viewers
@@ -348,6 +360,7 @@ pub(crate) struct State {
     execution: Mutex<Execution>,
     contexts: Mutex<HashMap<i64, ContextEntry>>,
     inputs_changed: tokio::sync::Notify,
+    job_list_ready: tokio::sync::Notify,
     // Connection IDs belong to this directory-owned registry, including retries.
     next_input: AtomicU64,
     next_preparation: AtomicU64,
@@ -461,22 +474,27 @@ impl State {
         self.stop_with_limit_diagnostics(Duration::from_secs(15))
     }
 
-    fn stop_with_limit_diagnostics(&self, limit: Duration) -> host::StopDiagnostics {
+    fn request_shutdown(&self) -> Option<u64> {
         self.cancel_all_preparations();
-        let generation = {
-            let execution = self.execution();
-            if !execution.started {
-                let data = self.lock();
-                return host::StopDiagnostics {
-                    stopped: true,
-                    canceled_generation: 0,
-                    completed_generation: data.completed_run,
-                    phase: data.shutdown_phase.as_str(),
-                    active_captures: data.active.len(),
-                };
-            }
-            execution.shutdown.cancel();
-            execution.generation
+        let execution = self.execution();
+        if !execution.started {
+            return None;
+        }
+        execution.shutdown.cancel();
+        self.job_list_ready.notify_waiters();
+        Some(execution.generation)
+    }
+
+    fn stop_with_limit_diagnostics(&self, limit: Duration) -> host::StopDiagnostics {
+        let Some(generation) = self.request_shutdown() else {
+            let data = self.lock();
+            return host::StopDiagnostics {
+                stopped: true,
+                canceled_generation: 0,
+                completed_generation: data.completed_run,
+                phase: data.shutdown_phase.as_str(),
+                active_captures: data.active.len(),
+            };
         };
         // A replacement may already be running when this waiter wakes. Wait
         // for the execution we canceled, rather than its successor's flag.
@@ -1441,11 +1459,21 @@ async fn run(services: Services, state: Arc<State>, shutdown: CancelToken) {
             return;
         }
         state.set_shutdown_phase(ShutdownPhase::StartupRecover);
-        let recovered = recover(&services).await.is_ok();
+        let recovered = tokio::select! {
+            biased;
+            _ = shutdown.canceled() => return,
+            result = recover(&services) => result.is_ok(),
+        };
         if recovered {
             state.set_shutdown_phase(ShutdownPhase::StartupRefreshAccounts);
-            if refresh_accounts(&services, &state).await.is_ok() {
-                break;
+            tokio::select! {
+                biased;
+                _ = shutdown.canceled() => return,
+                result = refresh_accounts(&services, &state) => {
+                    if result.is_ok() {
+                        break;
+                    }
+                }
             }
         }
         state.set_shutdown_phase(ShutdownPhase::StartupRetryWait);
@@ -1469,13 +1497,30 @@ async fn run(services: Services, state: Arc<State>, shutdown: CancelToken) {
             break;
         }
         state.set_shutdown_phase(ShutdownPhase::RefreshAccounts);
-        if refresh_accounts(&services, &state).await.is_err() {
+        let accounts = tokio::select! {
+            biased;
+            _ = shutdown.canceled() => continue,
+            result = refresh_accounts(&services, &state) => result,
+        };
+        if accounts.is_err() {
             tokio::time::sleep(Duration::from_millis(100)).await;
             continue;
         }
         let revision = state.lock().intent_revision;
         state.set_shutdown_phase(ShutdownPhase::ReadRecordingJobs);
-        let Ok(jobs) = services.read(|store| store.recording_jobs()).await else {
+        let jobs = tokio::select! {
+            biased;
+            _ = shutdown.canceled() => continue,
+            jobs = async {
+                let jobs = services.read(|store| store.recording_jobs()).await;
+                #[cfg(feature = "test-support")]
+                if !state.lock().ready {
+                    crate::boundary_delay::wait("recording_startup", "jobs", None).await;
+                }
+                jobs
+            } => jobs,
+        };
+        let Ok(jobs) = jobs else {
             tokio::time::sleep(Duration::from_millis(100)).await;
             continue;
         };
@@ -1485,7 +1530,10 @@ async fn run(services: Services, state: Arc<State>, shutdown: CancelToken) {
                 continue;
             }
             data.jobs = jobs.clone();
-            data.ready = true;
+            if !data.ready {
+                data.ready = true;
+                state.job_list_ready.notify_waiters();
+            }
         }
         state.set_shutdown_phase(ShutdownPhase::PublishSchedule);
         if !state.publish_schedule(&services, revision, false) {

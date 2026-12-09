@@ -192,6 +192,7 @@ root/menu.rs	open_playlist_options	entry-point	A Main-owned Settings hook may re
 root/menu.rs	open_playlist_order	entry-point	Main PlaylistStore hook retains an owner; the existing absence/close pin explicitly calls this operation.
 root/menu.rs	open_timeline_context	entry-point	-
 root/multiview.rs	audible_surface	feature-operation	-
+root/multiview.rs	begin_pick	feature-operation	-
 root/multiview.rs	bind_picker	builder-or-workflow	-
 root/multiview.rs	build_multiview_store	builder-or-workflow	-
 root/multiview.rs	command	feature-operation	-
@@ -204,7 +205,6 @@ root/multiview.rs	picker_command	feature-operation	-
 root/multiview.rs	picker_is_open	entry-point	-
 root/multiview.rs	picker_key	builder-or-workflow	-
 root/multiview.rs	picking	feature-operation	-
-root/multiview.rs	replacing_surface	feature-operation	-
 root/multiview.rs	retain_surfaces	feature-operation	-
 root/multiview.rs	session	feature-operation	-
 root/multiview.rs	state	feature-operation	-
