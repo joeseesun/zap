@@ -229,7 +229,7 @@ fn tv_guide_preview_and_shared_bar_keep_the_existing_player_and_route_dpad() {
     step(app.press_key("down"));
     step(app.press_key("enter"));
     step(
-        app.wait_outside_advancing("B plays in preview", Duration::from_secs(5), || {
+        app.run_until("B plays in preview", Duration::from_secs(5), |_| {
             iptv_app::player_has_source(0)
         }),
     );
@@ -414,7 +414,7 @@ fn the_rail_reaches_preview_on_desktop_and_tv_without_reopening_video() {
     step(app.press_key("down"));
     step(app.press_key("enter"));
     step(
-        app.wait_outside_advancing("B plays in preview", Duration::from_secs(5), || {
+        app.run_until("B plays in preview", Duration::from_secs(5), |_| {
             iptv_app::player_has_source(0)
         }),
     );
@@ -508,13 +508,13 @@ fn numeric_channel_entry_commits_corrected_identity_and_invalid_input_does_not_z
     // controls instead, which would clear the digits without submitting them.
     step(app.press_key("f"));
     let playing_marker = "id:guide-row >> text:▶";
-    step(app.wait_for_fixed_clock(playing_marker));
+    step(app.wait_for(playing_marker));
     let local_b = app.screen().id(playing_marker).unwrap();
     let opens = iptv_app::player_opens(0);
     let tune_requests = iptv_app::main_tune_requests();
     step(app.press_key("9"));
     step(app.press_key("9"));
-    step(app.wait_for_fixed_clock("id:app-notice >> text:99"));
+    step(app.wait_for("id:app-notice >> text:99"));
     step(app.press_key("enter"));
     assert_eq!(
         iptv_app::main_tune_requests(),
@@ -599,9 +599,10 @@ fn live_play_bar_expires_and_back_dismisses_without_stopping() {
     assert!(iptv_app::player_has_source(0));
 
     step(app.press_key("down"));
+    step(app.run_for(Duration::from_millis(500)));
     step(app.wait_for("id:player-banner"));
     step(
-        app.wait_outside_advancing("the next channel starts", Duration::from_secs(5), || {
+        app.run_until("the next channel starts", Duration::from_secs(5), |_| {
             iptv_app::player_opens(0) == playing + 1
         }),
     );
@@ -721,7 +722,7 @@ fn touch_and_pointer_reach_the_menu_without_a_shortcut() {
     let playing = iptv_app::player_opens(0);
     step(app.press("label:More options for Local A"));
     menu_opens_for(app, "Local A");
-    step(app.wait(Duration::from_secs(2)));
+    step(app.run_for(Duration::from_secs(2)));
     assert_eq!(iptv_app::player_opens(0), playing, "a menu never zaps");
     assert!(app.screen().matches("text:2  Local B  ▶").unwrap());
 }
@@ -799,7 +800,7 @@ fn preview_autoplay_waits_for_the_stored_library_and_the_last_channel_resumes() 
             ));
             // The manual clock passes the switch delay several times over
             // while the placeholder guide is on screen.
-            step(app.wait(Duration::from_secs(3)));
+            step(app.run_for(Duration::from_secs(3)));
             assert!(
                 observed.lock().unwrap().sources.is_empty(),
                 "preview autoplay tuned the placeholder guide: {:?}",

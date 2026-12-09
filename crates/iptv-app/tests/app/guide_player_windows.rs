@@ -186,10 +186,11 @@ fn launch_with_playlist(
     } else {
         nsh_core::platform::Os::Linux
     };
-    if manual_clock {
-        config.clock = nsh_core::time::Clock::manual(std::time::SystemTime::now());
-    }
-    let mut app = crate::Headless::start(config).unwrap();
+    let mut app = if manual_clock {
+        crate::Headless::start_controlled(config).unwrap()
+    } else {
+        crate::Headless::start(config).unwrap()
+    };
     let props: Props = Arc::default();
     let observed = props.clone();
     let control = app.engine().control().clone();
@@ -1087,7 +1088,7 @@ fn toast_placement_clears_safe_areas_and_play_bar_without_moving_it() {
     step(app.set_environment("asymmetric safe area", move |env| {
         env.safe_area = safe;
     }));
-    step(app.wait_for_fixed_clock("id:guide-row >> text:Local A"));
+    step(app.wait_for("id:guide-row >> text:Local A"));
     step(app.press("id:guide-row >> text:Local A"));
     app.clock()
         .advance_to(app.clock().now() + Duration::from_secs(3));
