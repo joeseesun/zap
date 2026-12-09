@@ -277,7 +277,7 @@ fn inline_reorder_waits_for_its_rows_and_back_works_while_loading() {
         crate::personalization::open_program_menu(app);
         let command = "id:menu-panel >> text:Reorder channel";
         step(app.wait_for(command));
-        let load = iptv_runtime::boundary_delay::hold_next("store_results", "read");
+        let load = iptv_runtime::boundary_delay::hold_next("organization_editor", "load");
         step(app.press(command));
         step(
             app.wait_outside("the reorder reply is held", Duration::from_secs(5), || {

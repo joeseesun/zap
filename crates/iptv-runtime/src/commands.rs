@@ -448,6 +448,8 @@ pub async fn organization_editor(
         .catalog()
         .organization_editor(source, scope, favorites, draft_sort)
         .await?;
+    #[cfg(feature = "test-support")]
+    crate::boundary_delay::wait_for_hold("organization_editor", "load").await;
     Ok(OrganizationItems { rows, sort, blocks })
 }
 
