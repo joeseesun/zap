@@ -39,18 +39,16 @@ impl SettingsPort for LiveSettingsPort {
     }
 
     fn playlists(&self) -> Vec<Playlist> {
-        self.runtime.playlists().unwrap_or_default()
+        rt_data::playlist_visibility_rows(&self.runtime)
     }
 
-    fn update_playlist_enabled(&self, id: SourceId, show: bool) -> BoxFuture<Result<(), bool>> {
-        let rt = Rc::clone(&self.runtime);
+    fn toggle_playlist_enabled(&self, id: SourceId) -> BoxFuture<Result<(), bool>> {
+        let saved = rt_data::toggle_playlist_visibility(&self.runtime, id);
         Box::pin(async move {
-            rt_data::update_policy(&rt, id, move |policy| policy.enabled = show)
+            saved
                 .await
-                .map_err(|e| {
-                    log::warn!("iptv settings: the store refused a playlist's check box: {e}");
-                    e.settings_locked()
-                })
+                .map(|_| ())
+                .map_err(|error| error == rt_data::PlaylistVisibilityError::SettingsLocked)
         })
     }
 

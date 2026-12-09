@@ -355,12 +355,16 @@ fn failed_guide_source_actions_follow_focus_inside_large_text_tv() {
         step(app.press_key("up"));
         check_focus(&mut app, label);
     }
+    step(app.wait_for_gone("text:Guide updated", Duration::from_secs(5)));
     std::fs::write(&guide, xml).unwrap();
     step(app.press_key("enter"));
-    step(app.wait_for_gone(
-        "id:guide-source-actions >> text:Retry",
-        Duration::from_secs(5),
-    ));
+    step(app.wait_for_within("text:Guide updated", Duration::from_secs(5)));
+    check_focus(&mut app, "Retry");
+    step(app.back());
+    step(app.wait_for_gone("id:guide-source-actions", Duration::from_secs(5)));
+    step(app.wait_for("id:guide-data-list >> text:/channel.* used · .*updated /"));
+    step(app.press("id:guide-data-list >> text:1.  Generated guide actions guide"));
+    step(app.press_key("up"));
     check_focus(&mut app, "Switch off");
 }
 
@@ -1140,6 +1144,9 @@ fn playlist_order_options_apply_distinct_guide_orders_and_keep_the_custom_order(
     config.environment.os = nsh_core::platform::Os::Linux;
     let mut app = Headless::start(config).unwrap();
     step(app.open_guide_groups());
+    for heading in ["Mike", "Zulu", "Alpha"] {
+        step(app.wait_for(&format!("id:guide-groups >> role:tab[{heading}]")));
+    }
     let mut method = "Custom order";
     for (next, order) in [
         ("By date added", ["Zulu", "Alpha", "Mike"]),
@@ -2165,7 +2172,7 @@ fn automatic_join_keeps_account_format_limit_and_the_original_guide_job_and_time
         step(app.submit(&format!("text:{value}")));
     }
     step(app.press("text:Add playlist"));
-    step(app.wait_for_within("text:Playlist added", Duration::from_secs(20)));
+    step(app.wait_for_import("text:Playlist added"));
     step(app.press("text:Watch"));
     step(app.wait_for_within("role:grid[All playlists]", Duration::from_secs(20)));
     step(app.wait_for("text:Imported Beta Two"));
@@ -2301,7 +2308,7 @@ fn automatic_join_reloads_previous_source_whose_account_refresh_is_still_pending
     step(app.press("text:Choose a file…"));
     step(app.wait_for("text:Alpha.m3u"));
     step(app.press("text:Add playlist"));
-    step(app.wait_for_within("text:Playlist added", Duration::from_secs(20)));
+    step(app.wait_for_import("text:Playlist added"));
     step(app.press("text:Watch"));
     step(app.wait_for_within("role:grid[All playlists]", Duration::from_secs(20)));
     step(app.wait_for_within("text:Imported Beta Two", Duration::from_secs(20)));
@@ -2504,7 +2511,7 @@ fn exercise_previous_guide_handoff(home: &super::isolated::Home, action: Previou
     step(app.press("text:Choose a file…"));
     step(app.wait_for("text:Second.m3u"));
     step(app.press("text:Add playlist"));
-    step(app.wait_for_within("text:Playlist added", Duration::from_secs(20)));
+    step(app.wait_for_import("text:Playlist added"));
     step(app.press("text:Watch"));
     step(app.wait_for_within("role:grid[All playlists]", Duration::from_secs(20)));
     step(app.wait_for("text:Previous original guide"));
@@ -2968,6 +2975,81 @@ fn the_all_playlists_menu_checks_an_unchecked_playlist_again() {
         step(app.back());
         step(app.wait_for_gone(checkbox, Duration::from_secs(5)));
     }
+}
+
+#[test]
+fn settings_playlist_checkbox_keeps_a_second_press_during_the_first_save() {
+    let Some(home) = isolated!() else { return };
+    let (mut app, path, alpha, _) = favorites_fixture(&home, &[], |store, _, _| {
+        store.set_all_playlists(true).unwrap();
+    });
+    step(app.wait_for("id:guide-row >> text:Only Beta"));
+    step(app.open_settings_playlists());
+    press_twice_during_playlist_save(
+        &mut app,
+        &path,
+        alpha,
+        "id:settings-content >> role:checkbox[/^Alpha/]",
+    );
+}
+
+#[test]
+fn guide_playlist_checkbox_keeps_a_second_press_during_the_first_save() {
+    let Some(home) = isolated!() else { return };
+    let (mut app, path, alpha, _) = favorites_fixture(&home, &[], |store, _, _| {
+        store.set_all_playlists(true).unwrap();
+    });
+    step(app.wait_for("id:guide-row >> text:Only Beta"));
+    step(app.open_guide_groups());
+    step(app.long_press("id:guide-groups >> role:tab[All playlists]"));
+    press_twice_during_playlist_save(
+        &mut app,
+        &path,
+        alpha,
+        "id:menu-panel >> role:checkbox[Alpha]",
+    );
+}
+
+fn press_twice_during_playlist_save(app: &mut Headless, path: &Path, source: SourceId, row: &str) {
+    use nsh_core::Checked;
+
+    let stored_enabled = || {
+        crate::isolated::open_database(path)
+            .unwrap()
+            .source_policy(source)
+            .unwrap()
+            .enabled
+    };
+    let checked = |app: &mut Headless, expected| {
+        step(app.wait_until(
+            "playlist checkbox reflects the press",
+            Duration::from_secs(5),
+            |screen| {
+                screen
+                    .accessibility_state(row)
+                    .is_ok_and(|state| state.checked == Some(expected))
+            },
+        ));
+    };
+    checked(app, Checked::True);
+    let write = iptv_runtime::boundary_delay::hold_next("playlist_visibility", "write");
+    step(app.press(row));
+    step(app.wait_outside(
+        "the first visibility save has committed",
+        Duration::from_secs(5),
+        || write.is_entered() && !stored_enabled(),
+    ));
+    checked(app, Checked::False);
+    step(app.press(row));
+    checked(app, Checked::True);
+    assert!(!stored_enabled(), "the first reply still owns the writer");
+    write.release();
+    step(app.wait_outside(
+        "the second press restores the saved visibility",
+        Duration::from_secs(5),
+        stored_enabled,
+    ));
+    checked(app, Checked::True);
 }
 
 /// Two playlists, Alpha and Beta, each with "Shared" and "Only <name>",

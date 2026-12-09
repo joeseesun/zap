@@ -414,8 +414,8 @@ pub enum Effect {
     },
     /// Run the command `key`.
     Run(&'static str),
-    /// Show (`true`) or hide playlist `id` (its check box).
-    ShowPlaylist(i64, bool),
+    /// Toggle playlist `id` (its checkbox).
+    TogglePlaylist(i64),
     /// Open playlist `id`'s own actions.
     PlaylistActions(i64),
     Close,
@@ -684,7 +684,7 @@ impl Screen {
     fn activate(&mut self, row: Row, ctx: &Ctx) -> Effect {
         let active = ctx.status(&row) == Status::Active;
         let s = match row {
-            Row::Playlist(p) => return Effect::ShowPlaylist(p.id, !p.enabled),
+            Row::Playlist(p) => return Effect::TogglePlaylist(p.id),
             Row::Setting(s) if active => s,
             Row::Command(c) if active && c.confirm => {
                 self.editor = Some(Editor::Confirm { command: c });

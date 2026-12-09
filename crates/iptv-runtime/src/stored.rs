@@ -765,11 +765,16 @@ pub fn updating(owner: &super::Runtime, source: SourceId) -> bool {
 /// request for one joins it. One that a guide action revoked (a channel's
 /// guide chosen, the guide data deleted) downloads nothing any more, and
 /// a request made while it unwinds needs an update of its own.
-pub fn update_current(owner: &super::Runtime, source: SourceId) -> bool {
+pub fn update_current(owner: &super::Runtime, source: SourceId, revision: u64) -> bool {
     owner.imports.updating.with(|u| {
-        u.borrow()
-            .iter()
-            .any(|(id, job)| *id == source && super::library::import_is_current(owner, source, job))
+        u.borrow().iter().any(|(id, job)| {
+            *id == source
+                && job
+                    .guide_source_read
+                    .get()
+                    .is_some_and(|read| read.includes(revision))
+                && super::library::import_is_current(owner, source, job)
+        })
     })
 }
 

@@ -41,7 +41,7 @@ pub(super) fn cell(
     channel: Memo<Option<usize>>,
     (column, size): (fn() -> f32, Scale),
     number_w: Memo<f32>,
-    editing: Memo<Option<bool>>,
+    (editing, order_ready): (Memo<Option<bool>>, Memo<bool>),
 ) -> impl IntoElement {
     let playing =
         move || channel.get().is_some() && (store.hooks().playing_channel)() == channel.get();
@@ -69,7 +69,8 @@ pub(super) fn cell(
             store.focus_channel() == at.index()
         }
     };
-    let grips = move || (store.hooks().guide_order_open)() && crate::drag_editing();
+    // Only the resolved draft has rows that can be picked up and moved.
+    let grips = move || order_ready.get() && crate::drag_editing();
     view()
         .accessible(true)
         .label(move || {

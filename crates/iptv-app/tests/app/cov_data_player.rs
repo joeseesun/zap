@@ -394,7 +394,7 @@ fn avplay_picture_loss_covers_the_backdrop_until_the_same_source_renders_again()
     step(app.press("text:Choose a file…"));
     step(app.wait_for("text:synthetic.m3u"));
     step(app.press("text:Add playlist"));
-    step(app.wait_for_within("text:Playlist added", IMPORT));
+    step(app.wait_for_import("text:Playlist added"));
     step(app.press("text:Watch"));
     step(app.wait_for_within("text:Generated One", IMPORT));
     step(app.set_environment("a TV", |e| e.idiom = Idiom::Tv));
@@ -549,7 +549,7 @@ fn the_player_follows_its_host_through_waits_failures_and_replays() {
     step(app.press("text:Choose a file…"));
     step(app.wait_for("text:synthetic.m3u"));
     step(app.press("text:Add playlist"));
-    step(app.wait_for_within("text:Playlist added", IMPORT));
+    step(app.wait_for_import("text:Playlist added"));
     step(app.press("text:Watch"));
     step(app.wait_for_within("text:Show 0", IMPORT));
     step(app.set_environment("a TV", |e| e.idiom = Idiom::Tv));

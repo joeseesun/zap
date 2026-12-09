@@ -10,8 +10,8 @@ use iptv_library::{ChannelScope, OrganizationScope as Kind};
 use iptv_nav::Action;
 use iptv_presentation::lists::{Entry, ListId};
 use iptv_presentation::menu::{
-    Heading, Menu, MenuItem, Origin, Row, Target, channel_menu, group_offset_menu, group_options,
-    program_menu,
+    GroupMenuEntry, GroupMenuKind, Heading, Menu, MenuItem, Origin, Row, Target, channel_menu,
+    group_offset_menu, group_options, program_menu,
 };
 use iptv_presentation::organization::{Mode, Scope};
 use iptv_runtime::data::Playlist;
@@ -138,7 +138,7 @@ pub(crate) trait MenuPort {
     fn listing_text(&self, schedule: &dyn Schedule, channel: usize, program: Program) -> String;
     fn save_playlist_sort(&self, value: &'static str)
     -> Result<(), iptv_runtime::model::SaveError>;
-    fn update_playlist_enabled(&self, id: SourceId, show: bool) -> BoxFuture<Result<(), bool>>;
+    fn toggle_playlist_enabled(&self, id: SourceId) -> BoxFuture<Result<(), bool>>;
     fn notify_raw(&self, message: &str);
 }
 
@@ -344,9 +344,9 @@ fn origin_program(schedule: &dyn Schedule, origin: Origin) -> Program {
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
-enum GroupMenuEntry {
-    Heading,
-    Program,
+enum MenuCatalog {
+    Combined,
+    Single(Option<SourceId>),
 }
 
 /// Feature store owning one window's context menu and description popover state.
@@ -354,6 +354,7 @@ enum GroupMenuEntry {
 pub(crate) struct MenuStore {
     surface: usize,
     menu: Signal<Option<Menu>>,
+    menu_catalog: Stored<Option<MenuCatalog>>,
     description: Signal<Option<Origin>>,
     description_scroll: FocusScroll,
     revision: Signal<u64>,
@@ -374,6 +375,7 @@ impl MenuStore {
         Self {
             surface,
             menu: signal(None),
+            menu_catalog: stored(None),
             description: signal(None),
             description_scroll: FocusScroll::new(),
             revision: signal(0),
@@ -386,6 +388,20 @@ impl MenuStore {
 
     fn port(&self) -> Rc<dyn MenuPort> {
         self.port.with(|p| Rc::clone(p))
+    }
+
+    fn catalog(&self) -> MenuCatalog {
+        if self.port().combined_active() {
+            MenuCatalog::Combined
+        } else {
+            MenuCatalog::Single((self.hooks().shown_source)())
+        }
+    }
+
+    fn show_menu(&self, menu: Menu) {
+        let catalog = self.catalog();
+        self.menu_catalog.with(|open| *open = Some(catalog));
+        self.menu.set(Some(menu));
     }
 
     fn tasks(&self) -> Rc<dyn TaskPort> {
@@ -414,7 +430,8 @@ impl MenuStore {
     }
 
     fn is_playlist_menu(&self, menu: &Menu) -> bool {
-        menu.target == Target::Group && self.playlist_menu(&menu.list)
+        matches!(menu.target, Target::Group(GroupMenuKind::Options(_)))
+            && self.playlist_menu(&menu.list)
     }
 
     fn channel_scope(&self, list: &ListId) -> Option<(SourceId, Kind)> {
@@ -496,7 +513,7 @@ impl MenuStore {
         let start = match target {
             Target::Program { start, .. } => *start,
             Target::Channel { program, .. } => program.start,
-            Target::Group => return None,
+            Target::Group(_) => return None,
         };
         Some(Origin {
             channel: self.menu_channel(target)?,
@@ -538,7 +555,9 @@ impl MenuStore {
         let (now, _, _, _, _) = (hooks.guide_context)();
         let channel = origin.channel;
         let schedule = port.schedule();
-        let scope = self.channel_scope(list);
+        let scope = list
+            .resolve(&*port.schedule())
+            .and_then(|_| self.channel_scope(list));
         let recording = (hooks.recording_channel_action)(origin).map(|action| {
             if action == MenuItem::RecordNow {
                 MenuItem::Record
@@ -598,7 +617,9 @@ impl MenuStore {
         let hooks = self.hooks();
         let new_window = (port.player_popups_supported() && self.surface == 0)
             .then(|| (hooks.can_open_player_window)(origin.channel));
-        let scope = self.channel_scope(list);
+        let scope = list
+            .resolve(&*port.schedule())
+            .and_then(|_| self.channel_scope(list));
         let mut rows = channel_menu(
             current
                 .then(|| (hooks.recording_channel_action)(origin))
@@ -645,7 +666,7 @@ impl MenuStore {
         }
     }
 
-    fn group_option_rows(&self, list: &ListId) -> Option<Vec<Row>> {
+    fn group_option_rows(&self, list: &ListId, opened_from: GroupMenuEntry) -> Option<Vec<Row>> {
         use MenuItem::*;
         let port = self.port();
         let schedule = port.schedule();
@@ -718,6 +739,13 @@ impl MenuStore {
         if kind == Some(&Kind::Favorites) {
             self.push_missing_favorites(&mut rows);
         }
+        if opened_from == GroupMenuEntry::Program && group_target(scope.as_ref()).is_some() {
+            rows.push(Row::Action {
+                item: MenuItem::GroupSettings,
+                enabled: true,
+            });
+        }
+        leave_out_main_window_only(&mut rows, self.surface);
         Some(rows)
     }
 
@@ -740,7 +768,7 @@ impl MenuStore {
         };
         let mut menu = Menu::new(rows, target, list);
         menu.playing_context = playing_context;
-        self.menu.set(Some(menu));
+        self.show_menu(menu);
     }
 
     fn open_channel_at(&self, channel: usize, minute: i32, list: ListId, playing_context: bool) {
@@ -766,7 +794,7 @@ impl MenuStore {
             list,
         );
         menu.playing_context = playing_context;
-        self.menu.set(Some(menu));
+        self.show_menu(menu);
     }
 
     fn show_group_options(&self, list: ListId, entry: GroupMenuEntry) -> bool {
@@ -780,26 +808,31 @@ impl MenuStore {
             (hooks.settings_guarded)(Box::new(move || open_actions(id)));
             return true;
         }
-        let Some(mut rows) = self.group_option_rows(&list) else {
+        let Some(rows) = self.group_option_rows(&list, entry) else {
             return false;
         };
-        if entry == GroupMenuEntry::Program
-            && group_target(self.channel_scope(&list).as_ref()).is_some()
-        {
-            rows.push(Row::Action {
-                item: MenuItem::GroupSettings,
-                enabled: true,
-            });
-        }
-        leave_out_main_window_only(&mut rows, self.surface);
-        self.menu.set(Some(Menu::new(rows, Target::Group, list)));
+        self.show_menu(Menu::new(
+            rows,
+            Target::Group(GroupMenuKind::Options(entry)),
+            list,
+        ));
         true
     }
 
     fn open_group_settings(&self, list: ListId, parent: Option<Menu>) {
+        let mut menu = Menu::new(
+            self.group_settings_rows(&list),
+            Target::Group(GroupMenuKind::Settings),
+            list,
+        );
+        menu.parent = parent.map(Box::new);
+        self.show_menu(menu);
+    }
+
+    fn group_settings_rows(&self, list: &ListId) -> Vec<Row> {
         let port = self.port();
-        let preferences = self.list_preferences(&list);
-        let rows = vec![
+        let preferences = self.list_preferences(list);
+        vec![
             Row::Action {
                 item: MenuItem::ShowFavoritesOnly,
                 enabled: true,
@@ -817,10 +850,7 @@ impl MenuStore {
                 item: MenuItem::ManageGroups,
                 enabled: true,
             },
-        ];
-        let mut menu = Menu::new(rows, Target::Group, list);
-        menu.parent = parent.map(Box::new);
-        self.menu.set(Some(menu));
+        ]
     }
 
     fn empty_group_list(&self) -> Option<ListId> {
@@ -1016,24 +1046,9 @@ impl MenuStore {
     }
 
     pub(crate) fn open_playlist_order(&self, id: SourceId) {
-        let rows = vec![
-            Row::Heading(Heading::PlaylistOrder),
-            Row::Action {
-                item: MenuItem::PlaylistOrderAdded,
-                enabled: true,
-            },
-            Row::Action {
-                item: MenuItem::PlaylistOrderByName,
-                enabled: true,
-            },
-            Row::Action {
-                item: MenuItem::PlaylistOrderManual,
-                enabled: true,
-            },
-        ];
         let mut menu = Menu::new(
-            rows,
-            Target::Group,
+            playlist_order_rows(),
+            Target::Group(GroupMenuKind::PlaylistOrder(id)),
             ListId::Group(format!("playlist:{}", id.0)),
         );
         let current = match self.port().playlist_sort_choice() {
@@ -1042,7 +1057,7 @@ impl MenuStore {
             _ => MenuItem::PlaylistOrderManual,
         };
         menu.focus_on(current);
-        self.menu.set(Some(menu));
+        self.show_menu(menu);
     }
 
     pub(crate) fn empty_group_settings_available(&self) -> bool {
@@ -1058,16 +1073,17 @@ impl MenuStore {
     }
 
     pub(crate) fn offer_external_player_reset(&self, list: ListId) {
-        let rows = vec![Row::Action {
-            item: MenuItem::StopExternalPlayer,
-            enabled: true,
-        }];
-        self.menu.set(Some(Menu::new(rows, Target::Group, list)));
+        self.show_menu(Menu::new(
+            external_player_reset_rows(),
+            Target::Group(GroupMenuKind::ExternalPlayerReset),
+            list,
+        ));
     }
 
     pub(crate) fn back(&self) {
+        self.sync_rows();
         if let Some(parent) = self.menu.with(|menu| menu.as_ref()?.parent.clone()) {
-            self.menu.set(Some(*parent));
+            self.show_menu(*parent);
             return;
         }
         self.close();
@@ -1102,12 +1118,7 @@ impl MenuStore {
     }
 
     pub(crate) fn catalog_changed(&self) {
-        if self
-            .menu
-            .with_untracked(|menu| menu.as_ref().is_some_and(|m| !self.is_playlist_menu(m)))
-        {
-            self.menu.set(None);
-        }
+        self.sync_rows();
         self.description.set(None);
     }
 
@@ -1126,13 +1137,16 @@ impl MenuStore {
                     guide_offset(&*before_shifted, channel) != guide_offset(&*after, next)
                 })
         };
-        if self.menu.with_untracked(|menu| {
-            menu.as_ref()
-                .and_then(|menu| menu.target.channel_key())
-                .and_then(|key| before.find_channel(key))
-                .is_some_and(&shifted)
-        }) {
-            self.menu.set(None);
+        let program_shifted = |menu: &Menu| {
+            matches!(&menu.target, Target::Program { channel, .. }
+                if before.find_channel(channel).is_some_and(&shifted))
+        };
+        if let Some(mut menu) = self.menu.get_untracked() {
+            if program_shifted(&menu) {
+                self.menu.set(None);
+            } else if remove_shifted_parent(&mut menu, &program_shifted) {
+                self.menu.set(Some(menu));
+            }
         }
         if self
             .description
@@ -1194,68 +1208,86 @@ impl MenuStore {
     }
 
     pub(crate) fn sync_rows(&self) {
-        let port = self.port();
-        if let Some((target, list)) = self.menu.with(|menu| {
-            let menu = menu.as_ref()?;
-            menu.target.channel_key()?;
-            Some((menu.target.clone(), menu.list.clone()))
-        }) {
-            let Some(origin) = self.program_origin(&target) else {
-                self.menu.set(None);
-                return;
-            };
-            let schedule = port.schedule();
-            let program = origin_program(&*schedule, origin);
-            let rows = match target {
-                Target::Program { start, .. } if program.start == start => {
-                    self.program_rows(origin, program, &list)
-                }
-                Target::Channel {
-                    program: opened,
-                    offset,
-                    ..
-                } => self.channel_rows(
-                    origin,
-                    &list,
-                    opened == program
-                        && offset == (self.hooks().guide_offset)(&*schedule, origin.channel),
-                ),
-                Target::Program { .. } => {
-                    self.menu.set(None);
-                    return;
-                }
-                Target::Group => return,
-            };
-            if self
-                .menu
-                .with_untracked(|menu| menu.as_ref().is_some_and(|menu| menu.rows != rows))
-            {
-                self.menu.update(|menu| {
-                    if let Some(menu) = menu {
-                        menu.replace_rows(rows);
-                    }
-                });
-            }
+        let Some(menu) = self.menu.get_untracked() else {
             return;
+        };
+        let catalog = self.catalog();
+        let next = if self.menu_catalog.with(|opened| *opened == Some(catalog)) {
+            self.refresh_menu(menu.clone())
+        } else {
+            None
+        };
+        if next.as_ref() != Some(&menu) {
+            self.menu.set(next);
         }
-        if let Some(list) = self.menu.with(|menu| {
-            menu.as_ref()
-                .filter(|m| self.is_playlist_menu(m))
-                .map(|m| m.list.clone())
-        }) {
-            let rows = self.group_option_rows(&list);
-            if self.menu.with_untracked(|open| {
-                open.as_ref()
-                    .is_some_and(|menu| menu.list == list && rows.as_ref() != Some(&menu.rows))
-            }) {
-                self.menu.update(|open| match rows {
-                    Some(rows) => {
-                        if let Some(menu) = open {
-                            menu.replace_rows(rows);
-                        }
+    }
+
+    fn refresh_menu(&self, mut menu: Menu) -> Option<Menu> {
+        let rows = self.current_rows(&menu)?;
+        if menu.rows != rows {
+            menu.replace_rows(rows);
+        }
+        menu.parent = menu
+            .parent
+            .take()
+            .and_then(|parent| self.refresh_menu(*parent).map(Box::new));
+        Some(menu)
+    }
+
+    fn current_rows(&self, menu: &Menu) -> Option<Vec<Row>> {
+        let schedule = self.port().schedule();
+        let list = &menu.list;
+        match menu.target {
+            Target::Group(GroupMenuKind::Options(entry)) => self.group_option_rows(list, entry),
+            Target::Group(GroupMenuKind::PlaylistOrder(id)) => self
+                .port()
+                .playlists()
+                .iter()
+                .any(|playlist| playlist.id == id)
+                .then(playlist_order_rows),
+            Target::Group(kind) => {
+                list.resolve(&*schedule)?;
+                group_target(self.channel_scope(list).as_ref())?;
+                match kind {
+                    GroupMenuKind::Settings => Some(self.group_settings_rows(list)),
+                    GroupMenuKind::Offset => {
+                        Some(group_offset_menu(list.clone(), menu.group_offset?).rows)
                     }
-                    None => *open = None,
-                });
+                    GroupMenuKind::ExternalPlayerReset => Some(external_player_reset_rows()),
+                    GroupMenuKind::Options(_) | GroupMenuKind::PlaylistOrder(_) => None,
+                }
+            }
+            Target::Program { start, .. } => {
+                let origin = self.program_origin(&menu.target)?;
+                let program = origin_program(&*schedule, origin);
+                let mut rows = self.program_rows(origin, program, list);
+                if program.start != start {
+                    // A late page can replace this listing without changing
+                    // the channel or group addressed by the other actions.
+                    rows.retain(|row| {
+                        !matches!(
+                            row,
+                            Row::Heading(Heading::Program)
+                                | Row::Action {
+                                    item: MenuItem::StartFromBeginning
+                                        | MenuItem::Record
+                                        | MenuItem::StopRecording
+                                        | MenuItem::CancelRecording
+                                        | MenuItem::Description,
+                                    ..
+                                }
+                        )
+                    });
+                }
+                Some(rows)
+            }
+            Target::Channel {
+                program, offset, ..
+            } => {
+                let origin = self.program_origin(&menu.target)?;
+                let current = origin_program(&*schedule, origin) == program
+                    && offset == (self.hooks().guide_offset)(&*schedule, origin.channel);
+                Some(self.channel_rows(origin, list, current))
             }
         }
     }
@@ -1279,7 +1311,7 @@ impl MenuStore {
             } else {
                 match menu.target {
                     Target::Channel { .. } => Some(self.heading_text(menu, Heading::Channel)),
-                    Target::Group => Some(self.heading_text(menu, Heading::Group)),
+                    Target::Group(_) => Some(self.heading_text(menu, Heading::Group)),
                     Target::Program { .. } => None,
                 }
             };
@@ -1400,6 +1432,7 @@ impl MenuStore {
     }
 
     pub(crate) fn perform(&self, item: MenuItem) {
+        self.sync_rows();
         let Some((target, list, offset, playing_context)) = self.menu.with(|menu| {
             let menu = menu.as_ref()?;
             menu.rows
@@ -1442,13 +1475,12 @@ impl MenuStore {
                     menu.focus_on(item);
                 }
             });
-            if let Some(playlist) = port.playlists().into_iter().find(|p| p.id == id) {
-                let show = !playlist.policy.enabled;
+            if port.playlists().iter().any(|p| p.id == id) {
                 let port_save = Rc::clone(&port);
                 let tasks = self.tasks();
                 let notices = self.notices();
                 (hooks.settings_guarded)(Box::new(move || {
-                    let fut = port_save.update_playlist_enabled(id, show);
+                    let fut = port_save.toggle_playlist_enabled(id);
                     tasks.spawn(Box::pin(async move {
                         if let Err(locked) = fut.await {
                             if locked {
@@ -1499,7 +1531,7 @@ impl MenuStore {
                     | MenuItem::RemoveMissingFavorites
                     | MenuItem::DismissMissingFavorites
             );
-        if target == Target::Group
+        if matches!(target, Target::Group(_))
             && scope.is_none()
             && item != MenuItem::ReorderPlaylists
             && !one_list
@@ -1507,7 +1539,7 @@ impl MenuStore {
             return;
         }
         let channel = self.menu_channel(&target);
-        if channel.is_none() && target != Target::Group {
+        if channel.is_none() && !matches!(target, Target::Group(_)) {
             return;
         }
         self.dispatch(
@@ -1776,7 +1808,7 @@ impl MenuStore {
                 let minutes = self.list_preferences(&list).epg_offset_minutes;
                 let mut menu = group_offset_menu(list, minutes);
                 menu.parent = parent.map(Box::new);
-                self.menu.set(Some(menu));
+                self.show_menu(menu);
             }
             MenuItem::ReorderPlaylists => {
                 let preferred = heading_playlist(&list);
@@ -1863,6 +1895,43 @@ impl MenuStore {
             mode,
         });
     }
+}
+
+fn remove_shifted_parent(menu: &mut Menu, shifted: &impl Fn(&Menu) -> bool) -> bool {
+    let Some(parent) = menu.parent.as_mut() else {
+        return false;
+    };
+    if shifted(parent) {
+        menu.parent = parent.parent.take();
+        true
+    } else {
+        remove_shifted_parent(parent, shifted)
+    }
+}
+
+fn playlist_order_rows() -> Vec<Row> {
+    vec![
+        Row::Heading(Heading::PlaylistOrder),
+        Row::Action {
+            item: MenuItem::PlaylistOrderAdded,
+            enabled: true,
+        },
+        Row::Action {
+            item: MenuItem::PlaylistOrderByName,
+            enabled: true,
+        },
+        Row::Action {
+            item: MenuItem::PlaylistOrderManual,
+            enabled: true,
+        },
+    ]
+}
+
+fn external_player_reset_rows() -> Vec<Row> {
+    vec![Row::Action {
+        item: MenuItem::StopExternalPlayer,
+        enabled: true,
+    }]
 }
 
 fn notify_save_error(port: &dyn MenuPort, error: iptv_runtime::model::SaveError) {

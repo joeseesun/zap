@@ -420,3 +420,43 @@ fn duplicate_name_only_rows_have_distinct_index_scoped_navigation_identity() {
         &Focus::Result(ResultId::Channel(replacement[0].identity.clone()))
     );
 }
+
+#[test]
+fn late_results_keep_focus_on_the_dismissed_input() {
+    let mut state = typed("owl");
+    state.set_results("owl", vec![ch(1)], vec![]);
+    state.apply(KeyboardHidden);
+    state.set_results("owl", vec![ch(1)], vec![pr(2, 100)]);
+    assert_eq!(state.focus(), &Focus::Input);
+    assert_eq!(state.programs().len(), 1);
+}
+
+#[test]
+fn submitted_query_focuses_its_first_results_unless_the_viewer_navigates() {
+    for navigation in [None, Some(Down), Some(Right), Some(ShowKeyboard)] {
+        let mut state = typed("owl");
+        state.apply(Ok);
+        state.set_results("owl", vec![], vec![]);
+        assert_eq!(state.focus(), &Focus::Input);
+        if let Some(action) = navigation.clone() {
+            state.apply(action);
+        }
+        state.set_results("owl", vec![], vec![pr(2, 100)]);
+        let expected = if navigation.is_some() {
+            Focus::Input
+        } else {
+            Focus::Result(P(2, 100))
+        };
+        assert_eq!(state.focus(), &expected, "after {navigation:?}");
+    }
+}
+
+#[test]
+fn resume_refreshes_results_and_keeps_input_focus() {
+    let mut state = typed("owl");
+    state.set_results("owl", vec![ch(1)], vec![]);
+    state.apply(KeyboardHidden);
+    assert_eq!(state.resume(), SearchEffect::Search("owl".into()));
+    state.set_results("owl", vec![ch(1)], vec![pr(2, 100)]);
+    assert_eq!(state.focus(), &Focus::Input);
+}

@@ -106,6 +106,23 @@ pub struct Origin {
     pub program_start: i32,
 }
 
+/// The rows offered for a group or playlist in the guide.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum GroupMenuKind {
+    Options(GroupMenuEntry),
+    Settings,
+    Offset,
+    PlaylistOrder(SourceId),
+    ExternalPlayerReset,
+}
+
+/// Where the viewer opened the group's options.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum GroupMenuEntry {
+    Heading,
+    Program,
+}
+
 /// The content addressed by the menu, independent of catalog order.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Target {
@@ -118,14 +135,14 @@ pub enum Target {
         program: Program,
         offset: i32,
     },
-    Group,
+    Group(GroupMenuKind),
 }
 
 impl Target {
     pub fn channel_key(&self) -> Option<&str> {
         match self {
             Self::Program { channel, .. } | Self::Channel { channel, .. } => Some(channel),
-            Self::Group => None,
+            Self::Group(_) => None,
         }
     }
 }
@@ -352,7 +369,7 @@ pub fn group_offset_menu(list: ListId, minutes: i32) -> Menu {
         enabled: true,
     })
     .collect();
-    let mut menu = Menu::new(rows, Target::Group, list);
+    let mut menu = Menu::new(rows, Target::Group(GroupMenuKind::Offset), list);
     menu.group_offset = Some(minutes);
     menu
 }
@@ -475,7 +492,11 @@ mod tests {
         )));
 
         let rows = group_options(|item| matches!(item, SortChannels | ReorderChannels));
-        let menu = Menu::new(rows, Target::Group, ListId::All);
+        let menu = Menu::new(
+            rows,
+            Target::Group(GroupMenuKind::Options(GroupMenuEntry::Heading)),
+            ListId::All,
+        );
         assert_eq!(menu.focused(), Some(ReorderChannels));
     }
 
@@ -619,7 +640,11 @@ mod tests {
                 enabled: true,
             }],
         ] {
-            let mut menu = Menu::new(rows, Target::Group, ListId::All);
+            let mut menu = Menu::new(
+                rows,
+                Target::Group(GroupMenuKind::Options(GroupMenuEntry::Heading)),
+                ListId::All,
+            );
             let before = menu.clone();
             menu.move_focus(0);
             assert_eq!(menu, before);

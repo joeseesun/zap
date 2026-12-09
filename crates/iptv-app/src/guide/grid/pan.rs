@@ -16,7 +16,8 @@
 //! tablet), the same unit as the program area's laid-out width, so
 //! `delta / ppm` follows the finger 1:1 and nothing is scaled twice.
 
-use nsh_core::time::Instant;
+use nsh_core::{input::VELOCITY_WINDOW, time::Instant};
+use std::time::Duration;
 
 use crate::kit::facts::TouchHook;
 use crate::stores::guide::{GuideCommand, GuideStore};
@@ -49,6 +50,8 @@ pub(crate) struct Pan {
     away: Signal<bool>,
     /// Bumped by each fling: an older one's frames stop.
     fling: Stored<u32>,
+    /// Horizontal displacement and timestamp of the last horizontal move.
+    last_drag_move: Stored<(f32, Option<f64>)>,
     /// A wheel scroll is under way (`wheel.rs`).
     wheeling: Stored<bool>,
 }
@@ -70,13 +73,14 @@ impl Pan {
             touch,
             model: stored(model),
             width,
-            span: computed(move || store.focus_visible()),
+            span: computed(move || store.focus().visible),
             band: signal(band),
             clip: signal(window),
             offset: animated_value(0.0),
             slid: stored(0.0),
             away: signal(false),
             fling: stored(0),
+            last_drag_move: stored((0.0, None)),
             wheeling: stored(false),
         };
         pan.follow_focus();
@@ -121,15 +125,29 @@ impl Pan {
     /// bounds while nothing pans.
     fn follow_focus(self) {
         let store = self.store;
+        let followed = stored((
+            store.focus_untracked().window,
+            untracked(|| store.navigation_revision()),
+        ));
         effect(move || {
             (store.hooks().guide_data)();
             let focus = store.focus();
             let (window, now, span) = (focus.window, focus.now, focus.visible);
             let bounds = untracked(|| view_range(&(store.hooks().list_view)(), now));
+            let target = (window, store.navigation_revision());
+            let changed = followed.with(|prior| std::mem::replace(prior, target) != target);
+            let follow = self.wheeling.with(|wheeling| {
+                if changed {
+                    *wheeling = false;
+                }
+                !*wheeling
+            });
             self.model.with(|m| {
                 m.set_span(span);
                 m.set_bounds(bounds);
-                m.follow(window);
+                if follow {
+                    m.follow(window);
+                }
             });
             untracked(|| self.show());
         });
@@ -211,22 +229,38 @@ impl Pan {
         self.anchor();
         (self.store.hooks().browse_dragged)();
         self.fling.with(|g| *g += 1);
+        self.last_drag_move.with(|movement| *movement = (0.0, None));
         self.model.with(Timeline::grab);
         self.show();
     }
 
-    fn dragged(&self, gesture: &PanGesture) {
+    fn dragged(&self, event: &ResponderEvent) {
         (self.store.hooks().browse_activity)();
-        let (dx, dy, ppm) = (gesture.delta.x.0, gesture.delta.y.0, self.ppm());
+        let (dx, dy, ppm) = (event.gesture.delta.x.0, event.gesture.delta.y.0, self.ppm());
+        self.last_drag_move.with(|(last_x, at)| {
+            if dx != *last_x {
+                *last_x = dx;
+                *at = Some(event.timestamp);
+            }
+        });
         if self.model.with(|m| m.drag(dx, dy, ppm)) {
             self.show();
         }
     }
 
-    fn released(&self, gesture: &PanGesture) {
+    fn released(&self, event: &ResponderEvent) {
         (self.store.hooks().browse_activity)();
+        // The responder retains its velocity on lift even after a pause
+        // with no move events. Use it only while that movement is recent.
+        let moving = self.last_drag_move.with(|(_, at)| {
+            at.take().is_some_and(|time| {
+                Duration::try_from_secs_f64((event.timestamp - time) / 1000.0)
+                    .is_ok_and(|age| age < Duration::from_secs_f64(VELOCITY_WINDOW / 1000.0))
+            })
+        });
+        let velocity = if moving { event.gesture.vx } else { 0.0 };
         let ppm = self.ppm();
-        if !self.model.with(|m| m.release(gesture.vx, ppm)) {
+        if !self.model.with(|m| m.release(velocity, ppm)) {
             self.settle();
             return;
         }
@@ -287,6 +321,7 @@ impl Pan {
     }
 
     fn canceled(&self) {
+        self.last_drag_move.with(|movement| *movement = (0.0, None));
         self.model.with(Timeline::cancel);
         self.settle();
     }
@@ -341,7 +376,202 @@ pub(crate) fn panning<E: Interactive>(area: E, pan: Pan) -> E {
     })
     .claim_touches(claim)
     .on_responder_grant(move |_: &ResponderEvent| pan.grabbed())
-    .on_responder_move(move |e: &ResponderEvent| pan.dragged(&e.gesture))
-    .on_responder_release(move |e: &ResponderEvent| pan.released(&e.gesture))
+    .on_responder_move(move |e: &ResponderEvent| pan.dragged(e))
+    .on_responder_release(move |e: &ResponderEvent| pan.released(e))
     .on_responder_terminate(move |_: &ResponderEvent| pan.canceled())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::stores::guide::{FocusStep, GuideHooks};
+    use iptv_core::guide::SyntheticSchedule;
+    use iptv_presentation::browse::{Columns, Outcome, RailItem};
+    use iptv_presentation::guide::Move;
+    use iptv_presentation::lists::{ALL, ChannelList, ListView, VisibleEntries};
+    use std::rc::Rc;
+
+    fn synthetic_pan(guide_data: Rc<dyn Fn() -> u64>) -> Pan {
+        let list = Rc::new(ChannelList::build(ALL, &SyntheticSchedule, &[], &[]));
+        let store = GuideStore::new(
+            list.clone(),
+            GuideHooks {
+                guide_data,
+                list_view: Rc::new(move || ListView::new(Rc::new(SyntheticSchedule), list.clone())),
+                ..Default::default()
+            },
+        );
+        Pan::new(store, TouchHook::new(|| {}), signal(600.0))
+    }
+
+    #[component]
+    fn TouchFixture() -> impl IntoElement {
+        let pan = synthetic_pan(Rc::new(|| 0));
+        let original = pan.store().focus_untracked().window;
+        view()
+            .child(panning(
+                view().w(px(600.0)).h(px(100.0)).test_id("timeline"),
+                pan,
+            ))
+            .child(text(move || {
+                if pan.store().focus().window > original {
+                    "Later window committed"
+                } else {
+                    "Original window committed"
+                }
+            }))
+            .child(text("Now").on_press(move || pan.to_now()))
+    }
+
+    #[test]
+    fn a_held_drag_releases_at_rest_and_a_moving_drag_flings() {
+        let root = nsh_core::element::Root::of::<TouchFixture>();
+        let mut config = nsh_engine::EngineConfig::new(root);
+        config.clock = crate::host::manual_test_clock();
+        let mut app = nsh_testing::Headless::start(config).unwrap();
+        app.pause_clock().unwrap();
+        app.wait_for("id:timeline").unwrap();
+        let delta = Point::new(px(-200.0), px(0.0));
+
+        app.drag_and_hold("id:timeline", delta, Default::default())
+            .unwrap();
+        assert!(app.screen().shows("Original window committed"));
+        app.drop_held().unwrap();
+        assert!(app.screen().shows("Later window committed"));
+
+        app.press("text:Now").unwrap();
+        app.drag("id:timeline", delta, Default::default()).unwrap();
+        assert!(app.screen().shows("Original window committed"));
+        app.run_for(std::time::Duration::from_secs(3)).unwrap();
+        assert!(app.screen().shows("Later window committed"));
+    }
+
+    #[component]
+    fn WheelFixture() -> impl IntoElement {
+        let revision = signal(0);
+        let verified = signal("");
+        let pan = synthetic_pan(Rc::new(move || revision.get()));
+        let store = pan.store();
+        let wheel_window = stored(0);
+        let window = move || pan.model.with(|model| model.window());
+        view()
+            .child(text(move || format!("Guide revision {}", revision.get())))
+            .child(text(move || {
+                if pan.away() {
+                    "View earlier than Now"
+                } else {
+                    "View at Now"
+                }
+            }))
+            .child(text(move || verified.get()))
+            .child(text("Wheel earlier").on_press(move || {
+                verified.set("");
+                pan.wheeled(-600.0);
+                wheel_window.with(|saved| *saved = window());
+            }))
+            .child(text("Finish scrolling").on_press(move || pan.settle_wheel()))
+            .child(text("Wheel later").on_press(move || {
+                let earlier = window();
+                pan.wheeled(300.0);
+                let later = window();
+                wheel_window.with(|saved| *saved = later);
+                verified.set(if later > earlier {
+                    "Wheel moved later"
+                } else {
+                    "Wheel did not move later"
+                });
+            }))
+            .child(text("Publish the held page").on_press(move || revision.set(1)))
+            .child(text("Publish the held description").on_press(move || revision.set(2)))
+            .child(text("Verify wheel").on_press(move || {
+                verified.set(if window() == wheel_window.with(|saved| *saved) {
+                    "Wheel kept its window"
+                } else {
+                    "Wheel lost its window"
+                });
+            }))
+            .child(text("Now").on_press(move || pan.to_now()))
+            .child(text("Shift Left").on_press(move || {
+                super::super::keys::apply(store, iptv_nav::Action::HourBack);
+            }))
+            .child(text("Down").on_press(move || {
+                let before = store.focus_untracked();
+                let cols = Columns {
+                    entries: VisibleEntries::all(0),
+                    rail: &[RailItem::Tv],
+                    back_to_now: true,
+                };
+                let view = (store.hooks().list_view)();
+                assert_eq!(
+                    store.step_focus(&cols, &view, FocusStep::Navigate(Move::Down)),
+                    Outcome::Moved
+                );
+                let after = store.focus_untracked();
+                assert_ne!(before.channel, after.channel);
+                assert_eq!(before.window, after.window);
+            }))
+            .child(text("Verify navigation").on_press(move || {
+                let expected = store.focus_untracked().window;
+                let follows = window() == expected;
+                pan.settle_wheel();
+                verified.set(if follows && store.focus_untracked().window == expected {
+                    "Navigation kept its window"
+                } else {
+                    "Navigation lost its window"
+                });
+            }))
+    }
+
+    #[test]
+    fn a_guide_page_preserves_wheeling_until_the_viewer_navigates() {
+        let root = nsh_core::element::Root::of::<WheelFixture>();
+        let mut app = nsh_testing::Headless::start(nsh_engine::EngineConfig::new(root)).unwrap();
+        app.wait_for("text:Wheel earlier").unwrap();
+        app.press("text:Wheel earlier").unwrap();
+        app.wait_for("text:View earlier than Now").unwrap();
+        app.press("text:Publish the held page").unwrap();
+        app.wait_for("text:Guide revision 1").unwrap();
+        app.press("text:Verify wheel").unwrap();
+        app.wait_for("text:Wheel kept its window").unwrap();
+
+        app.press("text:Now").unwrap();
+        app.wait_for("text:View at Now").unwrap();
+        app.press("text:Verify navigation").unwrap();
+        app.wait_for("text:Navigation kept its window").unwrap();
+
+        app.press("text:Wheel earlier").unwrap();
+        app.wait_for("text:View earlier than Now").unwrap();
+        app.press("text:Shift Left").unwrap();
+        app.press("text:Verify navigation").unwrap();
+        app.wait_for("text:Navigation kept its window").unwrap();
+    }
+
+    #[test]
+    fn down_follows_the_new_row_before_the_wheel_settles() {
+        let root = nsh_core::element::Root::of::<WheelFixture>();
+        let mut app = nsh_testing::Headless::start(nsh_engine::EngineConfig::new(root)).unwrap();
+        app.wait_for("text:Wheel earlier").unwrap();
+        app.press("text:Wheel earlier").unwrap();
+        app.wait_for("text:View earlier than Now").unwrap();
+        app.press("text:Down").unwrap();
+        app.wait_for("text:View at Now").unwrap();
+        app.press("text:Verify navigation").unwrap();
+        app.wait_for("text:Navigation kept its window").unwrap();
+    }
+
+    #[test]
+    fn a_program_description_preserves_the_return_wheel() {
+        let root = nsh_core::element::Root::of::<WheelFixture>();
+        let mut app = nsh_testing::Headless::start(nsh_engine::EngineConfig::new(root)).unwrap();
+        app.wait_for("text:Wheel earlier").unwrap();
+        app.press("text:Wheel earlier").unwrap();
+        app.wait_for("text:View earlier than Now").unwrap();
+        app.press("text:Finish scrolling").unwrap();
+        app.press("text:Wheel later").unwrap();
+        app.wait_for("text:Wheel moved later").unwrap();
+        app.press("text:Publish the held description").unwrap();
+        app.wait_for("text:Guide revision 2").unwrap();
+        app.press("text:Verify wheel").unwrap();
+        app.wait_for("text:Wheel kept its window").unwrap();
+    }
 }

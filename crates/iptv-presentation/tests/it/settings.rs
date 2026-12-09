@@ -1036,9 +1036,9 @@ fn the_playlists_page_lists_each_playlist_before_its_commands() {
     assert_eq!(screen.key(Key::Right, &c), Effect::None);
     assert_eq!(screen.focus_id(), Some(RowId::Playlist(1)));
     assert_eq!(screen.focus(), None);
-    assert_eq!(screen.key(Key::Ok, &c), Effect::ShowPlaylist(1, false));
+    assert_eq!(screen.key(Key::Ok, &c), Effect::TogglePlaylist(1));
     assert_eq!(screen.key(Key::Down, &c), Effect::None);
-    assert_eq!(screen.key(Key::Ok, &c), Effect::ShowPlaylist(2, true));
+    assert_eq!(screen.key(Key::Ok, &c), Effect::TogglePlaylist(2));
     assert_eq!(screen.key(Key::Menu, &c), Effect::PlaylistActions(2));
     // Menu on a command does nothing.
     screen.key(Key::Down, &c);
@@ -1049,7 +1049,7 @@ fn the_playlists_page_lists_each_playlist_before_its_commands() {
     // Taps and long presses.
     assert_eq!(
         screen.tap(RowId::Playlist(1), &c),
-        Effect::ShowPlaylist(1, false)
+        Effect::TogglePlaylist(1)
     );
     assert_eq!(
         screen.hold_row(RowId::Playlist(2), &c),

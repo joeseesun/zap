@@ -25,6 +25,16 @@ pub enum KeyPhase {
     Up,
 }
 
+/// Default timeout for playlist and guide imports in headless scenarios.
+pub const IMPORT: Duration = Duration::from_secs(20);
+
+/// The app time an import's progress loop sleeps between two reports
+/// (`iptv_runtime`'s `PROGRESS_FRAME`). What the loop does once the import
+/// ends (show the playlist, stop playback, keep a guide check) waits behind
+/// it: wait for that with [`Headless::wait_outside_paced`] or
+/// [`Headless::wait_for_import`].
+pub const PROGRESS_FRAME: Duration = Duration::from_millis(100);
+
 /// A wrapper around [`nsh_testing::Headless`] that scales scenario wait timeouts.
 pub struct Headless(nsh_testing::Headless, bool, Option<Arc<Picker>>, bool);
 
@@ -816,7 +826,7 @@ impl Headless {
     /// Like [`Headless::wait_outside`], for state that waits behind a known
     /// app timer which may come round more than once: an import's progress
     /// loop sleeps `period` of app time between reports
-    /// (`cov_data::PROGRESS_FRAME`) before it hands over its result.
+    /// ([`PROGRESS_FRAME`]) before it hands over its result.
     ///
     /// Looks with the clock fixed for `period` of real time; only when that
     /// look ends without `done` does a manual clock move by `period`. App
@@ -846,6 +856,16 @@ impl Headless {
     ) -> Result<(), String> {
         self.paced(timeout, period, |app, look| {
             app.try_wait_until_fixed_clock(what, look, &done)
+        })
+    }
+
+    /// Waits for an import's result at the pace of real time.
+    pub fn wait_for_import(&mut self, selector: &str) -> Result<(), String> {
+        if !self.clock().is_manual() {
+            return self.wait_for_within(selector, IMPORT);
+        }
+        self.wait_until_paced(selector, IMPORT, PROGRESS_FRAME, |screen| {
+            screen.matches(selector).unwrap()
         })
     }
 

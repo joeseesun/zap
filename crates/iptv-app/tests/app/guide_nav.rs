@@ -139,20 +139,23 @@ fn the_timeline_pans_by_touch_and_left_reaches_retained_listings() {
     step(app.wait_for("text:Show 0"));
     step(gone(&mut app, "text:Now"));
 
-    // Sideways scrolling pans the timeline in either direction.
+    // Wait for the first scroll to commit focus before reversing it. The
+    // moving band can expose text outside the translated timeline viewport.
     step(app.scroll("id:guide-timeline", px(-1200.0)));
     step(app.wait_until(
-        "wheel reached earlier listings",
+        "wheel settled on earlier listings",
         Duration::from_secs(5),
-        |screen| shown(screen).first().is_some_and(|&n| n <= -3),
+        |screen| {
+            screen
+                .matches("id:guide-header-details >> text:/^Other -[1-9][0-9]*$/")
+                .unwrap()
+                && shown(screen).first().is_some_and(|&n| n <= -3)
+        },
     ));
-    let earlier = shown(app.screen())[0];
+    step(app.wait_for("text:Now"));
     step(app.scroll("id:guide-timeline", px(1200.0)));
-    step(app.wait_until(
-        "wheel moved toward later listings",
-        Duration::from_secs(5),
-        |screen| shown(screen).first().is_some_and(|&n| n > earlier),
-    ));
+    step(gone(&mut app, "text:Now"));
+    step(app.wait_for("id:guide-timeline >> text:Show 0"));
     step(app.press_key("home"));
     step(app.wait_for("text:Show 0"));
     step(gone(&mut app, "text:Now"));

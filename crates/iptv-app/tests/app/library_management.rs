@@ -164,6 +164,7 @@ fn organization_playlist_policies_and_remote_bindings_are_editable_and_persisted
     }
     step(app.press_key("enter"));
     step(app.wait_for("text:Organize channels"));
+    step(app.wait_for("id:organization-row-0"));
     step(app.press("id:organization-row-0"));
     choose(&mut app, "Hide channel");
     assert!(
@@ -244,6 +245,7 @@ fn organization_playlist_policies_and_remote_bindings_are_editable_and_persisted
     step(app.press_key("down"));
     step(app.press_key("enter"));
     step(app.wait_for("text:Organize groups"));
+    step(app.wait_for("id:organization-row-0"));
     step(app.press("id:organization-row-0"));
     choose(&mut app, "Hide group");
     assert!(

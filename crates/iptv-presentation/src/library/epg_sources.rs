@@ -115,6 +115,9 @@ pub struct Screen {
     lines: Vec<SourceLine>,
     focus: Item,
     layer: Layer,
+    // Freeze the rows while the sheet is open so an async result cannot
+    // move a different action under a pointer press.
+    action_rows: Vec<Act>,
     editing: Option<Editing>,
     /// A link that was refused, offered again at the next try.
     retry: Option<Editing>,
@@ -135,6 +138,7 @@ impl Screen {
             lines,
             focus,
             layer: Layer::List,
+            action_rows: Vec::new(),
             editing: None,
             retry: None,
             notice: None,
@@ -203,6 +207,13 @@ impl Screen {
 
     /// The actions offered for `feed`.
     pub fn acts(&self, feed: Feed) -> Vec<Act> {
+        if matches!(self.layer, Layer::Actions { feed: open, .. } if open == feed) {
+            return self.action_rows.clone();
+        }
+        self.available_acts(feed)
+    }
+
+    fn available_acts(&self, feed: Feed) -> Vec<Act> {
         let Some(line) = self.line(feed) else {
             return Vec::new();
         };
@@ -228,15 +239,6 @@ impl Screen {
             self.focus = match self.lines.len() {
                 0 => self.first_action(),
                 n => Item::Source(self.lines[at.unwrap_or(0).min(n - 1)].source.feed),
-            };
-        }
-        if let Layer::Actions { feed, focus } = self.layer
-            && self.line(feed).is_some()
-            && !self.acts(feed).contains(&focus)
-        {
-            self.layer = Layer::Actions {
-                feed,
-                focus: Act::Switch,
             };
         }
         match self.layer {
@@ -314,15 +316,19 @@ impl Screen {
             (Key::Ok, Item::Inspect) => return Some(Effect::Inspect),
             (Key::Ok, Item::Clear) => self.layer = Layer::Clear { confirm: false },
             (Key::Ok | Key::Menu, Item::Source(feed)) => {
-                self.layer = Layer::Actions {
-                    feed,
-                    focus: self.acts(feed).first().copied().unwrap_or(Act::Switch),
-                };
+                self.open_actions(feed, self.available_acts(feed));
             }
             (Key::Back, _) => return Some(Effect::Close),
             _ => {}
         }
         None
+    }
+
+    fn open_actions(&mut self, feed: Feed, rows: Vec<Act>) {
+        if let Some(&focus) = rows.first() {
+            self.layer = Layer::Actions { feed, focus };
+            self.action_rows = rows;
+        }
     }
 
     fn actions_key(&mut self, feed: Feed, focus: Act, key: Key) -> Option<Effect> {
@@ -348,6 +354,9 @@ impl Screen {
     /// The time shift of `feed` one step later (`1`) or earlier (`-1`).
     pub fn shift(&mut self, feed: Feed, dir: i32) -> Option<Effect> {
         let now = self.line(feed)?.source.shift_minutes;
+        if !matches!(self.layer, Layer::Actions { feed: open, .. } if open == feed) {
+            self.open_actions(feed, self.available_acts(feed));
+        }
         let to = (now + dir * SHIFT_STEP).clamp(-MAX_SHIFT_MINUTES, MAX_SHIFT_MINUTES);
         self.layer = Layer::Actions {
             feed,
@@ -360,6 +369,14 @@ impl Screen {
     pub fn act(&mut self, feed: Feed, act: Act) -> Option<Effect> {
         if !self.acts(feed).contains(&act) {
             return None;
+        }
+        let available = self.available_acts(feed);
+        if !available.contains(&act) {
+            self.open_actions(feed, available);
+            return None;
+        }
+        if !matches!(self.layer, Layer::Actions { feed: open, .. } if open == feed) {
+            self.open_actions(feed, available);
         }
         let line = self.line(feed)?.clone();
         self.notice = None;

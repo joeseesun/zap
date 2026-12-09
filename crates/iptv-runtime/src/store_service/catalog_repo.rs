@@ -376,6 +376,7 @@ impl CatalogRepo {
         self,
         id: SourceId,
         access: Snapshot,
+        incarnation: Option<String>,
         edit: F,
     ) -> impl Future<Output = Result<(SourcePolicy, bool), StoreError>> + use<F>
     where
@@ -384,6 +385,11 @@ impl CatalogRepo {
         let services = self.services.clone();
         self.services.call(move |store| {
             ParentalRepo::require_settings_write(store, &access, &services.settings())?;
+            if let Some(expected) = incarnation
+                && store.source_incarnation(id)? != expected
+            {
+                return Err(StoreError::SourceNotFound(id));
+            }
             let mut policy = store.source_policy(id)?;
             let was_enabled = policy.enabled;
             edit(&mut policy);

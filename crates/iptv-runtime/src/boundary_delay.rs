@@ -215,6 +215,13 @@ struct PendingHold {
     release: tokio::sync::oneshot::Receiver<()>,
 }
 
+impl PendingHold {
+    async fn wait(self) {
+        self.entered.store(true, Ordering::SeqCst);
+        let _ = self.release.await;
+    }
+}
+
 /// Deterministic test gate pausing the next matching boundary hook until
 /// [`BoundaryHold::release`] (or drop), without relying on wall-clock timers.
 pub struct BoundaryHold {
@@ -374,8 +381,7 @@ impl Controller {
         let hold = self.take_hold(operation, phase);
         let armed = self.arm(operation, phase, surface);
         if let Some(hold) = hold {
-            hold.entered.store(true, Ordering::SeqCst);
-            let _ = hold.release.await;
+            hold.wait().await;
         }
         let Some(armed) = armed else {
             return;
@@ -548,6 +554,13 @@ fn global() -> &'static Controller {
 /// [`BoundaryHold::release`] (or drop).
 pub fn hold_next(operation: &str, phase: &str) -> BoundaryHold {
     global().hold_next(operation, phase)
+}
+
+/// Wait for an explicit hold without registering an environment-controlled delay.
+pub async fn wait_for_hold(operation: &str, phase: &str) {
+    if let Some(hold) = global().take_hold(operation, phase) {
+        hold.wait().await;
+    }
 }
 
 /// Await an async, cancellable real-time boundary delay using the process-wide

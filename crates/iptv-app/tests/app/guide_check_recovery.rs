@@ -205,7 +205,7 @@ impl Scenario {
         step(app.press("id:wizard-field-EpgUrl"));
         enter_text(&mut app, &server.link);
         step(app.press("text:Add playlist"));
-        step(app.wait_for_within("text:Playlist added", IMPORT));
+        step(app.wait_for_import("text:Playlist added"));
         step(app.press("text:Watch"));
         step(app.wait_for_within("text:Alpha Now", IMPORT));
         let source = store(&data).sources().unwrap()[0].id;
@@ -433,7 +433,7 @@ fn a_failed_refresh_over_a_canceled_guide_download_keeps_the_guide_timer() {
     // The second fails before any guide work.
     s.break_playlist();
     act(&mut s.app, "first", "Refresh now");
-    step(s.app.wait_for_within("text:/ · Refresh failed/", IMPORT));
+    step(s.app.wait_for_import("text:/ · Refresh failed/"));
     s.until_pending("the failed refresh kept a guide check");
     s.check_downloads("Fresh", RETRY);
 }
@@ -509,7 +509,7 @@ fn a_guide_check_due_during_a_refresh_waits_for_it() {
     s.break_playlist();
     to_guide(&mut s.app);
     rail(&mut s.app, "Playlists");
-    step(s.app.wait_for_within("text:/ · Refresh failed/", IMPORT));
+    step(s.app.wait_for_import("text:/ · Refresh failed/"));
     assert!(s.pending(), "the failed refresh left the waiting check");
     s.check_downloads("Again", RETRY);
 }
@@ -601,7 +601,7 @@ fn manual_guide_updates_arm_no_check_after_failed_work() {
     s.until_asked(asked);
     s.break_playlist();
     act(&mut s.app, "first", "Refresh now");
-    step(s.app.wait_for_within("text:/ · Refresh failed/", IMPORT));
+    step(s.app.wait_for_import("text:/ · Refresh failed/"));
     s.server.serve(guide("Fresh", &["a1", "a2"]));
     let asked = s.server.requests();
     to_guide(&mut s.app);
@@ -703,9 +703,17 @@ fn manual_guide_updates_keep_the_backoff_that_refused_work_canceled() {
 }
 
 #[test]
-fn a_catalog_refresh_closes_the_open_channel_menu() {
+fn a_catalog_refresh_keeps_the_open_channel_menu_for_the_same_channel() {
     let Some(home) = isolated!() else { return };
     let mut s = Scenario::start(&home, false, false);
+    let copy = copy_of(&s.data, "first.m3u");
+    replace_copy(
+        &s.data,
+        copy,
+        channels().replace("Alpha Two", "Refreshed Alpha Two"),
+    )
+    .unwrap();
+    s.server.serve(guide("Refreshed", &["a1", "a2"]));
     iptv_app::hold_reports(true);
     s.refresh();
     step(
@@ -718,11 +726,17 @@ fn a_catalog_refresh_closes_the_open_channel_menu() {
     step(s.app.open_guide_groups());
     step(s.app.press_key("right"));
     step(s.app.press_key("m"));
-    let action = "id:menu-panel >> text:Choose guide data…";
+    let action = "id:menu-panel >> role:menuitem[Choose guide data…]";
     step(s.app.wait_for(action));
+    assert!(s.shows("id:menu-panel >> text:Alpha One"));
     iptv_app::hold_reports(false);
-    step(s.app.wait_for_gone(action, IMPORT));
-    step(s.app.wait_for_within("text:Alpha Now", IMPORT));
+    step(s.app.wait_until_paced(
+        "the refreshed guide is on screen",
+        IMPORT,
+        PROGRESS_FRAME,
+        |screen| screen.matches("text:Refreshed Now").unwrap(),
+    ));
+    assert!(s.shows(action), "the catalog kept the channel's action");
 }
 
 /// A refresh reads its stored guide, then reports its channels with it.

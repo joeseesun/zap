@@ -122,6 +122,8 @@ pub struct SearchState {
     tab: Tab,
     focus: Focus,
     keyboard: bool,
+    // A submitted query can get its first hits after the program index builds.
+    enter_on_first_results: bool,
     channels: Vec<ChannelHit>,
     programs: Vec<ProgramHit>,
     /// Last focused result per tab.
@@ -139,6 +141,7 @@ impl SearchState {
             tab: Tab::Channels,
             focus: Focus::Input,
             keyboard: true,
+            enter_on_first_results: false,
             channels: Vec::new(),
             programs: Vec::new(),
             remembered: [None, None],
@@ -284,7 +287,10 @@ impl SearchState {
                 }
             }
             Focus::Result(_) => self.enter_results(),
-            Focus::Input if !self.keyboard => self.enter_results(),
+            Focus::Input if self.enter_on_first_results && self.phase == Phase::Results => {
+                self.enter_on_first_results = false;
+                self.enter_results();
+            }
             _ => {}
         }
         true
@@ -294,6 +300,7 @@ impl SearchState {
     /// kept, and the results are refreshed (airing states move with time).
     pub fn resume(&mut self) -> SearchEffect {
         self.keyboard = false;
+        self.enter_on_first_results = false;
         if self.phase == Phase::Idle {
             SearchEffect::None
         } else {
@@ -303,6 +310,9 @@ impl SearchState {
     }
 
     pub fn apply(&mut self, action: SearchAction) -> SearchEffect {
+        if !matches!(action, SearchAction::KeyboardHidden) {
+            self.enter_on_first_results = false;
+        }
         match action {
             SearchAction::Type(q) => self.set_query(q),
             SearchAction::Clear => {
@@ -377,6 +387,7 @@ impl SearchState {
         if self.phase == Phase::Idle || self.position(tab, id).is_none() {
             return false;
         }
+        self.enter_on_first_results = false;
         self.tab = tab;
         self.focus_result(id.clone());
         true
@@ -416,6 +427,8 @@ impl SearchState {
                 self.history.push(&self.query);
                 if self.phase == Phase::Results {
                     self.enter_results();
+                } else {
+                    self.enter_on_first_results = true;
                 }
                 SearchEffect::None
             }
@@ -423,6 +436,7 @@ impl SearchState {
             Focus::History(entry) => {
                 self.keyboard = false;
                 self.history.push(&entry);
+                self.enter_on_first_results = true;
                 self.set_query(entry)
             }
             Focus::Tabs => {

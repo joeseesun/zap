@@ -220,10 +220,12 @@ fn backup_export_cancel_restore_and_restart_preserve_personalized_library() {
         .unwrap()
         .rename_source(source, "Generated changed after backup")
         .unwrap();
-    app.on_dialog(|_| DialogAnswer::Press(word("Cancel restore")));
+    app.answer_dialogs_myself();
     step(app.press(&message("Restore a backup")));
     step(app.press_key("down"));
     step(app.press_key("enter"));
+    step(app.wait_for_dialog(&word("Restore scheduled"), Duration::from_secs(5)));
+    step(app.answer_dialog(DialogAnswer::Press(word("Cancel restore"))));
     step(app.wait_for(&message("Scheduled restore canceled")));
     step(app.wait_for_gone(
         &message("Scheduled for next launch"),
@@ -566,27 +568,27 @@ fn without_pickers_a_scheduled_restore_stays_reviewable_and_cancelable() {
     step(app.wait_for(&message("Scheduled for next launch")));
     step(app.wait_for(&message("Data and privacy")));
     absent(&app, "Back up");
-    let buttons = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
-    let seen = buttons.clone();
+    app.answer_dialogs_myself();
+    let mut buttons = Vec::new();
     // The first review keeps the restore, the second cancels it.
-    let mut answers = vec![word("Cancel restore"), word("Keep scheduled")];
-    app.on_dialog(move |dialog| {
-        let texts: Vec<String> = dialog.buttons.iter().map(|b| b.text.clone()).collect();
-        seen.lock().unwrap().push(texts);
-        DialogAnswer::Press(answers.pop().unwrap())
-    });
-    for _ in 0..2 {
+    for answer in [word("Keep scheduled"), word("Cancel restore")] {
         step(app.press(&message("Restore a backup")));
         step(app.wait_for(&message(
             "A restore is already scheduled. Next, choose what happens to it.",
         )));
         step(app.press_key("down"));
         step(app.press_key("enter"));
+        step(app.wait_for_dialog(&word("Restore scheduled"), Duration::from_secs(5)));
+        let dialog = app
+            .pending_dialog()
+            .expect("scheduled restore dialog must be pending");
+        let texts: Vec<String> = dialog.buttons.iter().map(|b| b.text.clone()).collect();
+        buttons.push(texts);
+        step(app.answer_dialog(DialogAnswer::Press(answer)));
         step(app.wait_for_gone("id:settings-editor", Duration::from_secs(3)));
     }
     step(app.wait_for(&message("Scheduled restore canceled")));
     assert!(!pending.exists());
-    let buttons = buttons.lock().unwrap().clone();
     assert_eq!(buttons.len(), 2, "{buttons:?}");
     for shown in &buttons {
         assert!(shown.contains(&word("Cancel restore")), "{shown:?}");

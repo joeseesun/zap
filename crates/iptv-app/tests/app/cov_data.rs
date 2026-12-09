@@ -34,12 +34,7 @@ use nsh_core::time::Clock;
 use nsh_core::{ImageData, Size, ViewKind, element::Root, prelude::*};
 use nsh_engine::EngineConfig;
 
-pub(super) const IMPORT: Duration = Duration::from_secs(20);
-/// The app time an import's progress loop sleeps between two reports
-/// (`iptv_runtime`'s `PROGRESS_FRAME`). What the loop does once the import
-/// ends (show the playlist, stop playback, keep a guide check) waits behind
-/// it: wait for that with [`Headless::wait_outside_paced`].
-pub(super) const PROGRESS_FRAME: Duration = Duration::from_millis(100);
+pub(super) use crate::headless::{IMPORT, PROGRESS_FRAME};
 
 pub(super) fn step(r: Result<(), String>) {
     r.unwrap_or_else(|e| panic!("{e}"));
@@ -207,7 +202,7 @@ fn add(app: &mut Headless, name: &str) {
     step(app.press("text:Choose a file…"));
     step(app.wait_for(&format!("text:{name}")));
     step(app.press("text:Add playlist"));
-    step(app.wait_for_within("text:Playlist added", IMPORT));
+    step(app.wait_for_import("text:Playlist added"));
     step(app.press("text:Watch"));
 }
 
@@ -259,7 +254,7 @@ pub(super) fn open_actions(app: &mut Headless, name: &str) {
 /// again), then closes its actions.
 pub(super) fn refreshed(app: &mut Headless, name: &str) {
     open_actions(app, name);
-    step(app.wait_for_within("text:Refresh now", IMPORT));
+    step(app.wait_for_import("text:Refresh now"));
     step(app.back());
 }
 
@@ -395,7 +390,7 @@ fn stored_playlists_switch_refresh_and_go() {
     step(app.wait_for_gone("id:playlists-task", Duration::from_secs(1)));
     rail(&mut app, "Playlists");
     act(&mut app, "second", "Refresh now");
-    step(app.wait_for_within("text:/^Saved copy of a file · 4 channels( · |$)/", IMPORT));
+    step(app.wait_for_import("text:/^Saved copy of a file · 4 channels( · |$)/"));
     to_guide(&mut app);
     assert!(app.screen().matches("text:Alpha Now").unwrap());
 
@@ -427,7 +422,7 @@ fn stored_playlists_switch_refresh_and_go() {
     act(&mut app, "first", "Refreshing…");
     held.execute_batch("ROLLBACK").unwrap();
     drop(held);
-    step(app.wait_for_within("text:/^Saved copy of a file · 3 channels( · |$)/", IMPORT));
+    step(app.wait_for_import("text:/^Saved copy of a file · 3 channels( · |$)/"));
     to_guide(&mut app);
     step(app.wait_for("text:Alpha Zero"));
     assert!(iptv_app::player_has_source(0), "still playing");
@@ -441,7 +436,7 @@ fn stored_playlists_switch_refresh_and_go() {
     .unwrap();
     rail(&mut app, "Playlists");
     act(&mut app, "first", "Refresh now");
-    step(app.wait_for_within("text:/^Saved copy of a file · 2 channels( · |$)/", IMPORT));
+    step(app.wait_for_import("text:/^Saved copy of a file · 2 channels( · |$)/"));
     to_guide(&mut app);
     step(app.wait_for_gone("text:Alpha Zero", IMPORT));
     step(app.run_for(Duration::from_secs(1)));
@@ -456,7 +451,7 @@ fn stored_playlists_switch_refresh_and_go() {
     .unwrap();
     rail(&mut app, "Playlists");
     step(app.press("text:Refresh all playlists now"));
-    step(app.wait_for_within("text:/^Saved copy of a file · 2 channels( · |$)/", IMPORT));
+    step(app.wait_for_import("text:/^Saved copy of a file · 2 channels( · |$)/"));
     step(
         app.wait_outside_paced("playback stopped", IMPORT, PROGRESS_FRAME, || {
             !iptv_app::player_has_source(0)
@@ -485,15 +480,15 @@ fn stored_playlists_switch_refresh_and_go() {
     replace_copy(&data, &first_copy, "not a playlist").unwrap();
     act(&mut app, "first", "User-Agent");
     enter_text(&mut app, "OtherAgent/2.0");
-    step(app.wait_for_within("text:/ · New details not saved/", IMPORT));
+    step(app.wait_for_import("text:/ · New details not saved/"));
     assert_eq!(agent(&data).as_deref(), Some("SyntheticAgent/1.0"));
     // A refresh fails too: the channels stay, the row says why; so does
     // one of an empty playlist.
     act(&mut app, "first", "Refresh now");
-    step(app.wait_for_within("text:/ · Refresh failed/", IMPORT));
+    step(app.wait_for_import("text:/ · Refresh failed/"));
     replace_copy(&data, &first_copy, "#EXTM3U\n").unwrap();
     act(&mut app, "first", "Refresh now");
-    step(app.wait_for_within("text:/nothing to watch in it/", IMPORT));
+    step(app.wait_for_import("text:/nothing to watch in it/"));
     // The playlist back, its guide's file gone: the refresh keeps the
     // stored guide and notes the failure.
     replace_copy(
@@ -666,10 +661,10 @@ fn stored_playlists_switch_refresh_and_go() {
     step(app.press("id:wizard-field-EpgUrl"));
     enter_text(&mut app, &guide_c_link);
     step(app.press("text:Add playlist"));
-    step(app.wait_for_within("text:/^The guide link did not load/", IMPORT));
+    step(app.wait_for_import("text:/^The guide link did not load/"));
     *guide_c.lock().unwrap() = Some(guide("Gamma", &["c1"]));
     step(app.press("text:Add playlist"));
-    step(app.wait_for_within("text:Playlist added", IMPORT));
+    step(app.wait_for_import("text:Playlist added"));
     step(app.press("text:Watch"));
     step(app.wait_for_within("text:Gamma Now", IMPORT));
     rail(&mut app, "Playlists");
@@ -754,14 +749,14 @@ fn a_picked_file_refresh_reads_the_file_again() {
     rail(&mut app, "Playlists");
     step(app.wait_for("text:/^Playlist file · 1 channel( · |$)/"));
     act(&mut app, "list", "Refresh now");
-    step(app.wait_for_within("text:/^Playlist file · 2 channels( · |$)/", IMPORT));
+    step(app.wait_for_import("text:/^Playlist file · 2 channels( · |$)/"));
     to_guide(&mut app);
     step(app.wait_for("text:Picked Two"));
 
     std::fs::remove_file(&file).unwrap();
     rail(&mut app, "Playlists");
     act(&mut app, "list", "Refresh now");
-    step(app.wait_for_within("text:/the playlist file could not be opened/", IMPORT));
+    step(app.wait_for_import("text:/the playlist file could not be opened/"));
     assert!(
         app.screen()
             .matches("text:/^Playlist file · 2 channels( · |$)/")

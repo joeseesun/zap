@@ -97,12 +97,13 @@ pub(crate) fn guide(
     });
     let order =
         computed(move || order_keys.with(|keys| (store.hooks().guide_order)(keys.as_ref()?)));
+    let order_ready = computed(move || order.with(Option::is_some));
     let order_focus = computed(move || (store.hooks().guide_order_focus)());
     let count = computed(move || {
         order.with(|order| order.as_ref().map_or_else(|| store.list_len(), Vec::len))
     });
     let focused = computed(move || {
-        if order.with(Option::is_some) {
+        if order_ready.get() {
             return None;
         }
         (store.hooks().guide_data)();
@@ -170,7 +171,7 @@ pub(crate) fn guide(
                                 (column, pan, size),
                                 focused,
                                 number_w,
-                                (channel, editing),
+                                (channel, editing, order_ready),
                             )
                         },
                     )
@@ -464,7 +465,7 @@ fn row(
     (column, pan, size): Geometry,
     focused: Memo<Option<(usize, i32)>>,
     number_w: Memo<f32>,
-    (channel, editing): (Memo<Option<usize>>, Memo<Option<bool>>),
+    (channel, editing, order_ready): (Memo<Option<usize>>, Memo<Option<bool>>, Memo<bool>),
 ) -> impl IntoElement {
     let programs = computed(move || {
         (store.hooks().guide_data)();
@@ -522,7 +523,7 @@ fn row(
             channel,
             (column, size),
             number_w,
-            editing,
+            (editing, order_ready),
         ))
         .child(
             view()

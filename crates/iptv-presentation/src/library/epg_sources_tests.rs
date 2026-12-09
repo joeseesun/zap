@@ -300,12 +300,13 @@ fn failed_enabled_sources_offer_retry_beside_the_source_to_change() {
     s.lines[0].result.as_mut().unwrap().error = Some(iptv_library::ImportErrorKind::Network);
     assert!(s.acts(USER).contains(&Act::Retry));
     assert_eq!(s.act(USER, Act::Retry), Some(Effect::Update));
+    s.dismiss();
     s.lines[0].source.enabled = false;
     assert!(!s.acts(USER).contains(&Act::Retry));
 }
 
 #[test]
-fn retry_focus_follows_the_offered_actions_after_success_or_disable() {
+fn stale_retry_is_kept_in_place_until_pressed_and_then_refreshes_the_sheet() {
     let mut s = screen();
     s.lines[0].result.as_mut().unwrap().error = Some(iptv_library::ImportErrorKind::Network);
     s.tap(Item::Source(USER));
@@ -319,6 +320,9 @@ fn retry_focus_follows_the_offered_actions_after_success_or_disable() {
     let mut updated = s.lines.clone();
     updated[0].result.as_mut().unwrap().error = None;
     s.set_lines(updated);
+    assert_eq!(s.acts(USER).first(), Some(&Act::Retry));
+    assert_eq!(s.key(Key::Ok), None);
+    assert_eq!(s.acts(USER).first(), Some(&Act::Switch));
     assert_eq!(
         s.layer(),
         Layer::Actions {
@@ -326,5 +330,29 @@ fn retry_focus_follows_the_offered_actions_after_success_or_disable() {
             focus: Act::Switch
         }
     );
-    assert_eq!(s.act(USER, Act::Retry), None);
+}
+
+#[test]
+fn a_failure_does_not_move_actions_in_an_open_source_sheet() {
+    let mut screen = screen();
+    screen.tap(Item::Source(USER));
+    let before = screen.acts(USER);
+    assert_eq!(before.first(), Some(&Act::Switch));
+
+    let mut failed = screen.lines.clone();
+    failed[0].result.as_mut().unwrap().error = Some(iptv_library::ImportErrorKind::Network);
+    screen.set_lines(failed);
+
+    assert_eq!(
+        screen.acts(USER),
+        before,
+        "the actions must stay under the same rows"
+    );
+    assert_eq!(
+        screen.act(USER, Act::Switch),
+        Some(Effect::Edit(Edit::SetEnabled(USER, false)))
+    );
+    screen.dismiss();
+    screen.tap(Item::Source(USER));
+    assert_eq!(screen.acts(USER).first(), Some(&Act::Retry));
 }

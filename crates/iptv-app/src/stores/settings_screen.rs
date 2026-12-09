@@ -200,7 +200,7 @@ pub(crate) trait SettingsPort {
     fn set_setting(&self, key: &str, value: Value) -> Result<(), SaveError>;
     fn offer(&self, key: &str) -> Offer;
     fn playlists(&self) -> Vec<Playlist>;
-    fn update_playlist_enabled(&self, id: SourceId, show: bool) -> BoxFuture<Result<(), bool>>;
+    fn toggle_playlist_enabled(&self, id: SourceId) -> BoxFuture<Result<(), bool>>;
     fn parental_has_pin(&self) -> bool;
     fn parental_settings_allowed(&self) -> bool;
     fn parental_content_closed(&self);
@@ -393,8 +393,8 @@ impl SettingsStore {
                     self.save_and_notify(key, value);
                 }
             }
-            Effect::ShowPlaylist(id, show) => {
-                self.set_playlist_visibility(SourceId(id), show);
+            Effect::TogglePlaylist(id) => {
+                self.toggle_playlist_visibility(SourceId(id));
             }
             Effect::PlaylistActions(id) => {
                 let playlist_action = Rc::clone(&hooks.playlist_action);
@@ -534,13 +534,13 @@ impl SettingsStore {
         }
     }
 
-    pub(crate) fn set_playlist_visibility(&self, id: SourceId, show: bool) {
+    fn toggle_playlist_visibility(&self, id: SourceId) {
         let store = *self;
         (self.hooks().settings_guarded)(Box::new(move || {
             let port = store.port();
             let notices = store.notices();
             let owner = store.owner;
-            let fut = port.update_playlist_enabled(id, show);
+            let fut = port.toggle_playlist_enabled(id);
             store.tasks().spawn(Box::pin(async move {
                 if let Err(locked) = fut.await {
                     if locked {

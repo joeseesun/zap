@@ -48,6 +48,18 @@ is below 1.0, a minor release may change behavior.
   lets you retry an empty search.
 - Video on Windows no longer drops frames while waiting for the app to draw
   them. 50 and 60 fps channels were affected the most.
+- Search keeps focus on the query field when new program results arrive.
+- Updating the guide right after editing its sources uses the saved sources
+  and keeps the requested update running.
+- Guide-source actions stay in place while their sheet is open. A second press
+  on a playlist checkbox reverses the first even while it is saving.
+- Guide menus stay open during background updates while their channel or group
+  is still available.
+- The guide timeline stays where you scroll when a new page of listings arrives.
+  It also stays in place when you hold a drag still before lifting.
+- Custom group channel counts update after you copy or move channels and go Back.
+- Channel reorder handles appear when the order has loaded. You can go Back
+  while it loads.
 
 ## [0.2.2] - 2026-12-06
 

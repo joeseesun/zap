@@ -53,11 +53,25 @@ pub fn policy(
 pub(super) async fn update_policy(
     owner: &Rc<crate::Runtime>,
     id: SourceId,
+    incarnation: Option<&str>,
+    access: crate::parental::Snapshot,
     edit: impl FnOnce(&mut crate::model::SourcePolicy) + Send + 'static,
 ) -> Result<(crate::model::SourcePolicy, bool), StoreError> {
-    let (policy, visibility_changed) = crate::library::update_policy(owner, id, edit).await?;
+    let (policy, visibility_changed) =
+        crate::library::update_policy(owner, id, incarnation.map(str::to_owned), access, edit)
+            .await?;
+    #[cfg(feature = "test-support")]
+    if incarnation.is_some() {
+        crate::boundary_delay::wait_for_hold("playlist_visibility", "write").await;
+    }
     refresh_after_commit(owner, |snapshot| {
-        if let Some(playlist) = snapshot.playlists.iter_mut().find(|p| p.id == id) {
+        if incarnation.is_none_or(|expected| {
+            snapshot
+                .details
+                .get(&id)
+                .is_some_and(|source| source.incarnation == expected)
+        }) && let Some(playlist) = snapshot.playlists.iter_mut().find(|p| p.id == id)
+        {
             playlist.policy = policy;
         }
     })
@@ -286,13 +300,50 @@ pub(super) async fn edit_guides(
     id: SourceId,
     edit: &guides::Edit,
 ) -> Result<bool, StoreError> {
-    let edit = edit.clone();
-    let edited = crate::library::edit_guides(owner, id, edit).await?;
-    if !edited {
-        return Ok(false);
+    let write = GuideSourceWrite::begin(owner, id);
+    let edited = crate::library::edit_guides(owner, id, edit.clone()).await?;
+    if edited {
+        super::guides_changed(owner, id, write.revision);
     }
-    refresh_after_commit(owner, |_| {}).await;
-    Ok(true)
+    drop(write);
+    if edited {
+        refresh_after_commit(owner, |_| {}).await;
+    }
+    Ok(edited)
+}
+
+/// A viewer update can be admitted before the edit's store reply, but its
+/// download must wait until committed edits have invalidated the old guide.
+struct GuideSourceWrite<'a> {
+    owner: &'a crate::Runtime,
+    source: SourceId,
+    revision: u64,
+}
+
+impl<'a> GuideSourceWrite<'a> {
+    fn begin(owner: &'a crate::Runtime, source: SourceId) -> Self {
+        let revision = owner
+            .imports
+            .guide_source_writes
+            .borrow_mut()
+            .entry(source)
+            .or_default()
+            .begin();
+        Self {
+            owner,
+            source,
+            revision,
+        }
+    }
+}
+
+impl Drop for GuideSourceWrite<'_> {
+    fn drop(&mut self) {
+        let mut writes = self.owner.imports.guide_source_writes.borrow_mut();
+        if let Some(writes) = writes.get_mut(&self.source) {
+            writes.finish();
+        }
+    }
 }
 
 pub(super) async fn delete(owner: &Rc<crate::Runtime>, id: SourceId) -> Result<(), StoreError> {

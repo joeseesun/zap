@@ -1,5 +1,6 @@
 use super::*;
 use crate::imports::{GuideRead, Msg, guide_pipeline};
+use crate::state::GuideSourceRead;
 use crate::time::now_unix;
 use crate::{GuideWork, Runtime, RuntimeEvent};
 use iptv_import::CancelToken;
@@ -57,7 +58,7 @@ pub fn update_guide_now(owner: &Rc<crate::Runtime>, done: impl FnOnce() + 'stati
                 done();
             }
         };
-        if crate::stored::update_current(owner, source) {
+        if current_update(owner, source) {
             remaining.set(remaining.get() - 1);
             started = true;
             continue;
@@ -77,6 +78,16 @@ pub fn update_guide_now(owner: &Rc<crate::Runtime>, done: impl FnOnce() + 'stati
     started
 }
 
+fn current_update(owner: &Runtime, source: SourceId) -> bool {
+    let revision = owner
+        .imports
+        .guide_source_writes
+        .borrow()
+        .get(&source)
+        .map_or(0, |writes| writes.revision());
+    crate::stored::update_current(owner, source, revision)
+}
+
 /// Downloads `source`'s guide now (every guide source switched on, with
 /// the storage settings and guide choices of now); the guide on screen
 /// changes when it is `source`'s. `done` runs on the UI thread when it
@@ -91,7 +102,39 @@ pub fn update_source_guide(
     source: SourceId,
     done: impl FnOnce(bool) + 'static,
 ) -> bool {
-    if crate::stored::update_current(owner, source) {
+    if current_update(owner, source) {
+        return true;
+    }
+    let older_update = owner
+        .imports
+        .guide_source_writes
+        .borrow()
+        .get(&source)
+        .map(|writes| (writes.committed, writes.update_epoch))
+        .filter(|&(revision, _)| crate::stored::update_current(owner, source, revision));
+    if let Some((previous, epoch)) = older_update {
+        // Keep the active update until the writer confirms there is a new
+        // configuration to read. The request only needs its own worker if
+        // the edit changed the sources and nothing else owns them.
+        let owner = owner.clone();
+        owner.clone().spawn(async move {
+            let revision = settled_guide_revision(&owner, source).await;
+            let still_requested = owner
+                .imports
+                .guide_source_writes
+                .borrow()
+                .get(&source)
+                .is_some_and(|writes| writes.update_epoch == epoch);
+            if still_requested
+                && revision != previous
+                && !current_update(&owner, source)
+                && can_update(&owner, source)
+            {
+                spawn_update(&owner, source, None, false, done);
+            } else {
+                done(false);
+            }
+        });
         return true;
     }
     start_update(owner, source, None, false, done)
@@ -126,9 +169,45 @@ pub(super) fn start_update(
     force: bool,
     done: impl FnOnce(bool) + 'static,
 ) -> bool {
-    if !force && !stored::has_enabled_guides(owner, source) {
+    if !force && !can_update(owner, source) {
         return false;
     }
+    spawn_update(owner, source, after, force, done);
+    true
+}
+
+fn can_update(owner: &Runtime, source: SourceId) -> bool {
+    let status_current = owner
+        .imports
+        .guide_source_writes
+        .borrow()
+        .get(&source)
+        .is_none_or(|writes| writes.status_is_current());
+    !status_current || stored::has_enabled_guides(owner, source)
+}
+
+async fn settled_guide_revision(owner: &Runtime, source: SourceId) -> u64 {
+    loop {
+        let (committed, pending) = owner
+            .imports
+            .guide_source_writes
+            .borrow_mut()
+            .get_mut(&source)
+            .map_or((0, None), |writes| (writes.committed, writes.wait()));
+        let Some(edits_done) = pending else {
+            return committed;
+        };
+        let _ = edits_done.await;
+    }
+}
+
+fn spawn_update(
+    owner: &Rc<Runtime>,
+    source: SourceId,
+    after: Option<crate::library::ImportCompletion>,
+    force: bool,
+    done: impl FnOnce(bool) + 'static,
+) {
     // This update owns the source's guide from now on: work it replaces
     // is revoked. What that canceled, and an update a guide action
     // superseded before, only unwinds: this one starts after it.
@@ -138,6 +217,9 @@ pub(super) fn start_update(
     let cancel = CancelToken::new();
     let completion = crate::library::import_completion(cancel.clone());
     completion.playlist_done(); // This worker owns guide work only.
+    completion
+        .guide_source_read
+        .set(Some(GuideSourceRead::Waiting));
     crate::library::track_import(owner, source, &completion);
     crate::stored::begin_update(owner, source, &completion);
     let generation = owner.imports.generation.with(Cell::get);
@@ -147,6 +229,10 @@ pub(super) fn start_update(
             for job in unwinding {
                 job.until_finished().await;
             }
+            let revision = settled_guide_revision(&owner, source).await;
+            completion
+                .guide_source_read
+                .set(Some(GuideSourceRead::Reading(revision)));
             let guides = stored::configured_guides(&owner, source).await;
             let current = crate::library::import_is_current(&owner, source, &completion);
             let (mut accepted, mut rx) =
@@ -192,6 +278,18 @@ pub(super) fn start_update(
                     None => break,
                 }
             }
+            let accepted =
+                accepted && crate::library::import_is_current(&owner, source, &completion);
+            if accepted
+                && answered
+                && let Some(writes) = owner
+                    .imports
+                    .guide_source_writes
+                    .borrow_mut()
+                    .get_mut(&source)
+            {
+                writes.handled_by_update = writes.handled_by_update.max(revision);
+            }
             completion.finish();
             crate::stored::end_update(&owner, source, &completion);
             // This update canceled the source's timer and did not answer for
@@ -207,15 +305,29 @@ pub(super) fn start_update(
             done(accepted && crate::library::import_is_current(&owner, source, &completion));
         }
     });
-    true
 }
 
 /// `source`'s guide sources changed: its guide is checked once the edits
 /// settle (the refresh policy downloads changed feeds). Only for the
 /// source on screen; another one is checked when it is shown.
-pub(super) fn guides_changed(owner: &std::rc::Rc<crate::Runtime>, source: SourceId) {
+pub(super) fn guides_changed(owner: &Rc<Runtime>, source: SourceId, revision: u64) {
+    {
+        let mut edits = owner.imports.guide_source_writes.borrow_mut();
+        let writes = edits.entry(source).or_default();
+        if revision <= writes.committed {
+            return;
+        }
+        writes.committed = revision;
+    }
     let previous = crate::library::pending_import(owner, source);
-    crate::library::revoke_import_handoff(owner, source);
+    let matching_update = previous.as_ref().is_some_and(|job| {
+        job.guide_source_read
+            .get()
+            .is_some_and(|read| read.includes(revision))
+    });
+    if !matching_update {
+        crate::library::revoke_guide_source_handoff(owner, source);
+    }
     if owner.catalog.shown_source() != Some(source) && !combined_includes(owner, source) {
         return;
     }
@@ -239,7 +351,13 @@ pub(super) fn guides_changed(owner: &std::rc::Rc<crate::Runtime>, source: Source
             }
             let current = owner.imports.generation.with(Cell::get) == generation
                 && crate::stored::guide_edit_is_current(&owner, source, edit);
-            if current && !crate::stored::updating(&owner, source) {
+            let handled = owner
+                .imports
+                .guide_source_writes
+                .borrow()
+                .get(&source)
+                .is_some_and(|writes| writes.handled_by_update >= revision);
+            if current && !handled && !crate::stored::updating(&owner, source) {
                 log::info!("iptv data: guide sources changed; checking the guide");
                 check_guide(&owner, source, generation);
             }
