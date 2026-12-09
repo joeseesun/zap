@@ -34,10 +34,9 @@ concurrency:
   group: ${{ github.event_name == 'pull_request' && format('boundary-delay-sweep-pr-{0}', github.event.pull_request.number) || format('boundary-delay-sweep-run-{0}', github.run_id) }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 jobs:
-  sweep:
-    # Report-only until the first full sweep is clean; intentionally excluded
-    # from the required Validation merge gate.
-    if: github.repository == 'teng-lin/patina-iptv'
+  pr-sweep:
+    # Pull request sweeps stay report-only and outside the required Validation merge gate.
+    if: github.repository == 'teng-lin/patina-iptv' && github.event_name == 'pull_request'
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     continue-on-error: true
@@ -51,26 +50,21 @@ jobs:
       - name: Plan boundary delay targets
         id: plan
         env:
-          EVENT_NAME: ${{ github.event_name }}
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
           OUT_DIR: ${{ runner.temp }}/boundary-delay-sweep
         run: |
           mkdir -p "$OUT_DIR"
-          if [ "$EVENT_NAME" = pull_request ]; then
-            plan_json="$OUT_DIR/plan.json"
-            python3 tools/ci/boundary-delay-sweep.py \
-              --mode pr \
-              --base-ref "$BASE_SHA" \
-              --plan-only \
-              --json-out "$OUT_DIR/report.json" > "$plan_json"
-            count=$(python3 -c 'import json, sys; print(json.load(open(sys.argv[1]))["target_count"])' "$plan_json")
-            if [ "$count" -gt 0 ]; then
-              echo "run=true" >> "$GITHUB_OUTPUT"
-            else
-              echo "run=false" >> "$GITHUB_OUTPUT"
-            fi
-          else
+          plan_json="$OUT_DIR/plan.json"
+          python3 tools/ci/boundary-delay-sweep.py \
+            --mode pr \
+            --base-ref "$BASE_SHA" \
+            --plan-only \
+            --json-out "$OUT_DIR/report.json" > "$plan_json"
+          count=$(python3 -c 'import json, sys; print(json.load(open(sys.argv[1]))["target_count"])' "$plan_json")
+          if [ "$count" -gt 0 ]; then
             echo "run=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "run=false" >> "$GITHUB_OUTPUT"
           fi
       - uses: ./.github/actions/setup
         if: steps.plan.outputs.run == 'true'
@@ -80,42 +74,147 @@ jobs:
           apt-packages: xvfb libgl1-mesa-dri
           policy-tool: 'false'
           cargo-cache-save: 'false'
-      - name: Run boundary delay sweep
+      - name: Run boundary delay sweep (PR report-only)
         if: steps.plan.outputs.run == 'true'
         env:
-          EVENT_NAME: ${{ github.event_name }}
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          OUT_DIR: ${{ runner.temp }}/boundary-delay-sweep
+          IPTV_RS_TEST_JOBS: '6'
+        run: |
+          python3 tools/ci/boundary-delay-sweep.py \
+            --mode pr \
+            --base-ref "$BASE_SHA" \
+            --delay-ms 250 \
+            --log-dir "$OUT_DIR/logs" \
+            --json-out "$OUT_DIR/report.json" \
+            --test-threads 6 \
+            --report-only
+      - name: Upload boundary delay sweep report and hit logs
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: boundary-delay-sweep-pr-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/boundary-delay-sweep
+          if-no-files-found: ignore
+          retention-days: 7
+
+  nightly-sweep:
+    # Nightly and manual sweeps fail on new 60 ms failures not in
+    # tools/ci/boundary-delay-known-failures.txt. Split across parallel slices
+    # so the full store_results sweep stays well under the 60-minute limit.
+    if: github.repository == 'teng-lin/patina-iptv' && github.event_name != 'pull_request'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        slice:
+          - name: store-1
+            operations: store_results
+            shard: '1/3'
+          - name: store-2
+            operations: store_results
+            shard: '2/3'
+          - name: store-3
+            operations: store_results
+            shard: '3/3'
+          - name: seams
+            operations: source_preparation,cast,file_picks,import_publication,dns
+            shard: ''
+    steps:
+      - name: Select sweep slice
+        id: slice
+        env:
+          SLICE_NAME: ${{ matrix.slice.name }}
+          SLICE_OPERATIONS: ${{ matrix.slice.operations }}
+          SLICE_SHARD: ${{ matrix.slice.shard }}
           SWEEP_OPERATION: ${{ inputs.operation || 'all' }}
+          SWEEP_FILTER: ${{ inputs.filter || '' }}
+        run: |
+          run=false
+          ops="$SLICE_OPERATIONS"
+          shard="$SLICE_SHARD"
+          SWEEP_FILTER=$(printf '%s' "$SWEEP_FILTER" | xargs || true)
+          if [ "$SWEEP_OPERATION" = all ]; then
+            if [ -n "$SWEEP_FILTER" ]; then
+              if [ "$SLICE_NAME" = store-1 ]; then
+                run=true
+                shard=""
+              elif [ "$SLICE_NAME" = seams ]; then
+                run=true
+              fi
+            else
+              run=true
+            fi
+          elif [ "$SWEEP_OPERATION" = store_results ]; then
+            if [ -n "$SWEEP_FILTER" ]; then
+              if [ "$SLICE_NAME" = store-1 ]; then
+                run=true
+                ops="store_results"
+                shard=""
+              fi
+            elif [[ "$SLICE_NAME" == store-* ]]; then
+              run=true
+              ops="store_results"
+            fi
+          elif [ "$SLICE_NAME" = seams ]; then
+            run=true
+            ops="$SWEEP_OPERATION"
+            shard=""
+          fi
+          echo "run=$run" >> "$GITHUB_OUTPUT"
+          echo "ops=$ops" >> "$GITHUB_OUTPUT"
+          echo "shard=$shard" >> "$GITHUB_OUTPUT"
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        if: steps.slice.outputs.run == 'true'
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: ./.github/actions/setup
+        if: steps.slice.outputs.run == 'true'
+        timeout-minutes: 25
+        with:
+          cache-on-failure: 'true'
+          apt-packages: xvfb libgl1-mesa-dri
+          policy-tool: 'false'
+          cargo-cache-save: 'false'
+      - name: Run boundary delay sweep (nightly)
+        if: steps.slice.outputs.run == 'true'
+        env:
+          SWEEP_OPERATIONS: ${{ steps.slice.outputs.ops }}
+          SWEEP_SHARD: ${{ steps.slice.outputs.shard }}
           SWEEP_DELAY_MS: ${{ inputs.delay_ms || '250' }}
           SWEEP_FILTER: ${{ inputs.filter || '' }}
           OUT_DIR: ${{ runner.temp }}/boundary-delay-sweep
           IPTV_RS_TEST_JOBS: '6'
         run: |
+          mkdir -p "$OUT_DIR"
           if ! [[ "$SWEEP_DELAY_MS" =~ ^[0-9]+(,[0-9]+)*$ ]]; then
             echo "delay_ms must be a comma-separated list of non-negative integers (got: $SWEEP_DELAY_MS)" >&2
             exit 2
           fi
           args=(
+            --mode nightly
+            --operation "$SWEEP_OPERATIONS"
             --delay-ms "$SWEEP_DELAY_MS"
             --log-dir "$OUT_DIR/logs"
             --json-out "$OUT_DIR/report.json"
             --test-threads 6
-            --report-only
           )
-          if [ "$EVENT_NAME" = pull_request ]; then
-            args+=(--mode pr --base-ref "$BASE_SHA")
-          else
-            args+=(--mode nightly --operation "$SWEEP_OPERATION")
-            if [ -n "$SWEEP_FILTER" ]; then
-              args+=(--filter "$SWEEP_FILTER")
-            fi
+          if [ -n "$SWEEP_SHARD" ]; then
+            args+=(--shard "$SWEEP_SHARD")
+          fi
+          if [ -n "$SWEEP_FILTER" ]; then
+            args+=(--filter "$SWEEP_FILTER")
           fi
           python3 tools/ci/boundary-delay-sweep.py "${args[@]}"
       - name: Upload boundary delay sweep report and hit logs
-        if: always()
+        if: always() && steps.slice.outputs.run == 'true'
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
-          name: boundary-delay-sweep-${{ github.event_name }}-${{ github.run_attempt }}
+          name: boundary-delay-sweep-${{ github.event_name }}-${{ matrix.slice.name }}-${{ github.run_attempt }}
           path: ${{ runner.temp }}/boundary-delay-sweep
           if-no-files-found: ignore
           retention-days: 7

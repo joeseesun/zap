@@ -1087,9 +1087,9 @@ mod tests {
 
     #[test]
     fn ignored_select_repeat_keeps_the_external_handoff_pending() {
-        let mut app = nsh_testing::Headless::start(nsh_engine::EngineConfig::new(
-            nsh_core::element::Root::of::<PendingHandoff>(),
-        ))
+        let mut app = crate::test_support::headless::Headless::start(
+            nsh_engine::EngineConfig::new(nsh_core::element::Root::of::<PendingHandoff>()),
+        )
         .unwrap();
         app.wait_for("text:Request 1").unwrap();
         app.press("label:Repeat select").unwrap();

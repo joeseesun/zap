@@ -238,7 +238,7 @@ fn fullscreen_resume_enters_fullscreen_before_showing_the_playback_banner() {
         view().child(text("Resume order verified"))
     }
 
-    let mut app = nsh_testing::Headless::start(nsh_engine::EngineConfig::new(
+    let mut app = crate::test_support::headless::Headless::start(nsh_engine::EngineConfig::new(
         nsh_core::element::Root::of::<Probe>(),
     ))
     .unwrap();

@@ -984,6 +984,23 @@ fn app_tests_start_headless_through_wrapper() {
             "tests/app/{name} references `nsh_testing::Headless` directly ({uses} reference(s)); use `crate::headless::Headless`"
         );
     }
+
+    let src_root = Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
+    let mut src_files = Vec::new();
+    sources(&src_root, &mut src_files);
+    src_files.sort();
+    for file in src_files {
+        let name = file_name(&src_root, &file);
+        if name == "test_support/headless.rs" {
+            continue;
+        }
+        let source = std::fs::read_to_string(&file).unwrap();
+        let hits = direct_nsh_headless_starts(&source);
+        assert_eq!(
+            hits, 0,
+            "src/{name} starts `nsh_testing::Headless` directly ({hits} call(s)); use `crate::test_support::headless::Headless`"
+        );
+    }
 }
 
 /// `shows(...)` compares exact plain text; passing a selector prefix (`id:`,

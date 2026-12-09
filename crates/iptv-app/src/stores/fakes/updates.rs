@@ -350,7 +350,9 @@ fn run_updates_fixture(case: &'static str) {
     let root = Root::new::<UpdatesFixture>(move || UpdatesFixtureProps {
         case: case.to_owned(),
     });
-    let mut app = nsh_testing::Headless::start(nsh_engine::EngineConfig::new(root)).unwrap();
+    let mut app =
+        crate::test_support::headless::Headless::start(nsh_engine::EngineConfig::new(root))
+            .unwrap();
     app.wait_for("text:Updates store checks finished").unwrap();
 }
 

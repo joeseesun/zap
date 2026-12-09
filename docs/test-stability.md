@@ -138,4 +138,20 @@ sweeps.
   IPTV_TEST_BOUNDARY_DELAY_MS=250 IPTV_TEST_BOUNDARY_DELAY_OPERATION=<seam> \
     cargo test --locked -p iptv-app --features test-support --test app -- <scenario> --exact
   ```
-  Check the report-only `boundary-delay-sweep` CI job for newly exposed seams (it can also catch real production bugs such as `CastStore::open` during in-flight discovery).
+  The `boundary-delay-sweep` CI workflow sweeps all `iptv-app` scenario modules
+  (discovered from `cargo test --test app -- --list`, minus
+  `NON_SCENARIO_APP_MODULES`) for `store_results` alongside the targeted seam
+  modules for `source_preparation`, `cast`, `file_picks`, `import_publication`,
+  and `dns`:
+  - Failed scenarios at delays above 60 ms are re-run alone at **60 ms**.
+    Failures that reproduce at 60 ms and are not listed in
+    `tools/ci/boundary-delay-known-failures.txt` (one `<operation> <scenario> <#issue>`
+    entry per line) **fail the nightly run**.
+  - Failures only at 250 ms (passing when re-run at 60 ms) are reported without
+    failing the job.
+  - Listed known failures that pass emit a warning so the list shrinks as fixes
+    land.
+  - Targets with zero delayed calls are reported as **not exercised** (even when
+    they fail, so unrelated failures are not blamed on the delayed seam).
+  - Pull request sweeps stay report-only and outside the required Validation
+    merge gate.

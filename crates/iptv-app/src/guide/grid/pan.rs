@@ -428,7 +428,7 @@ mod tests {
         let root = nsh_core::element::Root::of::<TouchFixture>();
         let mut config = nsh_engine::EngineConfig::new(root);
         config.clock = crate::host::manual_test_clock();
-        let mut app = nsh_testing::Headless::start(config).unwrap();
+        let mut app = crate::test_support::headless::Headless::start(config).unwrap();
         app.pause_clock().unwrap();
         app.wait_for("id:timeline").unwrap();
         let delta = Point::new(px(-200.0), px(0.0));
@@ -525,7 +525,9 @@ mod tests {
     #[test]
     fn a_guide_page_preserves_wheeling_until_the_viewer_navigates() {
         let root = nsh_core::element::Root::of::<WheelFixture>();
-        let mut app = nsh_testing::Headless::start(nsh_engine::EngineConfig::new(root)).unwrap();
+        let mut app =
+            crate::test_support::headless::Headless::start(nsh_engine::EngineConfig::new(root))
+                .unwrap();
         app.wait_for("text:Wheel earlier").unwrap();
         app.press("text:Wheel earlier").unwrap();
         app.wait_for("text:View earlier than Now").unwrap();
@@ -549,7 +551,9 @@ mod tests {
     #[test]
     fn down_follows_the_new_row_before_the_wheel_settles() {
         let root = nsh_core::element::Root::of::<WheelFixture>();
-        let mut app = nsh_testing::Headless::start(nsh_engine::EngineConfig::new(root)).unwrap();
+        let mut app =
+            crate::test_support::headless::Headless::start(nsh_engine::EngineConfig::new(root))
+                .unwrap();
         app.wait_for("text:Wheel earlier").unwrap();
         app.press("text:Wheel earlier").unwrap();
         app.wait_for("text:View earlier than Now").unwrap();
@@ -562,7 +566,9 @@ mod tests {
     #[test]
     fn a_program_description_preserves_the_return_wheel() {
         let root = nsh_core::element::Root::of::<WheelFixture>();
-        let mut app = nsh_testing::Headless::start(nsh_engine::EngineConfig::new(root)).unwrap();
+        let mut app =
+            crate::test_support::headless::Headless::start(nsh_engine::EngineConfig::new(root))
+                .unwrap();
         app.wait_for("text:Wheel earlier").unwrap();
         app.press("text:Wheel earlier").unwrap();
         app.wait_for("text:View earlier than Now").unwrap();

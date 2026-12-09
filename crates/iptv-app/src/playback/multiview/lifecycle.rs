@@ -306,9 +306,9 @@ mod tests {
 
     #[test]
     fn refresh_stops_every_missing_tile_before_clearing_and_browsing() {
-        let mut app = nsh_testing::Headless::start(nsh_engine::EngineConfig::new(
-            nsh_core::element::Root::of::<RefreshProbe>(),
-        ))
+        let mut app = crate::test_support::headless::Headless::start(
+            nsh_engine::EngineConfig::new(nsh_core::element::Root::of::<RefreshProbe>()),
+        )
         .unwrap();
         app.wait_for("text:Multiview refresh order verified")
             .unwrap();

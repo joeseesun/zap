@@ -345,7 +345,7 @@ host::native_update_tests! {
 
     #[test]
     fn release_checks_and_accepted_installation_cannot_replace_each_others_version() {
-        let mut app = nsh_testing::Headless::start(nsh_engine::EngineConfig::new(
+        let mut app = crate::test_support::headless::Headless::start(nsh_engine::EngineConfig::new(
             nsh_core::element::Root::of::<UpdateOverlap>(),
         ))
         .unwrap();
@@ -437,7 +437,7 @@ host::native_update_tests! {
 
     #[test]
     fn accept_notice_guards_blocked_downloads_and_opens_panel_for_automatic_install() {
-        let mut app = nsh_testing::Headless::start(nsh_engine::EngineConfig::new(
+        let mut app = crate::test_support::headless::Headless::start(nsh_engine::EngineConfig::new(
             nsh_core::element::Root::of::<NoticeAcceptHandoff>(),
         ))
         .unwrap();

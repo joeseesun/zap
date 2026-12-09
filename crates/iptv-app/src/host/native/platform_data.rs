@@ -363,10 +363,9 @@ mod tests {
         const RAN: &str = "IPTV_TEST_STORAGE_FAILURE_RAN";
         if std::env::var_os(CHILD).is_some() {
             use nsh_core::element::Root;
-            let mut app = nsh_testing::Headless::start(nsh_engine::EngineConfig::new(Root::of::<
-                crate::App,
-            >(
-            )))
+            let mut app = crate::test_support::headless::Headless::start(
+                nsh_engine::EngineConfig::new(Root::of::<crate::App>()),
+            )
             .unwrap();
             let locale = std::env::var("IPTV_RS_TEST_LOCALE").unwrap();
             let language = iptv_presentation::i18n::resolve("system", Some(&locale));

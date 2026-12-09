@@ -1656,9 +1656,9 @@ mod tests {
 
     #[test]
     fn receiver_discovery_does_not_notify_remote_controls() {
-        let mut app = nsh_testing::Headless::start(nsh_engine::EngineConfig::new(
-            nsh_core::element::Root::of::<CastProjections>(),
-        ))
+        let mut app = crate::test_support::headless::Headless::start(
+            nsh_engine::EngineConfig::new(nsh_core::element::Root::of::<CastProjections>()),
+        )
         .unwrap();
         app.wait_for("text:Remote updates 1").unwrap();
         app.press("label:Start discovery").unwrap();

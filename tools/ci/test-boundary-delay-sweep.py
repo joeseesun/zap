@@ -256,7 +256,7 @@ class HitClassification(unittest.TestCase):
         ]
         (self.log_dir / filename).write_text("\n".join(lines) + "\n", encoding="utf-8")
 
-    def test_zero_hits_is_classified_as_not_covered_never_passed(self):
+    def test_zero_hits_is_classified_as_not_exercised_never_passed(self):
         target = sweep.SweepTarget("casting", "casting::", "cast", 250)
         stdout = (
             "running 2 tests\n"
@@ -265,14 +265,30 @@ class HitClassification(unittest.TestCase):
             "test result: ok. 2 passed; 0 failed; 0 ignored\n"
         )
         result = sweep.classify_target_run(target, 0, stdout, "", self.log_dir, duration_s=1.2)
-        self.assertEqual(result["status"], "not_covered")
-        self.assertEqual(result["label"], "not covered (0 hits)")
+        self.assertEqual(result["status"], "not_exercised")
+        self.assertEqual(result["label"], "not exercised (0 hits)")
+        self.assertFalse(result["exercised"])
         self.assertEqual(result["counts"]["passed_covered"], 0)
-        self.assertEqual(result["counts"]["not_covered"], 2)
+        self.assertEqual(result["counts"]["not_exercised"], 2)
         for sc in result["scenarios"]:
-            self.assertEqual(sc["status"], "not_covered")
-            self.assertEqual(sc["label"], "not covered (0 hits)")
+            self.assertEqual(sc["status"], "not_exercised")
+            self.assertEqual(sc["label"], "not exercised (0 hits)")
             self.assertFalse(sc["covered"])
+            self.assertFalse(sc["exercised"])
+
+    def test_failed_target_with_zero_hits_is_marked_not_exercised(self):
+        target = sweep.SweepTarget("stalker_cancel", "stalker_cancel::", "dns", 250)
+        stdout = "test stalker_cancel::unrelated_race ... FAILED\n"
+        result = sweep.classify_target_run(target, 101, stdout, "", self.log_dir, duration_s=2.0)
+        self.assertEqual(result["status"], "failed")
+        self.assertEqual(result["label"], "failed (not exercised, 0 hits)")
+        self.assertFalse(result["exercised"])
+        self.assertEqual(result["scenarios"][0]["label"], "failed (not exercised, 0 hits)")
+        self.assertFalse(result["scenarios"][0]["exercised"])
+        report = sweep.summarize_results("nightly", [result])
+        md = sweep.render_markdown_summary(report)
+        self.assertIn("### Not exercised (0 delayed calls)", md)
+        self.assertIn("do not blame this operation", md)
 
     def test_mixed_covered_uncovered_and_failed_scenarios(self):
         self._write_jsonl("casting-scenario_covered.jsonl", [
@@ -323,15 +339,15 @@ class HitClassification(unittest.TestCase):
         self.assertEqual(result["counts"], {
             "executed": 3,
             "passed_covered": 1,
-            "not_covered": 1,
+            "not_exercised": 1,
             "failed": 1,
             "ignored": 1,
         })
         by_name = {s["scenario"]: s for s in result["scenarios"]}
         self.assertEqual(by_name["casting::scenario_covered"]["label"], "passed (covered)")
         self.assertEqual(by_name["casting::scenario_covered"]["phases"], ["native.load", "native.retire"])
-        self.assertEqual(by_name["casting::scenario_uncovered"]["label"], "not covered (0 hits)")
-        self.assertEqual(by_name["casting::scenario_failed"]["label"], "failed")
+        self.assertEqual(by_name["casting::scenario_uncovered"]["label"], "not exercised (0 hits)")
+        self.assertEqual(by_name["casting::scenario_failed"]["label"], "failed (not exercised, 0 hits)")
         self.assertEqual(by_name["casting::scenario_ignored"]["label"], "ignored")
 
     def test_covered_pass_produces_markdown_and_json_summary(self):
@@ -356,8 +372,8 @@ class HitClassification(unittest.TestCase):
         self.assertIn("Boundary Delay Sweep (`pr`)", md)
         self.assertIn("passed (covered)", md)
         self.assertIn("`ipad_windows::`", md)
-        self.assertNotIn("### Failed scenarios", md)
-        self.assertNotIn("### Uncovered targets", md)
+        self.assertNotIn("### New failures", md)
+        self.assertNotIn("### Not exercised", md)
 
 
 class CliExecution(unittest.TestCase):
@@ -409,11 +425,11 @@ class CliExecution(unittest.TestCase):
             self.assertEqual(rc, 0)
             report = json.loads(json_out.read_text(encoding="utf-8"))
             self.assertEqual(report["summary"]["scenarios_passed_covered"], 1)
-            self.assertEqual(report["summary"]["scenarios_not_covered"], 1)
+            self.assertEqual(report["summary"]["scenarios_not_exercised"], 1)
             self.assertEqual(report["summary"]["scenarios_failed"], 0)
             summary_text = step_summary.read_text(encoding="utf-8")
             self.assertIn("passed (covered)", summary_text)
-            self.assertIn("not covered (0 hits)", summary_text)
+            self.assertIn("not exercised (0 hits)", summary_text)
 
     def test_report_only_returns_zero_on_failure_while_default_returns_one(self):
         def fake_fail(cmd, cwd=None, env=None, capture_output=True, text=True):
@@ -425,11 +441,14 @@ class CliExecution(unittest.TestCase):
             )
 
         with tempfile.TemporaryDirectory() as tmp:
+            known_file = Path(tmp) / "known.txt"
+            known_file.write_text("", encoding="utf-8")
             for report_only, expected_rc in ((True, 0), (False, 1)):
                 args = [
                     "--mode", "nightly",
                     "--operation", "cast",
                     "--delay-ms", "250",
+                    "--known-failures", str(known_file),
                     "--log-dir", tmp,
                     "--skip-build",
                 ]
@@ -440,6 +459,305 @@ class CliExecution(unittest.TestCase):
                     patch("sys.stdout", new_callable=io.StringIO),
                 ):
                     self.assertEqual(sweep.main(args), expected_rc)
+
+    def test_triage_and_known_failures_matrix(self):
+        """Exercise new failure, listed failure, passing listed test, 250ms-only failure, and 0-hit target."""
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_path = Path(tmp)
+            known_file = tmp_path / "known.txt"
+            known_file.write_text(
+                "# synthetic known failures\n"
+                "store_results alpha::known_flaky #711\n"
+                "store_results alpha::now_fixed #712\n",
+                encoding="utf-8",
+            )
+            json_out = tmp_path / "report.json"
+
+            def write_hit(env: dict[str, str], scenario: str) -> None:
+                log_dir = Path(env[sweep.LOG_ENV])
+                log_dir.mkdir(parents=True, exist_ok=True)
+                (log_dir / f"{scenario.replace('::', '-')}.jsonl").write_text(
+                    json.dumps({
+                        "scenario": scenario,
+                        "operation": env[sweep.OPERATION_SELECTOR_ENV],
+                        "phase": "result",
+                        "occurrence": 1,
+                        "delay_ms": int(env[sweep.DELAY_MS_ENV]),
+                        "armed_at_ms": 100,
+                        "outcome": "completed",
+                    }) + "\n",
+                    encoding="utf-8",
+                )
+
+            def fake_run(cmd, cwd=None, env=None, capture_output=True, text=True):
+                if "--list" in cmd:
+                    return subprocess.CompletedProcess(
+                        cmd,
+                        0,
+                        stdout=(
+                            "alpha::new_race: test\n"
+                            "alpha::known_flaky: test\n"
+                            "alpha::now_fixed: test\n"
+                            "alpha::only_250ms: test\n"
+                            "beta::no_hits: test\n"
+                            "architecture::ratchet: test\n"
+                        ),
+                        stderr="",
+                    )
+                delay = int(env[sweep.DELAY_MS_ENV])
+                if "--exact" in cmd:
+                    scenario = cmd[cmd.index("--") + 1]
+                    self.assertEqual(delay, 60)
+                    write_hit(env, scenario)
+                    if scenario == "alpha::only_250ms":
+                        return subprocess.CompletedProcess(cmd, 0, stdout=f"test {scenario} ... ok\n", stderr="")
+                    return subprocess.CompletedProcess(cmd, 101, stdout=f"test {scenario} ... FAILED\n", stderr="")
+                flt = cmd[cmd.index("--") + 1]
+                if flt == "alpha::":
+                    for sc in ("alpha::new_race", "alpha::known_flaky", "alpha::now_fixed", "alpha::only_250ms"):
+                        write_hit(env, sc)
+                    return subprocess.CompletedProcess(
+                        cmd,
+                        101,
+                        stdout=(
+                            "test alpha::new_race ... FAILED\n"
+                            "test alpha::known_flaky ... FAILED\n"
+                            "test alpha::now_fixed ... ok\n"
+                            "test alpha::only_250ms ... FAILED\n"
+                        ),
+                        stderr="",
+                    )
+                if flt == "beta::":
+                    # Deliberately write zero hit logs -> not exercised.
+                    return subprocess.CompletedProcess(cmd, 0, stdout="test beta::no_hits ... ok\n", stderr="")
+                raise AssertionError(f"unexpected filter {flt}")
+
+            stdout_buf = io.StringIO()
+            with (
+                patch.object(sweep.subprocess, "run", side_effect=fake_run),
+                patch.dict(os.environ, {"GITHUB_ACTIONS": "true"}),
+                patch("sys.stdout", stdout_buf),
+            ):
+                rc = sweep.main([
+                    "--mode", "nightly",
+                    "--operation", "store_results",
+                    "--delay-ms", "250",
+                    "--known-failures", str(known_file),
+                    "--log-dir", str(tmp_path / "logs"),
+                    "--json-out", str(json_out),
+                    "--skip-build",
+                ])
+
+            # Fails because alpha::new_race failed at 60 ms and is not listed.
+            self.assertEqual(rc, 1)
+            report = json.loads(json_out.read_text(encoding="utf-8"))
+            self.assertEqual([f["scenario"] for f in report["new_failures_at_60ms"]], ["alpha::new_race"])
+            self.assertEqual(
+                [(f["scenario"], f["issue"]) for f in report["known_failures_at_60ms"]],
+                [("alpha::known_flaky", "#711")],
+            )
+            self.assertEqual([f["scenario"] for f in report["high_delay_only_failures"]], ["alpha::only_250ms"])
+            self.assertEqual(
+                [(w["scenario"], w["issue"]) for w in report["known_failure_warnings"]],
+                [("alpha::now_fixed", "#712")],
+            )
+            beta_target = next(t for t in report["targets"] if t["module"] == "beta")
+            self.assertEqual(beta_target["status"], "not_exercised")
+            self.assertFalse(beta_target["exercised"])
+            out_text = stdout_buf.getvalue()
+            self.assertIn("::warning::Known boundary-delay failure passed: store_results alpha::now_fixed (#712)", out_text)
+            self.assertIn("### Not exercised (0 delayed calls)", out_text)
+
+            # Once alpha::new_race is listed too, the nightly run exits 0!
+            known_file.write_text(
+                "store_results alpha::new_race #799\n"
+                "store_results alpha::known_flaky #711\n"
+                "store_results alpha::now_fixed #712\n",
+                encoding="utf-8",
+            )
+            with (
+                patch.object(sweep.subprocess, "run", side_effect=fake_run),
+                patch("sys.stdout", new_callable=io.StringIO),
+            ):
+                rc_listed = sweep.main([
+                    "--mode", "nightly",
+                    "--operation", "store_results",
+                    "--delay-ms", "250",
+                    "--known-failures", str(known_file),
+                    "--log-dir", str(tmp_path / "logs-2"),
+                    "--skip-build",
+                ])
+            self.assertEqual(rc_listed, 0)
+
+    def test_store_results_list_parsing_sharding_and_known_failures_validation(self):
+        mods = sweep.parse_app_test_list(
+            "vod_library::one: test\n"
+            "vod_library::two: test\n"
+            "brand_new_module::case: test\n"
+            "architecture::check: test\n"
+            "headless::panic_guard_tests::ok: test\n"
+        )
+        self.assertEqual(mods, ("brand_new_module", "vod_library"))
+
+        targets = [
+            sweep.SweepTarget(f"mod_{i}", f"mod_{i}::", "store_results", 250)
+            for i in range(7)
+        ]
+        combined = []
+        for idx in (1, 2, 3):
+            combined.extend(sweep.shard_targets(targets, sweep.parse_shard(f"{idx}/3")))
+        self.assertEqual(sorted(t.module for t in combined), sorted(t.module for t in targets))
+
+        with self.assertRaises(ValueError):
+            sweep.parse_shard("0/3")
+        with self.assertRaises(ValueError):
+            sweep.parse_shard("4/3")
+        with self.assertRaises(ValueError):
+            sweep.parse_known_failures("bad_op mod::test #710\n")
+        with self.assertRaises(ValueError):
+            sweep.parse_known_failures("store_results mod::test 710\n")
+        with self.assertRaises(ValueError):
+            sweep.parse_known_failures("store_results no_module #710\n")
+        with self.assertRaises(ValueError):
+            sweep.parse_known_failures(
+                "store_results mod::a #710\n"
+                "store_results mod::a #711\n"
+            )
+        # The checked-in known-failures file must always parse cleanly.
+        sweep.load_known_failures(sweep.DEFAULT_KNOWN_FAILURES_PATH)
+        with self.assertRaises(ValueError):
+            sweep.load_known_failures(Path("/nonexistent/boundary-delay-known-failures.txt"))
+
+    def test_replayed_isolated_child_output_is_not_double_counted_or_retried(self):
+        stdout = (
+            "running 1 test\n"
+            "test library_management::racy_case ... FAILED\n"
+            "\n"
+            "failures:\n"
+            "\n"
+            "---- library_management::racy_case stdout ----\n"
+            "child stdout:\n"
+            "running 1 test\n"
+            "test library_management::racy_case ... FAILED\n"
+            "test other_module::nested_child ... ok\n"
+            "\n"
+            "test result: FAILED. 0 passed; 1 failed; 0 ignored\n"
+        )
+        parsed = sweep.parse_cargo_test_output(stdout)
+        self.assertEqual(parsed, [("library_management::racy_case", "FAILED")])
+
+    def test_zero_hit_known_failure_does_not_warn_and_crash_is_untriaged(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_path = Path(tmp)
+            known_file = tmp_path / "known.txt"
+            known_file.write_text("dns stalker_cancel::zero_hit_case #712\n", encoding="utf-8")
+            json_out = tmp_path / "report.json"
+
+            calls = 0
+
+            def fake_run(cmd, cwd=None, env=None, capture_output=True, text=True):
+                nonlocal calls
+                calls += 1
+                flt = cmd[cmd.index("--") + 1]
+                if flt == "stalker_cancel::":
+                    # Passes with 0 hits -> not exercised, must NOT emit passing warning.
+                    return subprocess.CompletedProcess(
+                        cmd, 0, stdout="test stalker_cancel::zero_hit_case ... ok\n", stderr=""
+                    )
+                if flt == "phone_windows::":
+                    # Crashes with no FAILED line -> untriaged failure + saved logs.
+                    return subprocess.CompletedProcess(
+                        cmd, 134, stdout="aborted early\n", stderr="SIGABRT\n"
+                    )
+                return subprocess.CompletedProcess(cmd, 0, stdout="", stderr="")
+
+            with (
+                patch.object(sweep.subprocess, "run", side_effect=fake_run),
+                patch("sys.stdout", new_callable=io.StringIO) as out_buf,
+            ):
+                rc = sweep.main([
+                    "--mode", "nightly",
+                    "--operation", "dns",
+                    "--delay-ms", "250",
+                    "--known-failures", str(known_file),
+                    "--log-dir", str(tmp_path / "logs"),
+                    "--json-out", str(json_out),
+                    "--skip-build",
+                ])
+
+            self.assertEqual(rc, 1)
+            report = json.loads(json_out.read_text(encoding="utf-8"))
+            self.assertEqual(report["known_failure_warnings"], [])
+            # Summary target counts must not double-count failed 0-hit targets.
+            s = report["summary"]
+            self.assertEqual(
+                s["targets_passed"] + s["targets_not_exercised"] + s["targets_failed"],
+                s["targets_total"],
+            )
+            self.assertEqual(len(report["new_failures_at_60ms"]), 1)
+            crash = report["new_failures_at_60ms"][0]
+            self.assertTrue(crash["untriaged"])
+            self.assertEqual(crash["returncode"], 134)
+            self.assertIn("without FAILED line (untriaged)", out_buf.getvalue())
+            # Failed target saved stdout.log and stderr.log in its log_dir.
+            phone_target = next(t for t in report["targets"] if t["module"] == "phone_windows")
+            self.assertEqual(
+                (Path(phone_target["log_dir"]) / "stderr.log").read_text(encoding="utf-8"),
+                "SIGABRT\n",
+            )
+
+    def test_multi_delay_deduplicates_triage_and_clears_stale_hit_logs(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_path = Path(tmp)
+            known_file = tmp_path / "known.txt"
+            known_file.write_text("", encoding="utf-8")
+            log_root = tmp_path / "logs"
+            # Plant a stale hit log in a target's directory before running.
+            stale_dir = log_root / "cast-250ms-casting"
+            stale_dir.mkdir(parents=True)
+            (stale_dir / "stale.jsonl").write_text(
+                json.dumps({
+                    "scenario": "casting::stale",
+                    "operation": "cast",
+                    "phase": "native.load",
+                    "occurrence": 1,
+                    "delay_ms": 250,
+                    "armed_at_ms": 1,
+                    "outcome": "completed",
+                }) + "\n",
+                encoding="utf-8",
+            )
+
+            triage_calls = []
+
+            def fake_run(cmd, cwd=None, env=None, capture_output=True, text=True):
+                if "--exact" in cmd:
+                    triage_calls.append(cmd[cmd.index("--") + 1])
+                    return subprocess.CompletedProcess(
+                        cmd, 0, stdout="test casting::flaky ... ok\n", stderr=""
+                    )
+                return subprocess.CompletedProcess(
+                    cmd, 101, stdout="test casting::flaky ... FAILED\n", stderr=""
+                )
+
+            with (
+                patch.object(sweep.subprocess, "run", side_effect=fake_run),
+                patch("sys.stdout", new_callable=io.StringIO),
+            ):
+                rc = sweep.main([
+                    "--mode", "nightly",
+                    "--operation", "cast",
+                    "--delay-ms", "250,1000",
+                    "--known-failures", str(known_file),
+                    "--log-dir", str(log_root),
+                    "--skip-build",
+                ])
+
+            self.assertEqual(rc, 0)
+            # Only triaged once across both 250 ms and 1000 ms runs.
+            self.assertEqual(triage_calls, ["casting::flaky"])
+            # Stale jsonl was cleared before the run.
+            self.assertFalse((stale_dir / "stale.jsonl").exists())
 
     def test_plan_only_with_base_ref_on_synthetic_git_repo(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -487,8 +805,15 @@ class WorkflowContract(unittest.TestCase):
         self.assertIn("permissions: {}", self.workflow)
         self.assertIn("contents: read", self.workflow)
         self.assertNotIn("write", self.workflow)
-        self.assertIn("continue-on-error: true", self.workflow)
-        self.assertIn("--report-only", self.workflow)
+        pr_block, nightly_block = self.workflow.split("  nightly-sweep:", 1)
+        # PR sweeps stay report-only.
+        self.assertIn("continue-on-error: true", pr_block)
+        self.assertIn("--report-only", pr_block)
+        # Nightly sweeps can fail on new 60 ms races and shard store_results.
+        self.assertNotIn("continue-on-error: true", nightly_block)
+        self.assertNotIn("--report-only", nightly_block)
+        self.assertIn("shard: '1/3'", nightly_block)
+        self.assertIn("shard: '3/3'", nightly_block)
         # Must stay strictly outside the required Validation merge gate.
         validation = (ROOT / ".github/workflows/validation.yml").read_text(encoding="utf-8")
         self.assertNotIn("boundary-delay-sweep", validation)

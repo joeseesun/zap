@@ -1039,9 +1039,9 @@ mod tests {
 
     #[test]
     fn window_clock_follows_parent_without_replacing_local_channel_focus() {
-        let mut app = nsh_testing::Headless::start(nsh_engine::EngineConfig::new(
-            nsh_core::element::Root::of::<LocalStateHarness>(),
-        ))
+        let mut app = crate::test_support::headless::Headless::start(
+            nsh_engine::EngineConfig::new(nsh_core::element::Root::of::<LocalStateHarness>()),
+        )
         .unwrap();
         app.wait_for("text:minute 0 channel 2").unwrap();
         app.press("label:Next minute").unwrap();
@@ -1050,9 +1050,9 @@ mod tests {
 
     #[test]
     fn refused_admission_leaves_no_session_and_the_same_channel_can_be_opened_again() {
-        let mut app = nsh_testing::Headless::start(nsh_engine::EngineConfig::new(
-            nsh_core::element::Root::of::<LocalStateHarness>(),
-        ))
+        let mut app = crate::test_support::headless::Headless::start(
+            nsh_engine::EngineConfig::new(nsh_core::element::Root::of::<LocalStateHarness>()),
+        )
         .unwrap();
         use std::sync::{
             Arc,

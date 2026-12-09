@@ -5,6 +5,7 @@
 //! simulated time (`run_for`, `wait`, `fast_forward`) remain unscaled to preserve
 //! deterministic test advancement and playback timing.
 
+use iptv_app::panic_guard::PanicGuard;
 use nsh_core::PayloadValue;
 use nsh_core::keymap::{KeyMatch, Keymap, Keystroke};
 use nsh_core::picker::{Pick, PickedFile};
@@ -35,8 +36,19 @@ pub const IMPORT: Duration = Duration::from_secs(20);
 /// [`Headless::wait_for_import`].
 pub const PROGRESS_FRAME: Duration = Duration::from_millis(100);
 
-/// A wrapper around [`nsh_testing::Headless`] that scales scenario wait timeouts.
-pub struct Headless(nsh_testing::Headless, bool, Option<Arc<Picker>>, bool);
+/// A wrapper around [`nsh_testing::Headless`] that scales scenario wait timeouts
+/// and fails the test if its engine thread caught any panics.
+///
+/// The [`PanicGuard`] field is declared after [`nsh_testing::Headless`] so Rust
+/// drops and joins the engine thread before checking recorded panics (catching
+/// panics during root disposal and engine shutdown as well).
+pub struct Headless(
+    nsh_testing::Headless,
+    bool,
+    Option<Arc<Picker>>,
+    bool,
+    PanicGuard,
+);
 
 /// What the user picks for a pick the app asks for ([`Headless::on_pick`]).
 type PickHandler = Box<dyn FnMut(&Pick) -> Vec<PickedFile> + Send>;
@@ -590,16 +602,8 @@ impl Headless {
     }
 
     /// Starts the headless application runner with `config`.
-    pub fn start(mut config: EngineConfig) -> std::io::Result<Self> {
-        config.ui_sets.push(Self::extra_registry());
-        nsh_testing::Headless::start(config).map(|inner| Self(inner, false, None, false))
-    }
-
-    /// Starts the headless application runner opening `url`.
-    pub fn start_with_link(mut config: EngineConfig, url: &str) -> std::io::Result<Self> {
-        config.ui_sets.push(Self::extra_registry());
-        nsh_testing::Headless::start_with_link(config, url)
-            .map(|inner| Self(inner, false, None, false))
+    pub fn start(config: EngineConfig) -> std::io::Result<Self> {
+        Self::start_with_text_engine(config, || nsh_core::ApproxTextEngine)
     }
 
     /// Starts the headless runner using a custom text engine.
@@ -612,8 +616,32 @@ impl Headless {
         F: FnOnce() -> M + Send + 'static,
     {
         config.ui_sets.push(Self::extra_registry());
-        nsh_testing::Headless::start_with_text_engine(config, factory)
-            .map(|inner| Self(inner, false, None, false))
+        let (panics, recorder) = PanicGuard::new();
+        match nsh_testing::Headless::start_with_text_engine(config, move || {
+            recorder.register_current_thread();
+            factory()
+        }) {
+            Ok(inner) => Ok(Self(inner, false, None, false, panics)),
+            Err(err) => {
+                let _ = panics.into_panics();
+                Err(err)
+            }
+        }
+    }
+
+    /// Drains panics caught on this engine thread so far while continuing to
+    /// watch it for later panics (including during shutdown).
+    #[allow(dead_code)]
+    pub fn take_panics(&mut self) -> Vec<String> {
+        self.4.take_panics()
+    }
+
+    /// Shuts down the engine and returns all panics caught on its thread
+    /// without asserting.
+    pub fn into_panics(self) -> Vec<String> {
+        let Self(inner, _, _, _, panics) = self;
+        drop(inner);
+        panics.into_panics()
     }
 
     /// Pauses a manual clock so waits and settling do not advance app time.
@@ -1130,5 +1158,168 @@ impl Deref for Headless {
 impl DerefMut for Headless {
     fn deref_mut(&mut self) -> &mut Self::Target {
         &mut self.0
+    }
+}
+
+#[cfg(test)]
+mod panic_guard_tests {
+    use std::{
+        panic::{AssertUnwindSafe, catch_unwind},
+        time::Duration,
+    };
+
+    use nsh_core::{
+        element::{Root, effect, signal},
+        prelude::*,
+        time::Clock,
+    };
+    use nsh_engine::EngineConfig;
+
+    use super::Headless;
+
+    #[component]
+    fn HandlerPanicApp() -> impl IntoElement {
+        view().child(text("Trigger panic").on_press(|| panic!("deliberate app handler panic")))
+    }
+
+    #[component]
+    fn EffectPanicApp() -> impl IntoElement {
+        let trigger = signal(false);
+        effect(move || {
+            if trigger.get() {
+                panic!("deliberate app effect panic");
+            }
+        });
+        view().child(text("Trigger effect").on_press(move || trigger.set(true)))
+    }
+
+    #[component]
+    fn TimerPanicApp() -> impl IntoElement {
+        let _timer = set_timeout(Duration::from_millis(50), || {
+            panic!("deliberate app timer panic");
+        });
+        view().child(text("Timer armed"))
+    }
+
+    #[component]
+    fn ShutdownPanicApp() -> impl IntoElement {
+        nsh_core::element::desktop::on_app_quit(|| {
+            panic!("deliberate app shutdown panic");
+            #[allow(unreachable_code)]
+            async {}
+        });
+        view().child(text("Shutdown armed"))
+    }
+
+    #[component]
+    fn CleanApp() -> impl IntoElement {
+        view().child(text("All good"))
+    }
+
+    fn panic_text(err: Box<dyn std::any::Any + Send>) -> String {
+        err.downcast_ref::<String>()
+            .cloned()
+            .or_else(|| err.downcast_ref::<&str>().map(|s| (*s).to_owned()))
+            .unwrap_or_default()
+    }
+
+    #[test]
+    fn app_headless_fails_on_caught_handler_panic() {
+        let err = catch_unwind(AssertUnwindSafe(|| {
+            let mut app =
+                Headless::start(EngineConfig::new(Root::of::<HandlerPanicApp>())).unwrap();
+            app.wait_for("text:Trigger panic").unwrap();
+            app.press("text:Trigger panic").unwrap();
+        }))
+        .expect_err("handler panic must fail when Headless drops");
+        let msg = panic_text(err);
+        assert!(
+            msg.contains("deliberate app handler panic"),
+            "unexpected panic message: {msg}"
+        );
+    }
+
+    #[test]
+    fn app_headless_fails_on_caught_effect_panic() {
+        let err = catch_unwind(AssertUnwindSafe(|| {
+            let mut app = Headless::start(EngineConfig::new(Root::of::<EffectPanicApp>())).unwrap();
+            app.wait_for("text:Trigger effect").unwrap();
+            app.press("text:Trigger effect").unwrap();
+        }))
+        .expect_err("effect panic must fail when Headless drops");
+        let msg = panic_text(err);
+        assert!(
+            msg.contains("deliberate app effect panic"),
+            "unexpected panic message: {msg}"
+        );
+    }
+
+    #[test]
+    fn app_headless_fails_on_caught_timer_panic() {
+        let err = catch_unwind(AssertUnwindSafe(|| {
+            let mut config = EngineConfig::new(Root::of::<TimerPanicApp>());
+            config.clock = Clock::manual(std::time::SystemTime::now());
+            let mut app = Headless::start(config).unwrap();
+            app.wait_for("text:Timer armed").unwrap();
+            app.run_for(Duration::from_millis(100)).unwrap();
+        }))
+        .expect_err("timer panic must fail when Headless drops");
+        let msg = panic_text(err);
+        assert!(
+            msg.contains("deliberate app timer panic"),
+            "unexpected panic message: {msg}"
+        );
+    }
+
+    #[test]
+    fn app_headless_fails_on_caught_shutdown_panic() {
+        let err = catch_unwind(AssertUnwindSafe(|| {
+            let mut app =
+                Headless::start(EngineConfig::new(Root::of::<ShutdownPanicApp>())).unwrap();
+            app.wait_for("text:Shutdown armed").unwrap();
+        }))
+        .expect_err("shutdown cleanup panic must fail when Headless drops");
+        let msg = panic_text(err);
+        assert!(
+            msg.contains("deliberate app shutdown panic"),
+            "unexpected panic message: {msg}"
+        );
+    }
+
+    #[test]
+    fn app_headless_isolates_caught_panics_between_two_apps() {
+        let mut clean = Headless::start(EngineConfig::new(Root::of::<CleanApp>())).unwrap();
+        let mut panicking =
+            Headless::start(EngineConfig::new(Root::of::<HandlerPanicApp>())).unwrap();
+        clean.wait_for("text:All good").unwrap();
+        panicking.wait_for("text:Trigger panic").unwrap();
+        panicking.press("text:Trigger panic").unwrap();
+
+        let caught = panicking.into_panics();
+        assert_eq!(caught.len(), 1, "expected one panic: {caught:?}");
+        assert!(
+            caught[0].contains("deliberate app handler panic"),
+            "unexpected panic message: {:?}",
+            caught
+        );
+        // Dropping `clean` must succeed with zero panics recorded for its thread.
+        drop(clean);
+    }
+
+    #[test]
+    fn app_headless_does_not_double_panic_when_test_already_unwinding() {
+        let err = catch_unwind(AssertUnwindSafe(|| {
+            let mut app =
+                Headless::start(EngineConfig::new(Root::of::<HandlerPanicApp>())).unwrap();
+            app.wait_for("text:Trigger panic").unwrap();
+            app.press("text:Trigger panic").unwrap();
+            panic!("outer test failure");
+        }))
+        .expect_err("outer test panic should unwind without aborting");
+        let msg = panic_text(err);
+        assert!(
+            msg.contains("outer test failure"),
+            "expected outer panic to remain intact: {msg}"
+        );
     }
 }

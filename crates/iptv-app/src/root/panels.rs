@@ -380,56 +380,75 @@ pub(crate) fn show_playing(owner: Owner) {
 
 #[cfg(test)]
 mod tests {
-    use nsh_core::element::{Runtime, create_root};
+    use nsh_core::element::{Root, create_root};
 
     use super::*;
-    use crate::wiring::runtime_owner;
+    use crate::{test_support::headless::Headless, wiring::runtime_owner};
+
+    #[component]
+    fn OfferedControlsHarness() -> impl IntoElement {
+        let verified = signal(false);
+        view()
+            .child(text("Check offered controls").on_press(move || {
+                let directory = tempfile::tempdir().unwrap();
+                let runtime = Rc::new(runtime_owner::new_runtime(directory.path().to_owned()));
+                runtime_owner::with_runtime(runtime, || {
+                    let (owner, viewport) = create_root(|| {
+                        crate::stores::window::FixtureStores::default().provide();
+                        let viewport =
+                            crate::kit::viewport::provide(Size::new(px(1280.0), px(800.0)));
+                        bind_offered(Owner::current());
+                        viewport
+                    });
+                    let (panels, player) = owner.run(|| {
+                        let (player, _) = crate::root::player::build_player_store();
+                        let panels = build_panels_store(Instant::now());
+                        panels.offer_controls(&[Control::PictureInPicture]);
+                        let stores = crate::stores::window::FixtureStores::default()
+                            .with(panels)
+                            .with(crate::root::pip::build_pip_store(owner, true))
+                            .with(player);
+                        stores.provide();
+                        (panels, player)
+                    });
+                    viewport.set(Size::new(px(1290.0), px(800.0)));
+                    let with_pip = panels.panels_snapshot().controls().collect::<Vec<_>>();
+                    assert!(with_pip.contains(&Control::Search));
+                    assert!(with_pip.contains(&Control::PictureInPicture));
+
+                    owner.run(|| {
+                        crate::stores::window::FixtureStores::default()
+                            .with(panels)
+                            .with(player)
+                            .provide()
+                    });
+                    viewport.set(Size::new(px(1300.0), px(800.0)));
+                    let without_pip = panels.panels_snapshot().controls().collect::<Vec<_>>();
+                    assert_eq!(
+                        without_pip,
+                        with_pip
+                            .into_iter()
+                            .filter(|&control| control != Control::PictureInPicture)
+                            .collect::<Vec<_>>()
+                    );
+                    owner.dispose();
+                });
+                verified.set(true);
+            }))
+            .child(when(
+                move || verified.get(),
+                || text("Offered controls verified"),
+            ))
+    }
 
     #[test]
     fn offered_controls_follow_late_stores_and_omit_only_missing_pip() {
-        let graph = Runtime::default();
-        let _entered = graph.enter();
-        let directory = tempfile::tempdir().unwrap();
-        let runtime = Rc::new(runtime_owner::new_runtime(directory.path().to_owned()));
-        runtime_owner::with_runtime(runtime, || {
-            let (owner, viewport) = create_root(|| {
-                crate::stores::window::FixtureStores::default().provide();
-                let viewport = crate::kit::viewport::provide(Size::new(px(1280.0), px(800.0)));
-                bind_offered(Owner::current());
-                viewport
-            });
-            let (panels, player) = owner.run(|| {
-                let (player, _) = crate::root::player::build_player_store();
-                let panels = build_panels_store(Instant::now());
-                panels.offer_controls(&[Control::PictureInPicture]);
-                let stores = crate::stores::window::FixtureStores::default()
-                    .with(panels)
-                    .with(crate::root::pip::build_pip_store(owner, true))
-                    .with(player);
-                stores.provide();
-                (panels, player)
-            });
-            viewport.set(Size::new(px(1290.0), px(800.0)));
-            let with_pip = panels.panels_snapshot().controls().collect::<Vec<_>>();
-            assert!(with_pip.contains(&Control::Search));
-            assert!(with_pip.contains(&Control::PictureInPicture));
-
-            owner.run(|| {
-                crate::stores::window::FixtureStores::default()
-                    .with(panels)
-                    .with(player)
-                    .provide()
-            });
-            viewport.set(Size::new(px(1300.0), px(800.0)));
-            let without_pip = panels.panels_snapshot().controls().collect::<Vec<_>>();
-            assert_eq!(
-                without_pip,
-                with_pip
-                    .into_iter()
-                    .filter(|&control| control != Control::PictureInPicture)
-                    .collect::<Vec<_>>()
-            );
-            owner.dispose();
-        });
+        let mut app = Headless::start(nsh_engine::EngineConfig::new(Root::of::<
+            OfferedControlsHarness,
+        >()))
+        .unwrap();
+        app.wait_for("text:Check offered controls").unwrap();
+        app.press("text:Check offered controls").unwrap();
+        app.wait_for("text:Offered controls verified").unwrap();
     }
 }

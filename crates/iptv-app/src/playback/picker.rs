@@ -703,9 +703,9 @@ mod tests {
 
     #[test]
     fn more_keeps_rows_without_a_width_dedupes_overflow_and_closes_when_it_fits() {
-        let mut app = nsh_testing::Headless::start(nsh_engine::EngineConfig::new(
-            nsh_core::element::Root::of::<MoreWidthHarness>(),
-        ))
+        let mut app = crate::test_support::headless::Headless::start(
+            nsh_engine::EngineConfig::new(nsh_core::element::Root::of::<MoreWidthHarness>()),
+        )
         .unwrap();
         app.wait_for("text:Ready").unwrap();
         app.press("label:Check More widths").unwrap();
@@ -739,10 +739,10 @@ mod tests {
                 ))
             }),
         );
-        let label = owner.run(|| computed(move || store.row(0).unwrap().label));
-        assert_eq!(label.get(), "Start recording");
+        let label = owner.run(|| computed(move || store.row(0).map(|row| row.label)));
+        assert_eq!(label.get().as_deref(), Some("Start recording"));
         recording.set(true);
-        assert_eq!(label.get(), "Stop recording");
+        assert_eq!(label.get().as_deref(), Some("Stop recording"));
         assert_eq!(store.focus(false), Some(0));
         controls.set(vec![Control::Multiview, Control::Record]);
         assert_eq!(store.row_keys(false)[1], RowKey::Presented("Record".into()));
