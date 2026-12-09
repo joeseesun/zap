@@ -500,6 +500,7 @@ fn deep_focus(home: crate::isolated::Home, idiom: nsh_core::platform::Idiom) {
         // The titles above load on demand, a bounded page at a time; the
         // focus stays on Aurora, and more titles remain above.
         step(app.press("id:vod-previous"));
+        step(app.wait_for("text:/^Generated newer 0020 · Film/"));
         step(app.wait_for("text:/^Generated Aurora · Film · Generated alpha/"));
         step(app.wait_for("id:vod-previous"));
         step(app.press("text:/^Generated Aurora · Film · Generated alpha/"));

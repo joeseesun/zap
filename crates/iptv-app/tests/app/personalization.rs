@@ -283,3 +283,28 @@ pub fn loaded_stream(
         },
     ));
 }
+
+/// Hold the manual UI clock still while pumping native authorization and
+/// source-preparation workers for a bounded real-time window, so negative
+/// playback assertions can catch a late unwanted tune.
+#[track_caller]
+pub fn observe_native_workers(app: &mut Headless) {
+    assert!(app.clock().is_manual());
+    let at = app.clock().now();
+    let until =
+        std::time::Instant::now() + crate::isolated::scaled_duration(Duration::from_millis(300));
+    step(app.next_change(Duration::ZERO));
+    loop {
+        app.catch_up();
+        let remaining = until.saturating_duration_since(std::time::Instant::now());
+        if remaining.is_zero() {
+            break;
+        }
+        step(app.next_change(remaining.min(Duration::from_millis(10))));
+    }
+    assert_eq!(
+        app.clock().now(),
+        at,
+        "worker observation keeps UI time fixed"
+    );
+}

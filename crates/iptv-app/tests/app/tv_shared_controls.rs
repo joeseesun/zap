@@ -507,10 +507,28 @@ fn numeric_channel_entry_commits_corrected_identity_and_invalid_input_does_not_z
     step(app.press_key("9"));
     step(app.press_key("9"));
     step(app.press_key("enter"));
-    step(app.wait(Duration::from_millis(100)));
+    step(app.press_key("1"));
+    step(app.press_key("enter"));
+    step(app.wait_outside(
+        "following valid numeric choice publishes Local A's identified source",
+        Duration::from_secs(10),
+        || {
+            lifetime
+                .lock()
+                .unwrap()
+                .sources
+                .last()
+                .is_some_and(|url| url == "http://example.test/a")
+        },
+    ));
+    assert_eq!(
+        lifetime.lock().unwrap().sources,
+        ["http://example.test/b", "http://example.test/a"],
+        "unknown number never aliases channel zero"
+    );
     assert_eq!(
         iptv_app::player_opens(0),
-        opens,
+        opens + 1,
         "unknown number never aliases channel zero"
     );
     persistent(app, &lifetime, player);

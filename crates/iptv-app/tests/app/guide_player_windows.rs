@@ -1264,7 +1264,7 @@ fn closing_a_player_window_mid_source_preparation_does_not_panic() {
     step(app.wait_for_gone("id:auxiliary-player-1", Duration::from_secs(5)));
     assert!(app.window_state("player-window-1").unwrap().is_none());
     drop(live_prep);
-    app.settle();
+    app.idle(Duration::from_millis(300)).unwrap();
     assert!(!iptv_app::player_has_source(1));
 
     // 2. Independent preparation path (`prepare_independent_source`): open a
@@ -1299,14 +1299,9 @@ fn closing_a_player_window_mid_source_preparation_does_not_panic() {
     ));
     assert!(app.window_state("player-window-2").unwrap().is_none());
     drop(independent_prep);
-    app.settle();
     // Give the released runtime preparation task a turn to wake and verify it
     // returns cleanly without panicking or opening a new source on surface 1.
-    step(app.wait_outside(
-        "post-close settle after releasing independent preparation",
-        Duration::from_millis(50),
-        || true,
-    ));
+    app.idle(Duration::from_millis(300)).unwrap();
     assert_eq!(iptv_app::player_opens(1), opens_before);
 }
 
@@ -1349,7 +1344,7 @@ fn closing_during_live_authorization_does_not_publish_to_the_reused_surface() {
     ));
     let opens = iptv_app::player_opens(1);
     policy.release();
-    app.settle();
+    app.idle(Duration::from_millis(300)).unwrap();
     assert!(app.window_state("player-window-2").unwrap().is_some());
     assert!(iptv_app::player_has_source(1));
     assert_eq!(iptv_app::player_opens(1), opens);
