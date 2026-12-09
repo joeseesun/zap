@@ -222,6 +222,7 @@ fn launch_with_clock(
 
 fn guide_context_menu_scenario(mut app: crate::Headless, props: Props) {
     step(app.wait_for("id:guide-row >> text:Local A"));
+    step(app.wait_for("id:guide-row >> text:Local A"));
     step(app.press("id:guide-row >> text:Local A"));
     step(
         app.wait_outside("main preview plays", Duration::from_secs(5), || {
@@ -936,6 +937,7 @@ fn a_player_window_takes_numbers_and_search_and_multiview_opens_beside_it() {
     let (mut app, props, _server) = launch(&home);
     let root = "auxiliary-player-1";
     step(app.wait_for("id:guide-row >> text:Local A"));
+    step(app.wait_for("id:guide-row >> text:Local A"));
     step(app.press("id:guide-row >> text:Local A"));
     step(
         app.wait_outside("main preview plays", Duration::from_secs(5), || {
@@ -1003,7 +1005,7 @@ fn a_player_window_takes_numbers_and_search_and_multiview_opens_beside_it() {
     step(app.wait_outside(
         "the second tile plays beside the window",
         Duration::from_secs(10),
-        || iptv_app::player_has_source(2),
+        || iptv_app::player_has_source(2) && has_published_source(&props, 2),
     ));
     assert!(app.screen().matches("id:multiview-tile >> nth=1").unwrap());
     let tile_source = prop(&props, 2, "source");
@@ -1076,6 +1078,7 @@ fn toast_placement_clears_safe_areas_and_play_bar_without_moving_it() {
     step(app.set_environment("asymmetric safe area", move |env| {
         env.safe_area = safe;
     }));
+    step(app.wait_for("id:guide-row >> text:Local A"));
     step(app.press("id:guide-row >> text:Local A"));
     app.clock()
         .advance_to(app.clock().now() + Duration::from_secs(3));
@@ -1310,7 +1313,7 @@ fn closing_a_player_window_mid_source_preparation_does_not_panic() {
 #[test]
 fn closing_during_live_authorization_does_not_publish_to_the_reused_surface() {
     let Some(home) = isolated!() else { return };
-    let (mut app, _props, _server) = launch(&home);
+    let (mut app, props, _server) = launch(&home);
     let open_local_b = |app: &mut crate::Headless| {
         step(app.wait_for("id:guide-row >> text:Local B"));
         step(app.right_click("id:guide-row >> text:Local B"));
@@ -1320,7 +1323,7 @@ fn closing_during_live_authorization_does_not_publish_to_the_reused_surface() {
     open_local_b(&mut app);
     step(
         app.wait_outside("first auxiliary source", Duration::from_secs(5), || {
-            iptv_app::player_has_source(1)
+            iptv_app::player_has_source(1) && has_published_source(&props, 1)
         }),
     );
     let policy = iptv_runtime::boundary_delay::hold_next("store_results", "live_authorization");
@@ -1342,7 +1345,7 @@ fn closing_during_live_authorization_does_not_publish_to_the_reused_surface() {
     step(app.wait_outside(
         "replacement auxiliary source",
         Duration::from_secs(5),
-        || iptv_app::player_has_source(1),
+        || iptv_app::player_has_source(1) && has_published_source(&props, 1),
     ));
     let opens = iptv_app::player_opens(1);
     policy.release();
@@ -1364,7 +1367,7 @@ fn a_closed_windows_digit_timeout_does_not_tune_its_replacement() {
     open_local_b(&mut app);
     step(
         app.wait_outside("first auxiliary source", Duration::from_secs(5), || {
-            iptv_app::player_has_source(1)
+            iptv_app::player_has_source(1) && has_published_source(&props, 1)
         }),
     );
     step(app.press_key("3"));
@@ -1379,7 +1382,7 @@ fn a_closed_windows_digit_timeout_does_not_tune_its_replacement() {
     step(app.wait_outside(
         "replacement auxiliary source",
         Duration::from_secs(5),
-        || iptv_app::player_has_source(1),
+        || iptv_app::player_has_source(1) && has_published_source(&props, 1),
     ));
     let source = prop(&props, 1, "source");
     let opens = iptv_app::player_opens(1);
@@ -1399,7 +1402,7 @@ fn a_closed_windows_browse_timer_does_not_tune_its_replacement() {
         open_in_new_window(app);
         step(
             app.wait_outside("auxiliary source", Duration::from_secs(5), || {
-                iptv_app::player_has_source(1)
+                iptv_app::player_has_source(1) && has_published_source(&props, 1)
             }),
         );
     };
@@ -1414,7 +1417,11 @@ fn a_closed_windows_browse_timer_does_not_tune_its_replacement() {
     step(app.wait_outside(
         "live browse timer reopened the stream",
         Duration::from_secs(5),
-        || iptv_app::player_opens(1) > opens,
+        || {
+            iptv_app::player_opens(1) > opens
+                && has_published_source(&props, 1)
+                && prop(&props, 1, "source") != initial
+        },
     ));
     assert_ne!(prop(&props, 1, "source"), initial);
 

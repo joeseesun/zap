@@ -31,7 +31,8 @@ mod wiring;
 #[cfg(feature = "test-support")]
 #[doc(hidden)]
 pub use cast_handoff_trace::{
-    CastHandoffWrite, CastPublication, cast_busy, take_cast_publications, take_handoff_writes,
+    CastHandoffWrite, CastPublication, cast_busy, cast_discovering, take_cast_publications,
+    take_handoff_writes,
 };
 
 pub use guide::{header::debug_overlay, timeline};

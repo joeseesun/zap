@@ -571,6 +571,12 @@ fn stopping_cast_while_a_stalker_link_is_pending_cancels_the_portal_request() {
         state.0.lock().unwrap().asked_count == 1
     })
     .unwrap();
+    app.wait_until("app entered full screen", WAIT, |screen| {
+        screen.layout_nodes().iter().any(|node| {
+            node.test_id.as_deref() == Some("video-player") && node.bounds.size.width.0 > 1900.0
+        })
+    })
+    .unwrap();
     if !app.screen().matches("id:play-bar-back").unwrap() {
         app.press("id:video").unwrap();
     }

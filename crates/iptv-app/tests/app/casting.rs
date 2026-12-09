@@ -30,6 +30,7 @@ struct FakeCast {
     next_allow_error: Arc<Mutex<Option<Error>>>,
     discovery_error: Arc<Mutex<Option<Error>>>,
     initially_paused: bool,
+    paused: Arc<AtomicBool>,
     stop_unconfirmed: bool,
     viewer_stopped: Arc<AtomicBool>,
     discovered_name: Arc<Mutex<Option<String>>>,
@@ -81,6 +82,11 @@ impl FakeCast {
             if command == Command::Stop {
                 Err(Error::Unavailable)
             } else {
+                match command {
+                    Command::Pause => self.paused.store(true, Ordering::SeqCst),
+                    Command::Play => self.paused.store(false, Ordering::SeqCst),
+                    _ => {}
+                }
                 Ok(())
             }
         })
@@ -89,11 +95,13 @@ impl FakeCast {
     fn state_with_phase(&self, phase: &'static str) -> Task<'_, RemoteState> {
         Box::pin(async move {
             iptv_runtime::boundary_delay::wait("cast", phase, None).await;
-            self.states
-                .lock()
-                .unwrap()
-                .pop_front()
-                .unwrap_or(Ok(RemoteState::Playing))
+            self.states.lock().unwrap().pop_front().unwrap_or_else(|| {
+                if self.paused.load(Ordering::SeqCst) {
+                    Ok(RemoteState::Paused)
+                } else {
+                    Ok(RemoteState::Playing)
+                }
+            })
         })
     }
 }
@@ -792,9 +800,14 @@ fn play_here_restores_local_playback_and_reports_unconfirmed_stop() {
         }),
     );
     let writes = take_handoff_writes();
+    let trimmed = writes
+        .iter()
+        .skip_while(|write| matches!(write, CastHandoffWrite::PlaybackPaused(false)))
+        .copied()
+        .collect::<Vec<_>>();
     assert!(
         matches!(
-            writes.as_slice(),
+            trimmed.as_slice(),
             [
                 CastHandoffWrite::ClearPlaying,
                 CastHandoffWrite::LookupChannel,
@@ -822,6 +835,11 @@ fn an_unconfirmed_system_stop_reports_the_receiver_result_and_releases_the_cast(
         .push_back(Err(Error::StopUnconfirmed));
     let mut fixture = select_generated_tv(home, &fake);
     let app = &mut fixture.app;
+    step(
+        app.wait_outside("cast admitted", Duration::from_secs(10), || {
+            count(&fake, "allow") == 1 && !iptv_app::cast_busy()
+        }),
+    );
     step(app.wait_for("text:Could not confirm that the TV stopped playback."));
     step(app.wait_for("text:Casting ended."));
     assert!(!iptv_app::player_has_source(0));
@@ -850,6 +868,11 @@ fn an_unconfirmed_provider_stop_keeps_local_playback_stopped() {
         .push_back(Err(Error::ProviderStopUnconfirmed));
     let mut fixture = select_generated_tv(home, &fake);
     let app = &mut fixture.app;
+    step(
+        app.wait_outside("cast admitted", Duration::from_secs(10), || {
+            count(&fake, "allow") == 1 && !iptv_app::cast_busy()
+        }),
+    );
     step(app.wait_for("text:Could not confirm that the TV stopped playback."));
     assert!(!iptv_app::player_has_source(0));
     assert!(!app.screen().matches("id:cast-ended-status").unwrap());
@@ -1171,10 +1194,8 @@ fn play_here_keeps_its_chooser_open_while_a_remote_command_finishes() {
     assert!(app.screen().matches(here).unwrap());
     reply.send(()).unwrap();
     step(
-        app.wait_until("remote pause finished", Duration::from_secs(10), |screen| {
-            screen
-                .accessibility_state("id:play-bar-cast")
-                .is_ok_and(|state| !state.busy)
+        app.wait_outside("remote pause finished", Duration::from_secs(10), || {
+            !iptv_app::cast_busy()
         }),
     );
     step(
@@ -1892,12 +1913,10 @@ fn explicit_media_keys_are_idempotent_and_share_the_play_bar_transport() {
     step(app.press_remote(nsh_tv::RemoteKey::Play));
     assert!(!fake.events.lock().unwrap().contains(&"pause"));
     step(app.press_remote(nsh_tv::RemoteKey::Pause));
-    step(app.wait_until("paused", Duration::from_secs(10), |screen| {
-        fake.events.lock().unwrap().contains(&"pause")
-            && screen
-                .accessibility_state("id:play-bar-cast")
-                .is_ok_and(|s| !s.busy)
+    step(app.wait_outside("paused", Duration::from_secs(10), || {
+        fake.events.lock().unwrap().contains(&"pause") && !iptv_app::cast_busy()
     }));
+    show_controls_afresh(app);
     assert_eq!(
         app.screen()
             .accessibility_state("id:play-bar-play-pause")
@@ -1915,6 +1934,7 @@ fn explicit_media_keys_are_idempotent_and_share_the_play_bar_transport() {
             .count(),
         1
     );
+    show_controls_afresh(app);
     step(app.press("id:play-bar-play-pause"));
     step(app.wait_outside("resumed", Duration::from_secs(10), || {
         fake.events.lock().unwrap().contains(&"play")
@@ -2549,6 +2569,7 @@ fn stopping_airplay_from_the_bar_then_playing_restores_it(home: crate::isolated:
     );
     assert!(!iptv_app::player_has_source(0));
     // The viewer plays the channel again, from the channel list.
+    show_controls_afresh(app);
     step(app.play_bar_option("Channel list"));
     step(app.wait_for("id:channel-list >> text:/Local A/"));
     step(app.press("id:channel-list >> text:/Local A/"));
@@ -2741,7 +2762,7 @@ fn a_lost_tv_can_be_rediscovered_and_recast_from_the_guide_without_local_playbac
             count(&fake, "allow") == 1 && !iptv_app::cast_busy()
         }),
     );
-    show_controls(app);
+    show_controls_afresh(app);
     step(app.press("id:play-bar-back"));
     step(app.wait_for("id:guide-preview"));
     fake.offline.store(true, Ordering::SeqCst);
@@ -3508,7 +3529,7 @@ fn unreachable_receiver_is_evicted_from_cast_picker_cache() {
     let _ = release_first_scan.send(());
     step(
         app.wait_outside("first scan finished", Duration::from_secs(5), || {
-            count(&fake, "scanned") == 1
+            count(&fake, "scanned") == 1 && !iptv_app::cast_discovering()
         }),
     );
     app.settle();

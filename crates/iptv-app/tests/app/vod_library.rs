@@ -1584,6 +1584,7 @@ fn exercise_admission(
             Duration::from_secs(5),
             || held.wait_entered(Duration::ZERO),
         ));
+        step(app.wait_for_gone("id:vod-screen", Duration::from_secs(5)));
         assert_eq!(props.lock().unwrap()["source"], previous_source);
         if !app.screen().matches("id:play-bar-layer").unwrap() {
             step(app.press("label:Video"));
