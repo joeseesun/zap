@@ -32,6 +32,9 @@ CHECKSUMS = "SHA256SUMS"
 # The only signature file a release carries: it signs update.json, which
 # SHA256SUMS lists (tools/ci/update_manifest.py).
 MANIFEST_SIGNATURE = "update.json.minisig"
+# releases/latest/download/Patina-android.apk is registered outside this
+# repository, where it cannot be changed (docs/release.md). Never rename it.
+PERMANENT_APK = "Patina-android.apk"
 SPEC = importlib.util.spec_from_file_location("build_provenance", Path(__file__).with_name("build-provenance.py"))
 provenance = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(provenance)
@@ -99,6 +102,19 @@ def signatures(directory):
     if found and "update.json" not in {path.name for path in assets(directory)}:
         raise SystemExit(f"{MANIFEST_SIGNATURE} signs an update.json that is not released")
     return found
+
+
+def check_permanent_apk(directory):
+    """The APK with the permanent name is exactly this release's APK.
+
+    Every release and rehearsal includes Android (release-plan.py). The APK is
+    found by pattern: a rehearsal's tag does not hold the version."""
+    versioned = [path for path in assets(directory) if path.match("Patina-*-android-tablet-tv.apk")]
+    permanent = directory / PERMANENT_APK
+    if len(versioned) != 1 or not permanent.is_file():
+        raise SystemExit(f"a release needs one versioned Android APK and its copy {PERMANENT_APK}")
+    if digest(versioned[0]) != digest(permanent):
+        raise SystemExit(f"{PERMANENT_APK} is not a copy of {versioned[0].name}")
 
 
 def write_checksums(directory):
@@ -195,6 +211,7 @@ def highest_stable(tag):
 def publish(directory, tag, notes=None, rehearsal=False):
     state = refuse_public(tag)
     verify_checksums(directory)
+    check_permanent_apk(directory)
     # Verify actual final bytes before creating, uploading to or publishing a draft.
     # A GitHub release-membership predicate is not build provenance.
     provenance.verify(directory, os.environ.get("GH_REPO"), os.environ.get("GITHUB_SHA"),
@@ -250,6 +267,7 @@ def main(arguments):
     directory, tag = Path(arguments[1]), arguments[2]
     if command == "checksums":
         refuse_public(tag)
+        check_permanent_apk(directory)
         sys.stdout.writelines(write_checksums(directory))
     else:
         publish(directory, tag, Path(arguments[3]) if len(arguments) == 4 else None, rehearsal=rehearsal)

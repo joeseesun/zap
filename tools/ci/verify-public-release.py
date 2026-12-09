@@ -92,6 +92,8 @@ def main():
                         "--dir", str(directory)], check=True)
         verify(directory, repository, args.commit, args.ref)
         if args.update_record:
+            # Only for the release just published: those up to v0.2.2 lack the file.
+            release.check_permanent_apk(directory)
             commit = release_commit(directory, repository, args.tag, args.commit, args.ref)
             record = package_record(directory, repository, args.tag, commit, args.signing_directory)
             value = check_manifest(directory, repository, args.tag, commit, args.signing_directory,
