@@ -179,6 +179,7 @@ fn recycled_playlist_and_guide_rows_keep_their_content_and_actions() {
     step(app.wait_for_within("id:guide-timeline", Duration::from_secs(60)));
     crate::device_settings::report(&mut app, "tv", false, true);
     playlists(&mut app);
+    step(app.wait_for(&row("Playlist 00")));
     // Into the rows, down past recycled rows to the last playlist; Menu
     // opens its actions.
     step(app.press_key("right"));
@@ -1802,12 +1803,14 @@ fn guide_browses_playlist_sections_by_touch_and_remote_and_remembers_expansion()
     );
     assert_eq!(app.screen().count("id:guide-channel-name").unwrap(), 2);
     step(app.wait_for("text:Only Alpha"));
-    assert_eq!(
-        crate::isolated::open_database(&path)
-            .unwrap()
-            .collapsed_playlists()
-            .unwrap(),
-        [alpha.0]
+    step(
+        app.wait_outside("Alpha's fold saved", Duration::from_secs(5), || {
+            crate::isolated::open_database(&path)
+                .unwrap()
+                .collapsed_playlists()
+                .unwrap()
+                == [alpha.0]
+        }),
     );
     // OK expands in place; Right enters that source's complete channel list.
     step(app.press_key("enter"));

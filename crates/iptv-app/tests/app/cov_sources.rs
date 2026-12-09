@@ -224,6 +224,7 @@ fn add_by_link(t: &mut T, srv: &Server) {
     // These management journeys explicitly inspect an individual source.
     actions(t, "Linked");
     t.press("text:Show this playlist");
+    t.gone("id:guide-groups >> role:tab[synthetic]", 10);
     t.wait("text:Test Link Channel 1", 10);
     open_playlists(t);
 }

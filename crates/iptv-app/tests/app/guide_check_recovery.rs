@@ -585,6 +585,7 @@ fn a_failed_add_keeps_the_guide_timer_of_the_playlist_on_screen() {
         }
         step(s.app.back());
     }
+    s.settle();
     s.check_downloads("Fresh", RETRY);
 }
 

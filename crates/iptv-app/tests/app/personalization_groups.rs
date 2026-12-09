@@ -69,6 +69,7 @@ fn guide_group_rename_requires_a_custom_name_and_can_restore_a_provider_name() {
     step(app.type_text("text:Empty restores the provider name", "Generated news"));
     step(app.submit("text:Generated news"));
     step(app.wait_for_gone("text:Display name", Duration::from_secs(5)));
+    step(app.wait_for("id:guide-groups >> text:Generated news"));
     step(app.right_click("id:guide-groups >> text:Generated news"));
     step(app.press("id:menu-panel >> text:Rename group name"));
     step(app.wait_for("text:Display name"));
@@ -163,6 +164,7 @@ fn custom_groups_filter_select_copy_move_rename_delete_and_restore_focus() {
     step(app.clear("text:Second group"));
     step(app.type_text("text:Enter text", "Renamed group"));
     step(app.submit("text:Renamed group"));
+    step(app.wait_for_gone("text:Group name", Duration::from_secs(5)));
     step(app.wait_for("text:Reorder members"));
     step(app.press("text:Reorder members"));
     step(app.wait_for("id:organization-row-1"));
@@ -194,6 +196,7 @@ fn custom_groups_filter_select_copy_move_rename_delete_and_restore_focus() {
     step(app.press("text:Select filtered"));
     step(app.wait_for("text:Remove selected"));
     step(app.press("text:Remove selected"));
+    step(app.wait_for("text:/ · 1 total$/"));
     assert_eq!(
         crate::isolated::open_database(&f.path)
             .unwrap()

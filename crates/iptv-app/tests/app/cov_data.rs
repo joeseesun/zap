@@ -241,11 +241,20 @@ fn guide_failed(data: &Path, source: SourceId) -> bool {
 /// Playlist `name`'s actions: a long press on its Settings → Playlists
 /// row, else a press on its row of the playlists screen.
 pub(super) fn open_actions(app: &mut Headless, name: &str) {
-    let row = format!("id:settings-content >> role:checkbox[/^{name}/]");
-    if app.screen().matches(&row).unwrap() {
-        step(app.open_playlist_actions(name));
+    let settings_row = format!("id:settings-content >> role:checkbox[/^{name}/]");
+    let list_row = format!("id:playlists-list >> text:{name}");
+    step(app.wait_until(
+        &format!("playlist row for {name}"),
+        Duration::from_secs(5),
+        |screen| {
+            screen.matches(&settings_row).unwrap_or(false)
+                || screen.matches(&list_row).unwrap_or(false)
+        },
+    ));
+    if app.screen().matches(&list_row).unwrap() {
+        step(app.press(&list_row));
     } else {
-        step(app.press(&format!("text:{name}")));
+        step(app.open_playlist_actions(name));
     }
     step(app.wait_for("id:playlist-actions-list"));
 }
@@ -502,6 +511,7 @@ fn stored_playlists_switch_refresh_and_go() {
     step(app.wait_outside("the guide's failure noted", IMPORT, || {
         guide_failed(&data, first_id)
     }));
+    refreshed(&mut app, "first");
     std::fs::rename(home.path().join("away.xml"), &guide_a).unwrap();
 
     // Its guide source switched off: once the edits settle the guide is
@@ -673,6 +683,11 @@ fn stored_playlists_switch_refresh_and_go() {
     step(app.wait_for_gone("text:Renamed list", Duration::from_secs(2)));
     act(&mut app, "third_list", "Delete");
     step(app.press("text:Delete"));
+    step(app.wait_for_gone(
+        "id:settings-content >> role:checkbox[/^third_list/]",
+        IMPORT,
+    ));
+    step(app.wait_for_gone("id:playlists-list >> text:third_list", IMPORT));
     step(app.wait_for_within("id:guide-row >> text:Alpha One", IMPORT));
     act(&mut app, "first", "Delete");
     step(app.press("text:Delete"));
