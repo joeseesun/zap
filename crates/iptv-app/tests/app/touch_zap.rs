@@ -711,6 +711,14 @@ fn a_swipe_over_a_replay_keeps_its_place() {
     step(app.drop_held());
     step(app.press("text:Z1 Past"));
     wide(&mut app);
+    let prefix = format!("{}?utc=", url(1));
+    step(
+        app.wait_outside("channel one's replay opens", Duration::from_secs(5), || {
+            streams(&tuned)
+                .last()
+                .is_some_and(|u| u.starts_with(&prefix))
+        }),
+    );
     quiet(&mut app);
     let replay = streams(&tuned);
     assert!(

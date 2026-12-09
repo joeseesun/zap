@@ -258,6 +258,7 @@ fn choices(t: &mut T, database: &std::path::Path) {
         },
     );
     t.ok("old guide choice committed", result);
+    t.gone("id:guide-row >> nth=2 >> text:Quiet Harbour", 5);
     assert!(
         t.shows(TITLE),
         "old assignment completion cannot close a reopened picker"
@@ -558,6 +559,7 @@ fn guide_assign_handoff_held_key_cover_ime_and_accessibility() {
         },
     );
     t.ok("pending guide choice committed", committed);
+    t.app.idle(Duration::from_millis(300)).unwrap();
     t.wait("text:5 shown · OK to switch", 5);
     assert!(
         t.shows(TITLE),

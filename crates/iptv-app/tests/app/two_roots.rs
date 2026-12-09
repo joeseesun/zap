@@ -108,6 +108,7 @@ fn two_live_roots_share_storage_and_the_second_keeps_writing() {
         "a second root cannot replace the process's test profile"
     );
     personalization::open_program_menu(&mut app);
+    second.settle();
     assert!(
         !second
             .screen()

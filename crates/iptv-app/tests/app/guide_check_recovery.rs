@@ -539,7 +539,7 @@ fn deleting_guide_data_during_a_refresh_keeps_the_guide_timer() {
     s.server.serve(guide("Soon", &["a1", "a2"]));
     let asked = s.server.requests();
     step(s.app.fast_forward(RETRY));
-    step(s.app.run_for(Duration::from_secs(1)));
+    s.settle();
     assert_eq!(s.server.requests(), asked, "not fetched again at once");
     assert!(s.pending());
     s.check_downloads("Later", LATER);
@@ -585,6 +585,7 @@ fn a_failed_add_keeps_the_guide_timer_of_the_playlist_on_screen() {
         }
         step(s.app.back());
     }
+    s.settle();
     s.check_downloads("Fresh", RETRY);
 }
 
@@ -606,7 +607,7 @@ fn manual_guide_updates_arm_no_check_after_failed_work() {
     let asked = s.server.requests();
     to_guide(&mut s.app);
     step(s.app.fast_forward(RETRY));
-    step(s.app.run_for(Duration::from_secs(1)));
+    s.settle();
     assert!(!s.pending(), "no check without automatic updates");
     assert_eq!(s.server.requests(), asked, "and no download");
     assert!(!s.app.screen().matches("text:Fresh Now").unwrap());
@@ -623,7 +624,7 @@ fn a_refused_guide_check_comes_back_quietly() {
     let asked = s.server.requests();
     iptv_app::refuse_work(1);
     step(s.app.fast_forward(LONGEST));
-    step(s.app.run_for(Duration::from_secs(1)));
+    s.settle();
     assert!(s.pending(), "the refused check waits");
     assert_eq!(s.server.requests(), asked, "refused: nothing downloaded");
     assert!(!s.shows(BUSY), "a background check says nothing");
@@ -680,7 +681,7 @@ fn manual_guide_updates_keep_the_backoff_that_refused_work_canceled() {
     let asked = s.server.requests();
     to_guide(&mut s.app);
     step(s.app.fast_forward(RETRY));
-    step(s.app.run_for(Duration::from_secs(1)));
+    s.settle();
     assert_eq!(s.server.requests(), asked, "the back-off is an hour");
     assert!(s.pending());
     // The hour itself goes by the wall clock, which the test cannot move:
@@ -698,7 +699,7 @@ fn manual_guide_updates_keep_the_backoff_that_refused_work_canceled() {
             }),
     );
     step(s.app.fast_forward(LATER));
-    step(s.app.run_for(Duration::from_secs(1)));
+    s.settle();
     assert!(!s.pending(), "no periodic check with updates on request");
 }
 
@@ -814,7 +815,7 @@ fn deleting_guide_data_stops_a_guide_check_that_is_downloading() {
     assert!(s.pending(), "the stopped check stays owed");
     let asked = s.server.requests();
     step(s.app.fast_forward(RETRY));
-    step(s.app.run_for(Duration::from_secs(1)));
+    s.settle();
     assert_eq!(s.server.requests(), asked, "not fetched again at once");
     s.check_downloads("Later", BACKOFF);
 }

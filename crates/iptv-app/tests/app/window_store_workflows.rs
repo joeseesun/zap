@@ -80,6 +80,8 @@ fn secondary_playlist_menu_has_its_own_overlay_and_writes_shared_visibility() {
         app.wait_for(main_group).unwrap();
         app.right_click(main_group).unwrap();
     };
+    app.wait_for("id:app-ui >> id:guide-row >> text:Channel Alpha")
+        .unwrap();
     open_main_menu(&mut app);
     app.wait_for(main_checkbox).unwrap();
 

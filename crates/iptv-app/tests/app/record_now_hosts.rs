@@ -182,14 +182,21 @@ fn android_phones_and_tablets_move_record_now_under_more_first_and_show_the_libr
         || jobs(&path) == 1,
     ));
     // Stopped from More as well.
-    show_bar(&mut app);
     step(crate::isolated::wait_outside(
         &mut app,
         "the capture runs",
         WAIT,
         || active(&path) == 1,
     ));
-    assert!(more_lists(&mut app, "Stop recording"));
+    show_bar(&mut app);
+    if !app
+        .screen()
+        .accessibility_state("id:play-bar-more")
+        .is_ok_and(|state| state.expanded == Some(true))
+    {
+        step(app.press("id:play-bar-more"));
+    }
+    step(app.wait_for_within("id:chooser-items >> text:Stop recording", WAIT));
     step(app.press("id:chooser-items >> text:Stop recording"));
     step(crate::isolated::wait_outside(
         &mut app,
@@ -222,8 +229,8 @@ fn android_phones_and_tablets_move_record_now_under_more_first_and_show_the_libr
     step(app.press("id:play-bar-back"));
     // The library's next read finds the recording: from then on the rail
     // offers Recordings.
-    step(app.wait(Duration::from_millis(1500)));
-    assert!(rail_offers(&mut app, "Recordings"));
+    step(app.open_guide_groups());
+    step(app.wait_for_within("id:navigation-rail >> label:Recordings", WAIT));
     drop(app);
     server.join().unwrap();
 }

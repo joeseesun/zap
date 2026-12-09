@@ -91,6 +91,7 @@ fn a_clock_edit_with_reordered_rows_keeps_the_menu_focus_and_preview() {
             .selected
     );
     step(app.run_for(Duration::from_millis(600)));
+    observe_native_workers(app);
     assert_eq!(iptv_app::player_opens(0), opens);
     persistent(app, &lifetime, player);
 }
@@ -141,6 +142,7 @@ fn guide_activates_a_live_channel_twice_and_wraps_rows_and_groups() {
     step(app.wait_for("id:player-banner >> text:/Local A$/"));
     assert!(!preview(app));
     step(app.run_for(Duration::from_millis(500)));
+    observe_native_workers(app);
     assert_eq!(iptv_app::player_opens(0), opens);
     persistent(app, &lifetime, player);
 
@@ -179,6 +181,7 @@ fn guide_activates_a_live_channel_twice_and_wraps_rows_and_groups() {
     step(app.wait_for("id:player-banner >> text:/Local B$/"));
     assert!(!preview(app));
     step(app.run_for(Duration::from_millis(500)));
+    observe_native_workers(app);
     assert_eq!(iptv_app::player_opens(0), opens + 1);
     persistent(app, &lifetime, player);
 }
@@ -229,6 +232,7 @@ fn rapid_navigation_cancels_tuning_menus_cancel_preview_and_input_extends_fullsc
     step(app.run_for(Duration::from_millis(150)));
     step(app.press_key("down"));
     step(app.run_for(Duration::from_millis(499)));
+    observe_native_workers(app);
     assert!(opened.lock().unwrap().is_empty());
     step(app.run_for(Duration::from_millis(1)));
     loaded_stream(app, &opened, "http://example.test/c");
@@ -238,6 +242,7 @@ fn rapid_navigation_cancels_tuning_menus_cancel_preview_and_input_extends_fullsc
     opened.lock().unwrap().clear();
     step(app.press_key("right"));
     step(app.run_for(Duration::from_millis(600)));
+    observe_native_workers(app);
     assert!(opened.lock().unwrap().is_empty());
     step(app.press_key("home"));
     // A non-navigation input extends the inactivity deadline.
@@ -257,12 +262,14 @@ fn rapid_navigation_cancels_tuning_menus_cancel_preview_and_input_extends_fullsc
     step(app.press_key("m"));
     step(app.wait_for("id:menu-panel >> text:Channel options…"));
     step(app.run_for(Duration::from_secs(1)));
+    observe_native_workers(app);
     assert!(
         opened.lock().unwrap().is_empty(),
         "menu cancels a pending tune"
     );
     step(app.back());
     step(app.run_for(Duration::from_millis(500)));
+    observe_native_workers(app);
     assert!(
         opened.lock().unwrap().is_empty(),
         "closing context actions keeps autoplay held, like a touch hold"

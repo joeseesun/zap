@@ -37,12 +37,14 @@ pub enum CastHandoffWrite {
 
 struct CastObservations {
     busy: AtomicBool,
+    discovering: AtomicBool,
     handoff_writes: OnceLock<Mutex<Vec<CastHandoffWrite>>>,
     publications: OnceLock<Mutex<Vec<CastPublication>>>,
 }
 
 static CAST_OBSERVATIONS: CastObservations = CastObservations {
     busy: AtomicBool::new(false),
+    discovering: AtomicBool::new(false),
     handoff_writes: OnceLock::new(),
     publications: OnceLock::new(),
 };
@@ -54,6 +56,17 @@ pub fn cast_busy() -> bool {
 
 pub(crate) fn set_cast_busy(busy: bool) {
     CAST_OBSERVATIONS.busy.store(busy, Ordering::Relaxed);
+}
+
+/// Whether receiver discovery is currently in flight on the main window.
+pub fn cast_discovering() -> bool {
+    CAST_OBSERVATIONS.discovering.load(Ordering::Relaxed)
+}
+
+pub(crate) fn set_cast_discovering(discovering: bool) {
+    CAST_OBSERVATIONS
+        .discovering
+        .store(discovering, Ordering::Relaxed);
 }
 
 /// Takes the recorded writes and opts this isolated test process in.

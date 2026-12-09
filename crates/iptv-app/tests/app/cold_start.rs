@@ -267,6 +267,7 @@ fn cold_start(home: crate::isolated::Home, hold_preparation: bool) {
         iptv_app::player_opens(0) - opens,
     );
     step(app.back());
+    step(app.wait_for_within("id:guide-preview", IMPORT));
     step(app.wait_for_within("text:Now Show", IMPORT));
     assert_eq!(
         iptv_app::player_opens(0),

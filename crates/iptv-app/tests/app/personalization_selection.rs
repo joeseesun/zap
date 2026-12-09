@@ -42,6 +42,7 @@ fn explicit_guide_and_list_choices_debounce_and_cancel_when_focus_leaves() {
     assert!(!full(app));
     step(app.press_key("enter"));
     step(app.run_for(Duration::from_millis(499)));
+    observe_native_workers(app);
     assert!(opened.lock().unwrap().is_empty());
     step(app.run_for(Duration::from_millis(1)));
     assert!(!full(app));
@@ -56,6 +57,7 @@ fn explicit_guide_and_list_choices_debounce_and_cancel_when_focus_leaves() {
     step(app.press_key("enter"));
     step(app.press_key("up"));
     step(app.run_for(Duration::from_secs(1)));
+    observe_native_workers(app);
     assert!(!full(app));
     assert_eq!(
         opened.lock().unwrap().len(),
@@ -91,5 +93,6 @@ fn explicit_guide_and_list_choices_debounce_and_cancel_when_focus_leaves() {
     step(app.back());
     let count = opened.lock().unwrap().len();
     step(app.run_for(Duration::from_secs(1)));
+    observe_native_workers(app);
     assert_eq!(opened.lock().unwrap().len(), count);
 }

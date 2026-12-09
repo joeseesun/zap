@@ -73,6 +73,17 @@ impl Observed {
             .unwrap_or(Value::Null)
     }
 
+    pub(crate) fn has_published_source(&self, surface: usize) -> bool {
+        self.player(surface).is_some_and(|id| {
+            self.props
+                .lock()
+                .unwrap()
+                .get(&id)
+                .and_then(|values| values.get("source"))
+                .is_some_and(|source| !source.is_null())
+        })
+    }
+
     pub(crate) fn title(&self, window: &str) -> String {
         self.titles
             .lock()
@@ -579,10 +590,10 @@ fn window_full_screen_resizing_and_display_scale_keep_the_stream_and_the_channel
         "choosing a channel never resizes the operating system's window"
     );
 
-    // A double click on the video: the operating system's full screen,
-    // and no second play.
-    step(app.press("id:app-ui >> label:Video"));
-    step(app.press("id:app-ui >> label:Video"));
+    // Full-screen button: the operating system's full screen, and no second play.
+    step(app.hover("id:app-ui >> label:Video"));
+    step(app.wait_for("id:app-ui >> id:play-bar-fullscreen"));
+    step(app.press("id:app-ui >> id:play-bar-fullscreen"));
     assert_eq!(
         app.window_state("main").unwrap().unwrap().mode,
         nsh_core::desktop::WindowMode::FullScreen
@@ -1432,13 +1443,14 @@ fn back_from_a_movie_restores_the_window_then_its_details_and_continue_watching(
     let seen = fixture.seen.clone();
     let app = &mut fixture.app;
     step(app.press("id:navigation-rail >> label:Movies"));
+    step(app.wait_for("label:/^Generated film 01 ·/"));
     step(app.press("label:/^Generated film 01 ·/"));
     step(app.wait_for("text:Play from beginning"));
     step(app.press("text:Play"));
     step(app.wait_for_gone("id:vod-screen", Duration::from_secs(5)));
     step(
         app.wait_outside("the movie plays", Duration::from_secs(5), || {
-            iptv_app::player_has_source(0)
+            iptv_app::player_has_source(0) && seen.has_published_source(0)
         }),
     );
     let opens = iptv_app::player_opens(0);
@@ -1456,9 +1468,10 @@ fn back_from_a_movie_restores_the_window_then_its_details_and_continue_watching(
         }),
     );
 
-    // A double click: the operating system's full screen.
-    step(app.press("id:app-ui >> label:Video"));
-    step(app.press("id:app-ui >> label:Video"));
+    // Full-screen button: the operating system's full screen.
+    step(app.hover("id:app-ui >> label:Video"));
+    step(app.wait_for("id:app-ui >> id:play-bar-fullscreen"));
+    step(app.press("id:app-ui >> id:play-bar-fullscreen"));
     assert_eq!(
         app.window_state("main").unwrap().unwrap().mode,
         nsh_core::desktop::WindowMode::FullScreen
@@ -1499,6 +1512,8 @@ fn back_from_a_movie_restores_the_window_then_its_details_and_continue_watching(
     step(
         app.wait_outside("the movie plays again", Duration::from_secs(5), || {
             iptv_app::player_opens(0) > opens
+                && seen.has_published_source(0)
+                && seen.prop(0, "source")["token"] != token
         }),
     );
     let opens = iptv_app::player_opens(0);
@@ -1624,7 +1639,7 @@ fn back_from_a_movie_keeps_a_deep_continue_watching_title_focused() {
     step(app.wait_for_gone("id:vod-screen", Duration::from_secs(5)));
     step(
         app.wait_outside("the movie plays", Duration::from_secs(5), || {
-            iptv_app::player_has_source(0)
+            iptv_app::player_has_source(0) && seen.has_published_source(0)
         }),
     );
     let opens = iptv_app::player_opens(0);

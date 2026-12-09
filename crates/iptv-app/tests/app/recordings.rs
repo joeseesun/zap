@@ -57,6 +57,22 @@ fn fixture_in(
     iptv_library::SourceId,
     Option<(i64, i64)>,
 ) {
+    fixture_with_seed(home, idiom, media_url, guide_fixture, locale, |_, _| {})
+}
+
+fn fixture_with_seed(
+    home: &crate::isolated::Home,
+    idiom: Idiom,
+    media_url: &str,
+    guide_fixture: Option<GuideFixture>,
+    locale: &str,
+    seed: impl FnOnce(&mut iptv_store_sqlite::Store, iptv_library::SourceId),
+) -> (
+    Headless,
+    std::path::PathBuf,
+    iptv_library::SourceId,
+    Option<(i64, i64)>,
+) {
     let mut settings = Settings::new();
     settings
         .set("general.language", Value::text(locale))
@@ -148,6 +164,7 @@ fn fixture_in(
             )
             .unwrap();
     }
+    seed(&mut store, source);
     drop(store);
     let mut config = EngineConfig {
         viewport: Size::new(px(1920.0), px(1080.0)),
@@ -170,13 +187,12 @@ fn fixture_in(
 
 /// Two jobs for later, stored the way the runtime stores them, as an
 /// earlier version scheduled them before scheduling was retired (#273).
-fn seed_scheduled(path: &std::path::Path, source: iptv_library::SourceId) {
+fn seed_scheduled(store: &mut iptv_store_sqlite::Store, source: iptv_library::SourceId) {
     use iptv_core::recording::{JobId, Request};
     let now = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .unwrap()
         .as_secs() as i64;
-    let mut store = crate::isolated::open_database(path).unwrap();
     let channel = store.load_channels(source, &Default::default()).unwrap()[0]
         .channel
         .id
@@ -231,8 +247,14 @@ fn wait_for_jobs(
 /// before stay listed and can be canceled, but not edited.
 fn exercise(home: crate::isolated::Home, idiom: Idiom) {
     use iptv_core::recording::Status;
-    let (mut app, path, source, _) =
-        fixture(&home, idiom, "https://example.test/generated.ts", None);
+    let (mut app, path, _source, _) = fixture_with_seed(
+        &home,
+        idiom,
+        "https://example.test/generated.ts",
+        None,
+        "en",
+        seed_scheduled,
+    );
     crate::personalization::open_program_menu(&mut app);
     step(app.wait_for("text:Manage favorites…"));
     assert!(!app.screen().matches("text:Schedule a recording…").unwrap());
@@ -240,7 +262,6 @@ fn exercise(home: crate::isolated::Home, idiom: Idiom) {
     step(app.back());
     step(app.wait_for_gone("text:Manage favorites…", Duration::from_secs(2)));
 
-    seed_scheduled(&path, source);
     crate::browse_fixture::open_rail_item(&mut app, "Recordings");
     step(app.wait_for("id:recordings-screen"));
     // Newest start first.
@@ -895,43 +916,48 @@ fn a_recordings_screen_opened_during_record_now_stays_open_after_save() {
 #[test]
 fn one_recording_list_keeps_scheduled_and_finished_jobs_visible() {
     let Some(home) = isolated!() else { return };
-    let (mut app, path, source, _) =
-        fixture(&home, Idiom::Tv, "https://example.test/generated.ts", None);
     use iptv_core::recording::{JobId, Request, Status};
-    let now = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .unwrap()
-        .as_secs() as i64;
-    let mut store = crate::isolated::open_database(&path).unwrap();
-    let channel = store.load_channels(source, &Default::default()).unwrap()[0]
-        .channel
-        .id
-        .as_str()
-        .to_owned();
-    for (n, status) in [Status::Scheduled, Status::Completed, Status::Failed]
-        .into_iter()
-        .enumerate()
-    {
-        let request = Request {
-            source: source.0,
-            channel: channel.clone(),
-            channel_name: "Generated channel".into(),
-            title: format!("Generated library job {}", n + 1),
-            start: now + 3600 * (n as i64 + 1),
-            end: now + 3600 * (n as i64 + 2),
-        };
-        let id = store
-            .schedule_recording(JobId(n as i64 + 1), &request, now)
-            .unwrap();
-        if status != Status::Scheduled {
-            assert!(
-                store
-                    .transition_recording(id, Status::Scheduled, status, 0, "")
-                    .unwrap()
-            );
-        }
-    }
-    drop(store);
+    let (mut app, _, _, _) = fixture_with_seed(
+        &home,
+        Idiom::Tv,
+        "https://example.test/generated.ts",
+        None,
+        "en",
+        |store, source| {
+            let now = std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_secs() as i64;
+            let channel = store.load_channels(source, &Default::default()).unwrap()[0]
+                .channel
+                .id
+                .as_str()
+                .to_owned();
+            for (n, status) in [Status::Scheduled, Status::Completed, Status::Failed]
+                .into_iter()
+                .enumerate()
+            {
+                let request = Request {
+                    source: source.0,
+                    channel: channel.clone(),
+                    channel_name: "Generated channel".into(),
+                    title: format!("Generated library job {}", n + 1),
+                    start: now + 3600 * (n as i64 + 1),
+                    end: now + 3600 * (n as i64 + 2),
+                };
+                let id = store
+                    .schedule_recording(JobId(n as i64 + 1), &request, now)
+                    .unwrap();
+                if status != Status::Scheduled {
+                    assert!(
+                        store
+                            .transition_recording(id, Status::Scheduled, status, 0, "")
+                            .unwrap()
+                    );
+                }
+            }
+        },
+    );
     step(app.open_guide_groups());
     step(app.press("label:Recordings"));
     step(app.wait_for("id:recording-job >> nth=2"));

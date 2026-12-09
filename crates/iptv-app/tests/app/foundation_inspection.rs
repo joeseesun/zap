@@ -114,6 +114,7 @@ fn inspect_offscreen_source_and_unmatched_samples_without_changing_saved_choices
     t.press("text:Show this playlist");
     let closed = t.app.close_settings();
     t.ok("settings closed", closed);
+    t.gone("id:guide-row >> text:Synthetic Amber", 10);
     t.wait("text:Synthetic Viewer", 10);
     let opened = t.app.open_playlist_actions("Synthetic inspection");
     t.ok("Synthetic inspection's actions", opened);
@@ -123,11 +124,19 @@ fn inspect_offscreen_source_and_unmatched_samples_without_changing_saved_choices
     t.wait("text:Guide updated", 15);
     t.press("text:Inspect guide coverage");
     t.wait("id:guide-inspection-screen", 5);
-    t.wait("text:Synthetic Amber", 10);
-    t.press("text:Synthetic Amber >> nth=0");
-    t.wait("text:Synthetic Amber East", 10);
-    t.press("text:Synthetic Amber East");
-    t.wait("text:/Synthetic Unmatched Program/", 10);
+    t.gone("id:guide-inspection-screen >> text:Loading…", 10);
+    t.wait("id:guide-inspection-screen >> text:Synthetic Amber", 10);
+    t.press("id:guide-inspection-screen >> text:Synthetic Amber >> nth=0");
+    t.gone("id:guide-inspection-screen >> text:Loading…", 10);
+    t.wait(
+        "id:guide-inspection-screen >> text:Synthetic Amber East",
+        10,
+    );
+    t.press("id:guide-inspection-screen >> text:Synthetic Amber East");
+    t.wait(
+        "id:guide-inspection-screen >> text:/Synthetic Unmatched Program/",
+        10,
+    );
     server.set(
         "/guide.xml",
         support::guide(
@@ -136,8 +145,16 @@ fn inspect_offscreen_source_and_unmatched_samples_without_changing_saved_choices
         ),
     );
     t.key("backspace");
-    t.press("text:Synthetic Amber East");
-    t.wait("text:/Synthetic Unmatched Program/", 10);
+    t.gone("id:guide-inspection-screen >> text:Loading…", 10);
+    t.wait(
+        "id:guide-inspection-screen >> text:Synthetic Amber East",
+        10,
+    );
+    t.press("id:guide-inspection-screen >> text:Synthetic Amber East");
+    t.wait(
+        "id:guide-inspection-screen >> text:/Synthetic Unmatched Program/",
+        10,
+    );
     assert!(!t.shows("text:/Changed After Probe/"));
     // Close returns to the original source screen; reopening starts a fresh request namespace.
     for _ in 0..3 {
@@ -145,12 +162,18 @@ fn inspect_offscreen_source_and_unmatched_samples_without_changing_saved_choices
     }
     t.gone("id:guide-inspection-screen", 5);
     t.press("text:Inspect guide coverage");
-    t.wait("text:Inspect a guide link", 10);
+    t.gone("id:guide-inspection-screen >> text:Loading…", 10);
+    t.wait(
+        "id:guide-inspection-screen >> text:Inspect a guide link",
+        10,
+    );
     t.enter("Amber");
-    t.wait("text:Synthetic Amber", 10);
-    t.press("text:Inspect a guide link");
+    t.gone("id:guide-inspection-screen >> text:Loading…", 10);
+    t.wait("id:guide-inspection-screen >> text:Synthetic Amber", 10);
+    t.press("id:guide-inspection-screen >> text:Inspect a guide link");
     t.enter(&server.url("/extra.xml"));
-    t.wait("text:Synthetic Extra 000", 10);
+    t.gone("id:guide-inspection-screen >> text:Loading…", 10);
+    t.wait("id:guide-inspection-screen >> text:Synthetic Extra 000", 10);
     // The previous audit's filter must not poison the staged continuation cursor.
     for _ in 0..6 {
         t.key("pagedown");

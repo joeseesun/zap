@@ -294,6 +294,16 @@ fn saved_recording_resumes_seeks_paused_and_starts_again_without_changing_surfac
         [player],
         "recording Stop preserves the native surface"
     );
+    step(app.wait_outside(
+        "final recording position persisted",
+        Duration::from_secs(10),
+        || {
+            crate::isolated::open_database(&database)
+                .ok()
+                .and_then(|store| store.recording_progress(id).ok())
+                .is_some_and(|saved| saved.position_ms == 60_000)
+        },
+    ));
     let saved = crate::isolated::open_database(&database)
         .unwrap()
         .recording_progress(id)

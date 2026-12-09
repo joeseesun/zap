@@ -19,6 +19,7 @@ use nsh_core::prelude::*;
 #[cfg(feature = "test-support")]
 use crate::cast_handoff_trace::{
     CastHandoffWrite, observe_cast_publications, record_handoff_write, set_cast_busy,
+    set_cast_discovering,
 };
 use crate::stores::ports::{BoxFuture, KeyboardPort, NoticePort, StoreNotice, TaskPort};
 
@@ -283,10 +284,14 @@ impl CastStore {
     ) -> Self {
         let state = signal(State::default());
         let busy = computed(move || state.with(|state| state.busy));
+        let discovering = computed(move || state.with(|state| state.discovering));
         #[cfg(feature = "test-support")]
         if is_main_window {
             effect(move || {
                 set_cast_busy(busy.get());
+            });
+            effect(move || {
+                set_cast_discovering(discovering.get());
             });
             observe_cast_publications(state);
         }
@@ -297,7 +302,7 @@ impl CastStore {
             paused_intent: computed(move || state.with(|state| state.paused_intent)),
             controls: computed(move || state.with(|state| state.controls)),
             picker_open: computed(move || state.with(|state| state.picker_open)),
-            discovering: computed(move || state.with(|state| state.discovering)),
+            discovering,
             remote: computed(move || state.with(|state| state.remote)),
             admitted_ticket: stored(None),
             interrupted: signal(None),
