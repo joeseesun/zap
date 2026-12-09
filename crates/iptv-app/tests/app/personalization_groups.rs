@@ -12,7 +12,11 @@ fn copy_channels_from_the_guide_is_scoped_to_its_group() {
     group(app, "News");
     menu(app, "Copy channels to a group…");
     step(app.wait_for("text:0 selected · 2 matching · 2 total"));
-    assert!(!app.shows("id:custom-groups-screen >> text:Local C"));
+    assert!(
+        !app.screen()
+            .matches("id:custom-groups-screen >> text:Local C")
+            .unwrap()
+    );
 }
 
 #[test]
@@ -265,7 +269,7 @@ fn a_group_edit_finishes_after_its_editor_is_closed_during_write_contention() {
         "id:guide-groups >> text:Pending synthetic group",
         Duration::from_secs(10),
     ));
-    assert!(!app.shows("id:custom-groups-screen"));
+    assert!(!app.screen().matches("id:custom-groups-screen").unwrap());
 }
 
 #[test]
@@ -325,7 +329,7 @@ fn guide_group_controls_and_channel_visibility_work_without_a_pin() {
     step(app.wait_for("id:organization-row-0 >> text:Unblocked"));
     step(app.press_key("enter"));
     step(app.wait_for("id:organization-row-0 >> text:Blocked"));
-    assert!(!app.shows("id:parental-screen"));
+    assert!(!app.screen().matches("id:parental-card").unwrap());
     step(app.back());
     step(app.press_key("enter"));
     step(app.wait_for("text:Unblock this channel to play it."));
@@ -442,7 +446,11 @@ fn a_provider_group_named_other_can_be_reordered() {
     step(app.open_guide_groups());
     step(app.long_press("id:guide-groups >> text:Other"));
     step(app.wait_for("id:menu-panel >> text:Reorder group"));
-    assert!(!app.shows("id:menu-panel >> text:Group settings"));
+    assert!(
+        !app.screen()
+            .matches("id:menu-panel >> text:Group settings")
+            .unwrap()
+    );
 }
 
 #[test]
@@ -498,7 +506,11 @@ fn standalone_group_preferences_apply_to_the_selected_group() {
     step(app.open_guide_groups());
     step(app.long_press(news));
     step(app.wait_for("id:menu-panel >> role:header[News]"));
-    assert!(!app.shows("id:menu-panel >> text:Group settings"));
+    assert!(
+        !app.screen()
+            .matches("id:menu-panel >> text:Group settings")
+            .unwrap()
+    );
     step(app.back());
     menu(app, "Group options…");
     step(app.press("id:menu-panel >> text:Group settings"));
@@ -564,7 +576,7 @@ fn the_empty_guide_group_can_turn_off_favorites_only() {
     step(app.press("id:menu-panel >> text:Show favorites only: On"));
     step(app.wait_for("id:guide-row >> text:Local A"));
     step(app.wait_for("id:guide-row >> text:Local B"));
-    assert!(!app.shows(settings));
+    assert!(!app.screen().matches(settings).unwrap());
 }
 
 /// The group option is disabled without a player to hand streams to; a

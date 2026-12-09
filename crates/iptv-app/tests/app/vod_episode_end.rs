@@ -280,7 +280,7 @@ fn revoking_a_series_grant_hides_existing_and_pending_details() {
         "text:Details unavailable; refresh the playlist and try again",
         Duration::from_secs(15),
     ));
-    assert!(!app.shows(FIRST));
+    assert!(!app.screen().matches(FIRST).unwrap());
 
     step(app.press(SERIES));
     unlock(&mut app);

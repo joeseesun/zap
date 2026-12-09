@@ -205,13 +205,34 @@ fn epg_sources_edit_and_clear_failures_report_notices() {
         )
     });
 
+    state.lines.borrow_mut().push(SourceLine {
+        source: iptv_library::guides::user_source(
+            FeedId(1),
+            iptv_providers::SecretUrl::new("http://guide.example.test/e.xml"),
+            None,
+        ),
+        result: None,
+    });
     store.open(SourceId(1));
+    assert!(store.is_open());
+
+    // Failed edit (shift) invokes edit_guides and keeps the screen open.
+    store.shift(FeedId(1), 1);
+    assert_eq!(
+        state.edits.borrow().len(),
+        1,
+        "failed shift must reach edit_guides"
+    );
     assert!(store.is_open());
 
     // Failed clear_source notifies failure cleanly and keeps the screen open.
     store.confirm_clear(true);
     assert!(state.calls.borrow().iter().any(|c| c == "clear_source(1)"));
-    assert!(!state.notices.borrow().is_empty());
+    assert_eq!(
+        *state.notices.borrow(),
+        vec![StoreNotice::GuideDataDeleteFailed],
+        "failed clear_source must emit GuideDataDeleteFailed"
+    );
     assert!(store.is_open());
 
     owner.dispose();

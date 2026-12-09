@@ -381,7 +381,7 @@ fn organization_load_and_block_failures_report_notices_without_changed() {
     assert!(state.calls.borrow().iter().any(|c| c == "load_items(1)"));
     assert!(!store.is_open());
 
-    // 2. Block failure skips organization_changed.
+    // 2. Block failure skips organization_changed and emits ChangeSaveFailed.
     store.set_block(SourceId(1), BlockKind::Channel, "ch-2".to_owned(), true);
     assert!(
         state
@@ -396,6 +396,11 @@ fn organization_load_and_block_failures_report_notices_without_changed() {
             .borrow()
             .iter()
             .any(|c| c == "organization_changed(1)")
+    );
+    assert_eq!(
+        *state.notices.borrow(),
+        vec![StoreNotice::ChangeSaveFailed],
+        "block failure must emit ChangeSaveFailed"
     );
 
     owner.dispose();

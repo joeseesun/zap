@@ -1135,7 +1135,8 @@ async fn run_soak_scenario(seed: u64, transport: Transport, limit: usize, with_r
         let t2_s = pair[1].saturating_duration_since(origin).as_secs();
         assert!(
             gap >= Duration::from_secs(30),
-            "Invariant 3 (30 s proactive reconnect floor) failed: seed={seed:#018x} two proactive reconnects at {t1_s}s and {t2_s}s (gap={gap:?} < 30s); schedule: {}",
+            "Invariant 3 (30 s proactive reconnect floor) failed: seed={seed:#018x} two proactive reconnects at {t1_s}s and {t2_s}s (gap={gap:?} < 30s); logs={:?}; schedule: {}",
+            crate::test_log::all(log::Level::Info, "iptv stream:"),
             schedule.describe_around(t2_s),
         );
     }
@@ -1175,9 +1176,10 @@ async fn run_soak_scenario(seed: u64, transport: Transport, limit: usize, with_r
                 .collect();
             assert!(
                 bad_opens.is_empty(),
-                "Invariant 4 (unexpected TS reconnect during {:?}) failed: seed={seed:#018x} window=[{obs_start_s}s..{}s] opens at {bad_opens:?}s; schedule: {}",
+                "Invariant 4 (unexpected TS reconnect during {:?}) failed: seed={seed:#018x} window=[{obs_start_s}s..{}s] opens at {bad_opens:?}s; logs={:?}; schedule: {}",
                 ev.kind,
                 ev.end_s,
+                crate::test_log::all(log::Level::Info, "iptv stream:"),
                 schedule.describe_around(obs_start_s),
             );
         }

@@ -310,7 +310,25 @@ fn main() -> io::Result<()> {
     run(video_mode, headless.then_some(Duration::from_millis(1200)))
 }
 
+fn buffer_contains(buf: &ratatui_core::buffer::Buffer, needle: &str) -> bool {
+    (0..buf.area.height).any(|y| {
+        let mut line = String::with_capacity(usize::from(buf.area.width));
+        for x in 0..buf.area.width {
+            line.push_str(buf[(x, y)].symbol());
+        }
+        line.contains(needle)
+    })
+}
+
 fn run(video_mode: VideoMode, snapshot_duration: Option<Duration>) -> io::Result<()> {
+    run_with_snapshot_stop(video_mode, snapshot_duration, None)
+}
+
+fn run_with_snapshot_stop(
+    video_mode: VideoMode,
+    snapshot_duration: Option<Duration>,
+    stop_when_shown: Option<&str>,
+) -> io::Result<()> {
     iptv_app::set_tui_mode(true);
     let mut options = AppOptions::default();
     options.cells =
@@ -341,13 +359,21 @@ fn run(video_mode: VideoMode, snapshot_duration: Option<Duration>) -> io::Result
         let Ok(_) = terminal.draw(|frame| draw_with_footer(frame, &mut view, video_mode));
         view.load(Root::of::<iptv_app::App>())?;
         let deadline = Instant::now() + duration;
+        let matched = std::cell::Cell::new(false);
         let Ok(()) = run_loop(
             &mut terminal,
             &mut view,
             video_mode,
-            |_| Ok(()),
+            |terminal| {
+                if let Some(needle) = stop_when_shown
+                    && buffer_contains(terminal.backend().buffer(), needle)
+                {
+                    matched.set(true);
+                }
+                Ok(())
+            },
             |timeout| {
-                if Instant::now() >= deadline {
+                if matched.get() || Instant::now() >= deadline {
                     return Ok(RunEvent::Exit);
                 }
                 std::thread::sleep(timeout.min(Duration::from_millis(16)));

@@ -556,7 +556,10 @@ fn back_navigation_with_mode(home: &crate::isolated::Home, device: Idiom, overla
     // A key must not remove the visible route back on desktop or tablet.
     step(app.press_key("down"));
     if device == Idiom::Tv {
-        assert!(!app.shows("label:Groups") && !app.shows("label:Menu"));
+        assert!(
+            !app.screen().matches("label:Groups").unwrap()
+                && !app.screen().matches("label:Menu").unwrap()
+        );
         return;
     }
     step(app.wait_for("label:Groups"));

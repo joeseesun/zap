@@ -126,16 +126,26 @@ fn wrong_key_shows_credential_store_retry_and_never_offers_start_fresh() {
         !app.screen().matches("id:store-recovery-restore").unwrap(),
         "wrong key must never offer Restore backup"
     );
-    assert!(!app.screen().shows("damaged"));
-    assert!(!app.screen().shows("SQLite"));
-    assert!(!app.screen().shows("NOTADB"));
+    let visible_texts = app.screen().texts();
+    for forbidden in ["damaged", "SQLite", "NOTADB"] {
+        assert!(
+            visible_texts.iter().all(|t| !t.contains(forbidden)),
+            "wrong-key recovery must not leak {forbidden:?}: {visible_texts:?}"
+        );
+    }
 
     step(app.press("id:store-recovery-details-button"));
     step(app.wait_for("id:store-recovery-details"));
     step(app.wait_for(
         "text:The saved library could not be unlocked with the key from the credential store.",
     ));
-    assert!(!app.screen().shows("not a database"));
+    assert!(
+        app.screen()
+            .texts()
+            .iter()
+            .all(|t| !t.contains("not a database")),
+        "wrong-key details must not leak raw SQLite errors"
+    );
 
     // Pressing Retry re-runs startup, reports that the library still cannot open,
     // and continues to withhold Start fresh and Restore backup.
@@ -206,10 +216,15 @@ fn corrupt_library_start_fresh_requires_confirmation_defaults_to_cancel_and_open
     step(app.press_key("enter"));
     step(app.wait_for("id:store-recovery-details"));
     step(app.wait_for("text:The library database failed an integrity check after unlocking."));
-    assert!(!app.screen().shows("SQLITE_CORRUPT"));
+    let detail_texts = app.screen().texts();
     assert!(
-        !app.screen().shows(&db_path.to_string_lossy()),
-        "corrupt-library details must not expose filesystem paths"
+        detail_texts.iter().all(|t| !t.contains("SQLITE_CORRUPT")),
+        "corrupt-library details must not leak raw SQLite codes: {detail_texts:?}"
+    );
+    let db_path_str = db_path.to_string_lossy();
+    assert!(
+        detail_texts.iter().all(|t| !t.contains(&*db_path_str)),
+        "corrupt-library details must not expose filesystem paths: {detail_texts:?}"
     );
     step(app.back());
     step(app.wait_for_gone("id:store-recovery-details", Duration::from_secs(3)));

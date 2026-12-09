@@ -1603,32 +1603,49 @@ mod tests {
 
     #[component]
     fn CastProjections() -> impl IntoElement {
-        let state = signal(State::default());
-        let remote = computed(move || state.with(|s| s.remote));
-        let controls = computed(move || state.with(|s| s.controls));
-        let discovering = computed(move || state.with(|s| s.discovering));
+        use crate::stores::fakes::cast::{FakeCastPort, hooks};
+        use crate::stores::ports::{BoxFuture, KeyboardPort, NoticePort, StoreNotice, TaskPort};
+
+        #[derive(Clone, Default)]
+        struct PendingTasks;
+        impl TaskPort for PendingTasks {
+            fn spawn(&self, _task: BoxFuture<()>) {}
+        }
+        #[derive(Clone, Default)]
+        struct QuietUi;
+        impl NoticePort for QuietUi {
+            fn notify(&self, _notice: StoreNotice) {}
+        }
+        impl KeyboardPort for QuietUi {
+            fn dismiss_keyboard(&self) {}
+        }
+
+        let port = FakeCastPort::default();
+        let store = CastStore::new(true, port, PendingTasks, QuietUi, QuietUi, hooks());
         let remote_updates = signal(0);
         effect(move || {
-            remote.get();
-            controls.get();
+            store.is_remote();
+            store.controls.get();
             untracked(|| remote_updates.update(|updates| *updates += 1));
         });
         view()
             .child(text(move || {
                 format!("Remote updates {}", remote_updates.get())
             }))
-            .child(text(move || format!("Discovery {}", discovering.get())))
+            .child(text(move || {
+                format!("Discovery {}", store.discovering.get())
+            }))
             .child(
                 view()
                     .label("Start discovery")
                     .h(px(40.0))
-                    .on_press(move || state.update(|s| s.discovering = true)),
+                    .on_press(move || store.open()),
             )
             .child(
                 view()
                     .label("Connect remotely")
                     .h(px(40.0))
-                    .on_press(move || state.update(|s| s.remote = true)),
+                    .on_press(move || store.state.update(|s| s.remote = true)),
             )
     }
 

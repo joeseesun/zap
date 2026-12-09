@@ -277,7 +277,7 @@ fn inline_reorder_waits_for_its_rows_and_back_works_while_loading() {
         crate::personalization::open_program_menu(app);
         let command = "id:menu-panel >> text:Reorder channel";
         step(app.wait_for(command));
-        let load = iptv_runtime::boundary_delay::hold_next("store_results", "read");
+        let load = iptv_runtime::boundary_delay::hold_next("organization_editor", "load");
         step(app.press(command));
         step(
             app.wait_outside("the reorder reply is held", Duration::from_secs(5), || {
@@ -286,10 +286,13 @@ fn inline_reorder_waits_for_its_rows_and_back_works_while_loading() {
         );
         step(app.wait_for(groups));
         assert!(
-            !app.shows(grip),
+            !app.screen().matches(grip).unwrap(),
             "the catalog rows are still shown without grips"
         );
-        assert!(!app.shows(save), "the draft is still loading");
+        assert!(
+            !app.screen().matches(save).unwrap(),
+            "the draft is still loading"
+        );
         load
     };
 
@@ -693,7 +696,7 @@ fn fullscreen_channel_order(home: crate::isolated::Home, overlay: bool) {
     step(app.press("id:menu-panel >> text:Reorder channel"));
     step(app.wait_for("id:organization-screen"));
     step(app.wait_for("id:guide-reorder-handle"));
-    assert!(!app.shows("id:organization-row-0"));
+    assert!(!app.screen().matches("id:organization-row-0").unwrap());
     step(app.wait_for("id:guide-row >> nth=0 >> text:★ Local B"));
     step(app.press("id:organization-screen >> text:Cancel"));
     step(app.wait_for_gone("id:organization-screen", Duration::from_secs(5)));

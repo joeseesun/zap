@@ -333,7 +333,8 @@ async fn record_now_uses_the_reported_spare_connection_and_preserves_viewing() {
     let directory = tempfile::tempdir().unwrap();
     let owner = owner(&directory.path().join("generated-app"));
     automatic_streams(&owner);
-    let mut request = seed(&owner, &server()).await;
+    let media = server();
+    let mut request = seed(&owner, &media.url).await;
     owner
         .recordings
         .shared()
@@ -364,7 +365,8 @@ async fn record_now_says_a_full_library_before_it_starts() {
     let directory = tempfile::tempdir().unwrap();
     let root = directory.path().join("generated-app");
     let owner = owner(&root);
-    let mut request = seed(&owner, &server()).await;
+    let media = server();
+    let mut request = seed(&owner, &media.url).await;
     // A sparse file takes the library to its budget without using the disk.
     let media = media_directory(&root);
     std::fs::create_dir_all(&media).unwrap();
@@ -423,7 +425,8 @@ fn recording_storage_queries_free_space_on_the_windows_data_volume() {
 async fn a_capture_the_host_stops_early_keeps_its_partial_file_and_the_reason() {
     let directory = tempfile::tempdir().unwrap();
     let owner = owner(&directory.path().join("generated-app"));
-    let mut request = seed(&owner, &server()).await;
+    let media = server();
+    let mut request = seed(&owner, &media.url).await;
     request.start = now();
     request.end = request.start + 60;
     let id = owner.schedule_recording(request).await.unwrap();
@@ -636,7 +639,8 @@ async fn a_reused_playlist_id_does_not_inherit_an_old_connection_allowance() {
 async fn an_isolated_recording_owner_can_restart_without_a_native_background_service() {
     let directory = tempfile::tempdir().unwrap();
     let owner = owner(&directory.path().join("generated-app"));
-    let mut request = seed(&owner, &server()).await;
+    let media = server();
+    let mut request = seed(&owner, &media.url).await;
     owner.start_recordings();
     let ready_deadline = tokio::time::Instant::now() + Duration::from_secs(15);
     while !owner.recordings.shared().lock().ready {
@@ -658,14 +662,25 @@ async fn an_isolated_recording_owner_can_restart_without_a_native_background_ser
     until(&owner, id, |job| !job.status.active()).await;
     assert!(owner.drain_services());
 }
-fn server() -> String {
+struct MediaServer {
+    url: String,
+    stop: Arc<AtomicBool>,
+}
+
+impl Drop for MediaServer {
+    fn drop(&mut self) {
+        self.stop.store(true, Ordering::SeqCst);
+    }
+}
+
+fn server() -> MediaServer {
     let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
     let url = format!("http://{}/generated.ts", listener.local_addr().unwrap());
-    // Finite fixture, bounded even when a test fails before connecting.
+    let stop = Arc::new(AtomicBool::new(false));
+    let shutdown = Arc::clone(&stop);
     listener.set_nonblocking(true).unwrap();
     std::thread::spawn(move || {
-        let until = std::time::Instant::now() + Duration::from_secs(15);
-        while std::time::Instant::now() < until {
+        while !shutdown.load(Ordering::SeqCst) {
             let Ok((mut stream, _)) = listener.accept() else {
                 std::thread::sleep(Duration::from_millis(10));
                 continue;
@@ -690,7 +705,7 @@ fn server() -> String {
                 part[3] = 0x10;
             }
             for _ in 0..1000 {
-                if stream.write_all(&packet).is_err() {
+                if shutdown.load(Ordering::SeqCst) || stream.write_all(&packet).is_err() {
                     break;
                 }
                 std::thread::sleep(Duration::from_millis(10));
@@ -698,7 +713,7 @@ fn server() -> String {
             break;
         }
     });
-    url
+    MediaServer { url, stop }
 }
 
 #[tokio::test]
@@ -782,7 +797,8 @@ async fn intent_is_idempotent_and_canceled_before_it_starts() {
 async fn record_stop_play_and_delete_preserve_real_media_and_its_lease() {
     let directory = tempfile::tempdir().unwrap();
     let owner = owner(&directory.path().join("catalog"));
-    let mut request = seed(&owner, &server()).await;
+    let media = server();
+    let mut request = seed(&owner, &media.url).await;
     request.start = now();
     request.end = request.start + 20;
     let id = owner.schedule_recording(request).await.unwrap();
@@ -862,7 +878,8 @@ async fn a_failed_final_name_keeps_partial_media_playable_and_recoverable() {
     let directory = tempfile::tempdir().unwrap();
     let root = directory.path().join("catalog");
     let owner = owner(&root);
-    let mut request = seed(&owner, &server()).await;
+    let media = server();
+    let mut request = seed(&owner, &media.url).await;
     request.start = now() + 2;
     request.end = now() + 20;
     let id = owner.schedule_recording(request).await.unwrap();
@@ -995,7 +1012,8 @@ async fn native_host_captures_after_its_ui_owner_is_drained_and_dropped() {
     ports.background_recordings = true;
     let owner = Runtime::new(ports.clone());
     owner.start_services();
-    let mut request = seed(&owner, &server()).await;
+    let media = server();
+    let mut request = seed(&owner, &media.url).await;
     request.start = now() + 2;
     request.end = request.start + 3;
     let id = owner.schedule_recording(request).await.unwrap();
@@ -1170,7 +1188,8 @@ async fn a_cold_native_host_resumes_a_spool_without_constructing_another_ui() {
     let directory = tempfile::tempdir().unwrap();
     let root = directory.path().join("generated-app");
     let first = owner(&root);
-    let mut request = seed(&first, &server()).await;
+    let media = server();
+    let mut request = seed(&first, &media.url).await;
     request.start = now() + 2;
     request.end = request.start + 60;
     let id = first.schedule_recording(request).await.unwrap();
@@ -1258,7 +1277,8 @@ async fn a_surviving_ui_and_a_restarted_host_keep_one_recording_budget() {
     let owner = Runtime::new(ports.clone());
     owner.start_services();
     one_stream(&owner);
-    let mut request = seed(&owner, &server()).await;
+    let media = server();
+    let mut request = seed(&owner, &media.url).await;
     owner.start_recordings();
     let ready_deadline = tokio::time::Instant::now() + Duration::from_secs(15);
     while !owner.recordings.shared().lock().ready {
@@ -1610,7 +1630,8 @@ async fn capture_accepted_media(owner: &Runtime, id: JobId) {
 async fn an_unlocked_legacy_blocked_recording_captures_after_the_viewer_relocks() {
     let directory = tempfile::tempdir().unwrap();
     let owner = owner(directory.path());
-    let mut request = seed(&owner, &server()).await;
+    let media = server();
+    let mut request = seed(&owner, &media.url).await;
     let target = protect_recording(&owner, &request).await;
     request.start = now();
     request.end = now() + 60;
@@ -1648,7 +1669,8 @@ async fn a_raised_allowance_admits_the_next_stream_at_once() {
     let directory = tempfile::tempdir().unwrap();
     let owner = owner(&directory.path().join("generated-app"));
     automatic_streams(&owner);
-    let request = seed(&owner, &server()).await;
+    let media = server();
+    let request = seed(&owner, &media.url).await;
     let source = SourceId(request.source);
     crate::stored::note_shown(&owner, Some(source));
     refresh_accounts(&owner.services(), owner.recordings.shared())
@@ -1675,7 +1697,8 @@ async fn account_streams_updates_catalog_and_recording_admission_before_the_even
     let directory = tempfile::tempdir().unwrap();
     let owner = Rc::new(owner(&directory.path().join("generated-app")));
     automatic_streams(&owner);
-    let request = seed(&owner, &server()).await;
+    let media = server();
+    let request = seed(&owner, &media.url).await;
     let source = SourceId(request.source);
     crate::stored::note_shown(&owner, Some(source));
     refresh_accounts(&owner.services(), owner.recordings.shared())

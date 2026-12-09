@@ -663,7 +663,7 @@ async fn discovers_loopback_advertisements_and_revalidates_the_selected_identity
         fixture.set_interfaces(vec![IfKind::LoopbackV4]);
         let fullname = fixture.get_fullname().to_owned();
         daemon.register(fixture).unwrap();
-        timeout(Duration::from_secs(5), async {
+        timeout(Duration::from_secs(30), async {
             loop {
                 if let DaemonEvent::Announce(advertised, _) = events.recv_async().await.unwrap()
                     && advertised.eq_ignore_ascii_case(&fullname)
@@ -690,6 +690,7 @@ async fn discovers_loopback_advertisements_and_revalidates_the_selected_identity
 
     let mut backend = AirPlay::new(None);
     backend.browse_daemon = Some(Box::new(loopback_daemon));
+    backend.route_resolve = Duration::from_secs(10);
     // The advertiser outlives both scans. An announcement confirms that
     // registration is complete before each bounded discovery starts.
     let advertiser = loopback_daemon();
@@ -709,28 +710,38 @@ async fn discovers_loopback_advertisements_and_revalidates_the_selected_identity
     )
     .await;
     let cast = Cast::builder().build_with(vec![Arc::new(backend)]).unwrap();
-    let scan = cast.discover(Duration::from_secs(2)).await.unwrap();
-    assert!(scan.issues().is_empty());
-    let selectable = scan
-        .routes()
-        .iter()
-        .find(|route| route.name() == name)
-        .unwrap();
+    let without_identity = "Patina fixture without identity";
+    let (selectable, ephemeral) = timeout(Duration::from_secs(30), async {
+        loop {
+            let scan = cast.discover(Duration::from_secs(2)).await.unwrap();
+            assert!(scan.issues().is_empty());
+            let found_selectable = scan
+                .routes()
+                .iter()
+                .find(|route| route.name() == name)
+                .cloned();
+            let found_ephemeral = scan
+                .routes()
+                .iter()
+                .find(|route| route.name() == without_identity)
+                .cloned();
+            if let (Some(selectable), Some(ephemeral)) = (found_selectable, found_ephemeral) {
+                break (selectable, ephemeral);
+            }
+        }
+    })
+    .await
+    .expect("both loopback AirPlay fixtures appear within 30 s");
     assert_eq!(
         selectable.availability(Feature::LoadVideoUrl),
         Availability::Unknown
     );
-    let ephemeral = scan
-        .routes()
-        .iter()
-        .find(|route| route.name() == "Patina fixture without identity")
-        .unwrap();
     assert_eq!(
         ephemeral.availability(Feature::LoadVideoUrl),
         Availability::Unavailable
     );
     assert!(
-        matches!(cast.connect(ephemeral).await, Err(error) if error.kind() == ErrorKind::Unsupported)
+        matches!(cast.connect(&ephemeral).await, Err(error) if error.kind() == ErrorKind::Unsupported)
     );
     assert_eq!(
         selectable.payload::<Record>().unwrap().pin_hint,
@@ -743,7 +754,7 @@ async fn discovers_loopback_advertisements_and_revalidates_the_selected_identity
         &[("deviceid", "02:FA:12:CA:14:22"), ("act", "0")],
     )
     .await;
-    let Connect::PinRequired(pairing) = cast.connect(selectable).await.unwrap() else {
+    let Connect::PinRequired(pairing) = cast.connect(&selectable).await.unwrap() else {
         panic!()
     };
     cancelled.await.unwrap();

@@ -817,7 +817,7 @@ fn a_device_without_a_file_picker_offers_no_file() {
     step(app.wait_for("id:playlist-menu-panel >> text:Refresh now"));
     for action in file_actions {
         assert!(
-            !app.shows(&format!("text:{action}")),
+            !app.screen().matches(&format!("text:{action}")).unwrap(),
             "quick menu: {action}"
         );
     }
@@ -825,12 +825,18 @@ fn a_device_without_a_file_picker_offers_no_file() {
     step(app.open_playlist_actions("list"));
     step(app.wait_for("id:playlist-actions-list >> text:Refresh now"));
     for action in file_actions {
-        assert!(!app.shows(&format!("text:{action}")), "actions: {action}");
+        assert!(
+            !app.screen().matches(&format!("text:{action}")).unwrap(),
+            "actions: {action}"
+        );
     }
     to_guide(&mut app);
     rail(&mut app, "Playlists");
     step(app.press("id:settings-content >> text:Add a playlist"));
     step(app.press("id:wizard-source-type"));
     step(app.wait_for("text:Xtream Codes login"));
-    assert!(!app.shows("text:Playlist file"), "no file type");
+    assert!(
+        !app.screen().matches("text:Playlist file").unwrap(),
+        "no file type"
+    );
 }

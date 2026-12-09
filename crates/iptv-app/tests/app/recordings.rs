@@ -235,8 +235,8 @@ fn exercise(home: crate::isolated::Home, idiom: Idiom) {
         fixture(&home, idiom, "https://example.test/generated.ts", None);
     crate::personalization::open_program_menu(&mut app);
     step(app.wait_for("text:Manage favorites…"));
-    assert!(!app.shows("text:Schedule a recording…"));
-    assert!(!app.shows("text:Schedule recording"));
+    assert!(!app.screen().matches("text:Schedule a recording…").unwrap());
+    assert!(!app.screen().matches("text:Schedule recording").unwrap());
     step(app.back());
     step(app.wait_for_gone("text:Manage favorites…", Duration::from_secs(2)));
 
@@ -246,19 +246,27 @@ fn exercise(home: crate::isolated::Home, idiom: Idiom) {
     // Newest start first.
     step(app.wait_for_within("id:recording-job >> nth=1", Duration::from_secs(15)));
     assert_eq!(app.screen().count("text:/Scheduled ·/").unwrap(), 2);
-    assert!(!app.shows("label:/^Edit recording ·/"));
+    assert!(!app.screen().matches("label:/^Edit recording ·/").unwrap());
     if idiom == Idiom::Tv {
         // Select on a scheduled job lists its actions; none edits it.
         step(app.press_key("enter"));
         step(app.wait_for("text:Cancel recording"));
-        assert!(!app.shows("text:Edit recording"));
-        assert!(!app.shows("text:Cancel repeating schedule"));
+        assert!(!app.screen().matches("text:Edit recording").unwrap());
+        assert!(
+            !app.screen()
+                .matches("text:Cancel repeating schedule")
+                .unwrap()
+        );
         step(app.press_key("enter"));
     } else {
         step(app.press("role:button[/^More options for Generated later recording/]"));
         step(app.wait_for("text:Cancel recording"));
-        assert!(!app.shows("text:Edit recording"));
-        assert!(!app.shows("text:Cancel repeating schedule"));
+        assert!(!app.screen().matches("text:Edit recording").unwrap());
+        assert!(
+            !app.screen()
+                .matches("text:Cancel repeating schedule")
+                .unwrap()
+        );
         step(app.press("text:Cancel recording"));
     }
     wait_for_jobs(&mut app, &path, "the later job is canceled", |jobs| {
@@ -270,7 +278,7 @@ fn exercise(home: crate::isolated::Home, idiom: Idiom) {
         step(app.press_key("down"));
         step(app.press_key("enter"));
         step(app.wait_for("text:Cancel recording"));
-        assert!(!app.shows("text:Edit recording"));
+        assert!(!app.screen().matches("text:Edit recording").unwrap());
         step(app.press_key("enter"));
     } else {
         step(app.press("label:/^Cancel recording · Generated scheduled recording/"));
@@ -409,7 +417,11 @@ fn future_program(home: crate::isolated::Home, idiom: Idiom, listing: GuideFixtu
     // The details offer no Record button, and Select and Record do nothing.
     step(app.press(details));
     step(app.wait_for(&format!("id:description-layer >> text:{title}")));
-    assert!(!app.shows("id:description-layer >> text:Record"));
+    assert!(
+        !app.screen()
+            .matches("id:description-layer >> text:Record")
+            .unwrap()
+    );
     step(app.press_remote(nsh_tv::RemoteKey::Record));
     step(app.press_key("enter"));
     step(app.back());
@@ -483,7 +495,11 @@ fn long_press_on_a_current_program_offers_record_now_in_the_channel_menu() {
     step(app.long_press("role:cell[Generated live program]"));
     let record_now = "id:menu-panel >> label:/^Record now · Generated live program/";
     step(app.wait_for(record_now));
-    assert!(!app.shows("id:menu-panel >> text:Manage favorites…"));
+    assert!(
+        !app.screen()
+            .matches("id:menu-panel >> text:Manage favorites…")
+            .unwrap()
+    );
     assert!(
         !app.screen()
             .accessibility_state(record_now)

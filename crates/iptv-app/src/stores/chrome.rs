@@ -288,12 +288,13 @@ mod tests {
             store.apply(ChromeCommand::RecordKeyStat { elapsed_us: 420 });
             assert_eq!(store.stats().keys, 1);
             assert_eq!(store.stats().max_us, 420);
-            view()
+            view().child(text("verified"))
         }
-        let app = nsh_testing::Headless::start(nsh_engine::EngineConfig::new(
+        let mut app = nsh_testing::Headless::start(nsh_engine::EngineConfig::new(
             nsh_core::element::Root::of::<Probe>(),
         ))
         .unwrap();
+        app.wait_for("text:verified").unwrap();
         drop(app);
     }
 }

@@ -231,8 +231,17 @@ fn external_player_maybe_open_checks_group_membership_and_supersedes_ticket() {
                     "seeded group 0 must contain channel 0"
                 );
                 assert_eq!(root::guide::list_entry_untracked(ui), group_entry);
-                if crate::host::external_player_available() {
-                    let before = root::external_player::request_untracked(ui);
+                struct HandlerGuard;
+                impl Drop for HandlerGuard {
+                    fn drop(&mut self) {
+                        crate::host::set_external_player_handler(None);
+                    }
+                }
+                crate::host::set_external_player_handler(Some(true));
+                let _guard = HandlerGuard;
+                assert!(crate::host::external_player_available());
+                let before = root::external_player::request_untracked(ui);
+                if crate::host::EXTERNAL_PLAYER {
                     assert!(external_player::maybe_open(ui, 0, None));
                     assert_eq!(
                         root::external_player::request_untracked(ui),
@@ -241,6 +250,13 @@ fn external_player_maybe_open_checks_group_membership_and_supersedes_ticket() {
                     );
                     external_player::cancel_pending(ui);
                     assert_eq!(root::external_player::request_untracked(ui), before + 2);
+                } else {
+                    assert!(!external_player::maybe_open(ui, 0, None));
+                    assert_eq!(
+                        root::external_player::request_untracked(ui),
+                        before,
+                        "unsupported hosts must not bump the external-player ticket"
+                    );
                 }
 
                 fx.dispose();

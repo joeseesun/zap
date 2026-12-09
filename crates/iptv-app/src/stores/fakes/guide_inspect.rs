@@ -280,7 +280,11 @@ fn guide_inspect_audit_failure_surfaces_error_and_stays_open() {
             .iter()
             .any(|c| c.starts_with("epg_audit"))
     );
-    assert!(store.read_screen(|_| true).is_some());
+    assert_eq!(
+        store.read_screen(|s| s.error.is_some() && !s.busy),
+        Some(true),
+        "audit failure must surface an error and clear busy"
+    );
     assert!(store.back());
     assert!(!store.is_open());
 

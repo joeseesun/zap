@@ -286,6 +286,41 @@ async fn strangers_cannot_force_large_frames_or_end_the_session() {
     import.finish(true).await;
     assert!(sharer.served().await.is_ok());
     stranger.close().await;
+
+    // Directly prove `read_msg` rejects an oversized length header on a stream
+    // that stays open (not merely because the peer closed the connection).
+    let receiver = bind(TransportMode::LoopbackOnly, true).await.unwrap();
+    let sender = bind(TransportMode::LoopbackOnly, false).await.unwrap();
+    let addr = receiver.addr();
+    let accept = tokio::spawn(async move {
+        let incoming = receiver.accept().await.unwrap();
+        let connection = incoming.await.unwrap();
+        let (_send, mut recv) = connection.accept_bi().await.unwrap();
+        let Err(err) = read_msg(&mut recv, MAX_CONTROL_FRAME_BYTES).await else {
+            panic!("oversized length header must be rejected");
+        };
+        receiver.close().await;
+        err
+    });
+    let connection = sender.connect(addr, SYNC_ALPN).await.unwrap();
+    let (mut send, _recv) = connection.open_bi().await.unwrap();
+    send.write_all(&(10u32 * 1024 * 1024).to_be_bytes())
+        .await
+        .unwrap();
+    // Keep `send` open until `read_msg` rejects the header.
+    let err = timeout(WAIT, accept)
+        .await
+        .expect("read_msg must reject oversized header without waiting for stream close")
+        .unwrap();
+    assert!(
+        matches!(
+            err,
+            SyncError::Protocol("incoming sync message exceeds size limit")
+        ),
+        "expected size-limit protocol error on open stream, got {err:?}"
+    );
+    drop(send);
+    sender.close().await;
 }
 
 /// Asks over and over, keeping its side of the exchange or not, and leaves

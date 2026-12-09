@@ -140,13 +140,13 @@ fn aggregate_playlist_reorder_requires_the_settings_pin() {
         step(app.long_press("id:guide-groups >> role:tab[All playlists]"));
         step(app.press("id:menu-panel >> text:Reorder playlists"));
         wait(app, "Enter parental PIN");
-        assert!(!app.shows("id:organization-screen"));
+        assert!(!app.screen().matches("id:organization-screen").unwrap());
     };
 
     reorder(app);
     step(app.back());
     step(app.wait_for_gone("text:Enter parental PIN", Duration::from_secs(5)));
-    assert!(!app.shows("id:organization-screen"));
+    assert!(!app.screen().matches("id:organization-screen").unwrap());
 
     reorder(app);
     digits(app, "2468");
@@ -358,7 +358,11 @@ fn guide_data_mutations_wait_for_pin_and_cancel_keeps_the_store() {
     guide_data(&mut app);
     step(app.press("id:guide-data-list >> text:Update the guide now"));
     step(app.wait_for("text:Guide updated"));
-    assert!(!app.shows("id:parental-layer >> text:Enter parental PIN"));
+    assert!(
+        !app.screen()
+            .matches("id:parental-layer >> text:Enter parental PIN")
+            .unwrap()
+    );
     step(app.press("id:guide-data-list >> text:1.  Generated protected feed"));
     step(app.press("id:guide-source-actions >> text:No time shift"));
     step(app.wait_outside(
@@ -1270,8 +1274,13 @@ mod hidden_window {
         ));
         app.idle(Duration::from_millis(300)).unwrap();
         assert!(
-            !app.shows("id:parental-layer >> text:Choose a new PIN")
-                && !app.shows("id:parental-layer >> text:Enter parental PIN"),
+            !app.screen()
+                .matches("id:parental-layer >> text:Choose a new PIN")
+                .unwrap()
+                && !app
+                    .screen()
+                    .matches("id:parental-layer >> text:Enter parental PIN")
+                    .unwrap(),
             "a parental check started before hiding the window must not open a prompt after reopen"
         );
     }

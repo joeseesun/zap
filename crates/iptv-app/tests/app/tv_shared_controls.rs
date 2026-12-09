@@ -612,8 +612,16 @@ fn menu_opens_for(app: &mut crate::Headless, channel: &str) {
         "the menu is for {channel}: {:?}",
         app.screen().texts()
     );
-    assert!(!app.shows("id:menu-panel >> text:Search"));
-    assert!(!app.shows("id:menu-panel >> text:Manage favorites…"));
+    assert!(
+        !app.screen()
+            .matches("id:menu-panel >> text:Search")
+            .unwrap()
+    );
+    assert!(
+        !app.screen()
+            .matches("id:menu-panel >> text:Manage favorites…")
+            .unwrap()
+    );
     step(app.back());
     step(app.wait_for_gone(favorite, Duration::from_secs(2)));
 }

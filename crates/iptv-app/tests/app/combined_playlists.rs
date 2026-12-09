@@ -608,7 +608,11 @@ fn second_playlist_first(
     .unwrap();
     step(app.wait_for_within("id:guide-row >> text:Only Beta", Duration::from_secs(20)));
     step(app.wait_for("id:guide-header-details >> text:Beta · News"));
-    assert!(!app.shows("id:guide-row >> text:Only Alpha"));
+    assert!(
+        !app.screen()
+            .matches("id:guide-row >> text:Only Alpha")
+            .unwrap()
+    );
     (app, release)
 }
 
@@ -708,8 +712,16 @@ fn combined_browsing_routes_duplicate_keys_favorites_search_and_playback() {
     step(app.press("id:menu-panel >> text:Copy channels to a group…"));
     step(app.wait_for("text:0 selected · 2 matching · 2 total"));
     step(app.wait_for("id:custom-groups-screen >> text:Only Beta"));
-    assert!(!app.shows("id:custom-groups-screen >> text:Only Alpha"));
-    assert!(!app.shows("id:custom-groups-screen >> text:Beta Sports"));
+    assert!(
+        !app.screen()
+            .matches("id:custom-groups-screen >> text:Only Alpha")
+            .unwrap()
+    );
+    assert!(
+        !app.screen()
+            .matches("id:custom-groups-screen >> text:Beta Sports")
+            .unwrap()
+    );
     step(app.back());
     step(app.back());
     step(app.wait_for_gone("id:custom-groups-screen", Duration::from_secs(3)));
@@ -926,7 +938,11 @@ fn playlist_popup_hides_and_settings_restores_the_original_playlist() {
     let hide = "id:playlist-menu-panel >> text:Hide playlist";
     let hidden = |app: &mut Headless| {
         step(app.wait_for_gone(hide, Duration::from_secs(5)));
-        assert!(!app.shows("id:playlist-menu-panel >> text:Show"));
+        assert!(
+            !app.screen()
+                .matches("id:playlist-menu-panel >> text:/^Show( |$)/")
+                .unwrap()
+        );
     };
     let interval_off = "id:playlist-menu-panel >> text:Automatic refresh: Off";
     let interval_hour = "id:playlist-menu-panel >> text:Automatic refresh: every hour";
@@ -1060,7 +1076,11 @@ fn playlist_popup_hides_and_settings_restores_the_original_playlist() {
     let hide = "id:playlist-menu-panel >> text:Hide";
     let hidden = |app: &mut Headless| {
         step(app.wait_for_gone(hide, Duration::from_secs(5)));
-        assert!(!app.shows("id:playlist-menu-panel >> text:Show"));
+        assert!(
+            !app.screen()
+                .matches("id:playlist-menu-panel >> text:/^Show( |$)/")
+                .unwrap()
+        );
     };
     playlists(&mut app);
     step(app.remote_tap(RemoteKey::Right));
@@ -1427,7 +1447,11 @@ fn playlist_reorder_from_settings_and_guide_restores_expansion_and_visibility() 
     step(app.wait_for("id:menu-panel >> text:Custom order"));
     step(app.press("id:menu-panel >> text:By name"));
     playlists(&mut app);
-    assert!(!app.shows("id:settings-content >> text:Reorder playlists"));
+    assert!(
+        !app.screen()
+            .matches("id:settings-content >> text:Reorder playlists")
+            .unwrap()
+    );
     step(app.press("id:settings-content >> role:button[Close]"));
     step(app.open_guide_groups());
 
@@ -1762,7 +1786,11 @@ fn guide_browses_playlist_sections_by_touch_and_remote_and_remembers_expansion()
             .unwrap(),
         2
     );
-    assert!(!app.shows("id:guide-groups >> role:tab[Disabled]"));
+    assert!(
+        !app.screen()
+            .matches("id:guide-groups >> role:tab[Disabled]")
+            .unwrap()
+    );
     // A parent previews only that playlist, and a tap folds its children.
     step(app.press("id:guide-groups >> role:tab[Alpha] >> text:▼"));
     step(app.wait_for("id:guide-groups >> role:tab[Alpha] >> text:▶"));
@@ -3365,7 +3393,7 @@ fn an_empty_favorites_view_of_missing_favorites_offers_their_removal() {
     step(app.wait_for_within("id:guide-row", Duration::from_secs(20)));
     crate::personalization::group(&mut app, "Favorites");
     step(app.wait_for("text:Your favorite from Alpha isn't in its latest update."));
-    assert!(!app.shows("id:missing-favorites-banner"));
+    assert!(!app.screen().matches("id:missing-favorites-banner").unwrap());
     step(app.press_key("enter"));
     step(app.wait_for("id:chooser-layer >> text:Remove 1"));
     step(app.press("id:chooser-layer >> text:Remove 1"));

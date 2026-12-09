@@ -37,6 +37,8 @@ pub(crate) struct AirPlay {
     timing_port: TimingPort,
     #[cfg(test)]
     browse_daemon: Option<Box<dyn Fn() -> ServiceDaemon + Send + Sync>>,
+    #[cfg(test)]
+    route_resolve: Duration,
 }
 
 impl AirPlay {
@@ -48,6 +50,8 @@ impl AirPlay {
             },
             #[cfg(test)]
             browse_daemon: None,
+            #[cfg(test)]
+            route_resolve: ROUTE_RESOLVE,
         }
     }
 
@@ -79,7 +83,11 @@ impl AirPlay {
             .ok_or_else(|| failure(ErrorKind::Unsupported, Stage::Connect))?;
         // Resolve in the current network before requesting user approval. A
         // changed address is fine, but two instances claiming one ID are ambiguous.
-        let deadline = Instant::now() + ROUTE_RESOLVE;
+        #[cfg(test)]
+        let resolve_window = self.route_resolve;
+        #[cfg(not(test))]
+        let resolve_window = ROUTE_RESOLVE;
+        let deadline = Instant::now() + resolve_window;
         let records = self
             .discover_records(deadline, Some(identity), None)
             .await

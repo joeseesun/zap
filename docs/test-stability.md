@@ -30,7 +30,10 @@ sweeps.
    - Prefer `iptv_app::hold_writer()` (`TestGate`) over `occupy_writer(Duration)`.
    - Prefer `tokio::sync::watch::channel(false)` over `tokio::sync::Notify::notify_waiters()` (which loses wakeups if the receiver is mid-`.await` or between `select!` blocks).
    - Never use `app.idle(300ms)` or `std::thread::sleep` to wait for async teardown, window close, or playback stop; wait on the actual post-condition (`!player_has_source(n)`, `wait_for_gone`, window visibility).
-6. **Verify boundary-delay fixes fail-before and pass-after.**
+6. **Use `screen().matches(...)` for selectors and `shows(...)` only for exact whole text.**
+   - `Headless::shows` and `Screen::shows` compare plain text for exact equality; passing a selector (`id:…`, `text:…`, `role:…`, `label:…`, `view:…`) or a substring always returns `false`, making `!app.shows(...)` vacuous.
+   - Use `app.screen().matches(selector).unwrap()` for selectors and regex substring checks (`text:/…/`).
+7. **Verify boundary-delay fixes fail-before and pass-after.**
    - Never mask races with retries, `#[ignore]`, or blind timeout bumps (`#496`).
    - When fixing a flake reproducible via `IPTV_TEST_BOUNDARY_DELAY_MS`, confirm it fails before the fix and passes after under the same delay and operation selector.
    - When fixing any flake, grep for structural twins in the same and neighboring test files.
