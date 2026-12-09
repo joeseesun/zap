@@ -6,6 +6,7 @@
 //! catalog's text for that language, formatted by the core as the app
 //! formats it, so a reworded translation does not fail them and a message
 //! that stayed English does.
+use crate::AppHeadlessExt;
 use crate::headless::Headless;
 use crate::personalization::{self, Fixture, step};
 use iptv_presentation::i18n::{self, Arg, Language};
@@ -119,7 +120,8 @@ fn interface_language_changes_live_persists_and_can_be_recovered() {
     step(app.wait_for("text:Play the last channel on start"));
     step(app.press_key("right"));
     for _ in 0..15 {
-        if app.screen().matches("text:Language").unwrap() && app.press("text:Language").is_ok() {
+        if app.screen().matches("text:Language").unwrap() && app.press_now("text:Language").is_ok()
+        {
             break;
         }
         step(app.press_key("down"));

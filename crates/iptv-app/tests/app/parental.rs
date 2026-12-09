@@ -1,4 +1,5 @@
 //! Synthetic credentials exercise the real PIN modal, remote input and gates.
+use crate::AppHeadlessExt;
 use crate::{
     headless::Headless,
     personalization::{self, step},
@@ -436,7 +437,7 @@ fn setup_block_remote_unlock_change_and_recovery() {
     );
     step(app.back());
     assert!(app.shows("Checking…"));
-    assert!(app.press("id:parental-cancel").is_err());
+    assert!(app.press_now("id:parental-cancel").is_err());
     writer.execute_batch("ROLLBACK").unwrap();
     wait(&mut app, "Save your recovery code");
     let code = app

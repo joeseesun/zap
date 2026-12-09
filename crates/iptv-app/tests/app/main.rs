@@ -15,7 +15,7 @@
 #[macro_use]
 mod isolated;
 mod headless;
-pub use headless::Headless;
+pub use headless::{AppHeadlessExt, Headless};
 /// Settings for the player scenarios that browse in two steps.
 mod browse_fixture;
 /// The personalization scenarios' start: a stored playlist of favorites.
@@ -59,6 +59,7 @@ mod guide_nav;
 mod guide_pages;
 mod guide_player_windows;
 mod guide_scroll_cost;
+mod headless_contract;
 mod interface_languages;
 mod ipad_windows;
 mod keyboard_dismissal;

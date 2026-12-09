@@ -29,15 +29,25 @@ import json
 import os
 from pathlib import Path
 import re
+import signal
 import subprocess
 import sys
 import tempfile
 import time
 
 ROOT = Path(__file__).resolve().parents[2]
+_ORIG_SUBPROCESS_RUN = subprocess.run
 APP_TEST_FEATURES = "iptv-runtime/test-support,iptv-app/test-support"
 DEFAULT_DELAY_MS = 250
 TRIAGE_DELAY_MS = 60
+DEFAULT_LIB_TIMEOUT_S = 300
+DEFAULT_LIB_RERUN_TIMEOUT_S = 90
+LIB_PREFIX = "lib::"
+LIB_CHANGED_PREFIXES = (
+    "crates/iptv-app/src/",
+    "crates/iptv-runtime/src/",
+)
+LIB_PR_OPERATIONS = ("store_results",)
 DEFAULT_KNOWN_FAILURES_PATH = ROOT / "tools/ci/boundary-delay-known-failures.txt"
 
 # Environment variables consumed by crates/iptv-runtime/src/boundary_delay.rs.
@@ -123,6 +133,7 @@ NON_SCENARIO_APP_MODULES = frozenset({
     "browse_fixture",
     "catalog_lint",
     "headless",
+    "headless_contract",
     "isolated",
     "main",
     "performance",
@@ -390,7 +401,7 @@ ISSUE_REF_RE = re.compile(r"^#\d+$")
 
 @dataclass(frozen=True)
 class SweepTarget:
-    """One invocation of `iptv-app --test app` for a module, seam, and delay."""
+    """One invocation of `iptv-app` (`--test app` or `--lib`) for a seam and delay."""
 
     module: str
     filter_expr: str
@@ -398,16 +409,21 @@ class SweepTarget:
     delay_ms: int
     phase: str | None = None
     exact: bool = False
+    kind: str = "app"
+    timeout_s: int | None = None
 
     def slug(self) -> str:
         safe_filter = re.sub(r"[^a-zA-Z0-9_.-]+", "_", self.filter_expr).strip("_") or "all"
         parts = [self.operation, f"{self.delay_ms}ms", safe_filter]
+        if self.kind == "lib":
+            parts.insert(0, "lib")
         if self.phase:
-            parts.insert(1, re.sub(r"[^a-zA-Z0-9_.-]+", "_", self.phase))
+            parts.insert(2 if self.kind == "lib" else 1, re.sub(r"[^a-zA-Z0-9_.-]+", "_", self.phase))
         return "-".join(parts)
 
     def to_dict(self) -> dict:
         data = {
+            "kind": self.kind,
             "module": self.module,
             "filter": self.filter_expr,
             "operation": self.operation,
@@ -417,6 +433,8 @@ class SweepTarget:
             data["phase"] = self.phase
         if self.exact:
             data["exact"] = True
+        if self.timeout_s is not None:
+            data["timeout_s"] = self.timeout_s
         return data
 
 
@@ -642,6 +660,18 @@ def load_known_failures(path: Path | None) -> dict[tuple[str, str], str]:
     return parse_known_failures(path.read_text(encoding="utf-8"), source=str(path))
 
 
+def changed_files_affect_lib(changed_files: list[str]) -> bool:
+    for raw_path in changed_files:
+        path = normalize_repo_path(raw_path)
+        if any(_matches_prefix(path, prefix) for prefix in LIB_CHANGED_PREFIXES):
+            return True
+    return False
+
+
+def strip_lib_prefix(name: str) -> str:
+    return name[len(LIB_PREFIX) :] if name.startswith(LIB_PREFIX) else name
+
+
 def build_targets(
     mode: str,
     delays_ms: list[int],
@@ -650,66 +680,111 @@ def build_targets(
     filter_expr: str | None = None,
     phase: str | None = None,
     store_results_modules: tuple[str, ...] | None = None,
+    target_kind: str = "auto",
+    lib_timeout_s: int = DEFAULT_LIB_TIMEOUT_S,
 ) -> list[SweepTarget]:
     """Construct the ordered list of SweepTarget invocations."""
     targets: list[SweepTarget] = []
     clean_filter = filter_expr.strip() if filter_expr else ""
+    filter_is_lib = clean_filter.startswith(LIB_PREFIX)
+    effective_kind = target_kind
+    if effective_kind == "auto":
+        if filter_is_lib:
+            effective_kind = "lib"
+        else:
+            effective_kind = "all" if mode == "pr" else "app"
+    include_app = effective_kind in ("app", "all") and not filter_is_lib
+    include_lib = effective_kind in ("lib", "all") and (not clean_filter or filter_is_lib or effective_kind == "lib")
 
     if mode == "pr":
-        pairs = map_changed_files(changed_files or [], allowed_operations=operations)
-        if clean_filter:
-            pairs = [
-                (mod, op)
-                for mod, op in pairs
-                if mod == clean_filter or clean_filter.startswith(f"{mod}::")
-            ]
-        for delay_ms in delays_ms:
-            for mod, op in pairs:
-                expr = clean_filter if clean_filter else f"{mod}::"
-                targets.append(
-                    SweepTarget(
-                        module=mod,
-                        filter_expr=expr,
-                        operation=op,
-                        delay_ms=delay_ms,
-                        phase=phase,
+        if include_app:
+            pairs = map_changed_files(changed_files or [], allowed_operations=operations)
+            if clean_filter:
+                pairs = [
+                    (mod, op)
+                    for mod, op in pairs
+                    if mod == clean_filter or clean_filter.startswith(f"{mod}::")
+                ]
+            for delay_ms in delays_ms:
+                for mod, op in pairs:
+                    expr = clean_filter if clean_filter else f"{mod}::"
+                    targets.append(
+                        SweepTarget(
+                            module=mod,
+                            filter_expr=expr,
+                            operation=op,
+                            delay_ms=delay_ms,
+                            phase=phase,
+                            kind="app",
+                        )
                     )
-                )
+        if include_lib and changed_files_affect_lib(changed_files or []):
+            lib_ops = tuple(op for op in LIB_PR_OPERATIONS if op in operations)
+            lib_filter = strip_lib_prefix(clean_filter) if clean_filter else ""
+            for delay_ms in delays_ms:
+                for op in lib_ops:
+                    targets.append(
+                        SweepTarget(
+                            module="lib",
+                            filter_expr=lib_filter,
+                            operation=op,
+                            delay_ms=delay_ms,
+                            phase=phase,
+                            kind="lib",
+                            timeout_s=lib_timeout_s,
+                        )
+                    )
         return targets
 
     if mode == "nightly":
         for delay_ms in delays_ms:
             for op in operations:
-                if clean_filter:
-                    mod = clean_filter.split("::", 1)[0]
-                    targets.append(
-                        SweepTarget(
-                            module=mod,
-                            filter_expr=clean_filter,
-                            operation=op,
-                            delay_ms=delay_ms,
-                            phase=phase,
-                        )
-                    )
-                else:
-                    if op == "store_results":
-                        modules = (
-                            store_results_modules
-                            if store_results_modules is not None
-                            else discover_app_modules_from_fs(ROOT)
-                        )
-                    else:
-                        modules = NIGHTLY_SWEEP_TARGETS.get(op, ())
-                    for mod in modules:
+                if include_app:
+                    if clean_filter:
+                        mod = clean_filter.split("::", 1)[0]
                         targets.append(
                             SweepTarget(
                                 module=mod,
-                                filter_expr=f"{mod}::",
+                                filter_expr=clean_filter,
                                 operation=op,
                                 delay_ms=delay_ms,
                                 phase=phase,
+                                kind="app",
                             )
                         )
+                    else:
+                        if op == "store_results":
+                            modules = (
+                                store_results_modules
+                                if store_results_modules is not None
+                                else discover_app_modules_from_fs(ROOT)
+                            )
+                        else:
+                            modules = NIGHTLY_SWEEP_TARGETS.get(op, ())
+                        for mod in modules:
+                            targets.append(
+                                SweepTarget(
+                                    module=mod,
+                                    filter_expr=f"{mod}::",
+                                    operation=op,
+                                    delay_ms=delay_ms,
+                                    phase=phase,
+                                    kind="app",
+                                )
+                            )
+                if include_lib:
+                    lib_filter = strip_lib_prefix(clean_filter) if clean_filter else ""
+                    targets.append(
+                        SweepTarget(
+                            module="lib",
+                            filter_expr=lib_filter,
+                            operation=op,
+                            delay_ms=delay_ms,
+                            phase=phase,
+                            kind="lib",
+                            timeout_s=lib_timeout_s,
+                        )
+                    )
         return targets
 
     raise ValueError(f"unsupported mode: {mode!r}")
@@ -726,7 +801,7 @@ def parse_cargo_test_output(output: str) -> list[tuple[str, str]]:
     by_name: dict[str, str] = {}
     for raw_line in output.splitlines():
         stripped = raw_line.strip()
-        if stripped == "failures:" or stripped.startswith("test result:"):
+        if stripped == "failures:":
             break
         match = TEST_LINE_RE.match(stripped)
         if not match:
@@ -782,10 +857,15 @@ def classify_target_run(
     stderr: str,
     log_dir: Path,
     duration_s: float = 0.0,
+    timed_out: bool = False,
 ) -> dict:
     """Classify each scenario and roll up target status from output + hit logs."""
     executed = parse_cargo_test_output(stdout + "\n" + stderr)
     hits, malformed_lines = load_hit_logs(log_dir, operation=target.operation, phase=target.phase)
+    total_hits = len(hits)
+    completed_hits = sum(1 for r in hits if r.get("outcome") == "completed")
+    cancelled_hits = sum(1 for r in hits if r.get("outcome") == "cancelled")
+    target_exercised = total_hits > 0
 
     hits_by_scenario: dict[str, list[dict]] = {}
     unattributed_hits: list[dict] = []
@@ -802,13 +882,28 @@ def classify_target_run(
     failed = 0
     ignored = 0
 
-    for scenario_name, raw_status in executed:
-        scenario_hits = hits_by_scenario.get(scenario_name, [])
+    for raw_scenario_name, raw_status in executed:
+        if target.kind == "lib":
+            scenario_name = f"{LIB_PREFIX}{raw_scenario_name}"
+            # Unit tests run in one process without IPTV_TEST_SCENARIO, so hits
+            # are unattributed during batch runs and only attributable to a
+            # specific test during solo `--exact` reruns. Keep batch hits at
+            # the target level so unexercised tests never trigger false
+            # known-failure passing warnings.
+            if target.exact:
+                scenario_hits = hits
+                exercised = target_exercised
+            else:
+                scenario_hits = hits_by_scenario.get(raw_scenario_name, [])
+                exercised = len(scenario_hits) > 0
+        else:
+            scenario_name = raw_scenario_name
+            scenario_hits = hits_by_scenario.get(scenario_name, [])
+            exercised = len(scenario_hits) > 0
         completed = sum(1 for r in scenario_hits if r.get("outcome") == "completed")
         cancelled = sum(1 for r in scenario_hits if r.get("outcome") == "cancelled")
         phases = sorted({str(r["phase"]) for r in scenario_hits if "phase" in r})
         surfaces = sorted({int(r["surface"]) for r in scenario_hits if isinstance(r.get("surface"), int)})
-        exercised = len(scenario_hits) > 0
 
         if raw_status == "ignored":
             ignored += 1
@@ -844,18 +939,16 @@ def classify_target_run(
             "surfaces": surfaces,
         })
 
-    total_hits = len(hits)
-    completed_hits = sum(1 for r in hits if r.get("outcome") == "completed")
-    cancelled_hits = sum(1 for r in hits if r.get("outcome") == "cancelled")
-    target_exercised = total_hits > 0
-
     # Never report a targeted seam run with zero delayed calls as a covered pass,
     # and mark failed runs with zero delayed calls as not exercised so they are
     # not blamed on the delayed operation.
-    if returncode != 0 or failed > 0:
+    if timed_out:
+        target_status = "failed"
+        target_label = "failed (timed out)" if target_exercised else "failed (timed out, not exercised, 0 hits)"
+    elif returncode != 0 or failed > 0:
         target_status = "failed"
         target_label = "failed" if target_exercised else "failed (not exercised, 0 hits)"
-    elif not target_exercised or (passed_covered == 0 and not_exercised > 0):
+    elif not target_exercised or (target.kind != "lib" and passed_covered == 0 and not_exercised > 0):
         target_status = "not_exercised"
         target_label = "not exercised (0 hits)"
     else:
@@ -867,6 +960,7 @@ def classify_target_run(
         "status": target_status,
         "label": target_label,
         "exercised": target_exercised,
+        "timed_out": timed_out,
         "returncode": returncode,
         "duration_s": round(duration_s, 3),
         "log_dir": str(log_dir),
@@ -899,11 +993,13 @@ def build_cargo_command(
         "iptv-app",
         "--features",
         APP_TEST_FEATURES,
-        "--test",
-        "app",
-        "--",
-        target.filter_expr,
     ]
+    if target.kind == "lib":
+        cmd.extend(["--lib", "--"])
+        if target.filter_expr:
+            cmd.append(target.filter_expr)
+    else:
+        cmd.extend(["--test", "app", "--", target.filter_expr])
     if target.exact:
         cmd.append("--exact")
     cmd.append("--format=pretty")
@@ -942,22 +1038,77 @@ def triage_target_failures(
     triage_delay_ms: int = TRIAGE_DELAY_MS,
     dry_run: bool = False,
     runner: Callable[[SweepTarget, Path, Path, int | None, bool], dict] | None = None,
-    triage_cache: dict[tuple[str, str], dict] | None = None,
+    triage_cache: dict[tuple[str, str, int], dict] | None = None,
+    lib_rerun_timeout_s: int = DEFAULT_LIB_RERUN_TIMEOUT_S,
 ) -> dict:
-    """Re-run each failed scenario alone at `triage_delay_ms` (default 60 ms)."""
+    """Re-run failed tests alone with `--exact`.
+
+    For `--test app` targets, failures above `triage_delay_ms` (60 ms) are
+    re-run alone at `triage_delay_ms`. For `--lib` targets, each failed unit
+    test is always re-run alone at the target's own `delay_ms` (so 250 ms
+    failures are confirmed and fail the nightly run, while shared-process
+    interference is filtered out).
+    """
     run_fn = run_target if runner is None else runner
     operation = target_result["operation"]
     delay_ms = int(target_result["delay_ms"])
     phase = target_result.get("phase")
+    kind = target_result.get("kind", "app")
+    effective_rerun_delay = delay_ms if kind == "lib" else triage_delay_ms
     triage_log_root = log_root / "triage" / f"from-{delay_ms}ms"
 
     for scenario in target_result["scenarios"]:
         if scenario["status"] != "failed":
             continue
         scenario_name = scenario["scenario"]
-        cache_key = (operation, scenario_name)
+        cache_key = (operation, scenario_name, effective_rerun_delay)
         if triage_cache is not None and cache_key in triage_cache:
             scenario["triage"] = dict(triage_cache[cache_key])
+            continue
+
+        if kind == "lib":
+            if target_result.get("exact"):
+                triage = {
+                    "delay_ms": delay_ms,
+                    "status": "failed_at_triage_delay",
+                    "rerun": False,
+                    "exercised": scenario["exercised"],
+                    "hits": scenario["hits"],
+                }
+                scenario["triage"] = triage
+                if triage_cache is not None:
+                    triage_cache[cache_key] = dict(triage)
+                continue
+
+            raw_name = strip_lib_prefix(scenario_name)
+            rerun_target = SweepTarget(
+                module="lib",
+                filter_expr=raw_name,
+                operation=operation,
+                delay_ms=delay_ms,
+                phase=phase,
+                exact=True,
+                kind="lib",
+                timeout_s=lib_rerun_timeout_s,
+            )
+            rerun_result = run_fn(rerun_target, triage_log_root, root, 1, dry_run)
+            rerun_failed = (
+                rerun_result["returncode"] != 0
+                or rerun_result["counts"]["failed"] > 0
+                or rerun_result["status"] == "failed"
+            )
+            triage = {
+                "delay_ms": delay_ms,
+                "status": "failed_at_triage_delay" if rerun_failed else "passed_on_solo_rerun",
+                "rerun": True,
+                "exercised": rerun_result["exercised"],
+                "hits": rerun_result["total_hits"],
+                "duration_s": rerun_result["duration_s"],
+                "timed_out": rerun_result.get("timed_out", False),
+            }
+            scenario["triage"] = triage
+            if triage_cache is not None:
+                triage_cache[cache_key] = dict(triage)
             continue
 
         if delay_ms <= triage_delay_ms:
@@ -981,6 +1132,7 @@ def triage_target_failures(
             delay_ms=triage_delay_ms,
             phase=phase,
             exact=True,
+            kind="app",
         )
         rerun_result = run_fn(rerun_target, triage_log_root, root, 1, dry_run)
         rerun_failed = (
@@ -1054,7 +1206,10 @@ def summarize_results(
                 triage_ms = int(triage["delay_ms"])
                 triage_exercised = bool(triage.get("exercised", False))
 
-            if triage_status == "passed_at_triage_delay":
+            if triage_status == "passed_on_solo_rerun":
+                if triage_exercised:
+                    passed_exercised_delay[key] = triage_ms
+            elif triage_status == "passed_at_triage_delay":
                 if triage_exercised:
                     passed_exercised_delay[key] = triage_ms
                 if key not in seen_high_only:
@@ -1090,10 +1245,12 @@ def summarize_results(
                             "exercised": triage_exercised,
                         })
 
-        # If a target exited non-zero without reporting individual FAILED scenarios
-        # (e.g. process abort or harness error), treat it as an unlisted failure.
-        if target["returncode"] != 0 and failed_scenarios_in_target == 0:
-            sentinel = f"<target:{target['filter']}>"
+        # Always record a target-level failure when a target timed out (even if
+        # earlier tests already printed FAILED), or when it exited non-zero
+        # without reporting any individual FAILED scenarios.
+        if target.get("timed_out") or (target["returncode"] != 0 and failed_scenarios_in_target == 0):
+            label = f"lib:{target['filter'] or 'all'}" if target.get("kind") == "lib" else target["filter"]
+            sentinel = f"<target:{label}>"
             key = (op, sentinel)
             if key not in seen_new:
                 seen_new.add(key)
@@ -1103,6 +1260,7 @@ def summarize_results(
                     "delay_ms": delay_ms,
                     "triage_delay_ms": delay_ms,
                     "returncode": target["returncode"],
+                    "timed_out": bool(target.get("timed_out", False)),
                     "untriaged": True,
                     "exercised": bool(target.get("exercised", False)),
                 })
@@ -1194,8 +1352,11 @@ def render_markdown_summary(report: dict) -> str:
 
     for target in targets:
         counts = target["counts"]
+        display_filter = (
+            f"lib::{target['filter']}" if target.get("kind") == "lib" else target["filter"]
+        )
         lines.append(
-            f"| `{target['filter']}` | `{target['operation']}` | {target['delay_ms']} | "
+            f"| `{display_filter}` | `{target['operation']}` | {target['delay_ms']} | "
             f"{target['label']} | {counts['passed_covered']} | {counts['not_exercised']} | "
             f"{counts['failed']} | {target['total_hits']} | {target['duration_s']:.1f} |"
         )
@@ -1249,14 +1410,17 @@ def render_markdown_summary(report: dict) -> str:
     if not_exercised_targets:
         lines.extend(["", "### Not exercised (0 delayed calls)", ""])
         for target in not_exercised_targets:
+            display_filter = (
+                f"lib::{target['filter']}" if target.get("kind") == "lib" else target["filter"]
+            )
             if target["status"] == "failed":
                 lines.append(
-                    f"- `{target['filter']}` (`{target['operation']}` @ {target['delay_ms']} ms): "
+                    f"- `{display_filter}` (`{target['operation']}` @ {target['delay_ms']} ms): "
                     "failed with **0 delayed calls** (not exercised; do not blame this operation)"
                 )
             else:
                 lines.append(
-                    f"- `{target['filter']}` (`{target['operation']}` @ {target['delay_ms']} ms): "
+                    f"- `{display_filter}` (`{target['operation']}` @ {target['delay_ms']} ms): "
                     "0 delayed calls recorded (reported as **not exercised**, never a covered pass)"
                 )
 
@@ -1274,7 +1438,11 @@ def emit_github_warnings(report: dict) -> None:
         )
 
 
-def prebuild_app_harness(root: Path = ROOT) -> int:
+def prebuild_app_harness(
+    root: Path = ROOT,
+    include_app: bool = True,
+    include_lib: bool = False,
+) -> int:
     cmd = [
         "cargo",
         "test",
@@ -1283,12 +1451,68 @@ def prebuild_app_harness(root: Path = ROOT) -> int:
         "iptv-app",
         "--features",
         APP_TEST_FEATURES,
-        "--test",
-        "app",
-        "--no-run",
     ]
+    if include_app:
+        cmd.extend(["--test", "app"])
+    if include_lib:
+        cmd.append("--lib")
+    if not include_app and not include_lib:
+        return 0
+    cmd.append("--no-run")
     proc = subprocess.run(cmd, cwd=root)
     return proc.returncode
+
+
+def _decode_output(data: bytes | str | None) -> str:
+    if data is None:
+        return ""
+    if isinstance(data, bytes):
+        return data.decode("utf-8", errors="replace")
+    return data
+
+
+def _run_with_process_group_timeout(
+    cmd: list[str],
+    cwd: Path,
+    env: dict[str, str],
+    timeout_s: int,
+) -> tuple[int, str, str, bool]:
+    """Run `cmd` in its own process group so a timeout kills child test binaries too."""
+    if os.name != "posix":
+        try:
+            proc = subprocess.run(
+                cmd, cwd=cwd, env=env, capture_output=True, text=True, timeout=timeout_s
+            )
+            return proc.returncode, proc.stdout, proc.stderr, False
+        except subprocess.TimeoutExpired as exc:
+            return 124, _decode_output(exc.stdout), _decode_output(exc.stderr), True
+
+    proc = subprocess.Popen(
+        cmd,
+        cwd=cwd,
+        env=env,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        text=True,
+        start_new_session=True,
+    )
+    try:
+        stdout, stderr = proc.communicate(timeout=timeout_s)
+        return proc.returncode, stdout, stderr, False
+    except subprocess.TimeoutExpired:
+        try:
+            os.killpg(proc.pid, signal.SIGTERM)
+        except ProcessLookupError:
+            pass
+        try:
+            stdout, stderr = proc.communicate(timeout=5)
+        except subprocess.TimeoutExpired:
+            try:
+                os.killpg(proc.pid, signal.SIGKILL)
+            except ProcessLookupError:
+                pass
+            stdout, stderr = proc.communicate()
+        return 124, _decode_output(stdout), _decode_output(stderr), True
 
 
 def run_target(
@@ -1310,18 +1534,44 @@ def run_target(
     cmd = build_cargo_command(target, test_threads=test_threads)
     env = build_target_env(target, log_dir)
     started = time.monotonic()
-    proc = subprocess.run(cmd, cwd=root, env=env, capture_output=True, text=True)
-    duration = time.monotonic() - started
-    if proc.returncode != 0:
-        (log_dir / "stdout.log").write_text(proc.stdout, encoding="utf-8")
-        (log_dir / "stderr.log").write_text(proc.stderr, encoding="utf-8")
+    if target.timeout_s is not None and subprocess.run is _ORIG_SUBPROCESS_RUN:
+        returncode, stdout, stderr, timed_out = _run_with_process_group_timeout(
+            cmd, cwd=root, env=env, timeout_s=target.timeout_s
+        )
+        duration = time.monotonic() - started
+    else:
+        run_kwargs: dict = {
+            "cwd": root,
+            "env": env,
+            "capture_output": True,
+            "text": True,
+        }
+        if target.timeout_s is not None:
+            run_kwargs["timeout"] = target.timeout_s
+        try:
+            proc = subprocess.run(cmd, **run_kwargs)
+            duration = time.monotonic() - started
+            returncode = proc.returncode
+            stdout = proc.stdout
+            stderr = proc.stderr
+            timed_out = False
+        except subprocess.TimeoutExpired as exc:
+            duration = time.monotonic() - started
+            returncode = 124
+            stdout = _decode_output(exc.stdout)
+            stderr = _decode_output(exc.stderr)
+            timed_out = True
+    if returncode != 0:
+        (log_dir / "stdout.log").write_text(stdout, encoding="utf-8")
+        (log_dir / "stderr.log").write_text(stderr, encoding="utf-8")
     return classify_target_run(
         target,
-        returncode=proc.returncode,
-        stdout=proc.stdout,
-        stderr=proc.stderr,
+        returncode=returncode,
+        stdout=stdout,
+        stderr=stderr,
         log_dir=log_dir,
         duration_s=duration,
+        timed_out=timed_out,
     )
 
 
@@ -1381,9 +1631,27 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         help="Optional IPTV_TEST_BOUNDARY_DELAY_PHASE filter.",
     )
     parser.add_argument(
+        "--target-kind",
+        choices=("auto", "app", "lib", "all"),
+        default="auto",
+        help="Target kind to sweep: 'app' (--test app), 'lib' (--lib), 'all', or 'auto' (all in pr, app in nightly).",
+    )
+    parser.add_argument(
+        "--lib-timeout-s",
+        type=int,
+        default=DEFAULT_LIB_TIMEOUT_S,
+        help=f"Per-target timeout in seconds for --lib sweeps (default: {DEFAULT_LIB_TIMEOUT_S}).",
+    )
+    parser.add_argument(
+        "--lib-rerun-timeout-s",
+        type=int,
+        default=DEFAULT_LIB_RERUN_TIMEOUT_S,
+        help=f"Solo --exact rerun timeout in seconds for failed --lib tests (default: {DEFAULT_LIB_RERUN_TIMEOUT_S}).",
+    )
+    parser.add_argument(
         "--filter",
         default="",
-        help="Optional module or scenario filter passed to `iptv-app --test app`.",
+        help="Optional module or scenario filter passed to `iptv-app --test app` or `--lib` (prefix with `lib::`).",
     )
     parser.add_argument(
         "--changed-files",
@@ -1478,6 +1746,8 @@ def main(argv: list[str] | None = None) -> int:
                 changed_files=changed_files,
                 filter_expr=args.filter,
                 phase=phase,
+                target_kind=args.target_kind,
+                lib_timeout_s=args.lib_timeout_s,
             ),
             shard,
         )
@@ -1504,37 +1774,76 @@ def main(argv: list[str] | None = None) -> int:
                 out_path.write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
         return 0
 
-    if not args.dry_run and not args.skip_build:
-        build_rc = prebuild_app_harness()
-        if build_rc != 0:
-            print(f"error: failed to build iptv-app test harness (exit {build_rc})", file=sys.stderr)
-            return 0 if args.report_only else build_rc
+    if args.mode == "pr":
+        targets = shard_targets(
+            build_targets(
+                mode=args.mode,
+                delays_ms=delays_ms,
+                operations=operations,
+                changed_files=changed_files,
+                filter_expr=args.filter,
+                phase=phase,
+                target_kind=args.target_kind,
+                lib_timeout_s=args.lib_timeout_s,
+            ),
+            shard,
+        )
+        needs_app = any(t.kind == "app" for t in targets)
+        needs_lib = any(t.kind == "lib" for t in targets)
+        if targets and not args.dry_run and not args.skip_build:
+            build_rc = prebuild_app_harness(include_app=needs_app, include_lib=needs_lib)
+            if build_rc != 0:
+                print(
+                    f"error: failed to build iptv-app test harness (exit {build_rc})",
+                    file=sys.stderr,
+                )
+                return 0 if args.report_only else build_rc
+    else:
+        filter_is_lib = args.filter.strip().startswith(LIB_PREFIX)
+        effective_kind = args.target_kind
+        if effective_kind == "auto":
+            effective_kind = "lib" if filter_is_lib else "app"
+        needs_app = effective_kind in ("app", "all") and not filter_is_lib
+        needs_lib = effective_kind in ("lib", "all") and (
+            not args.filter.strip() or filter_is_lib or effective_kind == "lib"
+        )
 
-    store_results_modules: tuple[str, ...] | None = None
-    if (
-        args.mode == "nightly"
-        and "store_results" in operations
-        and not args.filter.strip()
-        and not args.dry_run
-    ):
-        try:
-            store_results_modules = list_app_scenario_modules()
-        except RuntimeError as err:
-            print(f"error: {err}", file=sys.stderr)
-            return 0 if args.report_only else 2
+        if not args.dry_run and not args.skip_build:
+            build_rc = prebuild_app_harness(include_app=needs_app, include_lib=needs_lib)
+            if build_rc != 0:
+                print(
+                    f"error: failed to build iptv-app test harness (exit {build_rc})",
+                    file=sys.stderr,
+                )
+                return 0 if args.report_only else build_rc
 
-    targets = shard_targets(
-        build_targets(
-            mode=args.mode,
-            delays_ms=delays_ms,
-            operations=operations,
-            changed_files=changed_files,
-            filter_expr=args.filter,
-            phase=phase,
-            store_results_modules=store_results_modules,
-        ),
-        shard,
-    )
+        store_results_modules: tuple[str, ...] | None = None
+        if (
+            needs_app
+            and "store_results" in operations
+            and not args.filter.strip()
+            and not args.dry_run
+        ):
+            try:
+                store_results_modules = list_app_scenario_modules()
+            except RuntimeError as err:
+                print(f"error: {err}", file=sys.stderr)
+                return 0 if args.report_only else 2
+
+        targets = shard_targets(
+            build_targets(
+                mode=args.mode,
+                delays_ms=delays_ms,
+                operations=operations,
+                changed_files=changed_files,
+                filter_expr=args.filter,
+                phase=phase,
+                store_results_modules=store_results_modules,
+                target_kind=args.target_kind,
+                lib_timeout_s=args.lib_timeout_s,
+            ),
+            shard,
+        )
 
     if not targets:
         report = summarize_results(
@@ -1563,7 +1872,7 @@ def main(argv: list[str] | None = None) -> int:
 
     try:
         results = []
-        triage_cache: dict[tuple[str, str], dict] = {}
+        triage_cache: dict[tuple[str, str, int], dict] = {}
         for target in targets:
             result = run_target(
                 target,
@@ -1577,6 +1886,7 @@ def main(argv: list[str] | None = None) -> int:
                     log_root=log_root,
                     triage_delay_ms=args.triage_delay_ms,
                     triage_cache=triage_cache,
+                    lib_rerun_timeout_s=args.lib_rerun_timeout_s,
                 )
             results.append(result)
     finally:
