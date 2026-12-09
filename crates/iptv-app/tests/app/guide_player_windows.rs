@@ -222,7 +222,6 @@ fn launch_with_clock(
 
 fn guide_context_menu_scenario(mut app: crate::Headless, props: Props) {
     step(app.wait_for("id:guide-row >> text:Local A"));
-    step(app.wait_for("id:guide-row >> text:Local A"));
     step(app.press("id:guide-row >> text:Local A"));
     step(
         app.wait_outside("main preview plays", Duration::from_secs(5), || {
@@ -937,7 +936,6 @@ fn a_player_window_takes_numbers_and_search_and_multiview_opens_beside_it() {
     let (mut app, props, _server) = launch(&home);
     let root = "auxiliary-player-1";
     step(app.wait_for("id:guide-row >> text:Local A"));
-    step(app.wait_for("id:guide-row >> text:Local A"));
     step(app.press("id:guide-row >> text:Local A"));
     step(
         app.wait_outside("main preview plays", Duration::from_secs(5), || {
@@ -1078,7 +1076,7 @@ fn toast_placement_clears_safe_areas_and_play_bar_without_moving_it() {
     step(app.set_environment("asymmetric safe area", move |env| {
         env.safe_area = safe;
     }));
-    step(app.wait_for("id:guide-row >> text:Local A"));
+    step(app.wait_for_fixed_clock("id:guide-row >> text:Local A"));
     step(app.press("id:guide-row >> text:Local A"));
     app.clock()
         .advance_to(app.clock().now() + Duration::from_secs(3));

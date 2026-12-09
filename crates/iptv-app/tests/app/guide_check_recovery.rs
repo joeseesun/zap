@@ -607,7 +607,7 @@ fn manual_guide_updates_arm_no_check_after_failed_work() {
     let asked = s.server.requests();
     to_guide(&mut s.app);
     step(s.app.fast_forward(RETRY));
-    step(s.app.run_for(Duration::from_secs(1)));
+    s.settle();
     assert!(!s.pending(), "no check without automatic updates");
     assert_eq!(s.server.requests(), asked, "and no download");
     assert!(!s.app.screen().matches("text:Fresh Now").unwrap());
@@ -624,7 +624,7 @@ fn a_refused_guide_check_comes_back_quietly() {
     let asked = s.server.requests();
     iptv_app::refuse_work(1);
     step(s.app.fast_forward(LONGEST));
-    step(s.app.run_for(Duration::from_secs(1)));
+    s.settle();
     assert!(s.pending(), "the refused check waits");
     assert_eq!(s.server.requests(), asked, "refused: nothing downloaded");
     assert!(!s.shows(BUSY), "a background check says nothing");
@@ -699,7 +699,7 @@ fn manual_guide_updates_keep_the_backoff_that_refused_work_canceled() {
             }),
     );
     step(s.app.fast_forward(LATER));
-    step(s.app.run_for(Duration::from_secs(1)));
+    s.settle();
     assert!(!s.pending(), "no periodic check with updates on request");
 }
 

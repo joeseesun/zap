@@ -182,13 +182,13 @@ fn android_phones_and_tablets_move_record_now_under_more_first_and_show_the_libr
         || jobs(&path) == 1,
     ));
     // Stopped from More as well.
-    show_bar(&mut app);
     step(crate::isolated::wait_outside(
         &mut app,
         "the capture runs",
         WAIT,
         || active(&path) == 1,
     ));
+    show_bar(&mut app);
     if !app
         .screen()
         .accessibility_state("id:play-bar-more")

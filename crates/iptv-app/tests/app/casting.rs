@@ -228,6 +228,7 @@ impl Prepared for FakeCast {
             {
                 return Err(error);
             }
+            self.paused.store(self.initially_paused, Ordering::SeqCst);
             Ok(Admitted {
                 paused: self.initially_paused,
                 remote: Arc::new(*self),
