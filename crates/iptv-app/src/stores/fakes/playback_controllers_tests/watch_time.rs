@@ -272,7 +272,8 @@ fn run_watch_time_scenario(scenario: Scenario) -> Vec<String> {
     );
     config.clock = nsh_core::time::Clock::manual(SystemTime::UNIX_EPOCH);
     let mut app = crate::test_support::headless::Headless::start(config).unwrap();
-    app.wait_for_within("text:armed", HOST_WAIT).unwrap();
+    app.pause_clock().unwrap();
+    super::seeded::wait_for_seeded(&mut app, "text:armed", HOST_WAIT);
     app.fast_forward(Duration::from_secs(2)).unwrap();
     if matches!(scenario, Scenario::IgnoredPaths) {
         app.wait_for_within("text:step2", HOST_WAIT).unwrap();

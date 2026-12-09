@@ -1,5 +1,6 @@
-//! Shared seeded synthetic runtime + manual-clock `Headless` runner for
-//! stream-lifetime playback controller pins (`resume`, `recover`, `external_player`).
+//! Shared seeded synthetic runtime + `Headless` runners (system clock for
+//! async tests, manual clock for timer-driven tests) for stream-lifetime
+//! playback controller pins (`resume`, `recover`, `external_player`).
 
 use std::any::Any;
 use std::cell::RefCell;
@@ -157,8 +158,9 @@ async fn import_seeded_source(
 
 type SeededSetup = Box<dyn FnOnce(SeededEnv) -> BoxFuture<()> + Send>;
 
-/// Runs an async closure inside `Headless` (manual clock) with a seeded
-/// 2-channel catch-up M3U source loaded into `runtime.schedule()`.
+/// Runs an async closure inside `Headless` (system clock, so runtime
+/// `PROGRESS_FRAME` import delays run in real time) with a seeded 2-channel
+/// catch-up M3U source loaded into `runtime.schedule()`.
 pub(super) fn run_seeded_async(
     opts: SeedOptions,
     setup: impl FnOnce(SeededEnv) -> BoxFuture<()> + Send + 'static,
@@ -256,7 +258,6 @@ pub(super) fn run_seeded_async(
         nsh_core::geometry::Points(1280.0),
         nsh_core::geometry::Points(720.0),
     );
-    config.clock = nsh_core::time::Clock::manual(SystemTime::UNIX_EPOCH);
     let mut app = crate::test_support::headless::Headless::start(config).unwrap();
     app.wait_for_within("text:SeededAsyncHost ready", HOST_WAIT)
         .unwrap();
@@ -352,17 +353,57 @@ pub(super) fn run_seeded_clock(
     );
     config.clock = nsh_core::time::Clock::manual(SystemTime::UNIX_EPOCH);
     let mut app = crate::test_support::headless::Headless::start(config).unwrap();
-    for &(label, advance) in steps {
-        app.wait_for_within(&format!("text:{label}"), HOST_WAIT)
-            .unwrap();
+    app.pause_clock().unwrap();
+    for (index, &(label, advance)) in steps.iter().enumerate() {
+        let selector = format!("text:{label}");
+        if index == 0 {
+            // During `import_seeded_source`, `start_import` awaits
+            // `owner.delay(PROGRESS_FRAME)` (100 ms) on the manual clock while
+            // SQLite runs in real time. `wait_for_within` exhausts its manual
+            // `clock_end` in milliseconds under store delay or CI load and then
+            // stops advancing the clock, freezing `PROGRESS_FRAME`. Pace real
+            // worker progress with 100 ms clock ticks until seeding finishes.
+            wait_for_seeded(&mut app, &selector, HOST_WAIT);
+        } else {
+            app.wait_for_within(&selector, HOST_WAIT).unwrap();
+        }
         if !advance.is_zero() {
             app.fast_forward(advance).unwrap();
         }
     }
-    app.wait_for_within("text:done", HOST_WAIT).unwrap();
+    if steps.is_empty() {
+        wait_for_seeded(&mut app, "text:done", HOST_WAIT);
+    } else {
+        app.wait_for_within("text:done", HOST_WAIT).unwrap();
+    }
     if let Some(payload) = lock(&PANIC).take() {
         *lock(&DIR) = None;
         resume_unwind(payload);
     }
     *lock(&DIR) = None;
+}
+
+pub(super) fn wait_for_seeded(
+    app: &mut crate::test_support::headless::Headless,
+    selector: &str,
+    timeout: Duration,
+) {
+    const PROGRESS_FRAME: Duration = Duration::from_millis(100);
+    let deadline = std::time::Instant::now() + timeout;
+    loop {
+        if app.screen().matches(selector).unwrap() {
+            return;
+        }
+        assert!(
+            std::time::Instant::now() < deadline,
+            "`{selector}` showing never happened in {} ms; on screen: {:?}",
+            timeout.as_millis(),
+            app.screen().texts()
+        );
+        app.next_change(PROGRESS_FRAME).unwrap();
+        if app.screen().matches(selector).unwrap() {
+            return;
+        }
+        app.run_for(PROGRESS_FRAME).unwrap();
+    }
 }
