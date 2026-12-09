@@ -216,6 +216,101 @@ fn directory_sync_failure_cannot_allow_an_older_save_to_replace_newer_state() {
 }
 
 #[test]
+fn transient_windows_replace_errors_retry_and_succeed() {
+    let mut attempts = 0usize;
+    let mut waited = Vec::new();
+    retry_transient_replace(
+        "temp-file",
+        |token| {
+            attempts += 1;
+            match attempts {
+                1 => Err((io::Error::from_raw_os_error(5), token)),
+                2 => Err((io::Error::from_raw_os_error(32), token)),
+                _ => Ok(()),
+            }
+        },
+        |delay| waited.push(delay),
+    )
+    .unwrap();
+    assert_eq!(attempts, 3);
+    assert_eq!(waited.len(), 2);
+}
+
+#[test]
+fn non_transient_replace_errors_fail_immediately_and_retries_are_bounded() {
+    let mut attempts = 0usize;
+    let err = retry_transient_replace(
+        "temp-file",
+        |token| {
+            attempts += 1;
+            Err((io::Error::new(io::ErrorKind::NotFound, "missing"), token))
+        },
+        |_| panic!("non-transient errors must not sleep or retry"),
+    )
+    .unwrap_err();
+    assert_eq!(err.kind(), io::ErrorKind::NotFound);
+    assert_eq!(attempts, 1);
+
+    let mut transient_attempts = 0usize;
+    let err = retry_transient_replace(
+        "temp-file",
+        |token| {
+            transient_attempts += 1;
+            Err((io::Error::from_raw_os_error(5), token))
+        },
+        |_| {},
+    )
+    .unwrap_err();
+    assert_eq!(err.raw_os_error(), Some(5));
+    assert_eq!(transient_attempts, REPLACE_RETRY_DELAYS_MS.len() + 1);
+}
+
+#[cfg(windows)]
+#[test]
+fn persist_temp_file_retries_while_a_reader_holds_destination_on_windows() {
+    use std::io::Write;
+    use std::os::windows::fs::OpenOptionsExt;
+
+    const FILE_SHARE_READ: u32 = 1;
+
+    let temp_dir = tempfile::tempdir().unwrap();
+    let file = temp_dir.path().join("schedule.json");
+    std::fs::write(&file, br#"{"version":1,"skipped_version":null}"#).unwrap();
+
+    let mut replacement = tempfile::NamedTempFile::new_in(temp_dir.path()).unwrap();
+    let updated = br#"{"version":1,"skipped_version":"9.8.7"}"#;
+    replacement.write_all(updated).unwrap();
+    replacement.as_file().sync_all().unwrap();
+
+    // Hold the destination without FILE_SHARE_DELETE so MoveFileExW fails with
+    // ERROR_ACCESS_DENIED / ERROR_SHARING_VIOLATION on the first attempt, then
+    // release it deterministically inside the retry callback.
+    let mut held = Some(
+        std::fs::OpenOptions::new()
+            .read(true)
+            .share_mode(FILE_SHARE_READ)
+            .open(&file)
+            .unwrap(),
+    );
+    let mut waits = 0usize;
+    retry_transient_replace(
+        replacement,
+        |temp| {
+            temp.persist(&file)
+                .map(|_| ())
+                .map_err(|e| (e.error, e.file))
+        },
+        |_| {
+            waits += 1;
+            held.take();
+        },
+    )
+    .unwrap();
+    assert_eq!(waits, 1);
+    assert_eq!(std::fs::read(&file).unwrap(), updated);
+}
+
+#[test]
 fn monthly_is_calendar_month_with_short_month_and_leap_year_clamping() {
     let time = |text: &str| DateTime::parse_from_rfc3339(text).unwrap().timestamp();
     for (last, due) in [

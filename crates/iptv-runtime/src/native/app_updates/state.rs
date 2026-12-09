@@ -310,6 +310,63 @@ fn path(directory: &Path) -> std::path::PathBuf {
     crate::storage::sibling(directory, "app-update").join("schedule.json")
 }
 
+/// Retry delays when replacing `schedule.json` hits a transient Windows file
+/// lock (`ERROR_ACCESS_DENIED` / `ERROR_SHARING_VIOLATION` from a concurrent
+/// reader such as antivirus, Search Indexer, or a test polling the file).
+#[cfg(any(windows, test))]
+const REPLACE_RETRY_DELAYS_MS: &[u64] = &[10, 20, 40, 50, 50, 50, 50, 50, 50];
+
+#[cfg(any(windows, test))]
+fn is_transient_windows_replace_error(error: &io::Error) -> bool {
+    // Windows MoveFileExW(MOVEFILE_REPLACE_EXISTING) returns
+    // ERROR_ACCESS_DENIED (5) or ERROR_SHARING_VIOLATION (32) while another
+    // handle has the destination file open for reading.
+    matches!(error.raw_os_error(), Some(5 | 32))
+}
+
+#[cfg(any(windows, test))]
+fn retry_transient_replace<T>(
+    mut value: T,
+    mut attempt: impl FnMut(T) -> Result<(), (io::Error, T)>,
+    mut wait: impl FnMut(std::time::Duration),
+) -> io::Result<()> {
+    let mut retries = REPLACE_RETRY_DELAYS_MS.iter().copied();
+    loop {
+        match attempt(value) {
+            Ok(()) => return Ok(()),
+            Err((error, returned)) => {
+                if !is_transient_windows_replace_error(&error) {
+                    return Err(error);
+                }
+                let Some(delay_ms) = retries.next() else {
+                    return Err(error);
+                };
+                wait(std::time::Duration::from_millis(delay_ms));
+                value = returned;
+            }
+        }
+    }
+}
+
+pub(super) fn persist_temp_file(temp: tempfile::NamedTempFile, file: &Path) -> io::Result<()> {
+    #[cfg(windows)]
+    {
+        retry_transient_replace(
+            temp,
+            |temp| {
+                temp.persist(file)
+                    .map(|_| ())
+                    .map_err(|e| (e.error, e.file))
+            },
+            std::thread::sleep,
+        )
+    }
+    #[cfg(not(windows))]
+    {
+        temp.persist(file).map(|_| ()).map_err(|error| error.error)
+    }
+}
+
 fn persist_document(
     file: &Path,
     document: &serde_json::Value,
@@ -330,7 +387,7 @@ fn persist_document(
     let mut temp = tempfile::NamedTempFile::new_in(directory)?;
     serde_json::to_writer(&mut temp, document)?;
     temp.as_file().sync_all()?;
-    temp.persist(file).map_err(|error| error.error)?;
+    persist_temp_file(temp, file)?;
     // The replacement is already visible even if syncing its directory fails.
     // Block older saves now; equal revisions may retry the durability step.
     *written = revision;

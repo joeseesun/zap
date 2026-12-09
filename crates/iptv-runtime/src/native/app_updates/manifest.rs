@@ -168,7 +168,7 @@ pub(super) fn accept(path: &Path, version: &str, channel: Channel) -> io::Result
             &serde_json::json!({"schema": SCHEMA, "version": version}),
         )?;
         temp.as_file().sync_all()?;
-        temp.persist(path).map_err(|error| error.error)?;
+        super::state::persist_temp_file(temp, path)?;
         #[cfg(unix)]
         std::fs::File::open(directory)?.sync_all()?;
     }
