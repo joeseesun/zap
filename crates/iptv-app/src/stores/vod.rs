@@ -551,8 +551,17 @@ impl VodStore {
                 .as_ref()
                 .and_then(|d| (!allowed(&d.item.key)).then(|| d.item.key.clone()))
         });
-        if let Some(key) = blocked_details {
-            self.screen.update(|s| s.close_blocked_details(&key));
+        let Some(key) = blocked_details else {
+            return;
+        };
+        match self.edit(|s| s.close_blocked_details(&key)) {
+            Some(BackOutcome::Reload { through }) => self.load(false, Some(through)),
+            Some(BackOutcome::Stay) => {
+                if let Some(deps) = self.deps() {
+                    self.spawn_deferred_refresh(deps);
+                }
+            }
+            Some(BackOutcome::Closed) | None => {}
         }
     }
 
@@ -752,17 +761,7 @@ impl VodStore {
         match outcome {
             BackOutcome::Closed => deps.port.discovery_cancel(),
             BackOutcome::Reload { through } => self.load(false, Some(through)),
-            BackOutcome::Stay => {
-                let list = self.progress_refresh.with(|state| state.deferred);
-                if let Some(list) = list {
-                    let tasks = Rc::clone(&deps.tasks);
-                    tasks.spawn(Box::pin(async move {
-                        if self.is_live() {
-                            self.refresh_if_deferred(list, &*deps.port).await;
-                        }
-                    }));
-                }
-            }
+            BackOutcome::Stay => self.spawn_deferred_refresh(deps),
         }
         true
     }
@@ -932,6 +931,18 @@ impl VodStore {
                 });
             }
             return;
+        }
+    }
+
+    fn spawn_deferred_refresh(self, deps: Rc<Deps>) {
+        let list = self.progress_refresh.with(|state| state.deferred);
+        if let Some(list) = list {
+            let tasks = Rc::clone(&deps.tasks);
+            tasks.spawn(Box::pin(async move {
+                if self.is_live() {
+                    self.refresh_if_deferred(list, &*deps.port).await;
+                }
+            }));
         }
     }
 
@@ -1813,6 +1824,78 @@ mod tests {
         store.back();
         queue.pump();
         assert_eq!(store.catalog().cards_len, 2);
+        assert_eq!(store.catalog().focused_key, Some(first.key));
+        owner.dispose();
+    }
+
+    #[test]
+    fn blocking_details_refreshes_the_list_after_queued_progress_commits() {
+        let rt = nsh_core::element::Runtime::default();
+        let _entered = rt.enter();
+        let queue = Rc::new(TestQueue::default());
+        let first = card("a");
+        let (save, waiting) = futures_channel::oneshot::channel();
+        let state = Rc::new(RefCell::new(FakeVodState {
+            cards: vec![first.clone()],
+            progress_reply: Some(waiting),
+            ..Default::default()
+        }));
+        let (owner, store) = create_root(|| {
+            VodStore::new(
+                FakeVodPort(Rc::clone(&state)),
+                QueuePort(Rc::clone(&queue)),
+                VodHooks::default(),
+            )
+        });
+        store.open_shelf(Shelf::ContinueWatching);
+        queue.pump();
+        store.select(first.key.clone());
+        queue.pump();
+        assert!(store.details_item_is(&first.key));
+
+        state.borrow_mut().cards.push(card("b"));
+        save.send(()).unwrap();
+        queue.pump();
+        assert_eq!(store.catalog().cards_len, 1);
+        store.enforce_parental(|key| key != &first.key);
+        queue.pump();
+        assert!(!store.details_item_is(&first.key));
+        assert_eq!(store.catalog().cards_len, 2);
+        owner.dispose();
+    }
+
+    #[test]
+    fn blocking_details_reloads_continue_watching_after_playback() {
+        let rt = nsh_core::element::Runtime::default();
+        let _entered = rt.enter();
+        let queue = Rc::new(TestQueue::default());
+        let first = card("a");
+        let next = card("b");
+        let state = Rc::new(RefCell::new(FakeVodState {
+            cards: vec![first.clone(), next.clone()],
+            ..Default::default()
+        }));
+        let (owner, store) = create_root(|| {
+            VodStore::new(
+                FakeVodPort(Rc::clone(&state)),
+                QueuePort(Rc::clone(&queue)),
+                VodHooks::default(),
+            )
+        });
+        store.open_shelf(Shelf::ContinueWatching);
+        queue.pump();
+        store.select(first.key.clone());
+        queue.pump();
+        let details = store.screen.with_untracked(|s| s.details.clone().unwrap());
+        store.screen.update(Screen::hand_to_player);
+        state.borrow_mut().cards.swap(0, 1);
+        store.return_from_player(details, &first.key, true);
+        assert_eq!(store.card_at(0).unwrap().key, first.key);
+
+        store.enforce_parental(|key| key != &first.key);
+        queue.pump();
+        assert!(!store.details_item_is(&first.key));
+        assert_eq!(store.card_at(0).unwrap().key, next.key);
         assert_eq!(store.catalog().focused_key, Some(first.key));
         owner.dispose();
     }
