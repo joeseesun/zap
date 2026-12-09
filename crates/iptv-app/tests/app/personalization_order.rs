@@ -286,10 +286,13 @@ fn inline_reorder_waits_for_its_rows_and_back_works_while_loading() {
         );
         step(app.wait_for(groups));
         assert!(
-            !app.shows(grip),
+            !app.screen().matches(grip).unwrap(),
             "the catalog rows are still shown without grips"
         );
-        assert!(!app.shows(save), "the draft is still loading");
+        assert!(
+            !app.screen().matches(save).unwrap(),
+            "the draft is still loading"
+        );
         load
     };
 
