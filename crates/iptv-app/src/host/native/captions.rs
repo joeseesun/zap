@@ -465,10 +465,25 @@ pub(crate) fn stop_all() {
 }
 
 pub(crate) fn snapshot() -> CaptionSnapshot {
+    let now = Instant::now();
     let mut guard = state()
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner);
-    guard.advance_clock(Instant::now());
+    guard.advance_clock(now);
+    let (sync_progress, sync_ready_flash) = match guard.sync_clock {
+        SyncClock::Buffering {
+            started_at,
+            target_ms,
+        } => {
+            let elapsed = now.saturating_duration_since(started_at).as_millis() as f32;
+            ((elapsed / (target_ms.max(1) as f32)).clamp(0.0, 1.0), false)
+        }
+        SyncClock::Running { anchor, .. } => {
+            let since_ready = now.saturating_duration_since(anchor).as_millis();
+            (1.0, since_ready <= 650)
+        }
+        SyncClock::Idle => (0.0, false),
+    };
     let (source, target, detected_lang) = match &guard.active_cue {
         Some(cue) => (
             cue.source.clone(),
@@ -482,6 +497,8 @@ pub(crate) fn snapshot() -> CaptionSnapshot {
         mode: guard.mode,
         font_scale: guard.font_scale,
         sync_offset_ms: guard.sync_offset_ms,
+        sync_progress,
+        sync_ready_flash,
         status: guard.status.clone(),
         source,
         target,

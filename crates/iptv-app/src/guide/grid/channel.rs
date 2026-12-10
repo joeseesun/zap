@@ -47,6 +47,38 @@ pub(super) fn monogram_color(name: &str) -> u32 {
     BADGE_PALETTE[(hash as usize) % BADGE_PALETTE.len()]
 }
 
+/// Programmatic atmospheric broadcast-signal cover art for 16:10 editorial channel cards
+/// ("broadcast waves crossing the atmosphere into a cinema"). Zero network dependency.
+pub(super) fn signal_cover_svg(name: &str) -> nsh_core::element::ImageSrc {
+    let hex = monogram_color(name);
+    let r = (hex >> 16) & 0xFF;
+    let g = (hex >> 8) & 0xFF;
+    let b = hex & 0xFF;
+    let svg = format!(
+        r##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 240 100" preserveAspectRatio="xMidYMid slice">
+  <defs>
+    <radialGradient id="glow" cx="24%" cy="22%" r="86%">
+      <stop offset="0%" stop-color="rgb({r},{g},{b})" stop-opacity="0.58"/>
+      <stop offset="55%" stop-color="rgb({r},{g},{b})" stop-opacity="0.18"/>
+      <stop offset="100%" stop-color="#0B0D13" stop-opacity="0.96"/>
+    </radialGradient>
+    <linearGradient id="floor" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#FFFFFF" stop-opacity="0.06"/>
+      <stop offset="65%" stop-color="#0B0D13" stop-opacity="0.0"/>
+      <stop offset="100%" stop-color="#14161D" stop-opacity="0.92"/>
+    </linearGradient>
+  </defs>
+  <rect width="240" height="100" fill="#0B0D13"/>
+  <rect width="240" height="100" fill="url(#glow)"/>
+  <circle cx="215" cy="94" r="44" fill="none" stroke="#FFFFFF" stroke-opacity="0.09" stroke-width="1"/>
+  <circle cx="215" cy="94" r="72" fill="none" stroke="#FFFFFF" stroke-opacity="0.06" stroke-width="1"/>
+  <circle cx="215" cy="94" r="100" fill="none" stroke="#FFFFFF" stroke-opacity="0.04" stroke-width="1"/>
+  <rect width="240" height="100" fill="url(#floor)"/>
+</svg>"##
+    );
+    nsh_core::element::ImageSrc::svg_markup(&svg)
+}
+
 pub(super) fn monogram_text(name: &str) -> String {
     let trimmed = name.trim();
     if trimmed.is_empty() {
@@ -238,7 +270,7 @@ pub(super) fn cell(
                 .h(move || px(size.whole(CELL_H)))
                 .p(move || size.px(if show_logo() && has_logo() { LOGO_PAD } else { 0.0 }))
                 .rounded(move || size.px(CELL_RADIUS))
-                .border(px(1.0))
+                .border(move || px(if show_logo() { 1.0 } else { 0.0 }))
                 .border_color(crate::tint(0xFFFFFF, crate::theme::SURFACE_BORDER_ALPHA))
                 .bg(move || {
                     if !has_logo() && show_logo() {

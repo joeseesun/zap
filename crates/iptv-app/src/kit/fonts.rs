@@ -10,6 +10,8 @@ use nsh_core::prelude::*;
 
 /// Roboto: channel numbers and names, the ruler, the header.
 pub const SANS: &str = "Roboto, sans-serif";
+/// Chinese-first editorial font stack (PingFang SC on macOS/iOS, clean sans fallback elsewhere).
+pub const EDITORIAL_SANS: &str = "'PingFang SC', 'SF Pro Text', Roboto, sans-serif";
 /// Roboto Condensed: program titles in the grid.
 pub const CONDENSED: &str = "'Roboto Condensed', Roboto, sans-serif";
 /// The header's title (Roboto Medium).

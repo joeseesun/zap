@@ -8,11 +8,15 @@ use nsh_core::prelude::*;
 use crate::host::CaptionMode;
 use crate::kit::clock::clock;
 use crate::kit::fonts::{
-    OSD_BADGE, OSD_COMPACT_DETAIL, OSD_COMPACT_TITLE, OSD_COMPACT_TV_TITLE, OSD_DETAIL, SANS,
+    EDITORIAL_SANS, OSD_BADGE, OSD_COMPACT_DETAIL, OSD_COMPACT_TITLE, OSD_COMPACT_TV_TITLE,
+    OSD_DETAIL,
 };
 use crate::kit::i18n::tr;
 use crate::stores::play_bar::PlayBarStore;
-use crate::theme::{FOCUSED_TEXT, RADIUS, RESTING_ALPHA, SURFACE_BORDER_ALPHA, TEXT_SECONDARY_ALPHA, ZAP_GOLD};
+use crate::theme::{
+    BRIGHT_TEXT, FOCUSED_TEXT, RADIUS, RESTING_ALPHA, SURFACE_BORDER_ALPHA, TEXT_SECONDARY_ALPHA,
+    ZAP_GOLD,
+};
 use crate::{Playback, tint};
 
 use super::{WHITE, progress};
@@ -160,8 +164,10 @@ pub(super) fn header(store: PlayBarStore) -> impl IntoElement {
                         .min_w(px(0.0))
                         .max_w(percentage(0.35))
                         .number_of_lines(1)
-                        .text_size(px(detail_size))
-                        .text_color(secondary)
+                        .font_family(EDITORIAL_SANS)
+                        .font_weight(FontWeight::BOLD)
+                        .text_size(px(if idiom() == Idiom::Tv { detail_size } else { 14.5 }))
+                        .text_color(rgb(BRIGHT_TEXT))
                     },
                 ))
                 .child(when(
@@ -189,6 +195,7 @@ pub(super) fn header(store: PlayBarStore) -> impl IntoElement {
                     .flex_shrink(1.0)
                     .min_w(px(0.0))
                     .number_of_lines(1)
+                    .font_family(EDITORIAL_SANS)
                     .text_size(px(title_size))
                     .font_weight(FontWeight::BOLD)
                     .text_color(rgb(WHITE)),
@@ -250,6 +257,7 @@ pub(super) fn header(store: PlayBarStore) -> impl IntoElement {
                         .role(AccessibilityRole::Button)
                         .accessible(true)
                         .label(move || tr("Bilingual captions").to_owned())
+                        .cursor(Cursor::Pointer)
                         .px(px(10.0))
                         .py(px(3.0))
                         .rounded(px(999.0))
@@ -268,13 +276,14 @@ pub(super) fn header(store: PlayBarStore) -> impl IntoElement {
                                 tint(WHITE, RESTING_ALPHA * 2)
                             }
                         })
+                        .hover(|s| s.border_color(tint(WHITE, 0x48)))
                         .on_press(move || {
                             crate::host::toggle_captions();
                             caption_tick.set(caption_tick.get_untracked().wrapping_add(1));
                         })
                         .child(
                             text(move || tr("Bilingual captions"))
-                                .font_family(SANS)
+                                .font_family(EDITORIAL_SANS)
                                 .font_weight(FontWeight::BOLD)
                                 .text_size(px(11.5))
                                 .text_color(move || {
@@ -292,19 +301,21 @@ pub(super) fn header(store: PlayBarStore) -> impl IntoElement {
                                 .role(AccessibilityRole::Button)
                                 .accessible(true)
                                 .label(move || caption_mode_label().to_owned())
+                                .cursor(Cursor::Pointer)
                                 .px(px(8.0))
                                 .py(px(3.0))
                                 .rounded(px(999.0))
                                 .border(px(1.0))
                                 .border_color(tint(WHITE, SURFACE_BORDER_ALPHA))
                                 .bg(tint(WHITE, RESTING_ALPHA * 2))
+                                .hover(|s| s.border_color(tint(WHITE, 0x48)))
                                 .on_press(move || {
                                     crate::host::cycle_caption_mode();
                                     caption_tick.set(caption_tick.get_untracked().wrapping_add(1));
                                 })
                                 .child(
                                     text(caption_mode_label)
-                                        .font_family(SANS)
+                                        .font_family(EDITORIAL_SANS)
                                         .text_size(px(11.0))
                                         .text_color(rgb(WHITE)),
                                 ),
@@ -314,19 +325,21 @@ pub(super) fn header(store: PlayBarStore) -> impl IntoElement {
                                 .role(AccessibilityRole::Button)
                                 .accessible(true)
                                 .label(caption_font_label)
+                                .cursor(Cursor::Pointer)
                                 .px(px(7.0))
                                 .py(px(3.0))
                                 .rounded(px(999.0))
                                 .border(px(1.0))
                                 .border_color(tint(WHITE, SURFACE_BORDER_ALPHA))
                                 .bg(tint(WHITE, RESTING_ALPHA * 2))
+                                .hover(|s| s.border_color(tint(WHITE, 0x48)))
                                 .on_press(move || {
                                     crate::host::cycle_caption_font();
                                     caption_tick.set(caption_tick.get_untracked().wrapping_add(1));
                                 })
                                 .child(
                                     text(caption_font_label)
-                                        .font_family(SANS)
+                                        .font_family(EDITORIAL_SANS)
                                         .font_weight(FontWeight::BOLD)
                                         .text_size(px(11.0))
                                         .text_color(rgb(WHITE)),
@@ -345,6 +358,7 @@ pub(super) fn header(store: PlayBarStore) -> impl IntoElement {
                                         .role(AccessibilityRole::Button)
                                         .accessible(true)
                                         .label("-0.5s")
+                                        .cursor(Cursor::Pointer)
                                         .px(px(6.0))
                                         .py(px(3.0))
                                         .on_press(move || {
@@ -355,7 +369,7 @@ pub(super) fn header(store: PlayBarStore) -> impl IntoElement {
                                         })
                                         .child(
                                             text("−")
-                                                .font_family(SANS)
+                                                .font_family(EDITORIAL_SANS)
                                                 .font_weight(FontWeight::BOLD)
                                                 .text_size(px(11.0))
                                                 .text_color(rgb(WHITE)),
@@ -363,7 +377,7 @@ pub(super) fn header(store: PlayBarStore) -> impl IntoElement {
                                 )
                                 .child(
                                     text(caption_sync_label)
-                                        .font_family(SANS)
+                                        .font_family(EDITORIAL_SANS)
                                         .text_size(px(10.5))
                                         .text_color(tint(WHITE, TEXT_SECONDARY_ALPHA)),
                                 )
@@ -372,6 +386,7 @@ pub(super) fn header(store: PlayBarStore) -> impl IntoElement {
                                         .role(AccessibilityRole::Button)
                                         .accessible(true)
                                         .label("+0.5s")
+                                        .cursor(Cursor::Pointer)
                                         .px(px(6.0))
                                         .py(px(3.0))
                                         .on_press(move || {
@@ -382,7 +397,7 @@ pub(super) fn header(store: PlayBarStore) -> impl IntoElement {
                                         })
                                         .child(
                                             text("+")
-                                                .font_family(SANS)
+                                                .font_family(EDITORIAL_SANS)
                                                 .font_weight(FontWeight::BOLD)
                                                 .text_size(px(11.0))
                                                 .text_color(rgb(WHITE)),

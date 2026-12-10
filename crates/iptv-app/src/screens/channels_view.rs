@@ -10,16 +10,17 @@ use iptv_presentation::lists::ALL;
 use nsh_core::prelude::*;
 
 use crate::kit::facts::{Kit, TouchHook};
-use crate::kit::fonts::{CONDENSED, HEADER_TIMES, MEDIUM, SANS, SECTION, TITLE};
+use crate::kit::fonts::{CONDENSED, EDITORIAL_SANS, HEADER_TIMES, MEDIUM, SECTION, TITLE};
 use crate::kit::i18n::{tr, trf};
 use crate::kit::layout::ListPanel;
 use crate::kit::list_rows::{self, INSET, Mark, ROW, ROW_TWO};
 use crate::kit::scale::Scale;
 use crate::stores::channels_list::ChannelsListStore;
-use crate::theme::BRIGHT_TEXT;
+use crate::theme::{BRIGHT_TEXT, GLASS_BG_ALPHA, GLASS_TOP_ALPHA};
 use crate::tint;
 
-const PANEL_ALPHA: u8 = 0xE0;
+const PANEL_ALPHA: u8 = GLASS_BG_ALPHA;
+const WHITE: u32 = 0xFFFFFF;
 const GROUP_MORE: f32 = 28.0;
 const MORE: f32 = 32.0;
 
@@ -112,6 +113,8 @@ pub(crate) fn layer(store: ChannelsListStore, kit: Kit, touch: TouchHook) -> imp
         .overflow_hidden()
         .pt_safe_area()
         .py(px(16.0))
+        .border_r(px(1.0))
+        .border_color(tint(WHITE, GLASS_TOP_ALPHA))
         .bg(panel)
         .child(heading(Box::new(|| tr("Groups").to_owned())).px(move || size.px(INSET + 8.0)))
         .child(
@@ -129,6 +132,8 @@ pub(crate) fn layer(store: ChannelsListStore, kit: Kit, touch: TouchHook) -> imp
         .pt_safe_area()
         .px(px(12.0))
         .py(px(16.0))
+        .border_r(px(1.0))
+        .border_color(tint(WHITE, GLASS_TOP_ALPHA))
         .bg(panel)
         .child(
             heading(Box::new(move || {
@@ -207,6 +212,10 @@ fn entry_row(
     let mark = move || Mark::of(focused(), current());
     list_rows::row(size, ROW, mark)
         .role(AccessibilityRole::Tab)
+        .cursor(Cursor::Pointer)
+        .border(px(1.0))
+        .border_color(tint(WHITE, 0x00))
+        .hover(|s| s.border_color(tint(WHITE, 0x38)))
         .label(move || name().trim_start().to_owned())
         .accessibility_state(move || AccessibilityState {
             selected: current(),
@@ -322,6 +331,10 @@ fn channel_row(
     let mark = move || Mark::of(focused(), resting());
     list_rows::row(size, ROW_TWO, mark)
         .role(AccessibilityRole::Row)
+        .cursor(Cursor::Pointer)
+        .border(px(1.0))
+        .border_color(tint(WHITE, 0x00))
+        .hover(|s| s.border_color(tint(WHITE, 0x38)))
         .accessibility_state(move || AccessibilityState {
             selected: is_selected(),
             ..Default::default()
@@ -449,14 +462,14 @@ fn preview_info(store: ChannelsListStore, size: Scale) -> impl IntoElement {
         ))
         .child(
             text(move || info.with(|i| i.as_ref().map_or_else(String::new, |i| i.title.clone())))
-                .font_family(SANS)
+                .font_family(EDITORIAL_SANS)
                 .font_weight(MEDIUM)
                 .text_size(move || size.text_px(TITLE))
                 .text_color(rgb(BRIGHT_TEXT)),
         )
         .child(
             text(move || info.with(|i| i.as_ref().map_or_else(String::new, |i| i.times.clone())))
-                .font_family(SANS)
+                .font_family(EDITORIAL_SANS)
                 .text_size(move || size.text_px(HEADER_TIMES))
                 .text_color(rgb(BRIGHT_TEXT)),
         )

@@ -1,35 +1,68 @@
-// [INPUT]: depends on `GuideStore`, `Kit`, `TouchHook`, `Scale`, `super::channel::{monogram_color, monogram_text}`, and `crate::theme`.
-// [OUTPUT]: exports `top_bar` (category pills + quick search/settings + Cards/Schedule progressive toggle) and `wall` (Netflix x Spotify responsive channel cards).
-// [POS]: default desktop/tablet browse presentation inside `crates/iptv-app/src/guide/grid`, keeping EPG timeline as a 1-click progressive view.
+// [INPUT]: depends on `GuideStore`, `Kit`, `TouchHook`, `Scale`, `super::channel::{monogram_color, monogram_text, no_logo, signal_cover_svg}`, `crate::kit::fonts::EDITORIAL_SANS`, and `crate::theme`.
+// [OUTPUT]: exports `top_bar` (content-attached sub-category pills + quiet Schedule toggle + quick Search/Settings) and `wall` (16:10 SVG broadcast-signal editorial cover cards, 4 columns, zero hover jitter).
+// [POS]: Opus 5.5 x Antigravity redesigned default desktop/tablet browse surface inside `crates/iptv-app/src/guide/grid`.
 // [PROTOCOL]: Update this header on change, then check ../../../../GEMINI.md
 
 use iptv_presentation::browse::RailItem;
 use nsh_core::prelude::*;
 
 use crate::kit::facts::{Kit, TouchHook};
-use crate::kit::fonts::SANS;
+use crate::kit::fonts::EDITORIAL_SANS;
 use crate::kit::i18n::tr;
 use crate::kit::scale::Scale;
 use crate::stores::guide::{GuideCommand, GuideStore};
 use crate::theme::{
-    BRIGHT_TEXT, FOCUSED_CELL, FOCUSED_TEXT, RADIO_GREEN, RADIUS, RESTING_ALPHA,
-    SURFACE_BORDER_ALPHA, TEXT_SECONDARY_ALPHA,
+    BRIGHT_TEXT, CARD_H_16X10, FOCUSED_CELL, FOCUSED_TEXT, GAP_CARD, GLASS_BG_ALPHA,
+    GLASS_TOP_ALPHA, PAD_PAGE, RADIO_GREEN, RADIUS_CARD, RADIUS_PILL, RECORDING,
+    SURFACE_BORDER_ALPHA, TEXT_SECONDARY_ALPHA, TS_CARD_NAME, TS_CARD_TAG,
 };
 use crate::tint;
 
-use super::channel::{monogram_color, monogram_text, no_logo};
+use super::channel::{monogram_color, monogram_text, no_logo, signal_cover_svg};
 
 const WHITE: u32 = 0xFFFFFF;
-const CARD_H: f32 = 76.0;
-const CARD_GAP: f32 = 12.0;
-const MAX_COLS: usize = 4;
+const COVER_H: f32 = 80.0;
+const MAX_COLS: usize = 5;
 
-fn short_group_label(raw: &str) -> String {
-    // Strip repetitive "Prefix · " prefix inside category pills for crisp scanning.
-    raw.split_once(" · ").map_or(raw, |(_, rest)| rest).trim().to_owned()
+fn zap_bolt_svg() -> nsh_core::element::ImageSrc {
+    nsh_core::element::ImageSrc::svg_markup(
+        r##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="#FACC15"><path d="M13 2L4.5 13.5h6.5L10 22l9.5-11.5H13V2z"/></svg>"##,
+    )
 }
 
-/// Top category pill bar + 1-click Search / Settings / Cards-vs-Schedule toggle.
+fn search_icon_svg() -> nsh_core::element::ImageSrc {
+    nsh_core::element::ImageSrc::svg_markup(
+        r##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="#EAEAEF" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="7"/><path d="M20 20l-4.2-4.2"/></svg>"##,
+    )
+}
+
+fn sliders_icon_svg() -> nsh_core::element::ImageSrc {
+    nsh_core::element::ImageSrc::svg_markup(
+        r##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="#EAEAEF" stroke-width="2" stroke-linecap="round"><line x1="4" y1="7" x2="20" y2="7"/><circle cx="9" cy="7" r="2.2" fill="#07080B"/><line x1="4" y1="17" x2="20" y2="17"/><circle cx="15" cy="17" r="2.2" fill="#07080B"/></svg>"##,
+    )
+}
+
+fn short_group_label(raw: &str) -> String {
+    raw.split_once(" · ")
+        .map_or(raw, |(_, rest)| rest)
+        .trim()
+        .to_owned()
+}
+
+fn is_hd_video_tag(group_tag: &str, name: &str) -> bool {
+    group_tag.contains("HD")
+        || name.contains("HD")
+        || name.contains("1080")
+        || name.contains("4K")
+        || name.contains("TV")
+        || name.contains("News")
+        || name.contains("France 24")
+        || name.contains("CGTN")
+        || name.contains("CNA")
+        || name.contains("BBC")
+}
+
+/// Content-attached category pill bar + minimalist Search / Settings / Schedule progressive controls.
 pub(super) fn top_bar(
     store: GuideStore,
     kit: Kit,
@@ -59,13 +92,25 @@ pub(super) fn top_bar(
         .flex_row()
         .items_center()
         .gap(px(12.0))
-        .px(px(20.0))
+        .px(px(PAD_PAGE))
         .py(px(10.0))
-        .border_b(px(1.0))
-        .border_color(tint(WHITE, SURFACE_BORDER_ALPHA))
         .bg(move || {
             crate::guide::panels::grid_fill(store, kit.with_theme(|t| t.background.window))
         })
+        .child(
+            view()
+                .flex_row()
+                .items_center()
+                .flex_shrink_0()
+                .gap(px(5.0))
+                .px(px(10.0))
+                .py(px(6.0))
+                .rounded(px(RADIUS_PILL))
+                .border(px(1.0))
+                .border_color(tint(WHITE, GLASS_TOP_ALPHA))
+                .bg(move || tint(kit.with_theme(|t| t.background.panel), GLASS_BG_ALPHA))
+                .child(svg(zap_bolt_svg()).w(px(13.0)).h(px(13.0))),
+        )
         .child(
             scroll()
                 .horizontal()
@@ -86,24 +131,29 @@ pub(super) fn top_bar(
                                         .role(AccessibilityRole::Tab)
                                         .accessible(true)
                                         .label(label.clone())
+                                        .cursor(Cursor::Pointer)
                                         .px(px(14.0))
-                                        .py(px(7.0))
-                                        .rounded(px(999.0))
+                                        .py(px(6.5))
+                                        .rounded(px(RADIUS_PILL))
                                         .border(px(1.0))
                                         .border_color(move || {
                                             if active() {
                                                 tint(WHITE, 0x00)
                                             } else {
-                                                tint(WHITE, SURFACE_BORDER_ALPHA)
+                                                tint(WHITE, GLASS_TOP_ALPHA)
                                             }
                                         })
                                         .bg(move || {
                                             if active() {
                                                 rgb(FOCUSED_CELL)
                                             } else {
-                                                rgb(kit.with_theme(|t| t.background.panel))
+                                                tint(
+                                                    kit.with_theme(|t| t.background.panel),
+                                                    GLASS_BG_ALPHA,
+                                                )
                                             }
                                         })
+                                        .hover(|s| s.border_color(tint(WHITE, 0x40)))
                                         .on_press(move || {
                                             touch.notify();
                                             (store.hooks().tap_entry)(idx);
@@ -111,9 +161,9 @@ pub(super) fn top_bar(
                                         .child(
                                             text(label)
                                                 .number_of_lines(1)
-                                                .font_family(SANS)
+                                                .font_family(EDITORIAL_SANS)
                                                 .font_weight(FontWeight::BOLD)
-                                                .text_size(px(13.0))
+                                                .text_size(px(12.5))
                                                 .text_color(move || {
                                                     rgb(if active() {
                                                         FOCUSED_TEXT
@@ -136,12 +186,14 @@ pub(super) fn top_bar(
                 .child(utility_pill(
                     kit,
                     touch,
+                    search_icon_svg,
                     move || tr("Search"),
                     move || tap_rail_item(RailItem::Search),
                 ))
                 .child(utility_pill(
                     kit,
                     touch,
+                    sliders_icon_svg,
                     move || tr("Settings"),
                     move || tap_rail_item(RailItem::Settings),
                 ))
@@ -150,10 +202,10 @@ pub(super) fn top_bar(
                         .flex_row()
                         .items_center()
                         .p(px(2.0))
-                        .rounded(px(999.0))
+                        .rounded(px(RADIUS_PILL))
                         .border(px(1.0))
-                        .border_color(tint(WHITE, SURFACE_BORDER_ALPHA))
-                        .bg(move || rgb(kit.with_theme(|t| t.background.panel)))
+                        .border_color(tint(WHITE, GLASS_TOP_ALPHA))
+                        .bg(move || tint(kit.with_theme(|t| t.background.panel), GLASS_BG_ALPHA))
                         .child(segment_pill(
                             touch,
                             move || tr("Cards"),
@@ -173,6 +225,7 @@ pub(super) fn top_bar(
 fn utility_pill(
     kit: Kit,
     touch: TouchHook,
+    icon: fn() -> nsh_core::element::ImageSrc,
     label: impl Fn() -> &'static str + Copy + 'static,
     on_press: impl Fn() + 'static,
 ) -> impl IntoElement {
@@ -180,21 +233,27 @@ fn utility_pill(
         .role(AccessibilityRole::Button)
         .accessible(true)
         .label(move || label().to_owned())
+        .cursor(Cursor::Pointer)
+        .flex_row()
+        .items_center()
+        .gap(px(5.0))
         .px(px(12.0))
         .py(px(6.0))
-        .rounded(px(999.0))
+        .rounded(px(RADIUS_PILL))
         .border(px(1.0))
-        .border_color(tint(WHITE, SURFACE_BORDER_ALPHA))
-        .bg(move || rgb(kit.with_theme(|t| t.background.panel)))
+        .border_color(tint(WHITE, GLASS_TOP_ALPHA))
+        .bg(move || tint(kit.with_theme(|t| t.background.panel), GLASS_BG_ALPHA))
+        .hover(|s| s.border_color(tint(WHITE, 0x40)))
         .on_press(move || {
             touch.notify();
             on_press();
         })
+        .child(svg(icon()).w(px(12.0)).h(px(12.0)))
         .child(
             text(label)
                 .number_of_lines(1)
-                .font_family(SANS)
-                .text_size(px(12.5))
+                .font_family(EDITORIAL_SANS)
+                .text_size(px(12.0))
                 .text_color(tint(WHITE, TEXT_SECONDARY_ALPHA)),
         )
 }
@@ -209,9 +268,10 @@ fn segment_pill(
         .role(AccessibilityRole::Tab)
         .accessible(true)
         .label(move || label().to_owned())
+        .cursor(Cursor::Pointer)
         .px(px(10.0))
         .py(px(4.0))
-        .rounded(px(999.0))
+        .rounded(px(RADIUS_PILL))
         .bg(move || {
             if selected() {
                 rgb(FOCUSED_CELL)
@@ -226,9 +286,9 @@ fn segment_pill(
         .child(
             text(label)
                 .number_of_lines(1)
-                .font_family(SANS)
+                .font_family(EDITORIAL_SANS)
                 .font_weight(FontWeight::BOLD)
-                .text_size(px(12.0))
+                .text_size(px(11.5))
                 .text_color(move || {
                     if selected() {
                         rgb(FOCUSED_TEXT)
@@ -239,9 +299,9 @@ fn segment_pill(
         )
 }
 
-/// Netflix x Spotify responsive multi-column channel card wall.
+/// Opus 5.5 x Antigravity 16:10 Editorial Signal-Cover Card Wall (4 columns on 1280px, 2 full rows visible above fold).
 pub(super) fn wall(store: GuideStore, kit: Kit, touch: TouchHook, size: Scale) -> impl IntoElement {
-    let columns = signal(3usize);
+    let columns = signal(4usize);
     let count = computed(move || {
         (store.hooks().guide_data)();
         store.list_len()
@@ -254,15 +314,17 @@ pub(super) fn wall(store: GuideStore, kit: Kit, touch: TouchHook, size: Scale) -
         .test_id("zap-channel-card-wall")
         .flex_1()
         .min_h(px(0.0))
-        .px(px(20.0))
-        .pt(px(14.0))
+        .px(px(PAD_PAGE))
+        .pt(px(4.0))
         .on_layout(move |b: &Bounds<Points>| {
             let w = b.size.width.0;
-            let cols = if w >= 1220.0 {
+            let cols = if w >= 1420.0 {
+                5
+            } else if w >= 980.0 {
                 4
-            } else if w >= 820.0 {
+            } else if w >= 660.0 {
                 3
-            } else if w >= 520.0 {
+            } else if w >= 420.0 {
                 2
             } else {
                 1
@@ -277,8 +339,8 @@ pub(super) fn wall(store: GuideStore, kit: Kit, touch: TouchHook, size: Scale) -
                 move |row| {
                     view()
                         .flex_row()
-                        .gap(px(CARD_GAP))
-                        .pb(px(CARD_GAP))
+                        .gap(px(GAP_CARD))
+                        .pb(px(GAP_CARD))
                         .children((0..MAX_COLS).map(move |col| {
                             when(
                                 move || col < columns.get(),
@@ -294,7 +356,7 @@ pub(super) fn wall(store: GuideStore, kit: Kit, touch: TouchHook, size: Scale) -
                         }))
                 },
             )
-            .estimated_item_size(move || px(CARD_H + CARD_GAP))
+            .estimated_item_size(move || px(CARD_H_16X10 + GAP_CARD))
             .flex_1(),
         )
 }
@@ -346,20 +408,19 @@ fn channel_card(
             .and_then(|ch| (store.hooks().catalog)().channel_logo(ch))
             .unwrap_or_else(no_logo)
     };
+    let is_video = move || is_hd_video_tag(&group_tag(), &name());
     view()
         .test_id("zap-channel-card")
         .role(AccessibilityRole::Button)
         .accessible(true)
         .label(name)
+        .cursor(Cursor::Pointer)
         .flex_1()
         .min_w(px(0.0))
-        .h(px(CARD_H))
-        .px(px(14.0))
-        .flex_row()
-        .items_center()
-        .gap(px(14.0))
-        .rounded(px(RADIUS + 2.0))
-        // Constant 1.5px border width guarantees zero hover/selection layout jitter.
+        .h(px(CARD_H_16X10))
+        .rounded(px(RADIUS_CARD))
+        .overflow_hidden()
+        // Constant 1.5px border guarantees zero hover/selection layout jitter.
         .border(px(1.5))
         .border_color(move || {
             if playing() {
@@ -375,6 +436,7 @@ fn channel_card(
                 rgb(kit.with_theme(|t| t.background.panel))
             }
         })
+        .hover(|s| s.border_color(tint(WHITE, 0x48)))
         .on_press(move || {
             touch.notify();
             if playing() {
@@ -400,54 +462,106 @@ fn channel_card(
                 (store.hooks().open_menu_at)(ch);
             }
         })
+        // Top 62.5%: Atmospheric SVG Broadcast-Signal Cover + Centered Emblem + Micro Badge
         .child(
             view()
-                .w(px(48.0))
-                .h(px(48.0))
-                .flex_shrink_0()
-                .rounded(px(10.0))
-                .border(px(1.0))
-                .border_color(tint(WHITE, SURFACE_BORDER_ALPHA))
-                .bg(move || {
-                    if has_logo() {
-                        tint(WHITE, RESTING_ALPHA)
-                    } else {
-                        rgb(monogram_color(&name()))
-                    }
-                })
+                .h(px(COVER_H))
+                .w_full()
+                .overflow_hidden()
                 .items_center()
                 .justify_center()
-                .overflow_hidden()
+                .child(
+                    svg(move || signal_cover_svg(&name()))
+                        .absolute()
+                        .inset_0(),
+                )
                 .child(when(has_logo, move || {
                     image(crate::kit::content_image::source(logo))
-                        .w(px(40.0))
+                        .w(px(52.0))
                         .h(px(40.0))
                         .object_fit(ResizeMode::Contain)
                 }))
                 .child(when(
                     move || !has_logo(),
                     move || {
-                        text(move || monogram_text(&name()))
-                            .number_of_lines(1)
-                            .font_family(SANS)
-                            .font_weight(FontWeight::BOLD)
-                            .text_size(px(15.0))
-                            .text_color(rgb(BRIGHT_TEXT))
+                        view()
+                            .w(px(44.0))
+                            .h(px(44.0))
+                            .rounded(px(11.0))
+                            .border(px(1.0))
+                            .border_color(tint(WHITE, 0x30))
+                            .bg(move || tint(monogram_color(&name()), 0xD8))
+                            .items_center()
+                            .justify_center()
+                            .child(
+                                text(move || monogram_text(&name()))
+                                    .number_of_lines(1)
+                                    .font_family(EDITORIAL_SANS)
+                                    .font_weight(FontWeight::BOLD)
+                                    .text_size(px(15.0))
+                                    .text_color(rgb(BRIGHT_TEXT)),
+                            )
                     },
-                )),
+                ))
+                // Top-right micro quality/status badge (HD / FM / ● LIVE)
+                .child(
+                    view()
+                        .absolute()
+                        .top(px(8.0))
+                        .right(px(8.0))
+                        .px(px(6.0))
+                        .py(px(2.0))
+                        .rounded(px(5.0))
+                        .bg(move || {
+                            if playing() {
+                                rgb(if is_video() { RECORDING } else { RADIO_GREEN })
+                            } else {
+                                tint(0x07080B, 0x99)
+                            }
+                        })
+                        .border(px(1.0))
+                        .border_color(tint(WHITE, 0x1A))
+                        .child(
+                            text(move || {
+                                if playing() {
+                                    tr("LIVE")
+                                } else if is_video() {
+                                    "HD"
+                                } else {
+                                    "FM"
+                                }
+                            })
+                            .font_family(EDITORIAL_SANS)
+                            .font_weight(FontWeight::BOLD)
+                            .text_size(px(9.5))
+                            .text_color(rgb(BRIGHT_TEXT)),
+                        ),
+                )
+                .child(when(favorited, move || {
+                    text("★")
+                        .absolute()
+                        .top(px(7.0))
+                        .left(px(9.0))
+                        .font_family(EDITORIAL_SANS)
+                        .text_size(px(12.0))
+                        .text_color(rgb(crate::theme::ZAP_GOLD))
+                })),
         )
+        // Bottom 37.5%: Crisp Editorial Title + Calm Status
         .child(
             view()
                 .flex_1()
-                .min_w(px(0.0))
-                .gap(px(4.0))
+                .px(px(12.0))
+                .py(px(7.0))
+                .justify_center()
+                .gap(px(2.0))
                 .child(
                     text(name)
                         .number_of_lines(1)
                         .text_overflow(nsh_core::EllipsizeMode::Tail)
-                        .font_family(SANS)
+                        .font_family(EDITORIAL_SANS)
                         .font_weight(FontWeight::BOLD)
-                        .text_size(px(15.0))
+                        .text_size(px(TS_CARD_NAME))
                         .text_color(move || {
                             rgb(if playing() {
                                 kit.with_theme(|t| t.accent.light)
@@ -466,8 +580,8 @@ fn channel_card(
                     })
                     .number_of_lines(1)
                     .text_overflow(nsh_core::EllipsizeMode::Tail)
-                    .font_family(SANS)
-                    .text_size(px(12.0))
+                    .font_family(EDITORIAL_SANS)
+                    .text_size(px(TS_CARD_TAG))
                     .text_color(move || {
                         if playing() {
                             rgb(RADIO_GREEN)
@@ -477,20 +591,4 @@ fn channel_card(
                     }),
                 ),
         )
-        .child(when(
-            move || favorited() || playing(),
-            move || {
-                text(move || if playing() { "▶" } else { "★" })
-                    .flex_shrink_0()
-                    .font_family(SANS)
-                    .text_size(px(13.0))
-                    .text_color(move || {
-                        rgb(if playing() {
-                            RADIO_GREEN
-                        } else {
-                            kit.with_theme(|t| t.accent.light)
-                        })
-                    })
-            },
-        ))
 }

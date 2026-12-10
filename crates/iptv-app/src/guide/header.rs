@@ -12,14 +12,14 @@ use nsh_core::prelude::*;
 
 use crate::guide::panels::{PREVIEW_MARGIN, PREVIEW_RADIUS};
 use crate::kit::facts::{Kit, TouchHook};
-use crate::kit::fonts::{HEADER_BODY, HEADER_TIMES, HEADER_TITLE, SANS};
+use crate::kit::fonts::{EDITORIAL_SANS, HEADER_BODY, HEADER_TIMES, SANS};
 use crate::kit::layout::{COLUMN_GAP, DETAILS_GAP, MAX_TIMES_LINES, TIMES_GAP, TIMES_PROGRESS_W};
 use crate::kit::scale::Scale;
 use crate::stores::guide::GuideStore;
 use crate::host::{CaptionMode, CaptionSnapshot, CaptionStatus};
 use crate::theme::{
-    BRIGHT_TEXT, FOCUSED_CELL, FOCUSED_TEXT, RECORDING, RESTING_ALPHA, SURFACE_BORDER_ALPHA,
-    TEXT_SECONDARY_ALPHA, ZAP_GOLD,
+    BRIGHT_TEXT, FOCUSED_CELL, FOCUSED_TEXT, GLASS_BG_ALPHA, GLASS_TOP_ALPHA, RECORDING,
+    RESTING_ALPHA, SURFACE_BORDER_ALPHA, TEXT_SECONDARY_ALPHA, TS_HERO, ZAP_GOLD,
 };
 use crate::{ViewMode, clock, tint};
 use iptv_core::guide::{Airing, Listing, Program};
@@ -62,6 +62,21 @@ fn left(now: i32, p: Program) -> String {
         ),
         Airing::Ended => tr("ended").to_owned(),
     }
+}
+
+fn preview_vignette_svg() -> nsh_core::element::ImageSrc {
+    nsh_core::element::ImageSrc::svg_markup(
+        r##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100" preserveAspectRatio="none">
+  <defs>
+    <linearGradient id="pvig" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#07080B" stop-opacity="0"/>
+      <stop offset="60%" stop-color="#07080B" stop-opacity="0.10"/>
+      <stop offset="100%" stop-color="#07080B" stop-opacity="0.82"/>
+    </linearGradient>
+  </defs>
+  <rect width="100" height="100" fill="url(#pvig)"/>
+</svg>"##,
+    )
 }
 
 fn preview(store: GuideStore, kit: Kit, touch: TouchHook, size: Scale) -> impl IntoElement {
@@ -131,8 +146,18 @@ fn preview(store: GuideStore, kit: Kit, touch: TouchHook, size: Scale) -> impl I
             }
         })
         .child(
+            view()
+                .absolute()
+                .left(px(0.0))
+                .right(px(0.0))
+                .bottom(px(0.0))
+                .h(percentage(0.42))
+                .pointer_events(PointerEvents::None)
+                .child(svg(preview_vignette_svg()).absolute().inset_0()),
+        )
+        .child(
             text(move || if idle() { tr("Nothing playing") } else { "" })
-                .font_family(SANS)
+                .font_family(EDITORIAL_SANS)
                 .text_size(move || size.text_px(HEADER_TIMES))
                 .text_color(secondary()),
         )
@@ -200,7 +225,7 @@ fn preview(store: GuideStore, kit: Kit, touch: TouchHook, size: Scale) -> impl I
                                 }
                             })
                         })
-                        .font_family(SANS)
+                        .font_family(EDITORIAL_SANS)
                         .font_weight(FontWeight::BOLD)
                         .text_size(px(11.5))
                         .text_color(rgb(BRIGHT_TEXT))
@@ -346,13 +371,13 @@ fn details(
         // A compact header gives it less room than its lines want: clip them
         // (the header grows for the channel, title and times).
         .overflow_hidden()
-        .px(move || size.px(18.0))
-        .py(move || size.px(14.0))
+        .px(move || size.px(22.0))
+        .py(move || size.px(16.0))
         .rounded(px(14.0))
         .border(px(1.0))
-        .border_color(tint(WHITE, SURFACE_BORDER_ALPHA))
+        .border_color(tint(WHITE, GLASS_TOP_ALPHA))
         .bg(move || {
-            crate::guide::panels::grid_fill(store, kit.with_theme(|t| t.background.panel))
+            tint(kit.with_theme(|t| t.background.panel), GLASS_BG_ALPHA)
         })
         .gap(move || size.px(DETAILS_GAP + 2.0))
         .child(
@@ -448,9 +473,9 @@ fn details(
                     .flex_1()
                     .min_w(px(0.0))
                     .number_of_lines(1)
-                    .font_family(SANS)
+                    .font_family(EDITORIAL_SANS)
                     .font_weight(FontWeight::BOLD)
-                    .text_size(move || size.text_px(HEADER_TITLE + 4.0))
+                    .text_size(move || size.text_px(TS_HERO))
                     .text_color(rgb(WHITE))
                 })),
         )
@@ -552,10 +577,14 @@ fn details(
                             .role(AccessibilityRole::Button)
                             .accessible(true)
                             .label(move || tr("Watch fullscreen").to_owned())
+                            .cursor(Cursor::Pointer)
                             .px(px(16.0))
                             .py(px(8.0))
                             .rounded(px(999.0))
+                            .border(px(1.0))
+                            .border_color(tint(WHITE, 0x00))
                             .bg(rgb(FOCUSED_CELL))
+                            .hover(|s| s.bg(rgb(WHITE)))
                             .on_press(move || {
                                 touch.notify();
                                 let hooks = store.hooks();
@@ -568,7 +597,7 @@ fn details(
                             })
                             .child(
                                 text(move || format!("▶  {}", tr("Watch fullscreen")))
-                                    .font_family(SANS)
+                                    .font_family(EDITORIAL_SANS)
                                     .font_weight(FontWeight::BOLD)
                                     .text_size(px(13.0))
                                     .text_color(rgb(FOCUSED_TEXT)),
@@ -580,6 +609,7 @@ fn details(
                             .role(AccessibilityRole::Button)
                             .accessible(true)
                             .label(move || tr("Bilingual captions").to_owned())
+                            .cursor(Cursor::Pointer)
                             .px(px(14.0))
                             .py(px(8.0))
                             .rounded(px(999.0))
@@ -598,6 +628,7 @@ fn details(
                                     tint(WHITE, RESTING_ALPHA)
                                 }
                             })
+                            .hover(|s| s.border_color(tint(WHITE, 0x48)))
                             .on_press(move || {
                                 touch.notify();
                                 crate::host::toggle_captions();
@@ -605,7 +636,7 @@ fn details(
                             })
                             .child(
                                 text(move || tr("Bilingual captions"))
-                                    .font_family(SANS)
+                                    .font_family(EDITORIAL_SANS)
                                     .font_weight(FontWeight::BOLD)
                                     .text_size(px(13.0))
                                     .text_color(move || {
@@ -622,12 +653,14 @@ fn details(
                             .role(AccessibilityRole::Button)
                             .accessible(true)
                             .label(move || cap_mode_text().to_owned())
+                            .cursor(Cursor::Pointer)
                             .px(px(12.0))
                             .py(px(8.0))
                             .rounded(px(999.0))
                             .border(px(1.0))
                             .border_color(tint(WHITE, SURFACE_BORDER_ALPHA))
                             .bg(tint(WHITE, RESTING_ALPHA))
+                            .hover(|s| s.border_color(tint(WHITE, 0x48)))
                             .on_press(move || {
                                 touch.notify();
                                 crate::host::cycle_caption_mode();
@@ -635,7 +668,7 @@ fn details(
                             })
                             .child(
                                 text(cap_mode_text)
-                                    .font_family(SANS)
+                                    .font_family(EDITORIAL_SANS)
                                     .text_size(px(12.5))
                                     .text_color(tint(WHITE, TEXT_SECONDARY_ALPHA)),
                             )

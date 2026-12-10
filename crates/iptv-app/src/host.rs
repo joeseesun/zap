@@ -54,12 +54,16 @@ pub(crate) enum CaptionStatus {
 }
 
 /// Snapshot of live bilingual caption state pushed to UI surfaces.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq)]
 pub(crate) struct CaptionSnapshot {
     pub(crate) enabled: bool,
     pub(crate) mode: CaptionMode,
     pub(crate) font_scale: u8,
     pub(crate) sync_offset_ms: i64,
+    /// 0.0..=1.0 during the 4.5s lookahead buffer hold; 1.0 once synced.
+    pub(crate) sync_progress: f32,
+    /// True for 600ms right after lookahead alignment completes (emerald flash), then vanishes.
+    pub(crate) sync_ready_flash: bool,
     pub(crate) status: CaptionStatus,
     pub(crate) source: String,
     pub(crate) target: String,

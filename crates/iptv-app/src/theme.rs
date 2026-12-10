@@ -86,17 +86,45 @@ pub const SURFACE_BORDER_ALPHA: u8 = 0x1C;
 /// Text: primary white; secondary and disabled are white at these alphas.
 pub const TEXT_SECONDARY_ALPHA: u8 = 0xB8;
 pub const TEXT_DISABLED_ALPHA: u8 = 0x5C;
-/// Corner radii: focus shape and larger rounded surfaces, in dp (Netflix/Spotify silhouette).
+/// Corner radii: focus shape and larger rounded surfaces, in dp.
 pub const RADIUS: f32 = 10.0;
+pub const RADIUS_CARD: f32 = 14.0;
 pub const RADIUS_LARGE: f32 = 20.0;
+pub const RADIUS_PILL: f32 = 999.0;
 /// List padding (dp).
 pub const LIST_PADDING: f32 = 18.0;
-/// Active recording and LIVE badge crimson (Netflix-inspired).
+/// Active recording and LIVE badge crimson.
 pub const RECORDING: u32 = 0xE50914;
-/// Active radio ON AIR emerald (Spotify-inspired).
+/// Active radio ON AIR emerald.
 pub const RADIO_GREEN: u32 = 0x1DB954;
 /// Signature Zap electric lightning gold.
 pub const ZAP_GOLD: u32 = 0xFACC15;
+
+/// Radio-Glass floating surface alphas (84% deep obsidian + 11% crisp top highlight).
+pub const GLASS_BG_ALPHA: u8 = 0xD6;
+pub const GLASS_TOP_ALPHA: u8 = SURFACE_BORDER_ALPHA;
+/// Subtitle lookahead sync signal bar tokens (3dp auto-vanishing vertical line).
+pub const SYNC_BUFFERING: u32 = ZAP_GOLD;
+pub const SYNC_READY: u32 = RADIO_GREEN;
+pub const SYNC_DRIFT: u32 = RECORDING;
+pub const SYNC_BAR_W: f32 = 3.0;
+/// 16:10 Editorial Signal-Cover card geometry.
+pub const GAP_CARD: f32 = 12.0;
+pub const PAD_PAGE: f32 = 20.0;
+pub const CARD_H_16X10: f32 = 128.0;
+/// Unified editorial typography scale (sp).
+pub const TS_HERO: f32 = 26.0;
+pub const TS_CAPTION_MAIN: f32 = 21.0;
+pub const TS_CAPTION_SRC: f32 = 14.0;
+pub const TS_CARD_NAME: f32 = 14.0;
+pub const TS_CARD_TAG: f32 = 11.5;
+/// Ambient color fields for the 6 Zap Radio mood frequencies.
+pub const AMBIENT_NEWS: u32 = 0x0A1828;
+pub const AMBIENT_JAZZ: u32 = 0x1A1510;
+pub const AMBIENT_POP: u32 = 0x160F1E;
+pub const AMBIENT_NATURE: u32 = 0x0A1410;
+pub const AMBIENT_WORLD: u32 = 0x1D1208;
+pub const AMBIENT_ELECTRONIC: u32 = 0x07080B;
 
 /// The theme in use: one accent and one background bundle.
 #[derive(Clone, Copy, Debug, PartialEq)]
