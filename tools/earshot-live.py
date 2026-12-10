@@ -450,6 +450,14 @@ def is_hallucination(text: str) -> bool:
         "you",
         "bye",
         "mbc",
+        "music",
+        "applause",
+        "laughter",
+        "oh",
+        "ah",
+        "uh",
+        "um",
+        "hmm",
         "subtitles by",
         "谢谢观看",
         "请不吝点赞",
@@ -656,9 +664,9 @@ class StreamSession:
             cmd.extend(
                 [
                     "-map",
-                    "0:v?",
+                    "0:v:0?",
                     "-map",
-                    "0:a",
+                    "0:a:0",
                     "-c",
                     "copy",
                     "-muxdelay",
@@ -681,7 +689,7 @@ class StreamSession:
         cmd.extend(
             [
                 "-map",
-                "0:a",
+                "0:a:0",
                 "-vn",
                 "-ac",
                 str(CHANNELS),

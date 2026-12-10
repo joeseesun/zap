@@ -22,14 +22,16 @@ const CAPTION_POLL: Duration = Duration::from_millis(85);
 const BAR_COUNT: usize = 24;
 
 /// Shared by the windowed preview and full-screen video; position is a percentage of picture height.
+/// `menu` controls the unified caption settings popover (toggled from the bottom play bar so no
+/// permanent floating CC icon ever lingers over pure fullscreen video).
 pub(crate) fn subtitle_text(
     snap: Signal<CaptionSnapshot>,
+    menu: Signal<bool>,
     height: impl Fn() -> f32 + Copy + 'static,
     bottom: impl Fn() -> f32 + Copy + 'static,
 ) -> impl IntoElement {
     let position = signal(snap.with_untracked(|s| s.position));
     let drag = stored(None::<(f32, u8)>);
-    let menu = signal(false);
     let refresh = move || snap.set(crate::host::caption_snapshot());
     effect(move || {
         let saved = snap.with(|s| s.position);
@@ -180,72 +182,27 @@ pub(crate) fn subtitle_text(
                     )
             },
         ))
-        .child(
-            view()
-                .absolute()
-                .right(px(14.0))
-                .top(px(14.0))
-                .items_end()
-                .gap(px(8.0))
-                .child(
-                    view()
-                        .test_id("caption-style-button")
-                        .role(AccessibilityRole::Button)
-                        .accessible(true)
-                        .label(move || tr("Bilingual captions"))
-                        .cursor(Cursor::Pointer)
-                        .w(px(38.0))
-                        .h(px(34.0))
-                        .rounded(px(9.0))
-                        .border(px(1.0))
-                        .border_color(move || {
-                            if menu.get() || snap.with(|s| s.enabled) {
-                                tint(ZAP_CYAN, 0x88)
-                            } else {
-                                tint(0xFFFFFF, 0x26)
-                            }
-                        })
-                        .bg(move || {
-                            if menu.get() {
-                                tint(ZAP_CYAN, 0x36)
-                            } else {
-                                tint(0x0B0E14, 0xCC)
-                            }
-                        })
-                        .items_center()
-                        .justify_center()
-                        .on_press(move || menu.set(!menu.get_untracked()))
-                        .child(
-                            svg(crate::kit::ui_kit::icons::src(
-                                crate::kit::ui_kit::icons::Icon::Subtitles,
-                            ))
-                            .w(px(20.0))
-                            .h(px(20.0))
-                            .text_color(move || {
-                                rgb(if snap.with(|s| s.enabled) {
-                                    ZAP_CYAN
-                                } else {
-                                    BRIGHT_TEXT
-                                })
-                            }),
-                        ),
-                )
-                .child(when(
-                    move || menu.get(),
-                    move || {
-                        let is_enabled = move || snap.with(|s| s.enabled);
-                        let is_chinese = move || snap.with(|s| s.source_lang == "zh");
-                        let cur_mode = move || snap.with(|s| s.mode);
-                        let cur_font = move || snap.with(|s| s.font_scale);
-                        view()
-                            .test_id("caption-style-menu")
-                            .w(px(312.0))
-                            .p(px(14.0))
-                            .rounded(px(14.0))
-                            .border(px(1.0))
-                            .border_color(tint(0xFFFFFF, 0x22))
-                            .bg(tint(0x0E121A, 0xF5))
-                            .gap(px(12.0))
+        // Unified Caption Settings Popover (only shown when explicitly opened from the play bar;
+        // zero permanent floating CC icon burned into the video corner!).
+        .child(when(
+            move || menu.get(),
+            move || {
+                let is_enabled = move || snap.with(|s| s.enabled);
+                let is_chinese = move || snap.with(|s| s.source_lang == "zh");
+                let cur_mode = move || snap.with(|s| s.mode);
+                let cur_font = move || snap.with(|s| s.font_scale);
+                view()
+                    .test_id("caption-style-menu")
+                    .absolute()
+                    .left(px(14.0))
+                    .bottom(move || px((bottom() + 8.0).max(58.0)))
+                    .w(px(312.0))
+                    .p(px(14.0))
+                    .rounded(px(14.0))
+                    .border(px(1.0))
+                    .border_color(tint(0xFFFFFF, 0x22))
+                    .bg(tint(0x0E121A, 0xF5))
+                    .gap(px(12.0))
                             // Row 1: Header + Live Status Dot + Status Pill
                             .child(
                                 view()
@@ -625,8 +582,7 @@ pub(crate) fn subtitle_text(
                                     ),
                             )
                     },
-                )),
-        )
+                ))
 }
 
 fn audio_stage_bg_svg() -> nsh_core::element::ImageSrc {
@@ -814,8 +770,10 @@ pub(crate) fn layer(
             move || {
                 let bottom_offset = Rc::clone(&bottom_offset);
                 let bottom = stored(bottom_offset);
+                let menu = signal(false);
                 subtitle_text(
                     snap,
+                    menu,
                     || crate::kit::viewport::size().height.0,
                     move || bottom.with(|offset| offset()),
                 )

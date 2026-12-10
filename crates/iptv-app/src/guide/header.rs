@@ -18,7 +18,7 @@ use crate::kit::scale::Scale;
 use crate::stores::guide::GuideStore;
 use crate::theme::{
     BRIGHT_TEXT, FOCUSED_CELL, FOCUSED_TEXT, GLASS_BG_ALPHA, GLASS_TOP_ALPHA, RECORDING,
-    RESTING_ALPHA, SURFACE_BORDER_ALPHA, TEXT_SECONDARY_ALPHA, TS_HERO, ZAP_GOLD,
+    RESTING_ALPHA, SURFACE_BORDER_ALPHA, TEXT_SECONDARY_ALPHA, TS_HERO, ZAP_CYAN, ZAP_GOLD,
 };
 use crate::{ViewMode, clock, tint};
 use iptv_core::guide::{Airing, Listing, Program};
@@ -129,6 +129,7 @@ fn preview(
             }
         });
     };
+    let caption_menu = signal(false);
     view()
         .test_id("guide-preview")
         .role(AccessibilityRole::Button)
@@ -196,6 +197,7 @@ fn preview(
             move || {
                 crate::kit::captions::subtitle_text(
                     preview_caption,
+                    caption_menu,
                     move || (store.hooks().guide_header)().preview.1,
                     move || {
                         if controls.get() || (store.hooks().paused)() {
@@ -208,7 +210,7 @@ fn preview(
             },
         ))
         .child(when(
-            move || !idle() && (controls.get() || (store.hooks().paused)()),
+            move || !idle() && (controls.get() || caption_menu.get() || (store.hooks().paused)()),
             move || {
                 use crate::kit::ui_kit::icons::{self, Icon};
                 use iptv_presentation::play_bar::Control;
@@ -231,6 +233,9 @@ fn preview(
                             Control::Fullscreen,
                         ]
                         .map(move |control| {
+                            let is_cc_active = move || {
+                                control == Control::Tracks && caption_menu.get()
+                            };
                             view()
                                 .role(AccessibilityRole::Button)
                                 .accessible(true)
@@ -238,7 +243,7 @@ fn preview(
                                     Control::PlayPause if (store.hooks().paused)() => tr("Play"),
                                     Control::PlayPause => tr("Pause"),
                                     Control::Volume => tr("Volume"),
-                                    Control::Tracks => tr("Subtitles and tracks"),
+                                    Control::Tracks => tr("Bilingual captions"),
                                     Control::More => tr("More options"),
                                     _ => tr("Full screen"),
                                 })
@@ -248,14 +253,25 @@ fn preview(
                                 .rounded(px(7.0))
                                 .items_center()
                                 .justify_center()
-                                .bg(tint(0x000000, 0x99))
+                                .bg(move || {
+                                    if is_cc_active() {
+                                        tint(ZAP_CYAN, 0x38)
+                                    } else {
+                                        tint(0x000000, 0x99)
+                                    }
+                                })
                                 .hover(|s| s.bg(tint(0xFFFFFF, 0x30)))
                                 .on_press(move || {
                                     show_controls();
-                                    if control == Control::Fullscreen {
-                                        (store.hooks().enter_fullscreen)();
+                                    if control == Control::Tracks {
+                                        caption_menu.set(!caption_menu.get_untracked());
                                     } else {
-                                        (store.hooks().player_action)(control);
+                                        caption_menu.set(false);
+                                        if control == Control::Fullscreen {
+                                            (store.hooks().enter_fullscreen)();
+                                        } else {
+                                            (store.hooks().player_action)(control);
+                                        }
                                     }
                                 })
                                 .child(
@@ -273,7 +289,13 @@ fn preview(
                                     })
                                     .w(px(20.0))
                                     .h(px(20.0))
-                                    .text_color(rgb(BRIGHT_TEXT)),
+                                    .text_color(move || {
+                                        rgb(if is_cc_active() {
+                                            ZAP_CYAN
+                                        } else {
+                                            BRIGHT_TEXT
+                                        })
+                                    }),
                                 )
                         }),
                     )
