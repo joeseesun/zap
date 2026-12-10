@@ -107,7 +107,7 @@ runs:
     - name: Retain the macOS tool independently of the dependency cache
       if: inputs.cache == 'true' && github.workflow != 'Release' && steps.upstream.outputs.restored != 'true' && steps.durable.outputs.restored != 'true' && runner.os == 'macOS' && inputs.name == 'cargo-about' && github.ref == 'refs/heads/master' && steps.tool.outputs.cache-hit != 'true' && steps.retained.outputs.restored != 'true'
       continue-on-error: true
-      uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+      uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
       with:
         name: patina-cargo-about-${{ runner.arch }}-${{ steps.identity.outputs.key }}
         path: ${{ steps.identity.outputs.path }}
@@ -123,7 +123,7 @@ runs:
     - name: Stage Windows cargo-about for trusted publication
       id: staged
       if: steps.stage.outcome == 'success'
-      uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+      uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
       continue-on-error: true
       with:
         name: patina-cargo-about-release-${{ runner.os }}-${{ runner.arch }}-${{ steps.identity.outputs.key }}
