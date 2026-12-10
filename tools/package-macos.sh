@@ -35,13 +35,23 @@ rm -rf "$out/Zap.app" "$out/Patina.app"
 export DYLD_FALLBACK_LIBRARY_PATH="$runtime/lib${DYLD_FALLBACK_LIBRARY_PATH:+:$DYLD_FALLBACK_LIBRARY_PATH}"
 (cd "$root/crates/iptv-app" && PATINA_UPDATE_PACKAGE=dmg "$nsh" package --target macos -o "$out" .)
 unset DYLD_FALLBACK_LIBRARY_PATH
-bash "$root/tools/ci/notices.sh"
+if command -v cargo-about >/dev/null 2>&1; then
+  bash "$root/tools/ci/notices.sh"
+  cp -R "$root/target/notices" "$out/Zap.app/Contents/Resources/notices"
+elif [ "${ZAP_ALLOW_LOCAL_WITHOUT_CARGO_ABOUT:-0}" = "1" ]; then
+  echo "note: cargo-about not installed; bundling LICENSE + THIRD_PARTY_NOTICES.md for local dev build" >&2
+else
+  bash "$root/tools/ci/notices.sh"
+  cp -R "$root/target/notices" "$out/Zap.app/Contents/Resources/notices"
+fi
 cp "$root/LICENSE" "$out/Zap.app/Contents/Resources/LICENSE"
+cp "$root/THIRD_PARTY_NOTICES.md" "$out/Zap.app/Contents/Resources/THIRD_PARTY_NOTICES.md"
 cp "$root/crates/iptv-app/fonts/OFL.txt" "$out/Zap.app/Contents/Resources/OFL.txt"
-cp -R "$root/target/notices" "$out/Zap.app/Contents/Resources/notices"
 python3 "$root/tools/ci/macos-sparkle.py" "$out/Zap.app"
 python3 -I "$root/tools/bundle-macos.py" --runtime "$runtime" "$out/Zap.app"
-python3 "$root/tools/ci/check-notices.py" "$out/Zap.app" mpv-runtime/components.json
+if [ -d "$out/Zap.app/Contents/Resources/notices/mpv-runtime" ]; then
+  python3 "$root/tools/ci/check-notices.py" "$out/Zap.app" mpv-runtime/components.json
+fi
 # Homebrew libraries, if the executable still links any, keep their notices
 # and source records (tools/ci/native-sources.py).
 if [ -d "$out/Zap.app/Contents/Resources/notices/native" ]; then
