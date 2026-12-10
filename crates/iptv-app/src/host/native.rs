@@ -9,6 +9,7 @@ mod ios_device;
 mod android_transport;
 #[cfg(any(target_os = "ios", target_os = "macos"))]
 mod apple_airplay;
+mod captions;
 #[cfg(any(
     target_os = "android",
     target_os = "linux",
@@ -459,6 +460,34 @@ pub mod exports {
         super::ios_device::register(components);
         mpv::register(components, super::transport::policy);
     }
+}
+
+pub(crate) fn set_caption_stream(url: Option<String>) {
+    captions::set_stream_url(url);
+}
+
+pub(crate) fn toggle_captions() -> bool {
+    captions::toggle_enabled()
+}
+
+pub(crate) fn cycle_caption_mode() -> crate::host::CaptionMode {
+    captions::cycle_mode()
+}
+
+pub(crate) fn cycle_caption_font() -> u8 {
+    captions::cycle_font_scale()
+}
+
+pub(crate) fn caption_snapshot() -> crate::host::CaptionSnapshot {
+    let mut snap = captions::snapshot();
+    if !snap.enabled
+        && let Some((src, dst)) = read_live_caption()
+    {
+        snap.status = crate::host::CaptionStatus::Live;
+        snap.source = src;
+        snap.target = dst;
+    }
+    snap
 }
 
 /// Reads the latest Earshot live caption cue (`live_captions.json`) written by

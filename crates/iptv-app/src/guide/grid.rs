@@ -18,6 +18,7 @@ use crate::kit::i18n::tr;
 use crate::kit::reorder_drag::{DragList, order_outline_kit};
 use crate::stores::guide::{GuideCommand, GuideStore};
 
+mod cards;
 mod cell;
 mod channel;
 use cell::RowFocus;
@@ -143,87 +144,89 @@ pub(crate) fn guide(
             scroll_to_focused_row(store, rows);
         }
     });
-    let list_body = pan::panning(view(), pan)
-        .flex_1()
-        .overflow_hidden()
-        .child(
-            drag.with_grips(
-                view().flex_1().overflow_hidden().child(
-                    list(
-                        move || count.get(),
-                        move |at| {
-                            let channel = computed(move || {
-                                order.with(|order| match order {
-                                    Some(channels) => channels.get(at.index()).copied(),
-                                    None => store.list_channel(at.index()),
-                                })
-                            });
-                            let editing = computed(move || {
-                                order_focus.get().and_then(|(row, selected)| {
-                                    (row == at.index()).then_some(selected)
-                                })
-                            });
-                            row(
-                                store,
-                                kit,
-                                touch,
-                                at,
-                                (column, pan, size),
-                                focused,
-                                number_w,
-                                (channel, editing, order_ready),
-                            )
-                        },
-                    )
-                    .estimated_item_size(move || px(size.whole(crate::kit::list_rows::ROW)))
-                    .element_ref(&rows)
-                    .on_scroll(move |event: &ScrollEvent| drag.scrolled(*event))
-                    // Scrolling the channels never tunes: a preview
-                    // waiting to start stops (`browse_playback`).
-                    .on_scroll_drag_start(move |_: &Point<Points>| (store.hooks().browse_dragged)())
-                    .on_viewable_items_change(move |v: &ViewableItems| {
-                        if !(store.hooks().guide_order_open)() {
-                            store.command(GuideCommand::SetVisibleRows(v.viewable));
-                        }
-                    })
-                    .flex_1(),
+    let make_list_body = move || {
+        pan::panning(view(), pan)
+            .flex_1()
+            .overflow_hidden()
+            .child(
+                drag.with_grips(
+                    view().flex_1().overflow_hidden().child(
+                        list(
+                            move || count.get(),
+                            move |at| {
+                                let channel = computed(move || {
+                                    order.with(|order| match order {
+                                        Some(channels) => channels.get(at.index()).copied(),
+                                        None => store.list_channel(at.index()),
+                                    })
+                                });
+                                let editing = computed(move || {
+                                    order_focus.get().and_then(|(row, selected)| {
+                                        (row == at.index()).then_some(selected)
+                                    })
+                                });
+                                row(
+                                    store,
+                                    kit,
+                                    touch,
+                                    at,
+                                    (column, pan, size),
+                                    focused,
+                                    number_w,
+                                    (channel, editing, order_ready),
+                                )
+                            },
+                        )
+                        .estimated_item_size(move || px(size.whole(crate::kit::list_rows::ROW)))
+                        .element_ref(&rows)
+                        .on_scroll(move |event: &ScrollEvent| drag.scrolled(*event))
+                        // Scrolling the channels never tunes: a preview
+                        // waiting to start stops (`browse_playback`).
+                        .on_scroll_drag_start(move |_: &Point<Points>| (store.hooks().browse_dragged)())
+                        .on_viewable_items_change(move |v: &ViewableItems| {
+                            if !(store.hooks().guide_order_open)() {
+                                store.command(GuideCommand::SetVisibleRows(v.viewable));
+                            }
+                        })
+                        .flex_1(),
+                    ),
                 ),
-            ),
-        )
-        .child(
-            // Now, over the programs only, sliding with them.
-            view()
-                .absolute()
-                .top(px(0.0))
-                .bottom(px(0.0))
-                .left(move || px(column()))
-                .right(px(0.0))
-                .overflow_hidden()
-                .pointer_events(PointerEvents::None)
-                .child(
-                    view()
-                        .absolute()
-                        .top(px(0.0))
-                        .h_full()
-                        .w(px(NOW_W))
-                        .test_id("guide-now-line")
-                        .opacity(move || if now_x.get().is_some() { 1.0_f32 } else { 0.0 })
-                        .left(move || px(now_x.get().unwrap_or(0.0) - NOW_W / 2.0))
-                        .bind_translate_x(&pan.offset())
-                        .bg(move || rgb(kit.with_theme(|t| t.guide().now_line)))
-                        .child(
-                            view()
-                                .absolute()
-                                .left(px(0.0))
-                                .top(px(0.0))
-                                .w(px(NOW_W / 2.0))
-                                .h_full()
-                                .bg(rgb(crate::theme::FOCUSED_TEXT)),
-                        ),
-                ),
-        )
-        .child(empty_state(store, kit, touch, size))
-        .child(hint_card(store, kit));
+            )
+            .child(
+                // Now, over the programs only, sliding with them.
+                view()
+                    .absolute()
+                    .top(px(0.0))
+                    .bottom(px(0.0))
+                    .left(move || px(column()))
+                    .right(px(0.0))
+                    .overflow_hidden()
+                    .pointer_events(PointerEvents::None)
+                    .child(
+                        view()
+                            .absolute()
+                            .top(px(0.0))
+                            .h_full()
+                            .w(px(NOW_W))
+                            .test_id("guide-now-line")
+                            .opacity(move || if now_x.get().is_some() { 1.0_f32 } else { 0.0 })
+                            .left(move || px(now_x.get().unwrap_or(0.0) - NOW_W / 2.0))
+                            .bind_translate_x(&pan.offset())
+                            .bg(move || rgb(kit.with_theme(|t| t.guide().now_line)))
+                            .child(
+                                view()
+                                    .absolute()
+                                    .left(px(0.0))
+                                    .top(px(0.0))
+                                    .w(px(NOW_W / 2.0))
+                                    .h_full()
+                                    .bg(rgb(crate::theme::FOCUSED_TEXT)),
+                            ),
+                    ),
+            )
+            .child(empty_state(store, kit, touch, size))
+            .child(hint_card(store, kit))
+    };
     // Favorites missing from their playlists' latest updates: a line above
     // the channels, never a row (`missing_favorites`).
     let missing = computed(move || (store.hooks().missing_favorites_banner)());
@@ -280,19 +283,50 @@ pub(crate) fn guide(
         },
     );
     let is_tui_mode = store.hooks().is_tui_mode;
-    view()
-        .flex_1()
-        .bg(move || (store.hooks().surface_bg)(kit.with_theme(|t| t.background.window)))
-        .child(ruler::ruler(store, kit, size, column, pan, now_x, width))
-        .child(missing_banner)
-        .child(if is_tui_mode {
-            // `nsh-platform-tui` does not implement `StickyCells`, which
-            // `wheel::trackball` relies on to pin the grid inside its
-            // 20,000 pt horizontal scroll buffer.
-            list_body.into_element()
-        } else {
-            wheel::trackball(pan, list_body).flex_1().into_element()
-        })
+    let use_desktop_browse = !is_tui_mode
+        && !cfg!(feature = "test-support")
+        && idiom() != nsh_core::platform::Idiom::Tv;
+    let card_mode = signal(use_desktop_browse);
+    if use_desktop_browse {
+        view()
+            .flex_1()
+            .bg(move || (store.hooks().surface_bg)(kit.with_theme(|t| t.background.window)))
+            .child(cards::top_bar(store, kit, touch, card_mode))
+            .child(missing_banner)
+            .child(
+                when(
+                    move || card_mode.get(),
+                    move || {
+                        view()
+                            .flex_1()
+                            .child(cards::wall(store, kit, touch, size))
+                            .child(empty_state(store, kit, touch, size))
+                    },
+                )
+                .otherwise(move || {
+                    view()
+                        .flex_1()
+                        .child(ruler::ruler(store, kit, size, column, pan, now_x, width))
+                        .child(wheel::trackball(pan, make_list_body()).flex_1())
+                }),
+            )
+            .into_element()
+    } else {
+        view()
+            .flex_1()
+            .bg(move || (store.hooks().surface_bg)(kit.with_theme(|t| t.background.window)))
+            .child(ruler::ruler(store, kit, size, column, pan, now_x, width))
+            .child(missing_banner)
+            .child(if is_tui_mode {
+                // `nsh-platform-tui` does not implement `StickyCells`, which
+                // `wheel::trackball` relies on to pin the grid inside its
+                // 20,000 pt horizontal scroll buffer.
+                make_list_body().into_element()
+            } else {
+                wheel::trackball(pan, make_list_body()).flex_1().into_element()
+            })
+            .into_element()
+    }
 }
 
 /// Over an empty list: what it would hold and how to fill it.

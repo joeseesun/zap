@@ -179,6 +179,7 @@ pub fn host_handle() -> Option<iptv_runtime::HostHandle> {
 /// Waits for live roots' queued file writes using one shared `limit`.
 #[cfg(any(target_os = "android", test, feature = "test-support"))]
 pub fn host_stop_flush(limit: std::time::Duration) -> bool {
+    super::captions::stop_all();
     crate::host::diagnostics::flush();
     let started = std::time::Instant::now();
     let owners: Vec<_> = HOST_STOP

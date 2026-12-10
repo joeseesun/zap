@@ -38,7 +38,7 @@ const BADGE_PALETTE: [u32; 8] = [
     0x4338CA, // Indigo
 ];
 
-fn monogram_color(name: &str) -> u32 {
+pub(super) fn monogram_color(name: &str) -> u32 {
     let mut hash: u32 = 2166136261;
     for b in name.bytes() {
         hash ^= u32::from(b);
@@ -47,7 +47,7 @@ fn monogram_color(name: &str) -> u32 {
     BADGE_PALETTE[(hash as usize) % BADGE_PALETTE.len()]
 }
 
-fn monogram_text(name: &str) -> String {
+pub(super) fn monogram_text(name: &str) -> String {
     let trimmed = name.trim();
     if trimmed.is_empty() {
         return "Z".to_owned();

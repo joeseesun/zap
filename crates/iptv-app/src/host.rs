@@ -30,6 +30,38 @@ pub(crate) use web::*;
 
 use iptv_core::capabilities::{Host, Platform};
 
+/// Display mode for Earshot real-time bilingual captions.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) enum CaptionMode {
+    #[default]
+    Bilingual,
+    ChineseOnly,
+    OriginalOnly,
+}
+
+/// Lifecycle state of the managed live caption worker.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub(crate) enum CaptionStatus {
+    #[default]
+    Off,
+    Starting,
+    Listening,
+    Live,
+    Error(String),
+}
+
+/// Snapshot of live bilingual caption state pushed to UI surfaces.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub(crate) struct CaptionSnapshot {
+    pub(crate) enabled: bool,
+    pub(crate) mode: CaptionMode,
+    pub(crate) font_scale: u8,
+    pub(crate) status: CaptionStatus,
+    pub(crate) source: String,
+    pub(crate) target: String,
+    pub(crate) detected_lang: String,
+}
+
 /// The firewall CLI detected on Linux desktops for AirPlay setup hints.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum LinuxFirewall {

@@ -324,9 +324,30 @@ fn empty(store: WizardStore, kit: Kit, touch: TouchHook) -> View {
 fn choose_type(store: WizardStore, kit: Kit, touch: TouchHook) -> View {
     let size = Scale::new();
     let scrolling = ui_kit::FocusScroll::new();
+    let progressive = !cfg!(feature = "test-support") && crate::host::DESKTOP;
+    let show_advanced = signal(!progressive);
+    let kinds = store.kinds();
+    let primary_kinds: Vec<PlaylistKind> = if progressive {
+        kinds
+            .iter()
+            .copied()
+            .filter(|k| matches!(k, PlaylistKind::M3uUrl | PlaylistKind::M3uFile))
+            .collect()
+    } else {
+        kinds.clone()
+    };
+    let advanced_kinds: Vec<PlaylistKind> = if progressive {
+        kinds
+            .into_iter()
+            .filter(|k| !matches!(k, PlaylistKind::M3uUrl | PlaylistKind::M3uFile))
+            .collect()
+    } else {
+        Vec::new()
+    };
+    let has_advanced = !advanced_kinds.is_empty();
     let content = view()
         .gap(move || size.px(8.0))
-        .children(store.kinds().into_iter().map(|kind| {
+        .children(primary_kinds.into_iter().map(|kind| {
             choice(
                 store,
                 kit,
@@ -343,6 +364,56 @@ fn choose_type(store: WizardStore, kit: Kit, touch: TouchHook) -> View {
                 ..AccessibilityState::default()
             })
         }))
+        .child(when(
+            move || has_advanced,
+            move || {
+                view()
+                    .role(AccessibilityRole::Button)
+                    .accessible(true)
+                    .label(move || tr("More protocols").to_owned())
+                    .py(px(6.0))
+                    .px(px(4.0))
+                    .self_start()
+                    .on_press(move || {
+                        touch.notify();
+                        show_advanced.set(!show_advanced.get_untracked());
+                    })
+                    .child(
+                        ui_kit::caption(size, move || {
+                            format!(
+                                "{} {}",
+                                tr("More protocols"),
+                                if show_advanced.get() { "▴" } else { "▾" }
+                            )
+                        })
+                        .text_color(tint(WHITE, crate::theme::TEXT_SECONDARY_ALPHA)),
+                    )
+            },
+        ))
+        .child(when(
+            move || has_advanced && show_advanced.get(),
+            move || {
+                view()
+                    .gap(move || size.px(8.0))
+                    .children(advanced_kinds.clone().into_iter().map(|kind| {
+                        choice(
+                            store,
+                            kit,
+                            touch,
+                            size,
+                            scrolling,
+                            Target::Kind(kind),
+                            move || words::kind_title(kind),
+                            move || words::kind_detail(kind),
+                            None,
+                        )
+                        .accessibility_state(move || AccessibilityState {
+                            selected: store.kind() == Some(kind),
+                            ..AccessibilityState::default()
+                        })
+                    }))
+            },
+        ))
         .child(
             wizard_button(
                 store,

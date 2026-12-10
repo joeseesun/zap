@@ -1,6 +1,6 @@
-// [INPUT]: depends on `nsh_core::prelude`, `crate::host::read_live_caption`, `crate::kit::fonts`, and `crate::theme`.
-// [OUTPUT]: exports `layer`, a Netflix-style cinema bilingual subtitle overlay over active video playback.
-// [POS]: live caption subview of `crates/iptv-app/src/playback/play_bar`, fed by Earshot sidecar (`live_captions.json`).
+// [INPUT]: depends on `nsh_core::prelude`, `crate::host::{caption_snapshot, CaptionMode, CaptionSnapshot, CaptionStatus}`, `crate::kit::fonts`, `crate::kit::i18n`, and `crate::theme`.
+// [OUTPUT]: exports `layer`, a Netflix-style real-time bilingual subtitle overlay over active video playback with status feedback and mode/font customization.
+// [POS]: live caption subview of `crates/iptv-app/src/playback/play_bar`, fed by Zap's built-in Earshot CaptionManager.
 // [PROTOCOL]: Update this header on change, then check ../../../../GEMINI.md
 
 use std::cell::Cell;
@@ -9,18 +9,20 @@ use std::time::Duration;
 
 use nsh_core::prelude::*;
 
+use crate::host::{CaptionMode, CaptionSnapshot, CaptionStatus};
 use crate::kit::fonts::SANS;
-use crate::theme::{BRIGHT_TEXT, SURFACE_BORDER_ALPHA, TEXT_SECONDARY_ALPHA};
+use crate::kit::i18n::tr;
+use crate::theme::{BRIGHT_TEXT, SURFACE_BORDER_ALPHA, TEXT_SECONDARY_ALPHA, ZAP_GOLD};
 use crate::tint;
 
-const CAPTION_POLL: Duration = Duration::from_millis(600);
+const CAPTION_POLL: Duration = Duration::from_millis(250);
 const CAPTION_BG: u32 = 0x0B0C10;
-const CAPTION_BG_ALPHA: u8 = 0xDC;
+const CAPTION_BG_ALPHA: u8 = 0xDE;
 const CAPTION_RADIUS: f32 = 12.0;
 
 fn schedule_poll(
     alive: Rc<Cell<bool>>,
-    cue: Signal<Option<(String, String)>>,
+    snap: Signal<CaptionSnapshot>,
     visible: Rc<dyn Fn() -> bool>,
 ) {
     let _task = set_timeout(CAPTION_POLL, move || {
@@ -28,17 +30,30 @@ fn schedule_poll(
             return;
         }
         if !visible() {
-            if cue.with_untracked(Option::is_some) {
-                cue.set(None);
-            }
             return;
         }
-        let next = crate::host::read_live_caption();
-        if cue.with_untracked(|cur| *cur != next) {
-            cue.set(next);
+        let next = crate::host::caption_snapshot();
+        if snap.with_untracked(|cur| *cur != next) {
+            snap.set(next);
         }
-        schedule_poll(alive, cue, visible);
+        schedule_poll(alive, snap, visible);
     });
+}
+
+fn primary_font_size(scale: u8) -> f32 {
+    match scale {
+        0 => 17.0,
+        2 => 25.0,
+        _ => 21.0,
+    }
+}
+
+fn secondary_font_size(scale: u8) -> f32 {
+    match scale {
+        0 => 12.5,
+        2 => 16.5,
+        _ => 14.0,
+    }
 }
 
 /// Netflix-style bilingual subtitle overlay hovering cleanly above the play bar.
@@ -50,23 +65,29 @@ pub(super) fn layer(
     let cleanup_alive = Rc::clone(&alive);
     cleanup(move || cleanup_alive.set(false));
 
-    let cue = signal(None::<(String, String)>);
+    let snap = signal(CaptionSnapshot::default());
     let effect_visible = Rc::clone(&visible);
     effect(move || {
         if effect_visible() {
-            let next = crate::host::read_live_caption();
-            if cue.with_untracked(|cur| *cur != next) {
-                cue.set(next);
+            let next = crate::host::caption_snapshot();
+            if snap.with_untracked(|cur| *cur != next) {
+                snap.set(next);
             }
-            schedule_poll(Rc::clone(&alive), cue, Rc::clone(&effect_visible));
-        } else if cue.with_untracked(Option::is_some) {
-            cue.set(None);
+            schedule_poll(Rc::clone(&alive), snap, Rc::clone(&effect_visible));
         }
     });
 
     let show_visible = Rc::clone(&visible);
+    let has_content = move || {
+        snap.with(|s| {
+            !matches!(s.status, CaptionStatus::Off)
+                || !s.source.is_empty()
+                || !s.target.is_empty()
+        })
+    };
+
     when(
-        move || show_visible() && cue.with(Option::is_some),
+        move || show_visible() && has_content(),
         move || {
             let bottom_offset = Rc::clone(&bottom_offset);
             view()
@@ -76,13 +97,13 @@ pub(super) fn layer(
                 .right(px(0.0))
                 .bottom(move || px(bottom_offset().max(32.0)))
                 .items_center()
-                .px(px(24.0))
+                .px(px(28.0))
                 .pointer_events(PointerEvents::None)
                 .child(
                     view()
                         .max_w(percentage(0.84))
-                        .px(px(20.0))
-                        .py(px(10.0))
+                        .px(px(22.0))
+                        .py(px(11.0))
                         .gap(px(4.0))
                         .rounded(px(CAPTION_RADIUS))
                         .border(px(1.0))
@@ -91,44 +112,74 @@ pub(super) fn layer(
                         .items_center()
                         .child(when(
                             move || {
-                                cue.with(|c| {
-                                    c.as_ref().is_some_and(|(source_line, target_line)| {
-                                        !source_line.is_empty()
-                                            && !target_line.is_empty()
-                                            && source_line != target_line
-                                    })
+                                snap.with(|s| {
+                                    matches!(
+                                        s.status,
+                                        CaptionStatus::Starting
+                                            | CaptionStatus::Listening
+                                            | CaptionStatus::Error(_)
+                                    ) && s.source.is_empty()
+                                        && s.target.is_empty()
                                 })
                             },
                             move || {
                                 text(move || {
-                                    cue.with(|c| {
-                                        c.as_ref()
-                                            .map(|(source_line, _)| source_line.clone())
-                                            .unwrap_or_default()
+                                    snap.with(|s| match &s.status {
+                                        CaptionStatus::Starting => {
+                                            tr("Starting live captions…").to_owned()
+                                        }
+                                        CaptionStatus::Listening => {
+                                            tr("Listening for speech…").to_owned()
+                                        }
+                                        CaptionStatus::Error(msg) => msg.clone(),
+                                        _ => String::new(),
                                     })
                                 })
                                 .font_family(SANS)
                                 .text_size(px(14.0))
-                                .text_color(tint(0xFFFFFF, TEXT_SECONDARY_ALPHA))
+                                .text_color(rgb(ZAP_GOLD))
                                 .number_of_lines(2)
                             },
                         ))
-                        .child(
-                            text(move || {
-                                cue.with(|c| match c.as_ref() {
-                                    Some((_, target_line)) if !target_line.is_empty() => {
-                                        target_line.clone()
-                                    }
-                                    Some((source_line, _)) => source_line.clone(),
-                                    None => String::new(),
+                        .child(when(
+                            move || {
+                                snap.with(|s| {
+                                    s.mode == CaptionMode::Bilingual
+                                        && !s.source.is_empty()
+                                        && !s.target.is_empty()
+                                        && s.source != s.target
                                 })
-                            })
-                            .font_family(SANS)
-                            .font_weight(FontWeight::BOLD)
-                            .text_size(px(20.0))
-                            .text_color(rgb(BRIGHT_TEXT))
-                            .number_of_lines(2),
-                        ),
+                            },
+                            move || {
+                                text(move || snap.with(|s| s.source.clone()))
+                                    .font_family(SANS)
+                                    .text_size(move || px(secondary_font_size(snap.with(|s| s.font_scale))))
+                                    .text_color(tint(0xFFFFFF, TEXT_SECONDARY_ALPHA))
+                                    .number_of_lines(2)
+                            },
+                        ))
+                        .child(when(
+                            move || snap.with(|s| !s.source.is_empty() || !s.target.is_empty()),
+                            move || {
+                                text(move || {
+                                    snap.with(|s| match s.mode {
+                                        CaptionMode::OriginalOnly => s.source.clone(),
+                                        CaptionMode::ChineseOnly | CaptionMode::Bilingual => {
+                                            if !s.target.is_empty() {
+                                                s.target.clone()
+                                            } else {
+                                                s.source.clone()
+                                            }
+                                        }
+                                    })
+                                })
+                                .font_family(SANS)
+                                .font_weight(FontWeight::BOLD)
+                                .text_size(move || px(primary_font_size(snap.with(|s| s.font_scale))))
+                                .text_color(rgb(BRIGHT_TEXT))
+                                .number_of_lines(2)
+                            },
+                        )),
                 )
         },
     )

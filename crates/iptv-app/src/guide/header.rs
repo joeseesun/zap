@@ -16,8 +16,10 @@ use crate::kit::fonts::{HEADER_BODY, HEADER_TIMES, HEADER_TITLE, SANS};
 use crate::kit::layout::{COLUMN_GAP, DETAILS_GAP, MAX_TIMES_LINES, TIMES_GAP, TIMES_PROGRESS_W};
 use crate::kit::scale::Scale;
 use crate::stores::guide::GuideStore;
+use crate::host::{CaptionMode, CaptionSnapshot, CaptionStatus};
 use crate::theme::{
-    BRIGHT_TEXT, RECORDING, RESTING_ALPHA, SURFACE_BORDER_ALPHA, TEXT_SECONDARY_ALPHA,
+    BRIGHT_TEXT, FOCUSED_CELL, FOCUSED_TEXT, RECORDING, RESTING_ALPHA, SURFACE_BORDER_ALPHA,
+    TEXT_SECONDARY_ALPHA, ZAP_GOLD,
 };
 use crate::{ViewMode, clock, tint};
 use iptv_core::guide::{Airing, Listing, Program};
@@ -67,6 +69,28 @@ fn preview(store: GuideStore, kit: Kit, touch: TouchHook, size: Scale) -> impl I
     // rectangle in guide mode. A tap opens full screen.
     let idle = move || !(store.hooks().has_active_playback)();
     let focused = move || kit.keys_shown() && store.focus_pane() == Pane::Preview;
+    let alive = std::rc::Rc::new(std::cell::Cell::new(true));
+    let cleanup_alive = std::rc::Rc::clone(&alive);
+    cleanup(move || cleanup_alive.set(false));
+    let preview_caption = signal(CaptionSnapshot::default());
+    if !cfg!(feature = "test-support") && crate::host::DESKTOP {
+        fn poll_preview(
+            alive: std::rc::Rc<std::cell::Cell<bool>>,
+            snap: Signal<CaptionSnapshot>,
+        ) {
+            let _t = set_timeout(Duration::from_millis(300), move || {
+                if !alive.get() {
+                    return;
+                }
+                let next = crate::host::caption_snapshot();
+                if snap.with_untracked(|cur| *cur != next) {
+                    snap.set(next);
+                }
+                poll_preview(alive, snap);
+            });
+        }
+        poll_preview(std::rc::Rc::clone(&alive), preview_caption);
+    }
     view()
         .test_id("guide-preview")
         .role(AccessibilityRole::Button)
@@ -87,6 +111,7 @@ fn preview(store: GuideStore, kit: Kit, touch: TouchHook, size: Scale) -> impl I
         .w(move || px((store.hooks().guide_header)().preview.0))
         .h(move || px((store.hooks().guide_header)().preview.1))
         .rounded(px(PREVIEW_RADIUS))
+        .overflow_hidden()
         .bg(move || {
             let cell = kit.with_theme(|t| t.guide().cell);
             if idle() {
@@ -111,6 +136,74 @@ fn preview(store: GuideStore, kit: Kit, touch: TouchHook, size: Scale) -> impl I
                 .text_size(move || size.text_px(HEADER_TIMES))
                 .text_color(secondary()),
         )
+        .child(when(
+            move || {
+                !idle()
+                    && preview_caption.with(|s| {
+                        !matches!(s.status, CaptionStatus::Off)
+                            || !s.source.is_empty()
+                            || !s.target.is_empty()
+                    })
+            },
+            move || {
+                view()
+                    .absolute()
+                    .left(px(8.0))
+                    .right(px(8.0))
+                    .bottom(px(8.0))
+                    .px(px(10.0))
+                    .py(px(6.0))
+                    .rounded(px(8.0))
+                    .bg(tint(0x0B0C10, 0xDC))
+                    .border(px(1.0))
+                    .border_color(tint(WHITE, SURFACE_BORDER_ALPHA))
+                    .items_center()
+                    .pointer_events(PointerEvents::None)
+                    .child(
+                        text(move || {
+                            preview_caption.with(|s| {
+                                if !s.target.is_empty() || !s.source.is_empty() {
+                                    match s.mode {
+                                        CaptionMode::OriginalOnly => s.source.clone(),
+                                        CaptionMode::ChineseOnly => {
+                                            if !s.target.is_empty() {
+                                                s.target.clone()
+                                            } else {
+                                                s.source.clone()
+                                            }
+                                        }
+                                        CaptionMode::Bilingual => {
+                                            if !s.target.is_empty() && !s.source.is_empty() && s.source != s.target {
+                                                format!("{}\n{}", s.source, s.target)
+                                            } else if !s.target.is_empty() {
+                                                s.target.clone()
+                                            } else {
+                                                s.source.clone()
+                                            }
+                                        }
+                                    }
+                                } else {
+                                    match &s.status {
+                                        CaptionStatus::Starting => {
+                                            tr("Starting live captions…").to_owned()
+                                        }
+                                        CaptionStatus::Listening => {
+                                            tr("Listening for speech…").to_owned()
+                                        }
+                                        CaptionStatus::Error(msg) => msg.clone(),
+                                        _ => String::new(),
+                                    }
+                                }
+                            })
+                        })
+                        .font_family(SANS)
+                        .font_weight(FontWeight::BOLD)
+                        .text_size(px(11.5))
+                        .text_color(rgb(BRIGHT_TEXT))
+                        .number_of_lines(2),
+                    )
+            },
+        ))
 }
 
 /// Rounds the video's corners: a ring of the window color whose inner edge
@@ -425,6 +518,126 @@ fn details(
                 .text_size(move || size.text_px(HEADER_BODY))
                 .text_color(secondary()),
         )
+        .child(when(
+            move || {
+                !cfg!(feature = "test-support")
+                    && crate::host::DESKTOP
+                    && idiom() != nsh_core::platform::Idiom::Tv
+            },
+            move || {
+                let cap_tick = signal(0u64);
+                let cap_on = move || {
+                    let _ = cap_tick.get();
+                    crate::host::caption_snapshot().enabled
+                };
+                let cap_mode_text = move || {
+                    let _ = cap_tick.get();
+                    match crate::host::caption_snapshot().mode {
+                        CaptionMode::Bilingual => tr("Bilingual"),
+                        CaptionMode::ChineseOnly => tr("Chinese only"),
+                        CaptionMode::OriginalOnly => tr("Original only"),
+                    }
+                };
+                view()
+                    .flex_row()
+                    .items_center()
+                    .gap(px(10.0))
+                    .pt(px(4.0))
+                    .child(
+                        view()
+                            .role(AccessibilityRole::Button)
+                            .accessible(true)
+                            .label(move || tr("Watch fullscreen").to_owned())
+                            .px(px(16.0))
+                            .py(px(8.0))
+                            .rounded(px(999.0))
+                            .bg(rgb(FOCUSED_CELL))
+                            .on_press(move || {
+                                touch.notify();
+                                let hooks = store.hooks();
+                                if (hooks.has_active_playback)() {
+                                    (hooks.enter_fullscreen)();
+                                    (hooks.show_playing_panel)();
+                                } else {
+                                    (hooks.watch_focused)();
+                                }
+                            })
+                            .child(
+                                text(move || format!("▶  {}", tr("Watch fullscreen")))
+                                    .font_family(SANS)
+                                    .font_weight(FontWeight::BOLD)
+                                    .text_size(px(13.0))
+                                    .text_color(rgb(FOCUSED_TEXT)),
+                            ),
+                    )
+                    .child(
+                        view()
+                            .test_id("hero-bilingual-captions")
+                            .role(AccessibilityRole::Button)
+                            .accessible(true)
+                            .label(move || tr("Bilingual captions").to_owned())
+                            .px(px(14.0))
+                            .py(px(8.0))
+                            .rounded(px(999.0))
+                            .border(px(1.0))
+                            .border_color(move || {
+                                if cap_on() {
+                                    tint(ZAP_GOLD, 0xCC)
+                                } else {
+                                    tint(WHITE, SURFACE_BORDER_ALPHA)
+                                }
+                            })
+                            .bg(move || {
+                                if cap_on() {
+                                    rgb(ZAP_GOLD)
+                                } else {
+                                    tint(WHITE, RESTING_ALPHA)
+                                }
+                            })
+                            .on_press(move || {
+                                touch.notify();
+                                crate::host::toggle_captions();
+                                cap_tick.set(cap_tick.get_untracked().wrapping_add(1));
+                            })
+                            .child(
+                                text(move || tr("Bilingual captions"))
+                                    .font_family(SANS)
+                                    .font_weight(FontWeight::BOLD)
+                                    .text_size(px(13.0))
+                                    .text_color(move || {
+                                        rgb(if cap_on() {
+                                            FOCUSED_TEXT
+                                        } else {
+                                            BRIGHT_TEXT
+                                        })
+                                    }),
+                            ),
+                    )
+                    .child(when(cap_on, move || {
+                        view()
+                            .role(AccessibilityRole::Button)
+                            .accessible(true)
+                            .label(move || cap_mode_text().to_owned())
+                            .px(px(12.0))
+                            .py(px(8.0))
+                            .rounded(px(999.0))
+                            .border(px(1.0))
+                            .border_color(tint(WHITE, SURFACE_BORDER_ALPHA))
+                            .bg(tint(WHITE, RESTING_ALPHA))
+                            .on_press(move || {
+                                touch.notify();
+                                crate::host::cycle_caption_mode();
+                                cap_tick.set(cap_tick.get_untracked().wrapping_add(1));
+                            })
+                            .child(
+                                text(cap_mode_text)
+                                    .font_family(SANS)
+                                    .text_size(px(12.5))
+                                    .text_color(tint(WHITE, TEXT_SECONDARY_ALPHA)),
+                            )
+                    }))
+            },
+        ))
 }
 
 /// The key stats line, in development only ([`debug_overlay`]).

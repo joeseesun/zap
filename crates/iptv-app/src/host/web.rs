@@ -440,6 +440,24 @@ pub(crate) async fn connect_external_player(
 ) -> Option<ExternalHandoff> {
     None
 }
+pub(crate) fn set_caption_stream(_url: Option<String>) {}
+
+pub(crate) fn toggle_captions() -> bool {
+    false
+}
+
+pub(crate) fn cycle_caption_mode() -> crate::host::CaptionMode {
+    crate::host::CaptionMode::Bilingual
+}
+
+pub(crate) fn cycle_caption_font() -> u8 {
+    1
+}
+
+pub(crate) fn caption_snapshot() -> crate::host::CaptionSnapshot {
+    crate::host::CaptionSnapshot::default()
+}
+
 pub(crate) fn read_live_caption() -> Option<(String, String)> {
     None
 }

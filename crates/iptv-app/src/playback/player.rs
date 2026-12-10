@@ -889,6 +889,7 @@ pub fn stop_surface(ui: nsh_core::prelude::Owner, surface: usize) {
         return;
     };
     if surface == 0 {
+        crate::host::set_caption_stream(None);
         if player.startup_channel.with_untracked(Option::is_some)
             || player.early.with_untracked(Option::is_some)
         {
@@ -1444,6 +1445,9 @@ fn load_authorized(
         return;
     }
 
+    if surface == 0 {
+        crate::host::set_caption_stream(Some(source.url.clone()));
+    }
     stream
         .viewing_owner
         .with(|slot| *slot.borrow_mut() = Some(Rc::clone(&owner)));

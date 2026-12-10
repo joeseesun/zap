@@ -1,6 +1,8 @@
 guide/fav_editor.rs	stores::favorites_editor::FavoritesEditorStore
 guide/grid.rs	stores::guide::GuideCommand
 guide/grid.rs	stores::guide::GuideStore
+guide/grid/cards.rs	stores::guide::GuideCommand
+guide/grid/cards.rs	stores::guide::GuideStore
 guide/grid/cell.rs	stores::guide::GuideCommand
 guide/grid/cell.rs	stores::guide::GuideStore
 guide/grid/channel.rs	stores::guide::GuideCommand

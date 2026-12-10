@@ -47,6 +47,8 @@ fi
 cp "$root/LICENSE" "$out/Zap.app/Contents/Resources/LICENSE"
 cp "$root/THIRD_PARTY_NOTICES.md" "$out/Zap.app/Contents/Resources/THIRD_PARTY_NOTICES.md"
 cp "$root/crates/iptv-app/fonts/OFL.txt" "$out/Zap.app/Contents/Resources/OFL.txt"
+cp "$root/tools/earshot-live.py" "$out/Zap.app/Contents/Resources/earshot-live.py"
+chmod +x "$out/Zap.app/Contents/Resources/earshot-live.py"
 python3 "$root/tools/ci/macos-sparkle.py" "$out/Zap.app"
 python3 -I "$root/tools/bundle-macos.py" --runtime "$runtime" "$out/Zap.app"
 if command -v cargo-about >/dev/null 2>&1 || [ "${ZAP_ALLOW_LOCAL_WITHOUT_CARGO_ABOUT:-0}" != "1" ]; then
