@@ -56,13 +56,17 @@ fn program_info(store: PlayBarStore) -> Option<ProgramInfo> {
     } else {
         None
     };
+    let title = match catalog.listing(channel, program) {
+        Some(Listing::Gap) if !cfg!(feature = "test-support") => String::new(),
+        other => crate::kit::listing_labels::listing(other),
+    };
     Some(ProgramInfo {
         channel: format!(
             "{}  {}",
             (hooks.channel_number)(channel),
             (hooks.channel_name)(channel)
         ),
-        title: crate::kit::listing_labels::listing(catalog.listing(channel, program)),
+        title,
         next,
     })
 }

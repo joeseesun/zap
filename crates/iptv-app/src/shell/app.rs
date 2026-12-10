@@ -1118,7 +1118,13 @@ fn ui_layers(
         ))
         // Over the popups it opens (choosers, program details), so its
         // buttons stay usable and toggle them.
-        .child(play_bar::layer(play_bar, kit, touch, move || go_back(ui)))
+        .child(play_bar::layer(
+            play_bar,
+            kit,
+            touch,
+            move || go_back(ui),
+            move || (panels.hooks().mode)() == ViewMode::Fullscreen,
+        ))
         .child(fav_editor::layer(favorites_editor, kit, touch, move || {
             Overlay::FavoritesEditor.accessibility_hidden(ui)
         }))

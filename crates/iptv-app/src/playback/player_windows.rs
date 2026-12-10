@@ -913,6 +913,7 @@ fn player_content(
                         crate::root::chrome::kit(local),
                         local_touch,
                         move || back_action(local),
+                        || true,
                     ))
             },
         ))

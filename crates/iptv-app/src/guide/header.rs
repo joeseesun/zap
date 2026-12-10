@@ -79,33 +79,17 @@ fn preview_vignette_svg() -> nsh_core::element::ImageSrc {
     )
 }
 
-fn preview(store: GuideStore, kit: Kit, touch: TouchHook, size: Scale) -> impl IntoElement {
+fn preview(
+    store: GuideStore,
+    kit: Kit,
+    touch: TouchHook,
+    size: Scale,
+    preview_caption: Signal<CaptionSnapshot>,
+) -> impl IntoElement {
     // Transparent while something plays: the video layer sits under this
     // rectangle in guide mode. A tap opens full screen.
     let idle = move || !(store.hooks().has_active_playback)();
     let focused = move || kit.keys_shown() && store.focus_pane() == Pane::Preview;
-    let alive = std::rc::Rc::new(std::cell::Cell::new(true));
-    let cleanup_alive = std::rc::Rc::clone(&alive);
-    cleanup(move || cleanup_alive.set(false));
-    let preview_caption = signal(CaptionSnapshot::default());
-    if !cfg!(feature = "test-support") && crate::host::DESKTOP {
-        fn poll_preview(
-            alive: std::rc::Rc<std::cell::Cell<bool>>,
-            snap: Signal<CaptionSnapshot>,
-        ) {
-            let _t = set_timeout(Duration::from_millis(300), move || {
-                if !alive.get() {
-                    return;
-                }
-                let next = crate::host::caption_snapshot();
-                if snap.with_untracked(|cur| *cur != next) {
-                    snap.set(next);
-                }
-                poll_preview(alive, snap);
-            });
-        }
-        poll_preview(std::rc::Rc::clone(&alive), preview_caption);
-    }
     view()
         .test_id("guide-preview")
         .role(AccessibilityRole::Button)
@@ -321,6 +305,7 @@ fn details(
     touch: TouchHook,
     program: Memo<Focused>,
     size: Scale,
+    preview_caption: Signal<CaptionSnapshot>,
 ) -> impl IntoElement {
     let settled = settled(store, program);
     // Read once per focused program (a stored guide reads it from disk).
@@ -554,18 +539,11 @@ fn details(
                     && idiom() != nsh_core::platform::Idiom::Tv
             },
             move || {
-                let cap_tick = signal(0u64);
-                let cap_on = move || {
-                    let _ = cap_tick.get();
-                    crate::host::caption_snapshot().enabled
-                };
-                let cap_mode_text = move || {
-                    let _ = cap_tick.get();
-                    match crate::host::caption_snapshot().mode {
-                        CaptionMode::Bilingual => tr("Bilingual"),
-                        CaptionMode::ChineseOnly => tr("Chinese only"),
-                        CaptionMode::OriginalOnly => tr("Original only"),
-                    }
+                let cap_on = move || preview_caption.with(|s| s.enabled);
+                let cap_mode_text = move || match preview_caption.with(|s| s.mode) {
+                    CaptionMode::Bilingual => tr("Bilingual"),
+                    CaptionMode::ChineseOnly => tr("Chinese only"),
+                    CaptionMode::OriginalOnly => tr("Original only"),
                 };
                 view()
                     .flex_row()
@@ -632,7 +610,7 @@ fn details(
                             .on_press(move || {
                                 touch.notify();
                                 crate::host::toggle_captions();
-                                cap_tick.set(cap_tick.get_untracked().wrapping_add(1));
+                                preview_caption.set(crate::host::caption_snapshot());
                             })
                             .child(
                                 text(move || tr("Bilingual captions"))
@@ -664,7 +642,7 @@ fn details(
                             .on_press(move || {
                                 touch.notify();
                                 crate::host::cycle_caption_mode();
-                                cap_tick.set(cap_tick.get_untracked().wrapping_add(1));
+                                preview_caption.set(crate::host::caption_snapshot());
                             })
                             .child(
                                 text(cap_mode_text)
@@ -731,6 +709,28 @@ pub(crate) fn header(store: GuideStore, kit: Kit, touch: TouchHook) -> impl Into
     // as the window (`GuideHeader::stacked`); the player under the preview
     // is resized with it, as for any other arrangement.
     let stacked = computed(move || (store.hooks().guide_header)().stacked());
+    let alive = std::rc::Rc::new(std::cell::Cell::new(true));
+    let cleanup_alive = std::rc::Rc::clone(&alive);
+    cleanup(move || cleanup_alive.set(false));
+    let preview_caption = signal(crate::host::caption_snapshot());
+    if !cfg!(feature = "test-support") && crate::host::DESKTOP {
+        fn poll_preview(
+            alive: std::rc::Rc<std::cell::Cell<bool>>,
+            snap: Signal<CaptionSnapshot>,
+        ) {
+            let _t = set_timeout(Duration::from_millis(300), move || {
+                if !alive.get() {
+                    return;
+                }
+                let next = crate::host::caption_snapshot();
+                if snap.with_untracked(|cur| *cur != next) {
+                    snap.set(next);
+                }
+                poll_preview(alive, snap);
+            });
+        }
+        poll_preview(std::rc::Rc::clone(&alive), preview_caption);
+    }
     view()
         .test_id("guide-header")
         .pt_safe_area()
@@ -749,8 +749,8 @@ pub(crate) fn header(store: GuideStore, kit: Kit, touch: TouchHook) -> impl Into
                             .flex_1()
                             .min_h(px(0.0))
                             .gap(move || px((store.hooks().guide_header)().stack_gap))
-                            .child(preview(store, kit, touch, size))
-                            .child(details(store, kit, touch, program, size))
+                            .child(preview(store, kit, touch, size, preview_caption))
+                            .child(details(store, kit, touch, program, size, preview_caption))
                     })
                     .otherwise(move || {
                         view()
@@ -758,8 +758,8 @@ pub(crate) fn header(store: GuideStore, kit: Kit, touch: TouchHook) -> impl Into
                             .min_h(px(0.0))
                             .flex_row()
                             .gap(move || size.px(COLUMN_GAP))
-                            .child(preview(store, kit, touch, size))
-                            .child(details(store, kit, touch, program, size))
+                            .child(preview(store, kit, touch, size, preview_caption))
+                            .child(details(store, kit, touch, program, size, preview_caption))
                     }),
                 )
                 .children(key_stats(store))

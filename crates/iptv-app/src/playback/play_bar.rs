@@ -193,6 +193,7 @@ pub fn layer(
     kit: Kit,
     touch: TouchHook,
     back_action: impl Fn() -> bool + Copy + 'static,
+    fullscreen: impl Fn() -> bool + Copy + 'static,
 ) -> impl IntoElement {
     let hooks = store.hooks();
     let shows_hook = hooks.shows.clone();
@@ -203,7 +204,7 @@ pub fn layer(
     let playing_channel = hooks.playing_channel.clone();
     let on_demand_active = hooks.on_demand_active.clone();
     let caption_visible: std::rc::Rc<dyn Fn() -> bool> = std::rc::Rc::new(move || {
-        playing_channel().is_some() || on_demand_active()
+        fullscreen() && (playing_channel().is_some() || on_demand_active())
     });
     let caption_bottom: std::rc::Rc<dyn Fn() -> f32> = std::rc::Rc::new(move || {
         store.size().map_or(36.0, |s| s.height.0 + 18.0)
