@@ -42,8 +42,8 @@ use crate::tint;
 /// gap between programs, their corner radius and text inset (full size:
 /// [`Scale`] scales them, the pitch and height in whole px).
 const CELL_H: f32 = 46.0;
-const CELL_GAP: f32 = 3.0;
-const CELL_RADIUS: f32 = 4.0;
+const CELL_GAP: f32 = 4.0;
+const CELL_RADIUS: f32 = 8.0;
 const CELL_INSET: f32 = 14.0;
 /// The channel column: its share of the window's width, within bounds
 /// (scaled).

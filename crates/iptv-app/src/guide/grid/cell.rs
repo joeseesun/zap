@@ -24,7 +24,7 @@ use crate::stores::guide::{GuideCommand, GuideStore};
 use crate::theme::{
     BRIGHT_TEXT, FOCUSED_CELL, FOCUSED_TEXT, GuideColors, TEXT_SECONDARY_ALPHA, blend, with_alpha,
 };
-use iptv_core::guide::{Program, floor_of};
+use iptv_core::guide::{Airing, Listing, Program, floor_of};
 
 /// What a row's cells read of the focus: the focused program's start
 /// when the row has it (`None` otherwise), and whether the row has it.
@@ -148,6 +148,26 @@ pub(super) fn cell(
             _ => String::new(),
         }
     };
+    let display_title = move || {
+        (store.hooks().guide_data)();
+        match (channel.get(), program()) {
+            (Some(ch), Some(p)) => {
+                let catalog = (store.hooks().catalog)();
+                let badge = (store.hooks().recording_badge)(ch, p);
+                match catalog.listing(ch, p) {
+                    Some(Listing::Gap) => {
+                        if p.airing(now.get()) == Airing::Live {
+                            format!("{badge}● {}", catalog.channel_name(ch))
+                        } else {
+                            badge.to_owned()
+                        }
+                    }
+                    other => format!("{badge}{}", crate::kit::listing_labels::listing(other)),
+                }
+            }
+            _ => String::new(),
+        }
+    };
     let is_selected = move || match program() {
         Some(p) => focus.selected.get() == Some(p.start),
         None => false,
@@ -214,7 +234,7 @@ pub(super) fn cell(
             }
         })
         .child(
-            text(title_text)
+            text(display_title)
                 .number_of_lines(1)
                 .text_overflow(nsh_core::EllipsizeMode::Tail)
                 .font_family(CONDENSED)

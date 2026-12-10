@@ -5,6 +5,7 @@
 //! while a screen reader runs (`iptv_presentation::play_bar`). A TV opens the
 //! same bar with OK or Menu and traverses its controls with the D-pad.
 
+mod captions;
 mod info;
 mod progress;
 
@@ -23,7 +24,7 @@ use crate::theme::{RADIUS_LARGE, RESTING_ALPHA, TEXT_DISABLED_ALPHA};
 use crate::tint;
 
 const WHITE: u32 = 0xFFFFFF;
-const PANEL_ALPHA: u8 = 0xE0;
+const PANEL_ALPHA: u8 = 0xEB;
 /// Volume and window full screen are the app's on the desktop only
 /// (Linux and macOS; Android keeps the system volume).
 const DESKTOP: bool = crate::host::DESKTOP;
@@ -32,10 +33,10 @@ const DESKTOP: bool = crate::host::DESKTOP;
 /// and vertical gap inside it (points).
 const BAR_MARGIN: f32 = 24.0;
 const PHONE_BAR_MARGIN: f32 = 12.0;
-const BAR_BOTTOM_MARGIN: f32 = 10.0;
-const PANEL_PADDING: f32 = 10.0;
-const PANEL_PAD_Y: f32 = 6.0;
-const PANEL_GAP: f32 = 3.0;
+const BAR_BOTTOM_MARGIN: f32 = 14.0;
+const PANEL_PADDING: f32 = 16.0;
+const PANEL_PAD_Y: f32 = 8.0;
+const PANEL_GAP: f32 = 5.0;
 /// The least gap between the bar's groups.
 const GROUP_GAP: f32 = 6.0;
 /// The gap between a group's buttons.
@@ -199,24 +200,40 @@ pub fn layer(
     let shown = computed(move || shows_hook());
     let layer_hidden = hooks.layer_accessibility_hidden.clone();
     let back_controls = hooks.back_controls.clone();
-    when(
-        move || shown.get(),
-        move || {
-            let layer_hidden = layer_hidden.clone();
-            let back_controls = back_controls.clone();
-            view()
-                .absolute()
-                .inset_0()
-                .test_id("play-bar-layer")
-                .accessibility_elements_hidden(move || layer_hidden())
-                .pointer_events(PointerEvents::BoxNone)
-                .child(when(
-                    move || back_controls(),
-                    move || back(store, kit, touch, back_action),
-                ))
-                .child(bar(store, kit, touch))
-        },
-    )
+    let playing_channel = hooks.playing_channel.clone();
+    let on_demand_active = hooks.on_demand_active.clone();
+    let caption_visible: std::rc::Rc<dyn Fn() -> bool> = std::rc::Rc::new(move || {
+        playing_channel().is_some() || on_demand_active()
+    });
+    let caption_bottom: std::rc::Rc<dyn Fn() -> f32> = std::rc::Rc::new(move || {
+        store.size().map_or(36.0, |s| s.height.0 + 18.0)
+    });
+    view()
+        .absolute()
+        .inset_0()
+        .pointer_events(PointerEvents::BoxNone)
+        .child(captions::layer(
+            caption_visible,
+            caption_bottom,
+        ))
+        .child(when(
+            move || shown.get(),
+            move || {
+                let layer_hidden = layer_hidden.clone();
+                let back_controls = back_controls.clone();
+                view()
+                    .absolute()
+                    .inset_0()
+                    .test_id("play-bar-layer")
+                    .accessibility_elements_hidden(move || layer_hidden())
+                    .pointer_events(PointerEvents::BoxNone)
+                    .child(when(
+                        move || back_controls(),
+                        move || back(store, kit, touch, back_action),
+                    ))
+                    .child(bar(store, kit, touch))
+            },
+        ))
 }
 
 /// A tablet's way back from full-screen video, where an iPad's players
@@ -326,6 +343,8 @@ fn bar_now(store: PlayBarStore, kit: Kit, touch: TouchHook) -> impl IntoElement 
                 .pb(px(PANEL_PAD_Y))
                 .gap(px(PANEL_GAP))
                 .rounded(px(RADIUS_LARGE))
+                .border(px(1.0))
+                .border_color(tint(WHITE, crate::theme::SURFACE_BORDER_ALPHA))
                 .bg(panel)
                 .on_mouse_enter(move |_: &MouseEvent| store.command(PlayBarCommand::Hover(true)))
                 .on_mouse_leave(move |_: &MouseEvent| store.command(PlayBarCommand::Hover(false)))

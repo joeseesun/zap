@@ -6,7 +6,8 @@ use crate::kit::facts::Kit;
 use crate::kit::fonts::{LIBRARY_TITLE, LIST_SECONDARY, MEDIUM, SANS};
 use crate::kit::scale::Scale;
 use crate::kit::ui_kit::{self, FocusScroll};
-use crate::theme::{BRIGHT_TEXT, RADIUS_LARGE};
+use crate::theme::{BRIGHT_TEXT, RADIUS, RADIUS_LARGE, SURFACE_BORDER_ALPHA, ZAP_GOLD};
+use crate::tint;
 
 pub(crate) use crate::kit::ui_kit::primary_button_kit as primary_kit;
 
@@ -44,19 +45,40 @@ pub(crate) fn frame_kit(
                         .flex_row()
                         .flex_wrap()
                         .items_center()
-                        .gap(move || size.px(12.0))
-                        .py(move || size.px(22.0))
+                        .gap(move || size.px(14.0))
+                        .py(move || size.px(26.0))
                         .child(
-                            ui_kit::title(size, crate::kit::ui_kit::APP_NAME).font_weight(MEDIUM),
+                            svg(crate::host::glyph_artwork())
+                                .size(move || size.px(34.0))
+                                .flex_shrink_0(),
                         )
-                        .child(ui_kit::body(size, section)),
+                        .child(
+                            ui_kit::title(size, crate::kit::ui_kit::APP_NAME)
+                                .font_weight(FontWeight::BOLD),
+                        )
+                        .child(
+                            view()
+                                .px(move || size.px(10.0))
+                                .py(move || size.px(4.0))
+                                .rounded(px(RADIUS))
+                                .border(px(1.0))
+                                .border_color(tint(ZAP_GOLD, 0x44))
+                                .bg(tint(ZAP_GOLD, 0x18))
+                                .child(
+                                    ui_kit::caption(size, section)
+                                        .font_weight(MEDIUM)
+                                        .text_color(rgb(ZAP_GOLD)),
+                                ),
+                        ),
                 )
                 .child(
                     scrolling.view().test_id("setup-scroll").flex_1().child(
-                        view().pb(move || size.px(20.0)).child(
+                        view().pb(move || size.px(24.0)).child(
                             view()
                                 .rounded(px(RADIUS_LARGE))
-                                .p(move || size.px(if split(size) { 36.0 } else { 22.0 }))
+                                .border(px(1.0))
+                                .border_color(tint(0xFFFFFF, SURFACE_BORDER_ALPHA))
+                                .p(move || size.px(if split(size) { 40.0 } else { 24.0 }))
                                 .bg(move || rgb(kit.with_theme(|theme| theme.background.panel)))
                                 .child(content),
                         ),
@@ -95,7 +117,7 @@ pub(crate) fn heading(size: Scale, title: impl IntoReactive<SharedString>) -> Te
     text(title)
         .role(AccessibilityRole::Header)
         .font_family(SANS)
-        .font_weight(MEDIUM)
+        .font_weight(FontWeight::BOLD)
         .text_size(move || size.text_px(LIBRARY_TITLE))
         .text_color(rgb(BRIGHT_TEXT))
 }

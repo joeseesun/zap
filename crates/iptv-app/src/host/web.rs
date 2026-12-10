@@ -440,4 +440,8 @@ pub(crate) async fn connect_external_player(
 ) -> Option<ExternalHandoff> {
     None
 }
+pub(crate) fn read_live_caption() -> Option<(String, String)> {
+    None
+}
+
 pub(crate) fn external_player_returned() {}

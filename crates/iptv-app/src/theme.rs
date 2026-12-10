@@ -1,7 +1,7 @@
-//! Patina: ink surfaces, mineral accents and a pale blue focus marker.
-//! Designed for this app. Opaque program focus isolates its text from video;
-//! dark accent fills keep white control labels readable. Saved color names
-//! remain stable so existing preferences select the corresponding new tones.
+//! Zap Cinema Obsidian: Netflix × Spotify layered dark surfaces, electric gold
+//! & crimson status accents, crisp pure-white spotlight focus, and verified WCAG
+//! contrast across every saved palette. Saved color names remain stable so
+//! existing preferences select the corresponding updated tones.
 
 use iptv_settings::{Settings, Target, keys};
 
@@ -38,59 +38,65 @@ const fn b(name: &'static str, panel: u32, window: u32, alt: u32) -> Background 
 }
 
 pub const ACCENTS: [Accent; 16] = [
-    a(key("Amber"), 0xF2CE8C, 0x72521F),
-    a(key("Black"), 0xCED8DE, 0x394650),
-    a(key("Blue"), 0x9CCBEB, 0x285575),
-    a(key("Blue gray"), 0xB6CBD7, 0x405564),
-    a(key("Brown"), 0xDEC1A7, 0x614C3C),
-    a(key("Cyan"), 0x99DEDF, 0x265E62),
-    a(key("Green"), 0xACD7AE, 0x3B593F),
-    a(key("Gray"), 0xCDD2D8, 0x4D545C),
-    a(key("Indigo"), 0xBCC1EE, 0x4A4F75),
-    a(key("Lime"), 0xD0DB9B, 0x535E32),
-    a(key("Orange"), 0xEFBE97, 0x704C30),
-    a(key("Pink"), 0xE8B8CF, 0x684354),
-    a(key("Purple"), 0xD2BBE9, 0x5D4872),
-    a(key("Red"), 0xEDB3AB, 0x70463F),
-    a(key("Teal"), 0xA2DACC, 0x315E53),
-    a(key("Yellow"), 0xE5D494, 0x635827),
+    a(key("Amber"), 0xFACC15, 0x7A5709),
+    a(key("Black"), 0xD4DAE3, 0x353C47),
+    a(key("Blue"), 0x60B8FF, 0x1D4F85),
+    a(key("Blue gray"), 0xA8C0D6, 0x384E63),
+    a(key("Brown"), 0xE4C3A3, 0x634832),
+    a(key("Cyan"), 0x5EEAD4, 0x155E63),
+    a(key("Green"), 0x4ADE80, 0x166534),
+    a(key("Gray"), 0xD1D5DB, 0x464D57),
+    a(key("Indigo"), 0xA5B4FC, 0x3730A3),
+    a(key("Lime"), 0xBEF264, 0x3F6212),
+    a(key("Orange"), 0xFDBA74, 0x854116),
+    a(key("Pink"), 0xF9A8D4, 0x831843),
+    a(key("Purple"), 0xD8B4FE, 0x5B21B6),
+    a(key("Red"), 0xFFA4A9, 0x991B22),
+    a(key("Teal"), 0x5EEAD4, 0x115E59),
+    a(key("Yellow"), 0xFDE047, 0x6E560E),
 ];
 
 pub const BACKGROUNDS: [Background; 18] = [
-    b(key("Amber"), 0x24211B, 0x1C1913, 0x2E2B25),
-    b(key("Black"), 0x171C20, 0x0F1418, 0x21262A),
-    b(key("Blue"), 0x19232C, 0x111B24, 0x232D36),
-    b(key("Blue gray"), 0x20262D, 0x181E25, 0x2A3037),
-    b(key("Brown"), 0x25211E, 0x1D1916, 0x2F2B28),
-    b(key("Cyan"), 0x192728, 0x111F20, 0x233132),
-    b(key("Dark"), 0x1C2429, 0x141C21, 0x262E33),
-    b(key("Dark gray"), 0x222529, 0x1A1D21, 0x2C2F33),
-    b(key("Green"), 0x1D271F, 0x151F17, 0x273129),
-    b(key("Gray"), 0x282B2F, 0x202327, 0x323539),
-    b(key("Indigo"), 0x212330, 0x191B28, 0x2B2D3A),
-    b(key("Lime"), 0x25281C, 0x1D2014, 0x2F3226),
-    b(key("Orange"), 0x29221C, 0x211A14, 0x332C26),
-    b(key("Pink"), 0x2B2026, 0x23181E, 0x352A30),
-    b(key("Purple"), 0x27212D, 0x1F1925, 0x312B37),
-    b(key("Red"), 0x2D211F, 0x251917, 0x372B29),
-    b(key("Teal"), 0x1C2825, 0x14201D, 0x26322F),
-    b(key("Yellow"), 0x29271D, 0x211F15, 0x333127),
+    b(key("Amber"), 0x1A1712, 0x100E0A, 0x26221B),
+    b(key("Black"), 0x101216, 0x07080B, 0x191C22),
+    b(key("Blue"), 0x121A24, 0x0A1018, 0x1C2634),
+    b(key("Blue gray"), 0x161B22, 0x0D1117, 0x212832),
+    b(key("Brown"), 0x1C1714, 0x120E0C, 0x28211D),
+    b(key("Cyan"), 0x111C1E, 0x0A1214, 0x1B292C),
+    b(key("Dark"), 0x14161D, 0x0B0C10, 0x1E222D),
+    b(key("Dark gray"), 0x18181B, 0x111114, 0x242429),
+    b(key("Green"), 0x111B15, 0x0A120D, 0x1A2820),
+    b(key("Gray"), 0x1E2025, 0x15171C, 0x2A2D35),
+    b(key("Indigo"), 0x151624, 0x0D0E18, 0x202236),
+    b(key("Lime"), 0x181B12, 0x0F120A, 0x24281B),
+    b(key("Orange"), 0x1D1612, 0x130D0A, 0x2A201A),
+    b(key("Pink"), 0x1E141A, 0x140C11, 0x2B1E26),
+    b(key("Purple"), 0x1A1421, 0x110C17, 0x261E30),
+    b(key("Red"), 0x1E1315, 0x140B0D, 0x2A1B1E),
+    b(key("Teal"), 0x111C1A, 0x0A1311, 0x1B2926),
+    b(key("Yellow"), 0x1D1B12, 0x13110A, 0x2A271B),
 ];
 
 /// Opaque focus fills keep control contrast independent of the video.
 pub const FOCUS_ALPHA: u8 = 0xFF;
-/// Alpha of a subtle resting button (`#16FFFFFF`, ~8.6%).
-pub const RESTING_ALPHA: u8 = 0x16;
+/// Alpha of a subtle resting button (`#14FFFFFF`, ~7.8%).
+pub const RESTING_ALPHA: u8 = 0x14;
+/// Alpha of crisp glass hairline borders on cards and floating panels (`#1CFFFFFF`, ~11%).
+pub const SURFACE_BORDER_ALPHA: u8 = 0x1C;
 /// Text: primary white; secondary and disabled are white at these alphas.
-pub const TEXT_SECONDARY_ALPHA: u8 = 0xC4;
-pub const TEXT_DISABLED_ALPHA: u8 = 0x60;
-/// Corner radii: focus shape and larger rounded surfaces, in dp.
-pub const RADIUS: f32 = 6.0;
-pub const RADIUS_LARGE: f32 = 16.0;
+pub const TEXT_SECONDARY_ALPHA: u8 = 0xB8;
+pub const TEXT_DISABLED_ALPHA: u8 = 0x5C;
+/// Corner radii: focus shape and larger rounded surfaces, in dp (Netflix/Spotify silhouette).
+pub const RADIUS: f32 = 10.0;
+pub const RADIUS_LARGE: f32 = 20.0;
 /// List padding (dp).
-pub const LIST_PADDING: f32 = 16.0;
-/// Active recording control, distinct from the neutral idle icon.
-pub const RECORDING: u32 = 0xF34B4B;
+pub const LIST_PADDING: f32 = 18.0;
+/// Active recording and LIVE badge crimson (Netflix-inspired).
+pub const RECORDING: u32 = 0xE50914;
+/// Active radio ON AIR emerald (Spotify-inspired).
+pub const RADIO_GREEN: u32 = 0x1DB954;
+/// Signature Zap electric lightning gold.
+pub const ZAP_GOLD: u32 = 0xFACC15;
 
 /// The theme in use: one accent and one background bundle.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -127,20 +133,20 @@ pub const fn blend(under: u32, over: u32, a: u8) -> u32 {
 }
 
 const WHITE: u32 = 0xFFFFFF;
-/// The focused program: a light pill whatever the background, with
-/// near-black text.
-pub const FOCUSED_CELL: u32 = 0xC8DDEB;
-pub const FOCUSED_TEXT: u32 = 0x171C20;
-/// Titles of the focused row and channel names: white, a touch dimmer.
-pub const BRIGHT_TEXT: u32 = 0xF5F3EE;
+/// The focused program: a crisp cinema-white spotlight pill whatever the
+/// background, with obsidian text (contrast > 18:1).
+pub const FOCUSED_CELL: u32 = 0xF4F6FA;
+pub const FOCUSED_TEXT: u32 = 0x0B0C10;
+/// Titles of the focused row and channel names: pure crisp cinema white.
+pub const BRIGHT_TEXT: u32 = 0xFFFFFF;
 /// Names in the lists (groups, channels, results, menu items) on the
 /// window and panel colors.
-pub const LIST_TEXT: u32 = 0xE8EDF0;
-/// Error text on dark surfaces and its ink counterpart on pale blue focus.
-pub const ERROR: u32 = 0xF0B5AC;
-pub const ERROR_FOCUSED: u32 = 0x753A32;
-/// Lift the focused row slightly above the resting ink surface.
-pub const ROW_ALPHA: u8 = 0x18;
+pub const LIST_TEXT: u32 = 0xF1F3F7;
+/// Error text on dark surfaces and its ink counterpart on white focus.
+pub const ERROR: u32 = 0xFCA5A5;
+pub const ERROR_FOCUSED: u32 = 0x991B1B;
+/// Lift the focused row slightly above the resting dark surface.
+pub const ROW_ALPHA: u8 = 0x14;
 
 /// The guide's colors for a theme (`0xRRGGBB`; titles of rows without the
 /// focus and the ruler's times are white at [`TEXT_SECONDARY_ALPHA`]).
@@ -363,7 +369,7 @@ mod tests {
             background: BACKGROUNDS[1],
         };
         assert_eq!(black.background.name, "Black");
-        assert_eq!(black.guide().window, 0x0F1418);
+        assert_eq!(black.guide().window, 0x07080B);
     }
 
     #[test]

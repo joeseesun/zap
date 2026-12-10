@@ -6,11 +6,25 @@ use std::{io, net::SocketAddr};
 #[derive(Debug, Default)]
 pub struct PublicResolver;
 
+fn is_tun_fake_ip(ip: std::net::IpAddr) -> bool {
+    matches!(ip, std::net::IpAddr::V4(v4) if matches!(v4.octets(), [198, 18 | 19, _, _]))
+}
+
+#[cfg(test)]
 fn checked(addresses: Vec<SocketAddr>) -> io::Result<Addrs> {
+    checked_for_host("", addresses)
+}
+
+fn checked_for_host(host: &str, addresses: Vec<SocketAddr>) -> io::Result<Addrs> {
+    // Allow RFC 2544 TUN Fake-IP (198.18.0.0/15, used by Clash/Surge/Mihomo/sing-box)
+    // when resolving a real domain name; raw IP literals and all LAN/loopback/metadata
+    // ranges remain blocked.
+    let domain_host = !host.is_empty() && host.parse::<std::net::IpAddr>().is_err();
     if addresses.is_empty()
-        || addresses
-            .iter()
-            .any(|a| !iptv_providers::content_url::public_ip(a.ip()))
+        || addresses.iter().any(|a| {
+            !iptv_providers::content_url::public_ip(a.ip())
+                && !(domain_host && is_tun_fake_ip(a.ip()))
+        })
     {
         return Err(io::Error::new(
             io::ErrorKind::PermissionDenied,
@@ -25,7 +39,7 @@ impl Resolve for PublicResolver {
             #[cfg(feature = "test-support")]
             hermetic::refuse_reserved_async(name.as_str(), "public").await?;
             let addresses = tokio::net::lookup_host((name.as_str(), 0)).await?.collect();
-            checked(addresses).map_err(Into::into)
+            checked_for_host(name.as_str(), addresses).map_err(Into::into)
         })
     }
 }
@@ -236,5 +250,18 @@ mod tests {
         let mut addresses = checked(vec!["8.8.8.8:0".parse().unwrap()]).unwrap();
         assert_eq!(addresses.next().unwrap(), "8.8.8.8:0".parse().unwrap());
         assert!(addresses.next().is_none());
+        // Domain names routed through local TUN Fake-IP (198.18.0.0/15) are permitted,
+        // while literal 198.18.x.x URLs and LAN/loopback answers stay denied.
+        assert!(
+            checked_for_host(
+                "english-livetx.cgtn.com",
+                vec!["198.18.0.127:0".parse().unwrap()]
+            )
+            .is_ok()
+        );
+        assert!(checked_for_host("198.18.0.127", vec!["198.18.0.127:0".parse().unwrap()]).is_err());
+        assert!(
+            checked_for_host("evil.example", vec!["192.168.1.1:0".parse().unwrap()]).is_err()
+        );
     }
 }

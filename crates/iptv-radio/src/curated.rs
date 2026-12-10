@@ -260,17 +260,6 @@ pub fn global_curated_stations() -> Vec<RadioStation> {
             128,
         ),
         g(
-            "global-bbc-6music",
-            "BBC Radio 6 Music",
-            "https://stream.live.vc.bbcmedia.co.uk/bbc_6music",
-            "United Kingdom",
-            "GB",
-            "English",
-            &["rock", "alternative", "indie"],
-            "MP3",
-            128,
-        ),
-        g(
             "global-nts-1",
             "NTS Radio 1",
             "https://stream-relay-geo.ntslive.net/stream",

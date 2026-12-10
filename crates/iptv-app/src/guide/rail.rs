@@ -15,7 +15,9 @@ use crate::kit::facts::{Kit, TouchHook};
 use crate::kit::fonts::LIST_ITEM;
 use crate::kit::scale::Scale;
 use crate::stores::guide::{GuideCommand, GuideStore};
-use crate::theme::{FOCUSED_CELL, FOCUSED_TEXT, RADIUS, TEXT_SECONDARY_ALPHA};
+use crate::theme::{
+    FOCUSED_CELL, FOCUSED_TEXT, RADIUS, SURFACE_BORDER_ALPHA, TEXT_SECONDARY_ALPHA,
+};
 use crate::tint;
 
 const WHITE: u32 = 0xFFFFFF;
@@ -191,8 +193,10 @@ pub(crate) fn column(store: GuideStore, kit: Kit, touch: TouchHook) -> impl Into
         .pointer_events(move || pointer_events())
         .w(move || px(width(store)))
         .overflow_hidden()
-        .py(px(8.0))
+        .py(px(10.0))
         .pb_safe_area()
+        .border_r(px(1.0))
+        .border_color(tint(WHITE, SURFACE_BORDER_ALPHA))
         .bg(move || surface_bg(kit.with_theme(|t| t.background.panel)))
         .child(part(false))
         .child(view().flex_1())

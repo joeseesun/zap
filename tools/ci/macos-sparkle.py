@@ -28,7 +28,7 @@ from urllib.parse import urlsplit
 VERSION = "2.10.1"
 SHA256 = "1a856d2a9edb8e628de88121d7be04cf0e2167f8641650b78fca00b14244cf27"
 URL = f"https://github.com/sparkle-project/Sparkle/releases/download/{VERSION}/Sparkle-{VERSION}.tar.xz"
-FEED = "https://github.com/teng-lin/patina-iptv/releases/latest/download/appcast.xml"
+FEED = "https://github.com/joeseesun/zap/releases/latest/download/appcast.xml"
 ROOT = Path(__file__).resolve().parents[2]
 KEY_FILE = Path(__file__).with_name("sparkle-public-key.txt")
 OVERRIDES = ("PATINA_SPARKLE_FEED", "PATINA_SPARKLE_PUBLIC_KEY")

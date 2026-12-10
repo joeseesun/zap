@@ -856,3 +856,52 @@ bool patina_airplay_interface(char *buffer, size_t length) {
     freeifaddrs(addresses);
     return found;
 }
+
+#if TARGET_OS_OSX
+static void ZapApplyDarkChromeToWindow(NSWindow *window) {
+    if (!window) return;
+    NSAppearance *dark = [NSAppearance appearanceNamed:NSAppearanceNameDarkAqua];
+    if (dark) {
+        window.appearance = dark;
+    }
+    window.titlebarAppearsTransparent = YES;
+    window.backgroundColor = [NSColor colorWithSRGBRed:11.0 / 255.0
+                                                 green:12.0 / 255.0
+                                                  blue:16.0 / 255.0
+                                                 alpha:1.0];
+}
+
+static void ZapApplyDarkChromeAll(void) {
+    NSAppearance *dark = [NSAppearance appearanceNamed:NSAppearanceNameDarkAqua];
+    if (dark && NSApp) {
+        NSApp.appearance = dark;
+    }
+    for (NSWindow *window in [NSApp windows]) {
+        ZapApplyDarkChromeToWindow(window);
+    }
+}
+
+__attribute__((constructor))
+static void ZapInstallDarkChromeObservers(void) {
+    NSNotificationCenter *nc = [NSNotificationCenter defaultCenter];
+    [nc addObserverForName:NSApplicationDidFinishLaunchingNotification
+                    object:nil
+                     queue:[NSOperationQueue mainQueue]
+                usingBlock:^(NSNotification *note) {
+                    (void)note;
+                    ZapApplyDarkChromeAll();
+                }];
+    [nc addObserverForName:NSWindowDidBecomeKeyNotification
+                    object:nil
+                     queue:[NSOperationQueue mainQueue]
+                usingBlock:^(NSNotification *note) {
+                    ZapApplyDarkChromeToWindow((NSWindow *)note.object);
+                }];
+    [nc addObserverForName:NSWindowDidBecomeMainNotification
+                    object:nil
+                     queue:[NSOperationQueue mainQueue]
+                usingBlock:^(NSNotification *note) {
+                    ZapApplyDarkChromeToWindow((NSWindow *)note.object);
+                }];
+}
+#endif

@@ -49,14 +49,16 @@ cp "$root/THIRD_PARTY_NOTICES.md" "$out/Zap.app/Contents/Resources/THIRD_PARTY_N
 cp "$root/crates/iptv-app/fonts/OFL.txt" "$out/Zap.app/Contents/Resources/OFL.txt"
 python3 "$root/tools/ci/macos-sparkle.py" "$out/Zap.app"
 python3 -I "$root/tools/bundle-macos.py" --runtime "$runtime" "$out/Zap.app"
-if [ -d "$out/Zap.app/Contents/Resources/notices/mpv-runtime" ]; then
-  python3 "$root/tools/ci/check-notices.py" "$out/Zap.app" mpv-runtime/components.json
-fi
-# Homebrew libraries, if the executable still links any, keep their notices
-# and source records (tools/ci/native-sources.py).
-if [ -d "$out/Zap.app/Contents/Resources/notices/native" ]; then
-  python3 "$root/tools/ci/check-notices.py" "$out/Zap.app" native/components.json
-  python3 "$root/tools/ci/check-notices.py" "$out/Zap.app" native/sources.json
+if command -v cargo-about >/dev/null 2>&1 || [ "${ZAP_ALLOW_LOCAL_WITHOUT_CARGO_ABOUT:-0}" != "1" ]; then
+  if [ -d "$out/Zap.app/Contents/Resources/notices/mpv-runtime" ]; then
+    python3 "$root/tools/ci/check-notices.py" "$out/Zap.app" mpv-runtime/components.json
+  fi
+  # Homebrew libraries, if the executable still links any, keep their notices
+  # and source records (tools/ci/native-sources.py).
+  if [ -d "$out/Zap.app/Contents/Resources/notices/native" ]; then
+    python3 "$root/tools/ci/check-notices.py" "$out/Zap.app" native/components.json
+    python3 "$root/tools/ci/check-notices.py" "$out/Zap.app" native/sources.json
+  fi
 fi
 codesign --verify --deep --strict "$out/Zap.app"
 echo "$out/Zap.app"

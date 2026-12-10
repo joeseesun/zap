@@ -41,6 +41,11 @@ pub(crate) trait WizardPort {
     fn parental_content_closed(&self);
     fn fallback_playlist_name(&self) -> String;
     fn choose_playlist_file(&self) -> BoxFuture<Option<PickedPlaylistFile>>;
+    /// Writes Zap Radio's built-in curated Chinese & global M3U pack to private
+    /// app storage so first-run setup can start listening in one click.
+    fn prepare_zap_radio_file(&self) -> Option<PickedPlaylistFile> {
+        None
+    }
     fn start_import(
         &self,
         draft: PlaylistDraft,
@@ -503,6 +508,26 @@ impl WizardStore {
 
     pub(crate) fn can_sync(&self) -> bool {
         self.read(Wizard::can_sync).unwrap_or(false)
+    }
+
+    pub(crate) fn can_quick_radio(&self) -> bool {
+        self.deps().imports_available() && self.kinds().contains(&PlaylistKind::M3uFile)
+    }
+
+    /// One-click import of Zap Radio's built-in Chinese & global curated radio pack.
+    pub(crate) fn start_zap_radio(&self) {
+        let Some(picked) = self.deps().prepare_zap_radio_file() else {
+            return;
+        };
+        self.send(WizardEvent::Tap(Target::AddPlaylist));
+        self.send(WizardEvent::Tap(Target::SourceType));
+        self.send(WizardEvent::Tap(Target::Kind(PlaylistKind::M3uFile)));
+        self.send(WizardEvent::FilePicked(Some(picked.path)));
+        self.send(WizardEvent::SetField {
+            field: Field::Name,
+            value: crate::kit::i18n::tr("Zap Radio").to_owned(),
+        });
+        self.send(WizardEvent::Tap(Target::Submit));
     }
 
     pub(crate) fn kinds(&self) -> Vec<PlaylistKind> {

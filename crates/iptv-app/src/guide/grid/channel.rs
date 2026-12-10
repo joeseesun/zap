@@ -26,6 +26,59 @@ const MARKER_W: f32 = 20.0;
 /// Shown where a channel has no logo (an image needs a source).
 pub(crate) use crate::kit::content_image::no_logo;
 
+/// Curated Spotify/Apple TV+ high-contrast badge palette for channels without logos.
+const BADGE_PALETTE: [u32; 8] = [
+    0x168A41, // Spotify emerald
+    0xC81E27, // Netflix crimson
+    0x1D4ED8, // Electric cobalt
+    0x6D28D9, // Royal violet
+    0xB45309, // Sunset amber
+    0x0E7490, // Deep teal
+    0xBE123C, // Cinema rose
+    0x4338CA, // Indigo
+];
+
+fn monogram_color(name: &str) -> u32 {
+    let mut hash: u32 = 2166136261;
+    for b in name.bytes() {
+        hash ^= u32::from(b);
+        hash = hash.wrapping_mul(16777619);
+    }
+    BADGE_PALETTE[(hash as usize) % BADGE_PALETTE.len()]
+}
+
+fn monogram_text(name: &str) -> String {
+    let trimmed = name.trim();
+    if trimmed.is_empty() {
+        return "Z".to_owned();
+    }
+    let first = trimmed.chars().next().unwrap();
+    if !first.is_ascii() {
+        // CJK / non-Latin: take up to 2 meaningful characters.
+        return trimmed
+            .chars()
+            .filter(|c| !c.is_whitespace() && !c.is_ascii_punctuation())
+            .take(2)
+            .collect();
+    }
+    let initials: String = trimmed
+        .split(|c: char| c.is_whitespace() || c == '-' || c == '_' || c == '/')
+        .filter_map(|part| part.chars().find(|c| c.is_ascii_alphanumeric()))
+        .take(2)
+        .map(|c| c.to_ascii_uppercase())
+        .collect();
+    if initials.len() >= 2 {
+        initials
+    } else {
+        trimmed
+            .chars()
+            .filter(|c| c.is_ascii_alphanumeric())
+            .take(2)
+            .map(|c| c.to_ascii_uppercase())
+            .collect()
+    }
+}
+
 /// The width the name has in a column `column` wide after a number
 /// `number` wide (`numbers.rs`), at size scale `scale`.
 fn name_width(column: f32, number: f32, playing: bool, scale: f32) -> f32 {
@@ -55,12 +108,26 @@ pub(super) fn cell(
         }
     };
     let show_logo = move || (store.hooks().show_channel_logos)();
+    let has_logo = move || {
+        (store.hooks().guide_data)();
+        channel
+            .get()
+            .and_then(|ch| (store.hooks().catalog)().channel_logo(ch))
+            .is_some_and(|url| !url.is_empty())
+    };
     let logo = move || {
         (store.hooks().guide_data)();
         channel
             .get()
             .and_then(|ch| (store.hooks().catalog)().channel_logo(ch))
             .unwrap_or_else(no_logo)
+    };
+    let badge_name = move || {
+        (store.hooks().guide_data)();
+        channel
+            .get()
+            .map(|ch| (store.hooks().catalog)().channel_name(ch))
+            .unwrap_or_default()
     };
     let is_selected = move || {
         if (store.hooks().guide_order_open)() {
@@ -169,20 +236,40 @@ pub(super) fn cell(
                 .test_id("guide-channel-logo")
                 .w(move || px(if show_logo() { size.whole(LOGO_W) } else { 0.0 }))
                 .h(move || px(size.whole(CELL_H)))
-                .p(move || size.px(if show_logo() { LOGO_PAD } else { 0.0 }))
+                .p(move || size.px(if show_logo() && has_logo() { LOGO_PAD } else { 0.0 }))
                 .rounded(move || size.px(CELL_RADIUS))
+                .border(px(1.0))
+                .border_color(crate::tint(0xFFFFFF, crate::theme::SURFACE_BORDER_ALPHA))
                 .bg(move || {
-                    crate::guide::panels::grid_fill(store, kit.with_theme(|t| t.guide().cell))
+                    if !has_logo() && show_logo() {
+                        crate::guide::panels::grid_fill(store, monogram_color(&badge_name()))
+                    } else {
+                        crate::guide::panels::grid_fill(store, kit.with_theme(|t| t.guide().cell))
+                    }
                 })
                 .items_center()
                 .justify_center()
-                .child(
-                    image(crate::kit::content_image::source(logo))
-                        .w(move || px(size.whole(LOGO_W) - 2.0 * size.of(LOGO_PAD)))
-                        .h(move || px(size.whole(CELL_H) - 2.0 * size.of(LOGO_PAD)))
-                        .object_fit(ResizeMode::Contain)
-                        .opacity(move || if show_logo() { 1.0_f32 } else { 0.0_f32 }),
-                ),
+                .overflow_hidden()
+                .child(when(
+                    move || show_logo() && has_logo(),
+                    move || {
+                        image(crate::kit::content_image::source(logo))
+                            .w(move || px(size.whole(LOGO_W) - 2.0 * size.of(LOGO_PAD)))
+                            .h(move || px(size.whole(CELL_H) - 2.0 * size.of(LOGO_PAD)))
+                            .object_fit(ResizeMode::Contain)
+                    },
+                ))
+                .child(when(
+                    move || show_logo() && !has_logo(),
+                    move || {
+                        text(move || monogram_text(&badge_name()))
+                            .number_of_lines(1)
+                            .font_family(SANS)
+                            .font_weight(FontWeight::BOLD)
+                            .text_size(move || size.text_px(15.0))
+                            .text_color(rgb(BRIGHT_TEXT))
+                    },
+                )),
         )
         .child(
             text(move || {

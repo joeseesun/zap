@@ -12,13 +12,15 @@ use nsh_core::prelude::*;
 
 use crate::guide::panels::{PREVIEW_MARGIN, PREVIEW_RADIUS};
 use crate::kit::facts::{Kit, TouchHook};
-use crate::kit::fonts::{HEADER_BODY, HEADER_TIMES, HEADER_TITLE, MEDIUM, SANS};
+use crate::kit::fonts::{HEADER_BODY, HEADER_TIMES, HEADER_TITLE, SANS};
 use crate::kit::layout::{COLUMN_GAP, DETAILS_GAP, MAX_TIMES_LINES, TIMES_GAP, TIMES_PROGRESS_W};
 use crate::kit::scale::Scale;
 use crate::stores::guide::GuideStore;
-use crate::theme::{BRIGHT_TEXT, RESTING_ALPHA, TEXT_SECONDARY_ALPHA};
+use crate::theme::{
+    BRIGHT_TEXT, RECORDING, RESTING_ALPHA, SURFACE_BORDER_ALPHA, TEXT_SECONDARY_ALPHA,
+};
 use crate::{ViewMode, clock, tint};
-use iptv_core::guide::{Airing, Program};
+use iptv_core::guide::{Airing, Listing, Program};
 use iptv_presentation::guide::Pane;
 
 const WHITE: u32 = 0xFFFFFF;
@@ -74,12 +76,13 @@ fn preview(store: GuideStore, kit: Kit, touch: TouchHook, size: Scale) -> impl I
             disabled: idle(),
             ..Default::default()
         })
-        .border(px(3.0))
+        .border(px(2.0))
         .border_color(move || {
-            tint(
-                kit.with_theme(|t| t.accent.light),
-                if focused() { 255 } else { 0 },
-            )
+            if focused() {
+                tint(kit.with_theme(|t| t.accent.light), 255)
+            } else {
+                tint(WHITE, SURFACE_BORDER_ALPHA)
+            }
         })
         .w(move || px((store.hooks().guide_header)().preview.0))
         .h(move || px((store.hooks().guide_header)().preview.1))
@@ -246,12 +249,34 @@ fn details(
         // A compact header gives it less room than its lines want: clip them
         // (the header grows for the channel, title and times).
         .overflow_hidden()
-        .gap(move || size.px(DETAILS_GAP))
+        .px(move || size.px(18.0))
+        .py(move || size.px(14.0))
+        .rounded(px(14.0))
+        .border(px(1.0))
+        .border_color(tint(WHITE, SURFACE_BORDER_ALPHA))
+        .bg(move || {
+            crate::guide::panels::grid_fill(store, kit.with_theme(|t| t.background.panel))
+        })
+        .gap(move || size.px(DETAILS_GAP + 2.0))
         .child(
             view()
                 .flex_row()
                 .items_center()
-                .gap(move || size.px(TIMES_GAP))
+                .gap(move || size.px(10.0))
+                .child(when(live, move || {
+                    view()
+                        .px(px(8.0))
+                        .py(px(2.0))
+                        .rounded(px(5.0))
+                        .bg(rgb(RECORDING))
+                        .child(
+                            text(tr("LIVE"))
+                                .font_family(SANS)
+                                .font_weight(FontWeight::BOLD)
+                                .text_size(px(11.0))
+                                .text_color(rgb(WHITE)),
+                        )
+                }))
                 .child(
                     text(move || labels.with(|labels| labels.0.clone()))
                         .test_id("guide-header-channel")
@@ -259,10 +284,31 @@ fn details(
                         .min_w(px(0.0))
                         .number_of_lines(1)
                         .font_family(SANS)
-                        .font_weight(MEDIUM)
+                        .font_weight(FontWeight::BOLD)
                         .text_size(move || size.text_px(HEADER_TIMES))
-                        .text_color(rgb(BRIGHT_TEXT)),
+                        .text_color(tint(WHITE, TEXT_SECONDARY_ALPHA)),
                 )
+                .child(when(
+                    move || labels.with(|labels| !labels.1.is_empty()),
+                    move || {
+                        view()
+                            .px(px(10.0))
+                            .py(px(3.0))
+                            .rounded(px(999.0))
+                            .bg(tint(WHITE, RESTING_ALPHA))
+                            .border(px(1.0))
+                            .border_color(tint(WHITE, SURFACE_BORDER_ALPHA))
+                            .child(
+                                text(move || labels.with(|labels| labels.1.clone()))
+                                    .test_id("guide-header-source")
+                                    .max_w(px(260.0))
+                                    .number_of_lines(1)
+                                    .font_family(SANS)
+                                    .text_size(px(12.0))
+                                    .text_color(tint(WHITE, TEXT_SECONDARY_ALPHA)),
+                            )
+                    },
+                ))
                 .child(
                     text(move || if favorite() { "★" } else { "" })
                         .test_id("guide-header-favorite")
@@ -281,9 +327,11 @@ fn details(
                     text(move || {
                         program.with(|p| {
                             p.map_or_else(String::new, |(_, _, _, ch, p)| {
-                                crate::kit::listing_labels::listing(
-                                    (store.hooks().catalog)().listing(ch, p),
-                                )
+                                let catalog = (store.hooks().catalog)();
+                                match catalog.listing(ch, p) {
+                                    Some(Listing::Gap) => catalog.channel_name(ch),
+                                    other => crate::kit::listing_labels::listing(other),
+                                }
                             })
                         })
                     })
@@ -304,21 +352,10 @@ fn details(
                     .min_w(px(0.0))
                     .number_of_lines(1)
                     .font_family(SANS)
-                    .font_weight(MEDIUM)
-                    .text_size(move || size.text_px(HEADER_TITLE))
+                    .font_weight(FontWeight::BOLD)
+                    .text_size(move || size.text_px(HEADER_TITLE + 4.0))
                     .text_color(rgb(WHITE))
-                }))
-                .child(
-                    text(move || labels.with(|labels| labels.1.clone()))
-                        .test_id("guide-header-source")
-                        .flex_shrink_0()
-                        .max_w(percentage(0.5))
-                        .number_of_lines(1)
-                        .text_right()
-                        .font_family(SANS)
-                        .text_size(move || size.text_px(HEADER_TIMES))
-                        .text_color(secondary()),
-                ),
+                })),
         )
         .child(
             // Times, progress and minutes left wrap in compact windows.
@@ -449,6 +486,8 @@ pub(crate) fn header(store: GuideStore, kit: Kit, touch: TouchHook) -> impl Into
         .pt_safe_area()
         .accessibility_elements_hidden(move || (store.hooks().guide_order_open)())
         .pointer_events(move || (store.hooks().guide_chrome_pointer_events)())
+        .border_b(px(1.0))
+        .border_color(tint(WHITE, SURFACE_BORDER_ALPHA))
         .bg(move || (store.hooks().surface_bg)(kit.with_theme(|t| t.background.window)))
         .child(
             view()

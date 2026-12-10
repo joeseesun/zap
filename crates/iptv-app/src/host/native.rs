@@ -460,3 +460,35 @@ pub mod exports {
         mpv::register(components, super::transport::policy);
     }
 }
+
+/// Reads the latest Earshot live caption cue (`live_captions.json`) written by
+/// `tools/earshot-live.py` or a local ASR/MT worker, expiring cues older than 12 s.
+pub(crate) fn read_live_caption() -> Option<(String, String)> {
+    let dir = platform_data::resolve_data_dir().ok()?;
+    let raw = std::fs::read_to_string(dir.join("live_captions.json")).ok()?;
+    let val: serde_json::Value = serde_json::from_str(&raw).ok()?;
+    let updated = val.get("updatedAtUnix")?.as_i64()?;
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .ok()?
+        .as_secs() as i64;
+    if now.saturating_sub(updated) > 12 {
+        return None;
+    }
+    let source = val
+        .get("sourceText")
+        .and_then(serde_json::Value::as_str)
+        .unwrap_or("")
+        .trim()
+        .to_owned();
+    let translated = val
+        .get("translatedText")
+        .and_then(serde_json::Value::as_str)
+        .unwrap_or("")
+        .trim()
+        .to_owned();
+    if source.is_empty() && translated.is_empty() {
+        return None;
+    }
+    Some((source, translated))
+}

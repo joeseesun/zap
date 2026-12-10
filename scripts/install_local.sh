@@ -19,7 +19,7 @@ if [ ! -x "$NSH_BIN" ]; then
 fi
 
 echo "==> Packaging Zap.app ..."
-ZAP_ALLOW_LOCAL_WITHOUT_CARGO_ABOUT=1 NSH="$NSH_BIN" bash "$ROOT/tools/package-macos.sh" "$OUT_DIR"
+CARGO_PROFILE_RELEASE_LTO=thin CARGO_PROFILE_RELEASE_CODEGEN_UNITS=16 ZAP_ALLOW_LOCAL_WITHOUT_CARGO_ABOUT=1 NSH="$NSH_BIN" bash "$ROOT/tools/package-macos.sh" "$OUT_DIR"
 
 echo "==> Installing Zap.app to /Applications/Zap.app ..."
 rm -rf /Applications/Zap.app

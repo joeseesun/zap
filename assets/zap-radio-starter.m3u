@@ -1,4 +1,20 @@
 #EXTM3U
+#EXTINF:-1 tvg-id="tv-cgtn-doc" tvg-name="CGTN Documentary 纪录片 HD" group-title="闪电精选 · 高清电视 HD",CGTN Documentary 纪录片 HD
+https://english-livetx.cgtn.com/hls/yypdjlctzb_hd.m3u8
+#EXTINF:-1 tvg-id="tv-bbc-news" tvg-name="BBC News Live HD" group-title="闪电精选 · 高清电视 HD",BBC News Live HD
+https://vs-hls-push-ww-live.akamaized.net/x=4/i=urn:bbc:pips:service:bbc_news_channel_hd/t=3840/v=pv14/b=5070016/main.m3u8
+#EXTINF:-1 tvg-id="tv-cna-sg" tvg-name="CNA 新加坡亚洲新闻台 HD" group-title="闪电精选 · 高清电视 HD",CNA 新加坡亚洲新闻台 HD
+https://d2e1asnsl7br7b.cloudfront.net/7782e205e72f43aeb4a48ec97f66ebbe/index_4.m3u8
+#EXTINF:-1 tvg-id="tv-france24-en" tvg-name="France 24 English 1080p" group-title="闪电精选 · 高清电视 HD",France 24 English 1080p
+https://live.france24.com/hls/live/2037218-b/F24_EN_HI_HLS/master_5000.m3u8
+#EXTINF:-1 tvg-id="tv-cgtn-en" tvg-name="CGTN English 国际新闻 HD" group-title="闪电精选 · 高清电视 HD",CGTN English 国际新闻 HD
+https://english-livetx.cgtn.com/hls/yypdyyctzb_hd.m3u8
+#EXTINF:-1 tvg-id="tv-trt-world" tvg-name="TRT World 国际高清新闻 HD" group-title="闪电精选 · 高清电视 HD",TRT World 国际高清新闻 HD
+https://tv-trtworld.medya.trt.com.tr/master_720.m3u8
+#EXTINF:-1 tvg-id="tv-france24-fr" tvg-name="France 24 Français 1080p" group-title="闪电精选 · 高清电视 HD",France 24 Français 1080p
+https://live.france24.com/hls/live/2037179-b/F24_FR_HI_HLS/master_5000.m3u8
+#EXTINF:-1 tvg-id="tv-france24-es" tvg-name="France 24 Español 1080p" group-title="闪电精选 · 高清电视 HD",France 24 Español 1080p
+https://live.france24.com/hls/live/2037220-b/F24_ES_HI_HLS/master_5000.m3u8
 #EXTINF:-1 tvg-id="cn-cnr-voice-of-china" tvg-name="央广中国之声" tvg-logo="" group-title="闪电电台 · 中文精选" radio="true",央广中国之声
 https://ngcdn001.cnr.cn/live/zgzs/index.m3u8
 #EXTINF:-1 tvg-id="cn-cnr-economy" tvg-name="央广经济之声" tvg-logo="" group-title="闪电电台 · 中文精选" radio="true",央广经济之声
@@ -43,8 +59,6 @@ https://stream.radioparadise.com/aac-320
 https://stream.radioparadise.com/rock-320
 #EXTINF:-1 tvg-id="global-kexp" tvg-name="KEXP 90.3 FM" tvg-logo="" group-title="闪电电台 · 能量 (Energy)" radio="true",KEXP 90.3 FM
 https://kexp-mp3-128.streamguys1.com/kexp128.mp3
-#EXTINF:-1 tvg-id="global-bbc-6music" tvg-name="BBC Radio 6 Music" tvg-logo="" group-title="闪电电台 · 能量 (Energy)" radio="true",BBC Radio 6 Music
-https://stream.live.vc.bbcmedia.co.uk/bbc_6music
 #EXTINF:-1 tvg-id="global-nts-1" tvg-name="NTS Radio 1" tvg-logo="" group-title="闪电电台 · 能量 (Energy)" radio="true",NTS Radio 1
 https://stream-relay-geo.ntslive.net/stream
 #EXTINF:-1 tvg-id="global-nts-2" tvg-name="NTS Radio 2" tvg-logo="" group-title="闪电电台 · 能量 (Energy)" radio="true",NTS Radio 2

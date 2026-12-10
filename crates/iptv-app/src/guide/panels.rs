@@ -40,7 +40,7 @@ pub(crate) fn groups_width(store: GuideStore) -> f32 {
 /// The preview's margin and corner radius (dp); its geometry and the
 /// header's come from `crate::kit::layout::GuideHeader`.
 pub use crate::kit::layout::PREVIEW_MARGIN;
-pub const PREVIEW_RADIUS: f32 = 10.0;
+pub const PREVIEW_RADIUS: f32 = 14.0;
 
 /// The header geometry for `text_factor` in the current viewport (reactive).
 pub(crate) fn guide_header_for(text_factor: f32) -> GuideHeader {

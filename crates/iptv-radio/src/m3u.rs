@@ -44,10 +44,69 @@ pub fn render_m3u(stations: &[RadioStation], group_title: &str) -> String {
     out
 }
 
-/// Renders Zap Radio's built-in curated Chinese FM + 6 mood channels into one `#EXTM3U` pack.
+fn push_video_channel(out: &mut String, id: &str, name: &str, group_title: &str, url: &str) {
+    let id = escape_attr(id);
+    let escaped_name = escape_attr(name);
+    let group = escape_attr(group_title);
+    let display = clean_display(name);
+    let _ = writeln!(
+        out,
+        "#EXTINF:-1 tvg-id=\"{id}\" tvg-name=\"{escaped_name}\" group-title=\"{group}\",{display}"
+    );
+    let _ = writeln!(out, "{}", url.trim());
+}
+
+/// Verified open-access broadcaster HD live video HLS channels (720p/1080p H.264).
+const CURATED_HD_TV: [(&str, &str, &str); 8] = [
+    (
+        "tv-cgtn-doc",
+        "CGTN Documentary 纪录片 HD",
+        "https://english-livetx.cgtn.com/hls/yypdjlctzb_hd.m3u8",
+    ),
+    (
+        "tv-bbc-news",
+        "BBC News Live HD",
+        "https://vs-hls-push-ww-live.akamaized.net/x=4/i=urn:bbc:pips:service:bbc_news_channel_hd/t=3840/v=pv14/b=5070016/main.m3u8",
+    ),
+    (
+        "tv-cna-sg",
+        "CNA 新加坡亚洲新闻台 HD",
+        "https://d2e1asnsl7br7b.cloudfront.net/7782e205e72f43aeb4a48ec97f66ebbe/index_4.m3u8",
+    ),
+    (
+        "tv-france24-en",
+        "France 24 English 1080p",
+        "https://live.france24.com/hls/live/2037218-b/F24_EN_HI_HLS/master_5000.m3u8",
+    ),
+    (
+        "tv-cgtn-en",
+        "CGTN English 国际新闻 HD",
+        "https://english-livetx.cgtn.com/hls/yypdyyctzb_hd.m3u8",
+    ),
+    (
+        "tv-trt-world",
+        "TRT World 国际高清新闻 HD",
+        "https://tv-trtworld.medya.trt.com.tr/master_720.m3u8",
+    ),
+    (
+        "tv-france24-fr",
+        "France 24 Français 1080p",
+        "https://live.france24.com/hls/live/2037179-b/F24_FR_HI_HLS/master_5000.m3u8",
+    ),
+    (
+        "tv-france24-es",
+        "France 24 Español 1080p",
+        "https://live.france24.com/hls/live/2037220-b/F24_ES_HI_HLS/master_5000.m3u8",
+    ),
+];
+
+/// Renders Zap's built-in curated HD Live TV + Chinese FM & 6 mood radio channels into one `#EXTM3U` pack.
 #[must_use]
 pub fn render_curated_pack_m3u() -> String {
     let mut out = String::from("#EXTM3U\n");
+    for (id, name, url) in CURATED_HD_TV {
+        push_video_channel(&mut out, id, name, "闪电精选 · 高清电视 HD", url);
+    }
     for station in china_curated_stations() {
         push_station(&mut out, &station, "闪电电台 · 中文精选");
     }

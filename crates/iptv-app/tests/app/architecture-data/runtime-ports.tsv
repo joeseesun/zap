@@ -371,4 +371,5 @@ wizard	fallback_playlist_name
 wizard	imports_available
 wizard	parental_content_closed
 wizard	parental_settings_blocked
+wizard	prepare_zap_radio_file
 wizard	start_import

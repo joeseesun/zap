@@ -32,6 +32,8 @@ fn navigation(store: VodStore, kit: Kit, touch: TouchHook, size: Scale) -> View 
         .w(move || size.px(if rail_labels(store) { 275.0 } else { 70.0 }))
         .h_full()
         .flex_shrink_0()
+        .border_r(px(1.0))
+        .border_color(crate::tint(0xFFFFFF, crate::theme::SURFACE_BORDER_ALPHA))
         .bg(move || rgb(kit.with_theme(|t| t.background.panel)))
         .py(move || size.px(24.0))
         .gap(move || size.px(10.0))
@@ -384,14 +386,14 @@ fn poster(
     view()
         .flex_1()
         .min_w(px(0.0))
-        .rounded(move || size.px(crate::theme::RADIUS_LARGE))
+        .rounded(move || size.px(12.0))
         .overflow_hidden()
         .border(move || size.px(2.0))
         .border_color(move || {
             if focused() {
-                rgb(crate::theme::LIST_TEXT)
+                rgb(crate::theme::FOCUSED_CELL)
             } else {
-                crate::tint(0, 0)
+                crate::tint(0xFFFFFF, crate::theme::SURFACE_BORDER_ALPHA)
             }
         })
         .role(AccessibilityRole::Button)
@@ -505,11 +507,11 @@ fn grid(store: VodStore, kit: Kit, touch: TouchHook, size: Scale) -> impl IntoEl
         .min_h(px(0.0))
         .test_id("vod-poster-grid")
         .on_layout(move |b: &Bounds<Points>| {
-            let columns = ((b.size.width.0 + size.of(10.0)) / size.of(150.0))
+            let columns = ((b.size.width.0 + size.of(14.0)) / size.of(156.0))
                 .floor()
                 .clamp(1.0, 12.0) as usize;
             width.set(
-                ((b.size.width.0 - size.of(10.0) * (columns - 1) as f32) / columns as f32
+                ((b.size.width.0 - size.of(14.0) * (columns - 1) as f32) / columns as f32
                     - size.of(4.0))
                 .max(1.0),
             );
@@ -521,8 +523,8 @@ fn grid(store: VodStore, kit: Kit, touch: TouchHook, size: Scale) -> impl IntoEl
                 move |row| {
                     view()
                         .flex_row()
-                        .gap(move || size.px(10.0))
-                        .pb(move || size.px(10.0))
+                        .gap(move || size.px(14.0))
+                        .pb(move || size.px(14.0))
                         .children((0..12).map(move |column| {
                             when(
                                 move || column < store.catalog().columns,

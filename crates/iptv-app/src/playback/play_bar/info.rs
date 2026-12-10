@@ -18,7 +18,7 @@ use super::{WHITE, progress};
 
 /// Estimated single-line header height including vertical padding.
 pub(super) const ESTIMATED_HEIGHT: f32 = 30.0;
-const LIVE_BG: u32 = 0xA93D42;
+const LIVE_BG: u32 = crate::theme::RECORDING;
 /// Minimum viewport width to show the inline "Next" preview.
 const NEXT_MIN_WIDTH: f32 = 720.0;
 /// Minimum viewport width to show secondary stream quality badges (resolution, fps).

@@ -144,11 +144,16 @@ pub(crate) const FONT_FILES: &[(&str, &[u8])] = &[
 #[cfg(all(target_family = "wasm", feature = "browser-package"))]
 pub(crate) const FONT_FILES: &[(&str, &[u8])] = &[];
 
-/// The startup splash's artwork: Patina's TV wordmark (`art/icon/splash.svg`),
+/// The startup splash's artwork: Zap's TV wordmark (`art/icon/splash.svg`),
 /// a vector drawn on the window's own background, embedded so startup needs
 /// no file or network access.
 pub(crate) fn splash_artwork() -> nsh_core::element::ImageSrc {
     nsh_core::element::ImageSrc::svg_markup(include_str!("../../../art/icon/splash.svg"))
+}
+
+/// Compact Zap lightning-TV emblem (`art/icon/glyph.svg`) for headers and brand marks.
+pub(crate) fn glyph_artwork() -> nsh_core::element::ImageSrc {
+    nsh_core::element::ImageSrc::svg_markup(include_str!("../../../art/icon/glyph.svg"))
 }
 
 /// The host's public entry points, re-exported at the crate root (a
