@@ -66,61 +66,61 @@ jobs:
           PROMOTE_TAG: ${{ inputs.promote_tag }}
           VALIDATION_RUN: ${{ inputs.validation_run }}
         run: python3 tools/ci/release-candidate.py select target/candidate >> "$GITHUB_OUTPUT"
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: steps.candidate.outputs.run != ''
         with:
           name: signing-input-android
           path: target/candidate/signing-input-android/*
           if-no-files-found: error
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: steps.candidate.outputs.run != ''
         with:
           name: signing-input-macos
           path: target/candidate/signing-input-macos/*
           if-no-files-found: error
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: steps.candidate.outputs.run != ''
         with:
           name: signing-input-windows
           path: target/candidate/signing-input-windows/*
           if-no-files-found: error
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: steps.candidate.outputs.run != ''
         with:
           name: packages-linux
           path: target/candidate/packages-linux/*
           if-no-files-found: error
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: steps.candidate.outputs.run != ''
         with:
           name: packages-sbom
           path: target/candidate/packages-sbom/*
           if-no-files-found: error
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: steps.candidate.outputs.run != ''
         with:
           name: packages-linux-media-sbom
           path: target/candidate/packages-linux-media-sbom/*
           if-no-files-found: error
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: steps.candidate.outputs.run != ''
         with:
           name: packages-macos-media-sbom
           path: target/candidate/packages-macos-media-sbom/*
           if-no-files-found: error
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: steps.candidate.outputs.run != ''
         with:
           name: packages-windows-media-sbom
           path: target/candidate/packages-windows-media-sbom/*
           if-no-files-found: error
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: steps.candidate.outputs.run != ''
         with:
           name: packages-linux-native-sources
           path: target/candidate/packages-linux-native-sources/*
           if-no-files-found: error
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: steps.candidate.outputs.run != ''
         with:
           name: packages-macos-native-sources
@@ -129,7 +129,7 @@ jobs:
       - name: Preserve candidate evidence with the release
         if: steps.candidate.outputs.run != ''
         run: cp target/candidate/manifest.json target/candidate-manifest.json
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: steps.candidate.outputs.run != ''
         with:
           name: packages-candidate-evidence
@@ -204,12 +204,12 @@ jobs:
         run: |
           python tools/ci/publish-release.py signing windows \
             "${{ steps.config.outputs.sign == 'true' && 'signed' || 'unsigned' }}" target/signing-status
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: signing-status-windows
           path: target/signing-status/windows.json
           if-no-files-found: error
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: packages-windows
           path: dist/Patina-*-windows-x86_64-setup.exe
@@ -341,13 +341,13 @@ jobs:
         run: |
           python3 tools/ci/publish-release.py signing macos \
             "$([ "$SIGNED" = true ] && echo signed || echo unsigned)" target/signing-status
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: matrix.platform == 'macos'
         with:
           name: signing-status-macos
           path: target/signing-status/macos.json
           if-no-files-found: error
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: packages-${{ matrix.platform }}
           path: dist/*
@@ -387,7 +387,7 @@ jobs:
         run: |
           python3 tools/ci/sign-update-manifest.py stage dist "$TAG" signing-status CHANGELOG.md manifest \
             --repository "$GH_REPO" --commit "${PROMOTED_COMMIT:-$GITHUB_SHA}" >> "$GITHUB_OUTPUT"
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: update-manifest
           path: manifest/update.json
@@ -461,7 +461,7 @@ jobs:
             throwaway=(--throwaway)
           fi
           python3 tools/ci/sparkle-appcast.py sign manifest/update.json dist manifest "${throwaway[@]}"
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: update-manifest-signature
           path: |
@@ -584,7 +584,7 @@ jobs:
           GH_REPO: ${{ github.repository }}
           TAG: ${{ inputs.promote_tag || github.ref_name }}
         run: python3 tools/ci/verify-public-release.py "$TAG" "$GITHUB_SHA" "$GITHUB_REF" --update-record update-release.json --signing-directory signing-status
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: verified-update-record-${{ github.run_attempt }}
           path: update-release.json

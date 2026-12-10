@@ -170,7 +170,7 @@ jobs:
       # The host workflow's macOS job is skipped when this runner validates the host tier.
       - name: App scenario timings
         if: always() && matrix.platform == 'macos' && inputs.macos-host-tier != ''
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: app-scenario-timings-macos-${{ github.run_attempt }}
           path: ${{ runner.temp }}/patina-app-timings/*.txt
@@ -178,13 +178,13 @@ jobs:
           retention-days: 7
       - name: Failure summary
         if: failure() && matrix.platform == 'macos' && inputs.macos-host-tier != ''
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: failure-summary-macos-package-${{ github.run_attempt }}
           path: ${{ runner.temp }}/patina-failure-summary.json
           if-no-files-found: ignore
           retention-days: 7
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
           name: rust-timings-desktop-package-${{ matrix.platform }}
@@ -193,13 +193,13 @@ jobs:
             target/cargo-timings/*.html
           if-no-files-found: ignore
           retention-days: 7
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: unsigned-packages-${{ matrix.platform }}
           path: dist/*
           if-no-files-found: error
       # Only the manifest: what was fetched from where, for review.
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: native-sources-manifest-${{ matrix.platform }}
           path: target/native-sources/Patina-*-native-sources.json

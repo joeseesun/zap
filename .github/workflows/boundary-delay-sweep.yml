@@ -91,7 +91,7 @@ jobs:
             --report-only
       - name: Upload boundary delay sweep report and hit logs
         if: always()
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: boundary-delay-sweep-pr-${{ github.run_attempt }}
           path: ${{ runner.temp }}/boundary-delay-sweep
@@ -241,7 +241,7 @@ jobs:
           python3 tools/ci/boundary-delay-sweep.py "${args[@]}"
       - name: Upload boundary delay sweep report and hit logs
         if: always() && steps.slice.outputs.run == 'true'
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: boundary-delay-sweep-${{ github.event_name }}-${{ matrix.slice.name }}-${{ github.run_attempt }}
           path: ${{ runner.temp }}/boundary-delay-sweep
