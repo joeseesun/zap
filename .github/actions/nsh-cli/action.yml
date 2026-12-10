@@ -99,7 +99,7 @@ runs:
         steps.release.outputs.restored != 'true' && github.repository == 'teng-lin/patina-iptv' &&
         github.event_name == 'push' && github.ref == 'refs/heads/master'))
       continue-on-error: true
-      uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+      uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
       with:
         name: patina-nsh-cli-release-${{ runner.os }}-${{ runner.arch }}-${{ steps.identity.outputs.key }}
         path: ${{ steps.identity.outputs.path }}
