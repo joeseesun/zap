@@ -11,7 +11,7 @@ use nsh_core::prelude::*;
 
 use crate::host::{CaptionMode, CaptionSnapshot, CaptionStatus};
 use crate::kit::fonts::SANS;
-use crate::kit::i18n::tr;
+use crate::kit::i18n::{tr, trf};
 use crate::theme::{BRIGHT_TEXT, SURFACE_BORDER_ALPHA, TEXT_SECONDARY_ALPHA, ZAP_GOLD};
 use crate::tint;
 
@@ -116,6 +116,7 @@ pub(super) fn layer(
                                     matches!(
                                         s.status,
                                         CaptionStatus::Starting
+                                            | CaptionStatus::Buffering(_)
                                             | CaptionStatus::Listening
                                             | CaptionStatus::Error(_)
                                     ) && s.source.is_empty()
@@ -128,6 +129,10 @@ pub(super) fn layer(
                                         CaptionStatus::Starting => {
                                             tr("Starting live captions…").to_owned()
                                         }
+                                        CaptionStatus::Buffering(secs) => trf(
+                                            "Syncing live captions ({secs}s)…",
+                                            &[("secs", (*secs).into())],
+                                        ),
                                         CaptionStatus::Listening => {
                                             tr("Listening for speech…").to_owned()
                                         }

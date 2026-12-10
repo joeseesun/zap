@@ -95,6 +95,9 @@ impl Mpv {
             ("input-vo-keyboard", "no".to_owned()),
             ("osd-level", "0".to_owned()),
             ("audio-display", "no".to_owned()),
+            ("cache", "yes".to_owned()),
+            ("demuxer-max-bytes", "67108864".to_owned()),
+            ("demuxer-readahead-secs", "20".to_owned()),
             ("network-timeout", "15".to_owned()),
             // Opens a live stream's spare entry once the current one was
             // read to its end (`worker::Bridge`).

@@ -1,16 +1,17 @@
 #!/usr/bin/env python3
 """Earshot-inspired live stream transcription & bilingual subtitle translation engine for Zap.
 
-Dual-track progressive design:
-  - Track 1 (Zero-config default): In-process Apple Silicon mlx_whisper (warm Metal GPU,
-    <250ms per chunk) or whisper-cli fallback + built-in lightweight Chinese translation
-    (zero API key required).
-  - Track 2 (Pro subtitle quality): Optional OpenAI-compatible LLM endpoint configured via
-    `~/Library/Application Support/Zap/captions_config.json` or `ZAP_TRANSLATE_URL` /
-    `ZAP_TRANSLATE_API_KEY` / `OPENAI_API_KEY`.
-
-Supports `--stream-jsonl` for zero-latency stdout piping directly into Zap's native UI,
-while also atomically writing `live_captions.json` for external inspection.
+Broadcast-Grade Lookahead Sync + Adaptive VAD Architecture:
+  - Thread 1 (Audio Reader + Adaptive VAD): Continuously reads 100ms 16kHz PCM frames from
+    ffmpeg with an exact monotonic sample-clock (`stream_ms`), NEVER blocking on ASR/MT.
+    Uses a 200ms pre-roll ring buffer and adaptive noise-floor VAD to commit complete clauses
+    at natural speech pauses (1.2s..3.8s) with exact `(startMs, endMs)` media timestamps.
+  - Thread 2 (Warm Apple Silicon MLX Whisper + Dual-Track Translator): Keeps `mlx_whisper`
+    warm in-process on Metal GPU (~200ms/clause) and translates into natural Simplified Chinese
+    via Track 2 (optional OpenAI/DeepSeek API in `captions_config.json`) or Track 1 (fast
+    zero-config free Chinese translation fallback).
+  - Emits structured JSONL events on stdout (`--stream-jsonl`) with `startMs` & `endMs` so
+    Zap's native `CaptionManager` aligns captions to the 4.5s lookahead-buffered video clock.
 """
 from __future__ import annotations
 
@@ -20,13 +21,14 @@ import json
 import math
 import os
 import pathlib
+import queue
 import shutil
 import signal
-import ssl
 import struct
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 import urllib.parse
 import urllib.request
@@ -35,6 +37,8 @@ import wave
 SAMPLE_RATE = 16_000
 CHANNELS = 1
 SAMPLE_WIDTH = 2  # s16le
+FRAME_MS = 100
+FRAME_BYTES = int(SAMPLE_RATE * SAMPLE_WIDTH * FRAME_MS / 1000)  # 3200 bytes
 
 _WARM_MLX = None
 _TRANSLATE_CACHE: collections.OrderedDict[str, str] = collections.OrderedDict()
@@ -171,9 +175,7 @@ def _translate_via_llm(
     model = cfg.get("model", "gpt-4o-mini")
     if not endpoint:
         return ""
-    user_prompt = (
-        f"上一句语境：{prev_context}\n当前字幕：{text}" if prev_context else text
-    )
+    user_prompt = f"上一句语境：{prev_context}\n当前字幕：{text}" if prev_context else text
     payload = json.dumps(
         {
             "model": model,
@@ -196,7 +198,7 @@ def _translate_via_llm(
         headers["Authorization"] = f"Bearer {api_key}"
     req = urllib.request.Request(endpoint, data=payload, headers=headers, method="POST")
     try:
-        with urllib.request.urlopen(req, timeout=5) as resp:
+        with urllib.request.urlopen(req, timeout=4.5) as resp:
             data = json.loads(resp.read().decode("utf-8"))
             return data["choices"][0]["message"]["content"].strip()
     except Exception:
@@ -213,16 +215,14 @@ def _translate_free_fallback(text: str, target_lang: str) -> str:
     for url in endpoints:
         req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0"})
         try:
-            with urllib.request.urlopen(req, timeout=5.0) as resp:
+            with urllib.request.urlopen(req, timeout=4.5) as resp:
                 data = json.loads(resp.read().decode("utf-8"))
                 if isinstance(data, list) and data:
-                    # clients5 format: [["译文", "en"]] or ["译文"]
                     if isinstance(data[0], str):
                         return data[0].strip()
                     if isinstance(data[0], list) and data[0]:
                         if isinstance(data[0][0], str):
                             return data[0][0].strip()
-                        # gtx format: [[["译文", "orig", ...], ...]]
                         parts = [
                             seg[0]
                             for seg in data[0]
@@ -266,17 +266,21 @@ def emit_event(
     translated_text: str,
     lang: str,
     target_lang: str,
+    start_ms: int = 0,
+    end_ms: int = 0,
     detail: str = "",
 ) -> None:
     payload = {
         "updatedAtUnix": int(time.time()),
         "status": status,
+        "startMs": start_ms,
+        "endMs": end_ms,
         "sourceText": source_text,
         "translatedText": translated_text,
         "detectedLang": lang,
         "targetLang": target_lang,
         "detail": detail,
-        "engine": "earshot-dual-track",
+        "engine": "earshot-vad-sync",
     }
     if status == "live":
         try:
@@ -289,7 +293,7 @@ def emit_event(
         print(json.dumps(payload, ensure_ascii=False), flush=True)
     elif status == "live":
         print(
-            f"[CAPTION] {source_text}"
+            f"[+{start_ms/1000:.1f}s..{end_ms/1000:.1f}s] {source_text}"
             + (f"  =>  {translated_text}" if translated_text else ""),
             flush=True,
         )
@@ -311,9 +315,108 @@ def is_hallucination(text: str) -> bool:
     }
 
 
+def vad_reader_loop(
+    stdout_pipe,
+    segment_queue: queue.Queue,
+    base_rms: float,
+    min_speech_ms: int,
+    max_speech_ms: int,
+    pause_commit_ms: int,
+    on_first_audio,
+    stop_event: threading.Event,
+) -> None:
+    """Continuously reads 100ms PCM frames, tracks exact sample clock, and segments via VAD."""
+    pre_roll: collections.deque[tuple[int, bytes]] = collections.deque(maxlen=2)  # 200ms pre-roll
+    active_frames: list[tuple[int, float, bytes]] = []
+    in_speech = False
+    silence_ms = 0
+    speech_start_ms = 0
+    stream_ms = 0
+    noise_floor = max(0.003, base_rms * 0.5)
+    first_notified = False
+
+    def enqueue_segment(frames: list[tuple[int, float, bytes]], start_ms: int, end_ms: int) -> None:
+        pcm = b"".join(f[2] for f in frames)
+        if not pcm:
+            return
+        try:
+            segment_queue.put_nowait((start_ms, end_ms, pcm))
+        except queue.Full:
+            try:
+                segment_queue.get_nowait()
+            except queue.Empty:
+                pass
+            try:
+                segment_queue.put_nowait((start_ms, end_ms, pcm))
+            except queue.Full:
+                pass
+
+    while not stop_event.is_set():
+        frame = stdout_pipe.read(FRAME_BYTES)
+        if not frame or len(frame) < FRAME_BYTES:
+            break
+        if not first_notified:
+            first_notified = True
+            on_first_audio()
+
+        rms = pcm16_rms(frame)
+        threshold = max(base_rms, noise_floor * 2.2)
+        is_voice = rms >= threshold
+
+        if not in_speech:
+            if not is_voice:
+                # Slowly track ambient floor during non-speech.
+                noise_floor = noise_floor * 0.94 + rms * 0.06
+                pre_roll.append((stream_ms, frame))
+            else:
+                in_speech = True
+                silence_ms = 0
+                active_frames = [(t, 0.0, b) for t, b in pre_roll]
+                speech_start_ms = active_frames[0][0] if active_frames else stream_ms
+                active_frames.append((stream_ms, rms, frame))
+                pre_roll.clear()
+        else:
+            active_frames.append((stream_ms, rms, frame))
+            speech_dur_ms = (stream_ms + FRAME_MS) - speech_start_ms
+            if is_voice:
+                silence_ms = 0
+            else:
+                silence_ms += FRAME_MS
+
+            if speech_dur_ms >= min_speech_ms and silence_ms >= pause_commit_ms:
+                # Clean natural phrase boundary!
+                enqueue_segment(active_frames, speech_start_ms, stream_ms + FRAME_MS)
+                active_frames = []
+                in_speech = False
+                silence_ms = 0
+            elif speech_dur_ms >= max_speech_ms:
+                # Continuous fast speech: cut at quietest energy dip in last 400ms (4 frames).
+                tail_start = max(1, len(active_frames) - 4)
+                dip_idx = min(
+                    range(tail_start, len(active_frames)),
+                    key=lambda idx: active_frames[idx][1],
+                )
+                commit_part = active_frames[: dip_idx + 1]
+                carry_part = active_frames[max(0, dip_idx - 1) :]  # 200ms soft overlap
+                commit_end = commit_part[-1][0] + FRAME_MS
+                enqueue_segment(commit_part, speech_start_ms, commit_end)
+                active_frames = carry_part
+                speech_start_ms = active_frames[0][0]
+                silence_ms = 0
+
+        stream_ms += FRAME_MS
+
+    if active_frames and (stream_ms - speech_start_ms) >= 600:
+        enqueue_segment(active_frames, speech_start_ms, stream_ms)
+    try:
+        segment_queue.put_nowait(None)
+    except queue.Full:
+        pass
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(
-        description="Zap Earshot Live Captions & Dual-Track Bilingual Translation Engine"
+        description="Zap Earshot Live Captions & Broadcast-Grade VAD Sync Engine"
     )
     parser.add_argument("--url", help="Live TV or Radio stream URL to tap via ffmpeg")
     parser.add_argument("--test-wav", help="One-shot WAV file for local verification")
@@ -324,13 +427,15 @@ def main() -> int:
         default="mlx-community/whisper-tiny",
         help="mlx_whisper model repo (default: mlx-community/whisper-tiny)",
     )
-    parser.add_argument("--chunk-sec", type=float, default=3.2, help="Audio chunk length in seconds")
-    parser.add_argument("--rms-threshold", type=float, default=0.010, help="Silence RMS gate")
+    parser.add_argument("--rms-threshold", type=float, default=0.010, help="Base VAD RMS floor")
+    parser.add_argument("--min-speech-ms", type=int, default=1200, help="Minimum clause length (ms)")
+    parser.add_argument("--max-speech-ms", type=int, default=3400, help="Maximum clause length (ms)")
+    parser.add_argument("--pause-ms", type=int, default=260, help="Natural silence commit pause (ms)")
     parser.add_argument("--output", default=str(default_output_path()), help="Live cue JSON path")
     parser.add_argument(
         "--stream-jsonl",
         action="store_true",
-        help="Emit real-time JSONL status and cue events on stdout for Zap native UI",
+        help="Emit real-time JSONL status and PTS-stamped cue events on stdout for Zap native UI",
     )
     args = parser.parse_args()
 
@@ -364,6 +469,16 @@ def main() -> int:
         return 1
 
     emit_event(out_path, args.stream_jsonl, "loading", "", "", "", target_lang)
+    # Warm up Apple Silicon MLX Metal shaders & weights BEFORE starting ffmpeg so
+    # even the very first spoken clause finishes well inside the 4.5s lookahead buffer.
+    if init_warm_mlx():
+        try:
+            with tempfile.TemporaryDirectory(prefix="zap-warmup-") as warm_dir:
+                warm_wav = pathlib.Path(warm_dir) / "warm.wav"
+                write_wav(warm_wav, b"\x00" * (SAMPLE_RATE * SAMPLE_WIDTH // 5))
+                transcribe_wav(warm_wav, args.source, model)
+        except Exception:
+            pass
 
     cmd = [
         ffmpeg,
@@ -386,31 +501,54 @@ def main() -> int:
         "s16le",
         "pipe:1",
     ]
-    chunk_bytes = int(args.chunk_sec * SAMPLE_RATE * SAMPLE_WIDTH)
     proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
     assert proc.stdout is not None
 
+    stop_event = threading.Event()
+
     def _handle_term(_signum: int, _frame: object) -> None:
+        stop_event.set()
         proc.terminate()
         raise SystemExit(0)
 
     signal.signal(signal.SIGTERM, _handle_term)
 
+    seg_queue: queue.Queue = queue.Queue(maxsize=8)
+
+    def _on_first_audio() -> None:
+        emit_event(out_path, args.stream_jsonl, "listening", "", "", "", target_lang)
+
+    reader_thread = threading.Thread(
+        target=vad_reader_loop,
+        args=(
+            proc.stdout,
+            seg_queue,
+            args.rms_threshold,
+            args.min_speech_ms,
+            args.max_speech_ms,
+            args.pause_ms,
+            _on_first_audio,
+            stop_event,
+        ),
+        daemon=True,
+    )
+    reader_thread.start()
+
     prev_source = ""
-    notified_listening = False
     try:
         with tempfile.TemporaryDirectory(prefix="zap-earshot-") as tmp_dir:
             wav_path = pathlib.Path(tmp_dir) / "chunk.wav"
-            while True:
-                buf = proc.stdout.read(chunk_bytes)
-                if not buf:
-                    break
-                if not notified_listening:
-                    notified_listening = True
-                    emit_event(out_path, args.stream_jsonl, "listening", "", "", "", target_lang)
-                if pcm16_rms(buf) < args.rms_threshold:
+            while not stop_event.is_set():
+                try:
+                    item = seg_queue.get(timeout=0.5)
+                except queue.Empty:
+                    if not reader_thread.is_alive():
+                        break
                     continue
-                write_wav(wav_path, buf)
+                if item is None:
+                    break
+                start_ms, end_ms, pcm = item
+                write_wav(wav_path, pcm)
                 try:
                     text, lang = transcribe_wav(wav_path, args.source, model)
                 except Exception as exc:
@@ -424,7 +562,7 @@ def main() -> int:
                         target_lang,
                         detail=str(exc)[:140],
                     )
-                    time.sleep(2.0)
+                    time.sleep(1.5)
                     continue
                 if is_hallucination(text):
                     continue
@@ -438,8 +576,11 @@ def main() -> int:
                     translated,
                     lang,
                     target_lang,
+                    start_ms=start_ms,
+                    end_ms=end_ms,
                 )
     finally:
+        stop_event.set()
         proc.terminate()
         try:
             proc.wait(timeout=2)

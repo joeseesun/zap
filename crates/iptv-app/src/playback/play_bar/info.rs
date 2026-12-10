@@ -122,6 +122,15 @@ pub(super) fn header(store: PlayBarStore) -> impl IntoElement {
             _ => "A",
         }
     };
+    let caption_sync_label = move || {
+        let _ = caption_tick.get();
+        let ms = crate::host::caption_snapshot().sync_offset_ms;
+        if ms == 0 {
+            "0.0s".to_owned()
+        } else {
+            format!("{:+.1}s", ms as f32 / 1000.0)
+        }
+    };
     let show_caption_controls = move || {
         !cfg!(feature = "test-support") && crate::host::DESKTOP && idiom() != Idiom::Tv
     };
@@ -321,6 +330,63 @@ pub(super) fn header(store: PlayBarStore) -> impl IntoElement {
                                         .font_weight(FontWeight::BOLD)
                                         .text_size(px(11.0))
                                         .text_color(rgb(WHITE)),
+                                ),
+                        )
+                        .child(
+                            view()
+                                .flex_row()
+                                .items_center()
+                                .rounded(px(999.0))
+                                .border(px(1.0))
+                                .border_color(tint(WHITE, SURFACE_BORDER_ALPHA))
+                                .bg(tint(WHITE, RESTING_ALPHA * 2))
+                                .child(
+                                    view()
+                                        .role(AccessibilityRole::Button)
+                                        .accessible(true)
+                                        .label("-0.5s")
+                                        .px(px(6.0))
+                                        .py(px(3.0))
+                                        .on_press(move || {
+                                            crate::host::nudge_caption_sync(-500);
+                                            caption_tick.set(
+                                                caption_tick.get_untracked().wrapping_add(1),
+                                            );
+                                        })
+                                        .child(
+                                            text("−")
+                                                .font_family(SANS)
+                                                .font_weight(FontWeight::BOLD)
+                                                .text_size(px(11.0))
+                                                .text_color(rgb(WHITE)),
+                                        ),
+                                )
+                                .child(
+                                    text(caption_sync_label)
+                                        .font_family(SANS)
+                                        .text_size(px(10.5))
+                                        .text_color(tint(WHITE, TEXT_SECONDARY_ALPHA)),
+                                )
+                                .child(
+                                    view()
+                                        .role(AccessibilityRole::Button)
+                                        .accessible(true)
+                                        .label("+0.5s")
+                                        .px(px(6.0))
+                                        .py(px(3.0))
+                                        .on_press(move || {
+                                            crate::host::nudge_caption_sync(500);
+                                            caption_tick.set(
+                                                caption_tick.get_untracked().wrapping_add(1),
+                                            );
+                                        })
+                                        .child(
+                                            text("+")
+                                                .font_family(SANS)
+                                                .font_weight(FontWeight::BOLD)
+                                                .text_size(px(11.0))
+                                                .text_color(rgb(WHITE)),
+                                        ),
                                 ),
                         )
                 }))

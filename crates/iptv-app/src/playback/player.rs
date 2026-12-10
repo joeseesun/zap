@@ -595,9 +595,11 @@ pub(crate) fn set_paused(ui: nsh_core::prelude::Owner, paused: bool) {
         && player.main().finished.get_untracked()
         && player.main().accepts_native(None)
     {
+        crate::host::set_caption_player_paused(false);
         crate::root::player::command(ui, crate::root::player::PlayerCommand::SetPaused(false));
         retry_surface(ui, 0);
     } else if crate::root::player::paused_untracked(ui) != paused {
+        crate::host::set_caption_player_paused(paused);
         crate::root::player::command(ui, crate::root::player::PlayerCommand::SetPaused(paused));
         crate::playback::on_demand::flush(ui, player, false);
     }
@@ -1447,6 +1449,28 @@ fn load_authorized(
 
     if surface == 0 {
         crate::host::set_caption_stream(Some(source.url.clone()));
+        if !cfg!(feature = "test-support") && crate::host::DESKTOP {
+            fn poll_caption_sync(
+                alive: Rc<dyn Fn() -> bool>,
+                apply_pause: Rc<dyn Fn(bool)>,
+            ) {
+                let _task = set_timeout(Duration::from_millis(120), move || {
+                    if !alive() {
+                        return;
+                    }
+                    if let Some(want_pause) = crate::host::take_caption_pause_request() {
+                        apply_pause(want_pause);
+                    }
+                    poll_caption_sync(alive, apply_pause);
+                });
+            }
+            let alive: Rc<dyn Fn() -> bool> =
+                Rc::new(move || ui.is_live() && stream.is_current(session));
+            let apply_pause: Rc<dyn Fn(bool)> = Rc::new(move |want_pause| {
+                set_paused(ui, want_pause);
+            });
+            poll_caption_sync(alive, apply_pause);
+        }
     }
     stream
         .viewing_owner

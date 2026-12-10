@@ -454,6 +454,16 @@ pub(crate) fn cycle_caption_font() -> u8 {
     1
 }
 
+pub(crate) fn nudge_caption_sync(_delta_ms: i64) -> i64 {
+    0
+}
+
+pub(crate) fn set_caption_player_paused(_paused: bool) {}
+
+pub(crate) fn take_caption_pause_request() -> Option<bool> {
+    None
+}
+
 pub(crate) fn caption_snapshot() -> crate::host::CaptionSnapshot {
     crate::host::CaptionSnapshot::default()
 }

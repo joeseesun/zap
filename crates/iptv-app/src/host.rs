@@ -45,6 +45,9 @@ pub(crate) enum CaptionStatus {
     #[default]
     Off,
     Starting,
+    /// Holding live video in libmpv's RAM cache for `secs` remaining seconds so
+    /// captions lead playback by 4.5 s and render lip-synced.
+    Buffering(u8),
     Listening,
     Live,
     Error(String),
@@ -56,6 +59,7 @@ pub(crate) struct CaptionSnapshot {
     pub(crate) enabled: bool,
     pub(crate) mode: CaptionMode,
     pub(crate) font_scale: u8,
+    pub(crate) sync_offset_ms: i64,
     pub(crate) status: CaptionStatus,
     pub(crate) source: String,
     pub(crate) target: String,

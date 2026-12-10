@@ -91,13 +91,26 @@ impl ChannelsListPort for LiveChannelsListPort {
         };
         let p = s.program_at(ch, now);
         let channel_name = s.channel_name(ch).to_owned();
-        Some(ChannelRowFact {
-            heading: format!("{}  {}{playing}", Rows::number(row), channel_name),
-            detail: format!(
+        let detail = match s.listing(ch, p) {
+            Some(iptv_core::guide::Listing::Gap) if !cfg!(feature = "test-support") => s
+                .channel_group_label(ch)
+                .map(|g| {
+                    let full = crate::kit::listing_labels::group(g);
+                    full.split_once(" · ")
+                        .map_or(full.as_str(), |(_, rest)| rest)
+                        .trim()
+                        .to_owned()
+                })
+                .unwrap_or_default(),
+            other => format!(
                 "{}  {}",
                 clock(p.start),
-                crate::guide::listing_labels::listing(s.listing(ch, p))
+                crate::guide::listing_labels::listing(other)
             ),
+        };
+        Some(ChannelRowFact {
+            heading: format!("{}  {}{playing}", Rows::number(row), channel_name),
+            detail,
             channel_name,
         })
     }

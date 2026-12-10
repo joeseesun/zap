@@ -187,6 +187,10 @@ fn preview(store: GuideStore, kit: Kit, touch: TouchHook, size: Scale) -> impl I
                                         CaptionStatus::Starting => {
                                             tr("Starting live captions…").to_owned()
                                         }
+                                        CaptionStatus::Buffering(secs) => trf(
+                                            "Syncing live captions ({secs}s)…",
+                                            &[("secs", (*secs).into())],
+                                        ),
                                         CaptionStatus::Listening => {
                                             tr("Listening for speech…").to_owned()
                                         }

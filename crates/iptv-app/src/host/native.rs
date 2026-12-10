@@ -478,6 +478,18 @@ pub(crate) fn cycle_caption_font() -> u8 {
     captions::cycle_font_scale()
 }
 
+pub(crate) fn nudge_caption_sync(delta_ms: i64) -> i64 {
+    captions::nudge_sync_offset(delta_ms)
+}
+
+pub(crate) fn set_caption_player_paused(paused: bool) {
+    captions::set_player_paused(paused);
+}
+
+pub(crate) fn take_caption_pause_request() -> Option<bool> {
+    captions::take_pause_request()
+}
+
 pub(crate) fn caption_snapshot() -> crate::host::CaptionSnapshot {
     let mut snap = captions::snapshot();
     if !snap.enabled
