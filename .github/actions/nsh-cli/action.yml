@@ -39,7 +39,7 @@ runs:
         root=$(cd ../nsh-patina && pwd)
         echo "key=$key" >> "$GITHUB_OUTPUT"
         echo "path=$root/target/release/nsh" >> "$GITHUB_OUTPUT"
-    - uses: actions/download-artifact@70fc10c6e5e1ce46ad2ea6f2b72d43f7d47b13c3 # v8.0.0
+    - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
       id: prepared-download
       if: steps.upstream-release.outputs.restored != 'true' && inputs.prepared == 'true' && github.workflow != 'Release'
       continue-on-error: true
