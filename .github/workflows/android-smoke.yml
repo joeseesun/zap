@@ -118,19 +118,19 @@ jobs:
           (cd hosts/android && IPTV_DEBUG_SIGNED_RELEASE=1 ./gradlew --no-daemon assembleDirectRelease)
       - name: Rust compilation and linking timings
         if: always()
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: rust-timings-android-smoke
           path: target/cargo-timings/*.html
           if-no-files-found: warn
           retention-days: 7
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: android-smoke-input
           path: hosts/android/app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
           retention-days: 3
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: android-smoke-release-input
           path: hosts/android/app/build/outputs/apk/directRelease/app-directRelease.apk
@@ -169,7 +169,7 @@ jobs:
         run: |
           bash tools/ci/apt-install.sh "$RUNNER_TEMP/patina-apt" false ffmpeg
           bash tools/make-hls-fixtures.sh $STREAMS_ARGS
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: android-smoke-streams
           path: fixtures/hls
@@ -248,7 +248,7 @@ jobs:
           python3 tools/ci/android/ci-emulator.py "$AVD_TARGET" "$AVD_PROFILE"
           hosts/android/app/build/outputs/apk/debug/app-debug.apk
           --release-apk hosts/android/app/build/outputs/apk/directRelease/app-directRelease.apk
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
           name: android-smoke-${{ matrix.form }}

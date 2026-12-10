@@ -63,7 +63,7 @@ jobs:
             -v "$PWD/target/mpv-runtime-dist:/dist" patina-mpv-builder \
             python3 /repo/tools/mpv-runtime/package.py --lock /repo/tools/mpv-runtime/sources.lock.json \
             --work /work --build /build-output --output /dist --repository "$REPOSITORY"
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: mpv-runtime-candidate
           path: target/mpv-runtime-dist/*
@@ -72,7 +72,7 @@ jobs:
           retention-days: 14
       - name: Retain build diagnostics
         if: always()
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: mpv-runtime-build-logs
           path: target/mpv-runtime-build/logs
@@ -182,7 +182,7 @@ jobs:
             -v "$PWD/target/mpv-runtime-linux-dist:/dist" patina-mpv-builder-linux \
             python3 /repo/tools/mpv-runtime-unix/runtime.py package --platform linux --lock /work/lock.json \
             --work /work --build /build-output --output /dist --repository "$REPOSITORY"
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: mpv-runtime-linux-candidate
           path: target/mpv-runtime-linux-dist/*
@@ -191,7 +191,7 @@ jobs:
           retention-days: 14
       - name: Retain build diagnostics
         if: always()
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: mpv-runtime-linux-build-logs
           path: target/mpv-runtime-linux-build/logs
@@ -303,7 +303,7 @@ jobs:
           /usr/bin/python3 tools/mpv-runtime-unix/runtime.py package --platform macos \
             --lock target/mpv-runtime-macos-work/lock.json --work target/mpv-runtime-macos-work \
             --build target/mpv-runtime-macos-build --output target/mpv-runtime-macos-dist --repository "$REPOSITORY"
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: mpv-runtime-macos-candidate
           path: target/mpv-runtime-macos-dist/*
@@ -312,7 +312,7 @@ jobs:
           retention-days: 14
       - name: Retain build diagnostics
         if: always()
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: mpv-runtime-macos-build-logs
           path: target/mpv-runtime-macos-build/logs
@@ -391,7 +391,7 @@ jobs:
         run: |
           python3 tools/mpv-runtime-ios/build.py --work target/mpv-runtime-ios-work \
             --output target/mpv-runtime-ios-dist
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: mpv-runtime-ios-candidate
           path: |
@@ -403,7 +403,7 @@ jobs:
           retention-days: 14
       - name: Retain iOS build diagnostics
         if: always()
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: mpv-runtime-ios-build-logs
           path: |
