@@ -85,6 +85,8 @@ mod import_state;
 mod lifecycle;
 mod organization;
 
+pub use iptv_captions as captions;
+pub use iptv_radio as radio;
 pub use guide_checks::GuideWork;
 pub(crate) mod state;
 pub use events::{RuntimeEvent, ScheduleCause};

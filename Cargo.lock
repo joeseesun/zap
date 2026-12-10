@@ -2911,6 +2911,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "iptv-captions"
+version = "0.2.4-beta.1"
+dependencies = [
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "iptv-cast"
 version = "0.2.4-beta.1"
 dependencies = [
@@ -3081,12 +3089,23 @@ dependencies = [
 ]
 
 [[package]]
+name = "iptv-radio"
+version = "0.2.4-beta.1"
+dependencies = [
+ "iptv-providers",
+ "serde",
+ "serde_json",
+ "url",
+]
+
+[[package]]
 name = "iptv-runtime"
 version = "0.2.4-beta.1"
 dependencies = [
  "chrono",
  "futures-channel",
  "getrandom 0.4.4",
+ "iptv-captions",
  "iptv-core",
  "iptv-epg",
  "iptv-guide",
@@ -3094,6 +3113,7 @@ dependencies = [
  "iptv-library",
  "iptv-net",
  "iptv-providers",
+ "iptv-radio",
  "iptv-search",
  "iptv-settings",
  "iptv-store-sqlite",

@@ -2,6 +2,8 @@
 resolver = "3"
 members = [
     "crates/iptv-core",
+    "crates/iptv-radio",
+    "crates/iptv-captions",
     "crates/iptv-cast",
     "crates/iptv-presentation",
     "crates/iptv-nav",
@@ -44,6 +46,8 @@ iptv-library = { path = "crates/iptv-library" }
 iptv-player-mpv = { path = "crates/iptv-player-mpv" }
 iptv-cast = { path = "crates/iptv-cast" }
 iptv-core = { path = "crates/iptv-core" }
+iptv-radio = { path = "crates/iptv-radio" }
+iptv-captions = { path = "crates/iptv-captions" }
 iptv-presentation = { path = "crates/iptv-presentation" }
 iptv-nav = { path = "crates/iptv-nav" }
 iptv-settings = { path = "crates/iptv-settings" }

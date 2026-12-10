@@ -1,0 +1,19 @@
+[package]
+name = "iptv-radio"
+description = "Portable global & Chinese live radio catalog, mood channels, local taste ranking, Radio Browser / Qiaomu fallback protocol, and M3U exporter for Zap (ported from qiaomu-radio)."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+license.workspace = true
+
+[dependencies]
+serde = { version = "1", features = ["derive"] }
+serde_json.workspace = true
+url.workspace = true
+
+[dev-dependencies]
+iptv-providers.workspace = true
+
+[lints]
+workspace = true

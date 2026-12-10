@@ -1,0 +1,67 @@
+#EXTM3U
+#EXTINF:-1 tvg-id="cn-cnr-voice-of-china" tvg-name="央广中国之声" tvg-logo="" group-title="闪电电台 · 中文精选" radio="true",央广中国之声
+https://ngcdn001.cnr.cn/live/zgzs/index.m3u8
+#EXTINF:-1 tvg-id="cn-cnr-economy" tvg-name="央广经济之声" tvg-logo="" group-title="闪电电台 · 中文精选" radio="true",央广经济之声
+https://ngcdn002.cnr.cn/live/jjzs/index.m3u8
+#EXTINF:-1 tvg-id="cn-brtv-music" tvg-name="北京音乐广播 FM97.4" tvg-logo="" group-title="闪电电台 · 中文精选" radio="true",北京音乐广播 FM97.4
+https://brtv-radiolive.rbc.cn/alive/fm974.m3u8
+#EXTINF:-1 tvg-id="cn-brtv-traffic" tvg-name="北京交通广播 FM103.9" tvg-logo="" group-title="闪电电台 · 中文精选" radio="true",北京交通广播 FM103.9
+https://brtv-radiolive.rbc.cn/alive/fm1039.m3u8
+#EXTINF:-1 tvg-id="cn-cri-south-sea" tvg-name="CRI 南海之声" tvg-logo="" group-title="闪电电台 · 中文精选" radio="true",CRI 南海之声
+https://sk.cri.cn/nhzs.m3u8
+#EXTINF:-1 tvg-id="cn-hebei-youth-music" tvg-name="河北青年音乐广播" tvg-logo="" group-title="闪电电台 · 中文精选" radio="true",河北青年音乐广播
+https://radio.pull.hebtv.com/live/hebqcyy.m3u8
+#EXTINF:-1 tvg-id="global-ambient-sleeping-pill" tvg-name="Ambient Sleeping Pill" tvg-logo="" group-title="闪电电台 · 专注 (Focus)" radio="true",Ambient Sleeping Pill
+https://radio.stereoscenic.com/asp-h
+#EXTINF:-1 tvg-id="global-radio-paradise-mellow" tvg-name="Radio Paradise Mellow Mix" tvg-logo="" group-title="闪电电台 · 专注 (Focus)" radio="true",Radio Paradise Mellow Mix
+https://stream.radioparadise.com/mellow-320
+#EXTINF:-1 tvg-id="global-classic-fm" tvg-name="Classic FM" tvg-logo="" group-title="闪电电台 · 专注 (Focus)" radio="true",Classic FM
+https://media-ice.musicradio.com/ClassicFMMP3
+#EXTINF:-1 tvg-id="global-wqxr" tvg-name="WQXR" tvg-logo="" group-title="闪电电台 · 专注 (Focus)" radio="true",WQXR
+https://stream.wqxr.org/wqxr
+#EXTINF:-1 tvg-id="global-nts-2" tvg-name="NTS Radio 2" tvg-logo="" group-title="闪电电台 · 专注 (Focus)" radio="true",NTS Radio 2
+https://stream-relay-geo.ntslive.net/stream2
+#EXTINF:-1 tvg-id="global-radio-paradise-mellow" tvg-name="Radio Paradise Mellow Mix" tvg-logo="" group-title="闪电电台 · 松弛 (Unwind)" radio="true",Radio Paradise Mellow Mix
+https://stream.radioparadise.com/mellow-320
+#EXTINF:-1 tvg-id="global-radio-swiss-jazz" tvg-name="Radio Swiss Jazz" tvg-logo="" group-title="闪电电台 · 松弛 (Unwind)" radio="true",Radio Swiss Jazz
+https://stream.srg-ssr.ch/m/rsj/mp3_128
+#EXTINF:-1 tvg-id="global-jazz-radio-blues" tvg-name="Jazz Radio Blues" tvg-logo="" group-title="闪电电台 · 松弛 (Unwind)" radio="true",Jazz Radio Blues
+https://jazzblues.ice.infomaniak.ch/jazzblues-high.mp3
+#EXTINF:-1 tvg-id="global-fip" tvg-name="FIP" tvg-logo="" group-title="闪电电台 · 爵士 (Jazz)" radio="true",FIP
+https://icecast.radiofrance.fr/fip-hifi.aac
+#EXTINF:-1 tvg-id="global-radio-swiss-jazz" tvg-name="Radio Swiss Jazz" tvg-logo="" group-title="闪电电台 · 爵士 (Jazz)" radio="true",Radio Swiss Jazz
+https://stream.srg-ssr.ch/m/rsj/mp3_128
+#EXTINF:-1 tvg-id="global-jazz-radio-blues" tvg-name="Jazz Radio Blues" tvg-logo="" group-title="闪电电台 · 爵士 (Jazz)" radio="true",Jazz Radio Blues
+https://jazzblues.ice.infomaniak.ch/jazzblues-high.mp3
+#EXTINF:-1 tvg-id="global-classic-fm" tvg-name="Classic FM" tvg-logo="" group-title="闪电电台 · 古典 (Classical)" radio="true",Classic FM
+https://media-ice.musicradio.com/ClassicFMMP3
+#EXTINF:-1 tvg-id="global-wqxr" tvg-name="WQXR" tvg-logo="" group-title="闪电电台 · 古典 (Classical)" radio="true",WQXR
+https://stream.wqxr.org/wqxr
+#EXTINF:-1 tvg-id="global-radio-paradise" tvg-name="Radio Paradise Main Mix" tvg-logo="" group-title="闪电电台 · 能量 (Energy)" radio="true",Radio Paradise Main Mix
+https://stream.radioparadise.com/aac-320
+#EXTINF:-1 tvg-id="global-radio-paradise-rock" tvg-name="Radio Paradise Rock Mix" tvg-logo="" group-title="闪电电台 · 能量 (Energy)" radio="true",Radio Paradise Rock Mix
+https://stream.radioparadise.com/rock-320
+#EXTINF:-1 tvg-id="global-kexp" tvg-name="KEXP 90.3 FM" tvg-logo="" group-title="闪电电台 · 能量 (Energy)" radio="true",KEXP 90.3 FM
+https://kexp-mp3-128.streamguys1.com/kexp128.mp3
+#EXTINF:-1 tvg-id="global-bbc-6music" tvg-name="BBC Radio 6 Music" tvg-logo="" group-title="闪电电台 · 能量 (Energy)" radio="true",BBC Radio 6 Music
+https://stream.live.vc.bbcmedia.co.uk/bbc_6music
+#EXTINF:-1 tvg-id="global-nts-1" tvg-name="NTS Radio 1" tvg-logo="" group-title="闪电电台 · 能量 (Energy)" radio="true",NTS Radio 1
+https://stream-relay-geo.ntslive.net/stream
+#EXTINF:-1 tvg-id="global-nts-2" tvg-name="NTS Radio 2" tvg-logo="" group-title="闪电电台 · 能量 (Energy)" radio="true",NTS Radio 2
+https://stream-relay-geo.ntslive.net/stream2
+#EXTINF:-1 tvg-id="global-frisky" tvg-name="Frisky Radio" tvg-logo="" group-title="闪电电台 · 能量 (Energy)" radio="true",Frisky Radio
+https://stream2.friskyradio.com/frisky_mp3_hi
+#EXTINF:-1 tvg-id="global-fluxfm" tvg-name="FluxFM" tvg-logo="" group-title="闪电电台 · 能量 (Energy)" radio="true",FluxFM
+https://streams.fluxfm.de/live/mp3-320/streams.fluxfm.de/
+#EXTINF:-1 tvg-id="global-dance-wave" tvg-name="Dance Wave!" tvg-logo="" group-title="闪电电台 · 能量 (Energy)" radio="true",Dance Wave!
+https://dancewave.online/dance.mp3
+#EXTINF:-1 tvg-id="global-reyfm" tvg-name="REYFM Original" tvg-logo="" group-title="闪电电台 · 能量 (Energy)" radio="true",REYFM Original
+https://listen.reyfm.de/original_192kbps.mp3
+#EXTINF:-1 tvg-id="global-radio-paradise" tvg-name="Radio Paradise Main Mix" tvg-logo="" group-title="闪电电台 · 世界音乐 (World)" radio="true",Radio Paradise Main Mix
+https://stream.radioparadise.com/aac-320
+#EXTINF:-1 tvg-id="global-fip" tvg-name="FIP" tvg-logo="" group-title="闪电电台 · 世界音乐 (World)" radio="true",FIP
+https://icecast.radiofrance.fr/fip-hifi.aac
+#EXTINF:-1 tvg-id="global-nts-1" tvg-name="NTS Radio 1" tvg-logo="" group-title="闪电电台 · 世界音乐 (World)" radio="true",NTS Radio 1
+https://stream-relay-geo.ntslive.net/stream
+#EXTINF:-1 tvg-id="global-mangoradio" tvg-name="MANGORADIO" tvg-logo="" group-title="闪电电台 · 世界音乐 (World)" radio="true",MANGORADIO
+https://mangoradio.stream.laut.fm/mangoradio

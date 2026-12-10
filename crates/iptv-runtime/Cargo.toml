@@ -19,6 +19,8 @@ test-support = ["iptv-net?/test-support"]
 
 [dependencies]
 iptv-core.workspace = true
+iptv-radio.workspace = true
+iptv-captions.workspace = true
 iptv-library.workspace = true
 iptv-guide.workspace = true
 iptv-epg.workspace = true
