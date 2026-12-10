@@ -31,7 +31,8 @@ impl Configuration {
         Self {
             #[cfg(not(feature = "test-support"))]
             store: crate::host::native::credential_key::CastStore::new(directory, pairing_label),
-            timing_port: std::env::var_os("PATINA_AIRPLAY_TIMING_PORT"),
+            timing_port: std::env::var_os("ZAP_AIRPLAY_TIMING_PORT")
+                .or_else(|| std::env::var_os("PATINA_AIRPLAY_TIMING_PORT")),
         }
     }
 

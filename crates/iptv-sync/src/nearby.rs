@@ -33,7 +33,7 @@ impl NearbyNetwork {
     #[must_use]
     pub fn lan() -> Self {
         Self {
-            service: "_patina-sync._udp.local.".to_owned(),
+            service: "_zap-sync._udp.local.".to_owned(),
             loopback: false,
         }
     }
@@ -222,7 +222,7 @@ mod tests {
     fn resolved(tag: &str, properties: &[(&str, &str)]) -> ServiceEvent {
         ServiceEvent::ServiceResolved(Box::new(
             ServiceInfo::new(
-                "_patina-sync._udp.local.",
+                "_zap-sync._udp.local.",
                 tag,
                 "patina-synthetic.local.",
                 "192.0.2.4",
@@ -260,8 +260,8 @@ mod tests {
         }
         assert_eq!(devices.len(), MAX_DEVICES);
         let removed = ServiceEvent::ServiceRemoved(
-            "_patina-sync._udp.local.".to_owned(),
-            "good._patina-sync._udp.local.".to_owned(),
+            "_zap-sync._udp.local.".to_owned(),
+            "good._zap-sync._udp.local.".to_owned(),
         );
         assert!(record(&mut devices, removed));
         assert_eq!(devices.len(), MAX_DEVICES - 1);

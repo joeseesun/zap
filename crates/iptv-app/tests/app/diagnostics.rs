@@ -11,9 +11,9 @@ fn app_data_root(home: &std::path::Path) -> PathBuf {
     home.join(if cfg!(windows) {
         "Patina"
     } else if cfg!(target_os = "macos") {
-        "Library/Application Support/iptv-rs"
+        "Library/Application Support/Zap"
     } else {
-        ".local/share/iptv-rs"
+        ".local/share/zap"
     })
 }
 

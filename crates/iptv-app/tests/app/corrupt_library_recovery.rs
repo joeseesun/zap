@@ -107,7 +107,7 @@ fn wrong_key_shows_credential_store_retry_and_never_offers_start_fresh() {
     step(app.wait_for("id:store-startup-failure"));
     step(
         app.wait_for(
-            "text:Patina couldn’t unlock your library from the device’s credential store.",
+            "text:Zap couldn’t unlock your library from the device’s credential store.",
         ),
     );
     assert!(app.screen().matches("id:store-recovery-retry").unwrap());
@@ -150,7 +150,7 @@ fn wrong_key_shows_credential_store_retry_and_never_offers_start_fresh() {
     // Pressing Retry re-runs startup, reports that the library still cannot open,
     // and continues to withhold Start fresh and Restore backup.
     step(app.press("id:store-recovery-retry"));
-    step(app.wait_for_within("text:Patina still can’t open your library.", WAIT));
+    step(app.wait_for_within("text:Zap still can’t open your library.", WAIT));
     assert!(
         !app.screen()
             .matches("id:store-recovery-start-fresh")

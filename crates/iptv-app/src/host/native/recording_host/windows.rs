@@ -40,7 +40,7 @@ unsafe extern "system" fn visit(window: Handle, data: isize) -> i32 {
     // SAFETY: title is writable for the supplied UTF-16 character count. An
     // HWND destroyed during enumeration simply makes this Win32 call fail.
     let title_len = unsafe { GetWindowTextW(window, title.as_mut_ptr(), title.len() as i32) };
-    if title_len <= 0 || String::from_utf16_lossy(&title[..title_len as usize]) != "Patina" {
+    if title_len <= 0 || String::from_utf16_lossy(&title[..title_len as usize]) != "Zap" {
         return 1;
     }
 

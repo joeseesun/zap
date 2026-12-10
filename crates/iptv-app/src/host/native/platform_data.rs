@@ -74,15 +74,15 @@ pub(crate) fn resolve_data_dir() -> io::Result<PathBuf> {
     }
     #[cfg(windows)]
     {
-        Ok(home_directory(std::env::var_os("LOCALAPPDATA"))?.join("Patina"))
+        Ok(home_directory(std::env::var_os("LOCALAPPDATA"))?.join("Zap"))
     }
     #[cfg(not(any(target_os = "android", windows)))]
     {
         let home = home_directory(std::env::var_os("HOME"))?;
         Ok(if cfg!(any(target_os = "macos", target_os = "ios")) {
-            home.join("Library/Application Support/iptv-rs")
+            home.join("Library/Application Support/Zap")
         } else {
-            home.join(".local/share/iptv-rs")
+            home.join(".local/share/zap")
         })
     }
 }

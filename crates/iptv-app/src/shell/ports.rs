@@ -72,7 +72,7 @@ impl NoticePort for LiveNoticePort {
             StoreNotice::BackupChecking => tr("Checking backup…"),
             StoreNotice::BackupRestoreCanceled => tr("Scheduled restore canceled"),
             StoreNotice::BackupRestoreScheduled => {
-                tr("Restore scheduled. Close and reopen Patina to apply it")
+                tr("Restore scheduled. Close and reopen Zap to apply it")
             }
             StoreNotice::GuideUpdated => tr("Guide updated"),
             StoreNotice::NoGuideSourceSwitchedOn => tr("No guide source is switched on"),
@@ -144,7 +144,7 @@ fn notify_cast_error(error: iptv_core::cast::Error) {
             crate::kit::toast::notify(tr("Could not start AirPlay UDP timing."))
         }
         Error::AirPlayRelayAddress => {
-            crate::kit::toast::notify(tr("Patina cannot relay through a link-local IPv6 address."))
+            crate::kit::toast::notify(tr("Zap cannot relay through a link-local IPv6 address."))
         }
         Error::InvalidAirPlayTimingPort => {
             crate::kit::toast::notify(tr("Choose an AirPlay UDP timing port from 1 to 65535."))

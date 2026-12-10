@@ -44,10 +44,10 @@ iptv-runtime/src/native/execution.rs	network runtime initialization failed
 iptv-runtime/src/native/app_updates.rs	Local\\com.hantekllc.iptvrs.running
 # Transport identifier, invariant product name and internal verification diagnostics.
 iptv-runtime/src/cast.rs	User-Agent
-iptv-runtime/src/native/app_updates.rs	Patina
+iptv-runtime/src/native/app_updates.rs	Zap
 iptv-runtime/src/native/app_updates/github.rs	Accept
-iptv-runtime/src/native/app_updates/github.rs	Patina
-iptv-runtime/src/native/app_updates/github.rs	Patina-{latest}-{suffix}
+iptv-runtime/src/native/app_updates/github.rs	Zap
+iptv-runtime/src/native/app_updates/github.rs	Zap-{latest}-{suffix}
 iptv-runtime/src/native/app_updates/state.rs	invalid update schedule
 iptv-runtime/src/native/app_updates/state.rs	missing update schedule directory
 iptv-runtime/src/native/app_updates/state.rs	update schedule lock poisoned
@@ -231,8 +231,8 @@ iptv-runtime/src/storage.rs	App storage contains a symbolic link
 iptv-app/src/host/native/platform_data.rs	Could not exclude private storage from OS backup
 iptv-app/src/host/native/platform_data.rs	Expected absolute files directory
 iptv-app/src/host/native/platform_data.rs	Files directory changed in one process
-iptv-app/src/host/native/platform_data.rs	Library/Application Support/iptv-rs
-iptv-app/src/host/native/platform_data.rs	Patina
+iptv-app/src/host/native/platform_data.rs	Library/Application Support/Zap
+iptv-app/src/host/native/platform_data.rs	Zap
 iptv-app/src/host/native/platform_data.rs	Storage path is not UTF-8
 iptv-runtime/src/backup/error.rs	{} (library: {class})
 iptv-runtime/src/credential_store.rs	cannot inspect existing database
@@ -314,12 +314,12 @@ iptv-core/src/add_playlist.rs	address uses an unsupported scheme
 # The debug overlay (IPTV_DEBUG).
 iptv-app/src/guide/header.rs	keys {} · {} µs (max {})
 # The product's name and its files.
-iptv-app/src/host/backup_documents.rs	Patina.patinabackup
-iptv-app/src/shell/desktop.rs	Patina
-iptv-app/src/main.rs	Patina
-iptv-app/src/kit/ui_kit.rs	Patina
-iptv-app/src/playback/player_windows.rs	Patina
-iptv-app/src/playback/pip_window.rs	Patina
+iptv-app/src/host/backup_documents.rs	Zap.zapbackup
+iptv-app/src/shell/desktop.rs	Zap
+iptv-app/src/main.rs	Zap
+iptv-app/src/kit/ui_kit.rs	Zap
+iptv-app/src/playback/player_windows.rs	Zap
+iptv-app/src/playback/pip_window.rs	Zap
 # What an edit or an effect is called in the log.
 iptv-app/src/stores/playlists.rs	choose file {}
 iptv-app/src/stores/epg_sources.rs	add (named {})
@@ -363,12 +363,12 @@ iptv-app/src/kit/ui_kit/icons.rs	<circle cx='12' cy='12' r='6' fill='currentColo
 iptv-app/src/host/native/recording_host/startup.rs	\n$ErrorActionPreference = 'Stop'\ntry {\n    $scheduler = New-Object -ComObject 'Schedule.Service'\n    $scheduler.Connect()\n    $folder = $scheduler.GetFolder('\\')\n    try {\n        $folder.DeleteTask($env:PATINA_RECORDING_TASK, 0)\n    } catch {\n        $failure = $_.Exception\n        while ($null -ne $failure.InnerException) { $failure = $failure.InnerException }\n        if ($failure.HResult -ne -2147024894) { throw }\n    }\n    exit 0\n} catch { exit 1 }\n
 iptv-app/src/host/native/recording_host/startup.rs	Library/LaunchAgents/com.hantekllc.patina.recorder.plist
 iptv-app/src/host/native/recording_host/startup.rs	Patina Recorder
-iptv-app/src/host/native/recording_host/windows.rs	Patina
+iptv-app/src/host/native/recording_host/windows.rs	Zap
 # Sleep inhibitors while recording: D-Bus methods and the reasons the OS shows.
 iptv-app/src/host/native/keep_awake.rs	Close
 iptv-app/src/host/native/keep_awake.rs	Inhibit
-iptv-app/src/host/native/keep_awake.rs	Patina
-iptv-app/src/host/native/keep_awake.rs	Patina is recording a TV program
+iptv-app/src/host/native/keep_awake.rs	Zap
+iptv-app/src/host/native/keep_awake.rs	Zap is recording a TV program
 iptv-app/src/host/native/keep_awake.rs	PreventUserIdleSystemSleep
 iptv-app/src/host/native/keep_awake.rs	Recording a TV program
 # VOD native reasons are replaced with shell-owned translated messages; headers are wire names.

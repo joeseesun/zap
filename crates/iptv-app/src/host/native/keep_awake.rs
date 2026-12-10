@@ -112,7 +112,7 @@ mod linux {
             .method_call(
                 "org.freedesktop.login1.Manager",
                 "Inhibit",
-                ("sleep:idle", "Patina", WHY, "block"),
+                ("sleep:idle", "Zap", WHY, "block"),
             )
             .ok()?;
         Some(Hold::Logind(fd))
@@ -197,7 +197,7 @@ mod macos {
     impl Hold {
         pub(super) fn acquire() -> Option<Self> {
             let kind = string(c"PreventUserIdleSystemSleep")?;
-            let Some(name) = string(c"Patina is recording a TV program") else {
+            let Some(name) = string(c"Zap is recording a TV program") else {
                 // SAFETY: `kind` was created above and is released once.
                 unsafe { CFRelease(kind) };
                 return None;

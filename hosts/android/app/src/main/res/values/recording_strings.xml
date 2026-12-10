@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="recording_channel">Recordings in progress</string>
-    <string name="recording_title">Patina is recording</string>
+    <string name="recording_title">Zap is recording</string>
     <string name="recording_background">Your recording continues in the background</string>
     <string name="recording_stopped_channel">Recordings stopped early</string>
     <string name="recording_stopped_title">Recording stopped</string>

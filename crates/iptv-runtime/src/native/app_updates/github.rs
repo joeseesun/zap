@@ -19,8 +19,8 @@ use serde_json::Value;
 
 use super::InstalledPackage;
 
-const API: &str = "https://api.github.com/repos/teng-lin/patina-iptv/releases";
-const RELEASES: &str = "https://github.com/teng-lin/patina-iptv/releases";
+const API: &str = "https://api.github.com/repos/joeseesun/zap/releases";
+const RELEASES: &str = "https://github.com/joeseesun/zap/releases";
 const PAGE_SIZE: usize = 20;
 const MAX_PAGES: usize = 50;
 const MAX_BODY: usize = 2 << 20;
@@ -125,7 +125,7 @@ fn from_manifest(
         .ok_or(CheckError::Unverified)?;
     let download = match suffix(&installed) {
         Some(suffix) => {
-            let name = format!("Patina-{latest}-{suffix}");
+            let name = format!("Zap-{latest}-{suffix}");
             let url = format!("{RELEASES}/download/{tag}/{name}");
             let mut matching = packages.iter().filter(|package| package["url"] == url);
             match (matching.next(), matching.next()) {
@@ -199,7 +199,7 @@ pub(super) async fn latest_tag(channel: Channel) -> Result<String, CheckError> {
 
 fn config() -> NetConfig {
     NetConfig {
-        user_agent: "Patina".into(),
+        user_agent: "Zap".into(),
         allow_files: false,
         max_redirects: 0,
         max_buffered_bytes: MAX_BODY,
@@ -373,7 +373,7 @@ fn describe(
     let assets = release["assets"]
         .as_array()
         .ok_or(CheckError::InvalidResponse)?;
-    let name = suffix(installed).map(|suffix| format!("Patina-{latest}-{suffix}"));
+    let name = suffix(installed).map(|suffix| format!("Zap-{latest}-{suffix}"));
     let mut matching = assets.iter().filter(|asset| {
         // A failed GitHub upload can leave an empty starter entry. It is not
         // a downloadable package and must not hide the release's notes.

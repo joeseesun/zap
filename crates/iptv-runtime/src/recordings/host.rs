@@ -13,7 +13,7 @@ pub(crate) fn activate_storage(ports: &crate::Ports) -> Result<(), crate::backup
     if crate::backup::is_pending(&ports.directory) && !stop_background_host(&ports.directory) {
         return Err(crate::backup::StartupError {
             error: iptv_core::message::key(
-                "Recording host did not close; restart Patina before restoring",
+                "Recording host did not close; restart Zap before restoring",
             )
             .into(),
             fatal: true,
@@ -312,7 +312,7 @@ pub fn start_background_host(ports: crate::Ports) -> Result<(), Error> {
     }
     if !state.start(None) {
         return Err(Error::unavailable(
-            "Restart Patina before scheduling a recording",
+            "Restart Zap before scheduling a recording",
         ));
     }
     Ok(())

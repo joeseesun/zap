@@ -52,7 +52,7 @@ const MARGIN: f32 = 24.0;
 /// The smallest a compact window gets (points).
 const COMPACT_MIN: (f32, f32) = (240.0, 135.0);
 /// The main window's title outside picture in picture (`main.rs`).
-const MAIN_TITLE: &str = "Patina";
+const MAIN_TITLE: &str = "Zap";
 
 /// A window's attributes in its compact presentation, or back as it was
 /// (`normal_min`: its smallest size then). Escape is a window-local key

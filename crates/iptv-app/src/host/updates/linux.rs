@@ -157,7 +157,7 @@ pub(super) async fn update(
     let Some(previous) = previous else {
         return prompts.notify(key("Could not replace the AppImage. Try Save as…"));
     };
-    const RESTART: &str = key("Restart Patina to use the update.");
+    const RESTART: &str = key("Restart Zap to use the update.");
     prompts
         .ask(Prompt {
             title: RESTART,
@@ -249,21 +249,21 @@ mod tests {
     fn each_system_package_names_its_own_install_command() {
         for (name, command) in [
             (
-                "Patina-9.8.7-linux-x86_64.deb",
-                "sudo apt install ./Patina-9.8.7-linux-x86_64.deb",
+                "Zap-9.8.7-linux-x86_64.deb",
+                "sudo apt install ./Zap-9.8.7-linux-x86_64.deb",
             ),
             (
-                "Patina-9.8.7-linux-x86_64.rpm",
-                "sudo dnf install ./Patina-9.8.7-linux-x86_64.rpm",
+                "Zap-9.8.7-linux-x86_64.rpm",
+                "sudo dnf install ./Zap-9.8.7-linux-x86_64.rpm",
             ),
             (
-                "Patina-9.8.7-linux-x86_64.pkg.tar.zst",
-                "sudo pacman -U ./Patina-9.8.7-linux-x86_64.pkg.tar.zst",
+                "Zap-9.8.7-linux-x86_64.pkg.tar.zst",
+                "sudo pacman -U ./Zap-9.8.7-linux-x86_64.pkg.tar.zst",
             ),
         ] {
             assert_eq!(install_command(name).as_deref(), Some(command));
         }
-        for name in ["Patina-9.8.7-linux-x86_64.AppImage", "Patina.tar.zst", ""] {
+        for name in ["Zap-9.8.7-linux-x86_64.AppImage", "Zap.tar.zst", ""] {
             assert_eq!(install_command(name), None, "{name}");
         }
     }

@@ -26,7 +26,7 @@ python3 "$root/tools/mpv-runtime-unix/runtime.py" fetch "${fetch[@]}"
 # ahead of any Homebrew mpv on the machine.
 export PKG_CONFIG_PATH="$runtime/lib/pkgconfig${PKG_CONFIG_PATH:+:$PKG_CONFIG_PATH}"
 test "$(cd "$(pkg-config --variable=libdir mpv)" && pwd -P)" = "$(cd "$runtime/lib" && pwd -P)"
-rm -rf "$out/Patina.app"
+rm -rf "$out/Zap.app" "$out/Patina.app"
 # The runtime's libmpv is @rpath/libmpv.2.dylib. NSH builds and runs a helper
 # that links it while packaging, and that helper has no rpath; let dyld find
 # the runtime there. (Set here, not inherited: macOS drops DYLD_* variables
@@ -36,17 +36,17 @@ export DYLD_FALLBACK_LIBRARY_PATH="$runtime/lib${DYLD_FALLBACK_LIBRARY_PATH:+:$D
 (cd "$root/crates/iptv-app" && PATINA_UPDATE_PACKAGE=dmg "$nsh" package --target macos -o "$out" .)
 unset DYLD_FALLBACK_LIBRARY_PATH
 bash "$root/tools/ci/notices.sh"
-cp "$root/LICENSE" "$out/Patina.app/Contents/Resources/LICENSE"
-cp "$root/crates/iptv-app/fonts/OFL.txt" "$out/Patina.app/Contents/Resources/OFL.txt"
-cp -R "$root/target/notices" "$out/Patina.app/Contents/Resources/notices"
-python3 "$root/tools/ci/macos-sparkle.py" "$out/Patina.app"
-python3 -I "$root/tools/bundle-macos.py" --runtime "$runtime" "$out/Patina.app"
-python3 "$root/tools/ci/check-notices.py" "$out/Patina.app" mpv-runtime/components.json
+cp "$root/LICENSE" "$out/Zap.app/Contents/Resources/LICENSE"
+cp "$root/crates/iptv-app/fonts/OFL.txt" "$out/Zap.app/Contents/Resources/OFL.txt"
+cp -R "$root/target/notices" "$out/Zap.app/Contents/Resources/notices"
+python3 "$root/tools/ci/macos-sparkle.py" "$out/Zap.app"
+python3 -I "$root/tools/bundle-macos.py" --runtime "$runtime" "$out/Zap.app"
+python3 "$root/tools/ci/check-notices.py" "$out/Zap.app" mpv-runtime/components.json
 # Homebrew libraries, if the executable still links any, keep their notices
 # and source records (tools/ci/native-sources.py).
-if [ -d "$out/Patina.app/Contents/Resources/notices/native" ]; then
-  python3 "$root/tools/ci/check-notices.py" "$out/Patina.app" native/components.json
-  python3 "$root/tools/ci/check-notices.py" "$out/Patina.app" native/sources.json
+if [ -d "$out/Zap.app/Contents/Resources/notices/native" ]; then
+  python3 "$root/tools/ci/check-notices.py" "$out/Zap.app" native/components.json
+  python3 "$root/tools/ci/check-notices.py" "$out/Zap.app" native/sources.json
 fi
-codesign --verify --deep --strict "$out/Patina.app"
-echo "$out/Patina.app"
+codesign --verify --deep --strict "$out/Zap.app"
+echo "$out/Zap.app"

@@ -276,7 +276,7 @@ def packages(directory, repository, tag, signed):
     base = f"https://github.com/{repository}/releases"
     found = []
     for platform, kind, suffix, architectures, minimum in update_packages.formats():
-        asset = Path(directory) / f"Patina-{version}-{suffix}"
+        asset = Path(directory) / f"Zap-{version}-{suffix}"
         if not asset.is_file():
             continue
         entry = {
@@ -386,7 +386,7 @@ def validate(value, repository=None):
     for package in value["packages"]:
         key = (package.get("platform"), package.get("format"))
         suffix = PACKAGE_SUFFIXES.get(key)
-        if (suffix is None or package.get("url") != f"{base}/download/v{version}/Patina-{version}-{suffix}"
+        if (suffix is None or package.get("url") != f"{base}/download/v{version}/Zap-{version}-{suffix}"
                 or type(package.get("length")) is not int or not 0 < package["length"] <= 2_147_483_648
                 or not re.fullmatch("[0-9a-f]{64}", str(package.get("sha256")))):
             raise ValueError(f"invalid release asset for {key}")

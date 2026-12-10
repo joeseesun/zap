@@ -354,7 +354,7 @@ pub fn record_now_notices(host: Host, limits: CaptureLimits) -> Vec<&'static str
             }
         }
         FormFactor::Desktop if limits.sleep_allowed => notices.push(key(
-            "Patina could not keep this computer awake; keep it awake until the recording ends.",
+            "Zap could not keep this computer awake; keep it awake until the recording ends.",
         )),
         _ => {}
     }

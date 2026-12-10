@@ -53,7 +53,7 @@ pub fn sanitize_device_name(raw: &str) -> String {
         .take(MAX_DEVICE_NAME_CHARS)
         .collect();
     if cleaned.is_empty() {
-        "Patina device".to_owned()
+        "Zap device".to_owned()
     } else {
         cleaned
     }
@@ -139,7 +139,7 @@ impl SyncTicket {
             return Err(if text.starts_with(TICKET_FAMILY) {
                 SyncError::Incompatible
             } else {
-                SyncError::InvalidTicket("not a Patina code")
+                SyncError::InvalidTicket("not a Zap code")
             });
         };
         let bytes = Zeroizing::new(
@@ -359,6 +359,6 @@ mod tests {
         blank.token = [1; TOKEN_LEN];
         blank.device_name = " \n\t ".to_owned();
         let decoded = SyncTicket::decode(&blank.encode()).unwrap();
-        assert_eq!(decoded.device_name, "Patina device");
+        assert_eq!(decoded.device_name, "Zap device");
     }
 }

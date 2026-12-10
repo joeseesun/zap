@@ -266,11 +266,11 @@ fn a_host_that_asks_before_leaving_confirms_back_at_the_top_level() {
     step(app.press_key("left"));
     let ask = |app: &mut crate::headless::Headless| {
         step(app.back());
-        step(app.wait_for("id:leave-panel >> text:Close Patina?"));
+        step(app.wait_for("id:leave-panel >> text:Close Zap?"));
         assert!(app.shows("No") && app.shows("Yes"));
     };
     let gone = |app: &mut crate::headless::Headless| {
-        step(app.wait_for_gone("text:Close Patina?", Duration::from_secs(2)));
+        step(app.wait_for_gone("text:Close Zap?", Duration::from_secs(2)));
     };
     ask(app);
     // No is focused: OK closes the prompt, and the app stays.
@@ -330,15 +330,15 @@ fn a_host_that_asks_before_leaving_confirms_back_on_the_welcome_screen() {
     let mut app = crate::headless::Headless::start(config).unwrap();
     step(app.wait_for("id:wizard-welcome"));
     step(app.back());
-    step(app.wait_for("id:leave-panel >> text:Close Patina?"));
+    step(app.wait_for("id:leave-panel >> text:Close Zap?"));
     step(app.back());
-    step(app.wait_for_gone("text:Close Patina?", Duration::from_secs(2)));
+    step(app.wait_for_gone("text:Close Zap?", Duration::from_secs(2)));
     step(app.wait_for("id:wizard-welcome"));
     assert_eq!(LEFT.load(Ordering::SeqCst), 0);
     step(app.back());
-    step(app.wait_for("id:leave-panel >> text:Close Patina?"));
+    step(app.wait_for("id:leave-panel >> text:Close Zap?"));
     step(app.press_key("down"));
     step(app.press_key("enter"));
-    step(app.wait_for_gone("text:Close Patina?", Duration::from_secs(2)));
+    step(app.wait_for_gone("text:Close Zap?", Duration::from_secs(2)));
     assert_eq!(LEFT.load(Ordering::SeqCst), 1);
 }

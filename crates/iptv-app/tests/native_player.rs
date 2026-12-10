@@ -705,7 +705,7 @@ fn run_selection(clip: Clip) {
     }
     iptv_app::install_test_key([0x54; 32]);
     let (directory, server) = generated_environment(clip);
-    let data = home.path().join(".local/share/iptv-rs");
+    let data = home.path().join(".local/share/zap");
     std::fs::create_dir_all(&data).unwrap();
     let _recording_host = RecordingHost(data.clone());
     let playlist = format!(
@@ -970,7 +970,7 @@ fn native_back_keys_and_button_go_back_in_the_main_window() {
     iptv_app::install_test_key([0x54; 32]);
     gtk::init().expect("mandatory native GTK initialization");
     nsh_platform_linux::set_components(components);
-    let _recording_host = RecordingHost(home.path().join(".local/share/iptv-rs"));
+    let _recording_host = RecordingHost(home.path().join(".local/share/zap"));
     let mut cleanup = Cleanup::default();
     let (host, view) = window(Root::of::<iptv_app::App>(), home.path());
     cleanup.0.push((host, view));

@@ -712,10 +712,10 @@ fn stored_playlists_switch_refresh_and_go() {
     std::fs::write(&legacy_history, r#"["synthetic recent search"]"#).unwrap();
     let mut app = start();
     step(app.wait_for_within("id:store-startup-failure", IMPORT));
-    step(app.wait_for("text:Patina can’t open your library"));
+    step(app.wait_for("text:Zap can’t open your library"));
     step(app.wait_for("id:store-recovery-retry"));
     step(app.press_key("enter"));
-    step(app.wait_for("text:Patina still can’t open your library."));
+    step(app.wait_for("text:Zap still can’t open your library."));
     step(app.press_key("right"));
     step(app.press_key("enter"));
     step(app.wait_for("text:The saved library could not be opened"));

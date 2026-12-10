@@ -1,6 +1,6 @@
 {
-  "name": "Patina",
-  "id": "com.hantekllc.iptvrs",
+  "name": "Zap",
+  "id": "ai.qiaomu.zap",
   "icon": {
     "macos": "icon.png",
     "linux": "icon-linux.png",
@@ -24,10 +24,10 @@
   },
   "macos": {
     "infoPlist": {
-      "NSLocalNetworkUsageDescription": "Finds nearby receivers and devices running Patina, to stream video or share your library with the one you choose.",
+      "NSLocalNetworkUsageDescription": "Finds nearby receivers and devices running Zap, to stream video or share your library with the one you choose.",
       "NSBonjourServices": [
         "_googlecast._tcp",
-        "_patina-sync._udp"
+        "_zap-sync._udp"
       ],
       "NSAppTransportSecurity": {
         "NSAllowsLocalNetworking": true
@@ -64,6 +64,6 @@
   },
   "version": "0.2.4-beta.1",
   "schemes": [
-    "patina"
+    "zap"
   ]
 }

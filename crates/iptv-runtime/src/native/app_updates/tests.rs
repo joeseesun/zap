@@ -224,12 +224,12 @@ fn desktop_packages_require_the_matching_artifact_and_report_publisher_status() 
         installed.format = Some(format.into());
         installed.minimum = json!({"windows":"10.0","macos":"14.0","glibc":"2.39","gtk":"4.14"});
         let url = format!(
-            "https://github.com/teng-lin/patina-iptv/releases/download/v0.10.0/Patina-0.10.0-{suffix}"
+            "https://github.com/joeseesun/zap/releases/download/v0.10.0/Zap-0.10.0-{suffix}"
         );
         let mut index = json!({
             "schema": 1, "purpose": "patina-update-manifest", "source": "github-release",
             "version": "0.10.0", "tag": "v0.10.0", "released": "2026-12-01", "summary": "Synthetic.",
-            "notes": "https://github.com/teng-lin/patina-iptv/releases/tag/v0.10.0",
+            "notes": "https://github.com/joeseesun/zap/releases/tag/v0.10.0",
             "packages": [{
                 "platform": platform, "format": format, "architectures": [arch], "minimum": minimum,
                 "url": url, "length": 9, "sha256": "0".repeat(64), "signing": "preview",
@@ -290,7 +290,7 @@ fn the_selected_package_carries_the_signed_summary_and_refuses_inconsistent_rele
         ("tag", json!("v9.8.8")),
         (
             "notes",
-            json!("https://github.com/teng-lin/patina-iptv/releases/tag/v9.8.8"),
+            json!("https://github.com/joeseesun/zap/releases/tag/v9.8.8"),
         ),
         ("summary", json!("x".repeat(601))),
         ("summary", json!(null)),
@@ -337,9 +337,9 @@ fn beta_versions_precede_stable_and_are_rejected_on_stable_channel() {
     beta_manifest["version"] = json!("9.9.0-beta.1");
     beta_manifest["tag"] = json!("v9.9.0-beta.1");
     beta_manifest["notes"] =
-        json!("https://github.com/teng-lin/patina-iptv/releases/tag/v9.9.0-beta.1");
+        json!("https://github.com/joeseesun/zap/releases/tag/v9.9.0-beta.1");
     beta_manifest["packages"][0]["url"] = json!(
-        "https://github.com/teng-lin/patina-iptv/releases/download/v9.9.0-beta.1/Patina-9.9.0-beta.1-android-tablet-tv.apk"
+        "https://github.com/joeseesun/zap/releases/download/v9.9.0-beta.1/Zap-9.9.0-beta.1-android-tablet-tv.apk"
     );
     beta_manifest["packages"][0]["versionCode"] = json!(109_900_001);
 

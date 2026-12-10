@@ -1,6 +1,6 @@
 {
   "commit": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
-  "notes": "https://github.com/teng-lin/patina-iptv/releases/tag/v9.8.8",
+  "notes": "https://github.com/joeseesun/zap/releases/tag/v9.8.8",
   "packages": [
     {
       "architectures": [
@@ -15,7 +15,7 @@
       "platform": "android",
       "sha256": "b3cc0475bb78a5026098858e9889acf666d31062d513d303314eca31d36e72f2",
       "signing": "apk",
-      "url": "https://github.com/teng-lin/patina-iptv/releases/download/v9.8.8/Patina-9.8.8-android-tablet-tv.apk",
+      "url": "https://github.com/joeseesun/zap/releases/download/v9.8.8/Zap-9.8.8-android-tablet-tv.apk",
       "versionCode": 100800899
     }
   ],

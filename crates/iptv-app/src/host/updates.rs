@@ -44,7 +44,7 @@ pub(crate) use package::{
 };
 
 pub(crate) const AVAILABLE: bool = super::ANDROID || super::LINUX || super::MACOS || super::WINDOWS;
-pub(crate) const RELEASES: &str = "https://github.com/teng-lin/patina-iptv/releases";
+pub(crate) const RELEASES: &str = "https://github.com/joeseesun/zap/releases";
 
 #[derive(Clone, Copy)]
 pub(crate) struct Metadata {

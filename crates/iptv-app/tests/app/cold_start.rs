@@ -492,7 +492,7 @@ fn a_newer_database_shows_recovery_details_instead_of_the_first_run_wizard() {
     let (path, supported, found) = newer_database(&home);
     let mut app = app();
     app.wait_for("id:store-startup-failure").unwrap();
-    app.wait_for("text:Update Patina to open your library")
+    app.wait_for("text:Update Zap to open your library")
         .unwrap();
     let handed = app
         .back()
@@ -507,7 +507,7 @@ fn a_newer_database_shows_recovery_details_instead_of_the_first_run_wizard() {
     .unwrap();
     assert!(app.screen().shows(&path.to_string_lossy()));
     app.wait_for(
-        "text:Install the same version you last used, or a newer one, then reopen Patina.",
+        "text:Install the same version you last used, or a newer one, then reopen Zap.",
     )
     .unwrap();
     app.back().unwrap();
@@ -541,7 +541,7 @@ fn a_host_that_asks_before_leaving_confirms_recovery_after_details_close() {
     let mut app = Headless::start(config).unwrap();
     app.wait_for("id:store-startup-failure").unwrap();
     app.back().unwrap();
-    app.wait_for("id:leave-panel >> text:Close Patina?")
+    app.wait_for("id:leave-panel >> text:Close Zap?")
         .unwrap();
     app.press_key("enter").unwrap(); // Default No keeps recovery open.
     app.wait_for_gone("id:leave-panel", Duration::from_secs(2))
@@ -553,7 +553,7 @@ fn a_host_that_asks_before_leaving_confirms_recovery_after_details_close() {
     assert!(!app.screen().matches("id:store-recovery-details").unwrap());
     assert!(!app.screen().matches("id:leave-panel").unwrap());
     app.back().unwrap();
-    app.wait_for("id:leave-panel >> text:Close Patina?")
+    app.wait_for("id:leave-panel >> text:Close Zap?")
         .unwrap();
     app.press_key("right").unwrap();
     app.press_key("enter").unwrap();

@@ -1,5 +1,5 @@
 //! Accountless sharing of playlists, favorites and watch history between two
-//! Patina devices: one shares its library, the other imports it.
+//! Zap devices: one shares its library, the other imports it.
 //!
 //! The data model, the merge into the importing library and the code codec
 //! compile for `wasm32-unknown-unknown`. The `native` feature adds the Iroh

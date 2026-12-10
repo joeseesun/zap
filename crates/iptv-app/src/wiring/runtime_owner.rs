@@ -75,7 +75,7 @@ pub(crate) fn new_runtime(directory: std::path::PathBuf) -> Runtime {
     use crate::kit::i18n::{key, system_text};
 
     let pairing_label = if host::LINUX {
-        system_text(key("Patina AirPlay pairing")).to_owned()
+        system_text(key("Zap AirPlay pairing")).to_owned()
     } else {
         String::new()
     };

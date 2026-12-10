@@ -26,7 +26,7 @@ fn keyboard() -> bool {
 }
 
 pub(crate) const PRIVACY_POLICY_URL: &str =
-    "https://teng-lin.github.io/patina-iptv/privacy-policy/";
+    "https://github.com/joeseesun/zap/blob/master/docs/privacy-policy/index.md";
 
 /// The name of a settings page (`settings_view::PAGES`). The keys' page
 /// is named after the keys connected now (reactive).

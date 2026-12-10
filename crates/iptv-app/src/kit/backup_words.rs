@@ -27,7 +27,7 @@ fn rejection_paragraphs(rejection: Option<Rejection>, outcome: &str) -> String {
             supported,
         }) => (
             trf(
-                "Backup format version {found} is not supported; this Patina supports version {supported}.",
+                "Backup format version {found} is not supported; this Zap supports version {supported}.",
                 &[("found", found.into()), ("supported", supported.into())],
             ),
             found > supported,
@@ -40,7 +40,7 @@ fn rejection_paragraphs(rejection: Option<Rejection>, outcome: &str) -> String {
             supported,
         }) => (
             trf(
-                "This Patina cannot restore these backup settings (version {found}; supported version {supported}).",
+                "This Zap cannot restore these backup settings (version {found}; supported version {supported}).",
                 &[("found", found.into()), ("supported", supported.into())],
             ),
             found > supported,
@@ -51,7 +51,7 @@ fn rejection_paragraphs(rejection: Option<Rejection>, outcome: &str) -> String {
         ),
         Some(Rejection::Database { found, supported }) => (
             trf(
-                "Backup database schema {found} is not supported; this Patina supports schema {supported}.",
+                "Backup database schema {found} is not supported; this Zap supports schema {supported}.",
                 &[("found", found.into()), ("supported", supported.into())],
             ),
             found > supported,
@@ -68,9 +68,9 @@ fn rejection_paragraphs(rejection: Option<Rejection>, outcome: &str) -> String {
         }
     };
     let next = if newer {
-        tr("Use a newer Patina version that supports this backup, or choose another backup.")
+        tr("Use a newer Zap version that supports this backup, or choose another backup.")
     } else {
-        tr("Choose another backup, or use a Patina version that supports this backup.")
+        tr("Choose another backup, or use a Zap version that supports this backup.")
     };
     [detail.as_str(), next, outcome].join("\n\n")
 }

@@ -152,7 +152,7 @@ fn unsupported(url: &str) -> Dialog {
         title: key("Can't install updates here"),
         body: Text(
             key(
-                "This device can't install updates inside Patina. On a phone or computer, open {url}",
+                "This device can't install updates inside Zap. On a phone or computer, open {url}",
             ),
             vec![("url", url.to_owned())],
         ),
@@ -163,9 +163,9 @@ fn unsupported(url: &str) -> Dialog {
 
 fn permission() -> Dialog {
     Dialog {
-        title: key("Allow Patina to install updates"),
+        title: key("Allow Zap to install updates"),
         body: key(
-            "Android asks once before Patina can install its own updates. Choose Open settings, allow Patina, then come back.",
+            "Android asks once before Zap can install its own updates. Choose Open settings, allow Zap, then come back.",
         )
         .into(),
         actions: vec![
@@ -178,15 +178,15 @@ fn permission() -> Dialog {
 
 // Under rustfmt's 200-byte line limit: the Try again button says what follows.
 const TV_STEPS: &str = key(
-    "Android TV: Settings > Apps > Security & restrictions > Unknown sources > Patina. Fire TV: Settings > My Fire TV > Developer options > Install unknown apps > Patina.",
+    "Android TV: Settings > Apps > Security & restrictions > Unknown sources > Zap. Fire TV: Settings > My Fire TV > Developer options > Install unknown apps > Zap.",
 );
 const HANDHELD_STEPS: &str = key(
-    "In Android Settings, search for Install unknown apps. Select Patina and turn on Allow from this source. Return to Patina to continue.",
+    "In Android Settings, search for Install unknown apps. Select Zap and turn on Allow from this source. Return to Zap to continue.",
 );
 
 fn steps(tv: bool) -> Dialog {
     Dialog {
-        title: key("Allow Patina to install updates"),
+        title: key("Allow Zap to install updates"),
         body: if tv { TV_STEPS } else { HANDHELD_STEPS }.into(),
         actions: vec![("retry", key("Try again"))],
         dismiss: key("Cancel"),
@@ -272,7 +272,7 @@ where
                 return false;
             }
             Prepared::NotNewer => {
-                screen.notify(key("This version of Patina is already installed."));
+                screen.notify(key("This version of Zap is already installed."));
                 return false;
             }
             Prepared::NoInstaller => {
@@ -284,7 +284,7 @@ where
                     key("Not enough space"),
                     Text(
                         key(
-                            "Patina needs {size} MB free to install the update. Free up space, then try again.",
+                            "Zap needs {size} MB free to install the update. Free up space, then try again.",
                         ),
                         vec![("size", megabytes(space_needed(length)))],
                     ),
@@ -372,7 +372,7 @@ where
             }
             // Android replaces Patina and ends this process.
             Outcome::Success => {
-                screen.notify(key("Update installed. Patina will restart."));
+                screen.notify(key("Update installed. Zap will restart."));
                 return false;
             }
             Outcome::Declined => retry_or_close(

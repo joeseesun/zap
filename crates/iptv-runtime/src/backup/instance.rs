@@ -6,7 +6,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
 const ALREADY_RUNNING: &str =
-    "Patina is already running. Close the other instance before opening it again";
+    "Zap is already running. Close the other instance before opening it again";
 /// The storage roots this process holds, each with its lock file. An
 /// operating-system lock belongs to the process and its directory, not to
 /// an application owner: every owner of a root shares its entry.

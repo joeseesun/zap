@@ -260,7 +260,7 @@ impl Runtime {
             {
                 return Err(crate::backup::StartupError {
                     error: iptv_core::message::key(
-                        "Recording host did not close; restart Patina before restoring",
+                        "Recording host did not close; restart Zap before restoring",
                     )
                     .into(),
                     fatal: true,
@@ -275,7 +275,7 @@ impl Runtime {
     pub(crate) fn note_session_only(&self) {
         if !self.settings.session_only_noted().replace(true) {
             self.emit(crate::RuntimeEvent::Notify(
-                "Changes are not saved on this device: they last until you show another playlist or close Patina.",
+                "Changes are not saved on this device: they last until you show another playlist or close Zap.",
             ));
         }
     }

@@ -252,7 +252,7 @@ pub(super) fn select(
     {
         return Some(UpdateResult::NoCompatiblePackage);
     }
-    let notes = format!("https://github.com/teng-lin/patina-iptv/releases/tag/v{text}");
+    let notes = format!("https://github.com/joeseesun/zap/releases/tag/v{text}");
     let summary = release["summary"].as_str()?;
     if release["notes"] != notes
         || release["tag"].as_str() != Some(&format!("v{text}"))
@@ -279,7 +279,7 @@ pub(super) fn select(
         _ => return None,
     };
     let url = format!(
-        "https://github.com/teng-lin/patina-iptv/releases/download/v{text}/Patina-{text}-{suffix}"
+        "https://github.com/joeseesun/zap/releases/download/v{text}/Zap-{text}-{suffix}"
     );
     let sha256 = package["sha256"].as_str()?;
     let length = package["length"].as_u64()?;

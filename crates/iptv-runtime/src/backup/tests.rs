@@ -688,7 +688,7 @@ fn a_failed_operation_keeps_its_cause_for_the_log_without_paths() {
     seed(&root, "Synthetic retained");
 
     let truncated = stage(&root, &mut &MAGIC[..5]).unwrap_err();
-    assert_eq!(truncated.message(), "This is not a complete Patina backup");
+    assert_eq!(truncated.message(), "This is not a complete Zap backup");
     assert_eq!(
         truncated.cause(),
         Cause::Io(std::io::ErrorKind::UnexpectedEof)

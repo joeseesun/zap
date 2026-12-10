@@ -1,6 +1,6 @@
 {
   "commit": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
-  "notes": "https://github.com/teng-lin/patina-iptv/releases/tag/v9.8.7",
+  "notes": "https://github.com/joeseesun/zap/releases/tag/v9.8.7",
   "packages": [
     {
       "architectures": [
@@ -15,7 +15,7 @@
       "platform": "android",
       "sha256": "b3cc0475bb78a5026098858e9889acf666d31062d513d303314eca31d36e72f2",
       "signing": "apk",
-      "url": "https://github.com/teng-lin/patina-iptv/releases/download/v9.8.7/Patina-9.8.7-android-tablet-tv.apk",
+      "url": "https://github.com/joeseesun/zap/releases/download/v9.8.7/Zap-9.8.7-android-tablet-tv.apk",
       "versionCode": 100800799
     },
     {
@@ -30,7 +30,7 @@
       "platform": "windows",
       "sha256": "b3cc0475bb78a5026098858e9889acf666d31062d513d303314eca31d36e72f2",
       "signing": "preview",
-      "url": "https://github.com/teng-lin/patina-iptv/releases/download/v9.8.7/Patina-9.8.7-windows-x86_64-setup.exe"
+      "url": "https://github.com/joeseesun/zap/releases/download/v9.8.7/Zap-9.8.7-windows-x86_64-setup.exe"
     },
     {
       "architectures": [
@@ -44,7 +44,7 @@
       "platform": "macos",
       "sha256": "b3cc0475bb78a5026098858e9889acf666d31062d513d303314eca31d36e72f2",
       "signing": "preview",
-      "url": "https://github.com/teng-lin/patina-iptv/releases/download/v9.8.7/Patina-9.8.7-macos-arm64.dmg"
+      "url": "https://github.com/joeseesun/zap/releases/download/v9.8.7/Zap-9.8.7-macos-arm64.dmg"
     },
     {
       "architectures": [
@@ -57,7 +57,7 @@
       },
       "platform": "linux",
       "sha256": "b3cc0475bb78a5026098858e9889acf666d31062d513d303314eca31d36e72f2",
-      "url": "https://github.com/teng-lin/patina-iptv/releases/download/v9.8.7/Patina-9.8.7-linux-x86_64.AppImage"
+      "url": "https://github.com/joeseesun/zap/releases/download/v9.8.7/Zap-9.8.7-linux-x86_64.AppImage"
     },
     {
       "architectures": [
@@ -71,7 +71,7 @@
       },
       "platform": "linux",
       "sha256": "b3cc0475bb78a5026098858e9889acf666d31062d513d303314eca31d36e72f2",
-      "url": "https://github.com/teng-lin/patina-iptv/releases/download/v9.8.7/Patina-9.8.7-linux-x86_64.deb"
+      "url": "https://github.com/joeseesun/zap/releases/download/v9.8.7/Zap-9.8.7-linux-x86_64.deb"
     },
     {
       "architectures": [
@@ -85,7 +85,7 @@
       },
       "platform": "linux",
       "sha256": "b3cc0475bb78a5026098858e9889acf666d31062d513d303314eca31d36e72f2",
-      "url": "https://github.com/teng-lin/patina-iptv/releases/download/v9.8.7/Patina-9.8.7-linux-x86_64.rpm"
+      "url": "https://github.com/joeseesun/zap/releases/download/v9.8.7/Zap-9.8.7-linux-x86_64.rpm"
     },
     {
       "architectures": [
@@ -99,7 +99,7 @@
       },
       "platform": "linux",
       "sha256": "b3cc0475bb78a5026098858e9889acf666d31062d513d303314eca31d36e72f2",
-      "url": "https://github.com/teng-lin/patina-iptv/releases/download/v9.8.7/Patina-9.8.7-linux-x86_64.pkg.tar.zst"
+      "url": "https://github.com/joeseesun/zap/releases/download/v9.8.7/Zap-9.8.7-linux-x86_64.pkg.tar.zst"
     }
   ],
   "purpose": "patina-update-manifest",

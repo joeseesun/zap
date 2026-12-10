@@ -19,7 +19,7 @@ fn installed(version: &'static str) -> InstalledPackage {
 }
 
 fn release(version: &str) -> Value {
-    let name = format!("Patina-{version}-linux-x86_64.AppImage");
+    let name = format!("Zap-{version}-linux-x86_64.AppImage");
     json!({
         "tag_name": format!("v{version}"), "draft": false, "prerelease": false,
         "html_url": format!("{RELEASES}/tag/v{version}"),
@@ -141,14 +141,14 @@ async fn fetches_highest_semantic_stable_release_and_inline_notes_without_provid
     );
     assert_eq!(
         result.release.download.unwrap().name,
-        "Patina-0.1.10-linux-x86_64.AppImage"
+        "Zap-0.1.10-linux-x86_64.AppImage"
     );
     let requests = received(worker).await;
     let request = requests[0].to_ascii_lowercase();
     assert!(request.starts_with(&format!("get /releases?per_page={PAGE_SIZE}&page=1 ")));
     assert!(request.contains("accept: application/vnd.github+json"));
     assert!(request.contains("x-github-api-version: 2022-11-28"));
-    assert!(request.contains("user-agent: patina"));
+    assert!(request.contains("user-agent: zap"));
     for name in ["authorization:", "cookie:", "referer:"] {
         assert!(!request.contains(name));
     }
@@ -217,7 +217,7 @@ async fn failed_package_upload_keeps_notes_available_and_does_not_shadow_an_uplo
             assert_eq!(checked.status, ReleaseStatus::UpdateAvailable);
             assert_eq!(
                 checked.release.download.unwrap().name,
-                "Patina-0.1.10-linux-x86_64.AppImage"
+                "Zap-0.1.10-linux-x86_64.AppImage"
             );
         } else {
             assert_eq!(checked.status, ReleaseStatus::NoCompatiblePackage);
@@ -270,7 +270,7 @@ fn package_matching_respects_architecture_and_installation_channel() {
 #[tokio::test]
 async fn android_release_discovery_offers_apk_only_to_explicit_direct_installations() {
     let mut data = release("0.1.10");
-    let name = "Patina-0.1.10-android-tablet-tv.apk";
+    let name = "Zap-0.1.10-android-tablet-tv.apk";
     data["assets"] = json!([{
         "name": name, "size": 9,
         "browser_download_url": format!("{RELEASES}/download/v0.1.10/{name}")
@@ -535,8 +535,8 @@ async fn a_verified_manifest_decides_and_only_an_unreadable_one_falls_back() {
     assert_eq!(
         check.release.download,
         Some(DownloadLink {
-            name: "Patina-9.8.7-linux-x86_64.AppImage".into(),
-            url: format!("{RELEASES}/download/v9.8.7/Patina-9.8.7-linux-x86_64.AppImage"),
+            name: "Zap-9.8.7-linux-x86_64.AppImage".into(),
+            url: format!("{RELEASES}/download/v9.8.7/Zap-9.8.7-linux-x86_64.AppImage"),
             size: 9,
         })
     );

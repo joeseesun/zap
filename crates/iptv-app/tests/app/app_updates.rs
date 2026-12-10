@@ -71,7 +71,7 @@ impl Api {
                 assert!(headers.starts_with("get /releases?"));
                 assert!(!headers.contains("authorization:"));
                 assert!(!headers.contains("cookie:"));
-                assert!(headers.contains("user-agent: patina"));
+                assert!(headers.contains("user-agent: zap"));
                 work.lock().unwrap().requests += 1;
                 while work.lock().unwrap().held && !stopped.load(Ordering::Acquire) {
                     thread::sleep(Duration::from_millis(5));
@@ -184,7 +184,7 @@ fn release_suffix() -> &'static str {
 /// no package matches and Yes opens the release page instead.
 fn yes_opens(version: &str) -> String {
     if cfg!(target_os = "linux") {
-        format!("https://github.com/teng-lin/patina-iptv/releases/tag/v{version}")
+        format!("https://github.com/joeseesun/zap/releases/tag/v{version}")
     } else {
         release_download_url(version)
     }
@@ -193,7 +193,7 @@ fn yes_opens(version: &str) -> String {
 fn release_download_url(version: &str) -> String {
     let suffix = release_suffix();
     format!(
-        "https://github.com/teng-lin/patina-iptv/releases/download/v{version}/Patina-{version}-{suffix}"
+        "https://github.com/joeseesun/zap/releases/download/v{version}/Zap-{version}-{suffix}"
     )
 }
 
@@ -202,12 +202,12 @@ pub(super) fn release(version: &str, assets: bool) -> String {
 }
 
 fn release_for_suffix(version: &str, assets: bool, suffix: &str) -> String {
-    let name = format!("Patina-{version}-{suffix}");
+    let name = format!("Zap-{version}-{suffix}");
     serde_json::json!([{"tag_name":format!("v{version}"),"draft":false,"prerelease":version.contains('-'),
-        "html_url":format!("https://github.com/teng-lin/patina-iptv/releases/tag/v{version}"),
+        "html_url":format!("https://github.com/joeseesun/zap/releases/tag/v{version}"),
         "body":"Generated release notes\n\nA generated playback correction.\nThe complete ending of the notes.",
         "published_at":"2026-11-27T12:00:00Z",
-        "assets":if assets {vec![serde_json::json!({"name":name,"size":9,"browser_download_url":format!("https://github.com/teng-lin/patina-iptv/releases/download/v{version}/{name}")})]} else {vec![]}
+        "assets":if assets {vec![serde_json::json!({"name":name,"size":9,"browser_download_url":format!("https://github.com/joeseesun/zap/releases/download/v{version}/{name}")})]} else {vec![]}
     }]).to_string()
 }
 
@@ -363,7 +363,7 @@ fn delayed_android_distribution_does_not_cache_the_wrong_package_channel() {
         "the waiting manual request resumes even with Never selected"
     );
     step(app.wait_for("id:app-update-panel >> text:Download package"));
-    assert!(!app.screen().matches("text:Patina is up to date.").unwrap());
+    assert!(!app.screen().matches("text:Zap is up to date.").unwrap());
 }
 
 #[test]
@@ -400,7 +400,7 @@ fn android_store_report_releases_startup_check_without_offering_a_direct_apk() {
         "store update opens release notes instead of direct APK",
         Duration::from_secs(5),
         |screen| {
-            screen.opened_urls() == ["https://github.com/teng-lin/patina-iptv/releases/tag/v9.8.7"]
+            screen.opened_urls() == ["https://github.com/joeseesun/zap/releases/tag/v9.8.7"]
         },
     ));
     assert_eq!(api.requests(), 1);
@@ -537,10 +537,10 @@ fn actual_about_check_shows_notes_retains_result_and_recovers_from_failed_check(
     api.serve(503, "{}".into());
     refresh(app);
     step(app.wait_for("text:Update check failed. Try again."));
-    assert!(!app.screen().matches("text:Patina is up to date.").unwrap());
+    assert!(!app.screen().matches("text:Zap is up to date.").unwrap());
     api.serve(200, release(env!("CARGO_PKG_VERSION"), true));
     refresh(app);
-    step(app.wait_for("text:Patina is up to date."));
+    step(app.wait_for("text:Zap is up to date."));
     assert!(!app.screen().matches("text:Skip this version").unwrap());
     // With no update, Right goes directly to the visible Later control.
     step(app.press_key("right"));
@@ -565,7 +565,7 @@ fn newer_release_without_matching_package_is_not_reported_as_up_to_date() {
     about(app);
     step(app.wait_for("text:A newer version is available, but there is no compatible package for this installation."));
     step(app.wait_for("id:app-update-notes >> text:/The complete ending of the notes/"));
-    assert!(!app.screen().matches("text:Patina is up to date.").unwrap());
+    assert!(!app.screen().matches("text:Zap is up to date.").unwrap());
 }
 
 /// The launch notice uses the saved palette and sits at the bottom center
@@ -657,7 +657,7 @@ fn default_launch_notice_yes_triggers_update_and_about_hides_frequency_picker() 
     let mut fixture = personalization::launch(home, Settings::new(), false, |_| {}, |_| {});
     let app = &mut fixture.app;
     step(app.wait_for(
-        "id:app-update-notice >> text:A new version of Patina is available. Update now?",
+        "id:app-update-notice >> text:A new version of Zap is available. Update now?",
     ));
     let focused = nsh_core::Color((iptv_app::theme::FOCUSED_TEXT << 8) | 0xff);
     // Physical left/right and up/down must route through the notice's input
@@ -1004,7 +1004,7 @@ fn closing_a_manual_check_before_android_metadata_does_not_discard_it_under_neve
         Duration::from_secs(5),
         |screen| {
             screen.opened_urls()
-                == ["https://github.com/teng-lin/patina-iptv/releases/download/v9.8.7/Patina-9.8.7-android-tablet-tv.apk"]
+                == ["https://github.com/joeseesun/zap/releases/download/v9.8.7/Zap-9.8.7-android-tablet-tv.apk"]
         },
     ));
 }
@@ -1025,7 +1025,7 @@ fn first_discovery_failure_keeps_the_public_releases_browser_route() {
     step(app.press("id:app-update-panel >> text:Release notes and downloads"));
     assert_eq!(
         app.screen().opened_urls(),
-        ["https://github.com/teng-lin/patina-iptv/releases"]
+        ["https://github.com/joeseesun/zap/releases"]
     );
 }
 
@@ -1128,7 +1128,7 @@ fn legacy_weekly_setting_with_recent_check_still_checks_on_launch_and_prompts() 
     );
     let app = &mut fixture.app;
     step(app.wait_for(
-        "id:app-update-notice >> text:A new version of Patina is available. Update now?",
+        "id:app-update-notice >> text:A new version of Zap is available. Update now?",
     ));
     assert_eq!(
         api.requests(),
@@ -1408,7 +1408,7 @@ fn notice_over_resumed_playback(home: crate::isolated::Home, click: bool) {
             || iptv_app::player_has_source(0) && iptv_app::player_opens(0) > before,
         ));
         let question =
-            "id:app-update-notice >> text:A new version of Patina is available. Update now?";
+            "id:app-update-notice >> text:A new version of Zap is available. Update now?";
         step(app.wait_for_within(question, Duration::from_secs(20)));
         assert!(
             crate::desktop_workflows::video_full_screen(app),
@@ -1524,7 +1524,7 @@ fn a_signed_release_s_launch_notice_shows_over_full_screen_and_its_summary_in_th
         Duration::from_secs(20),
         || iptv_app::player_has_source(0) && iptv_app::player_opens(0) > before,
     ));
-    let question = "id:app-update-notice >> text:A new version of Patina is available. Update now?";
+    let question = "id:app-update-notice >> text:A new version of Zap is available. Update now?";
     step(app.wait_for_within(question, Duration::from_secs(20)));
     assert!(
         crate::desktop_workflows::video_full_screen(app),
@@ -1575,7 +1575,7 @@ fn serve_signed_9_8_7(releases: &Releases) {
 #[cfg(target_os = "linux")]
 #[test]
 fn copying_a_verified_linux_install_command_leaves_the_download_action_open() {
-    const URL: &str = "https://github.com/teng-lin/patina-iptv/releases/download/v9.8.7/Patina-9.8.7-linux-x86_64.deb";
+    const URL: &str = "https://github.com/joeseesun/zap/releases/download/v9.8.7/Zap-9.8.7-linux-x86_64.deb";
     const INSTRUCTIONS: &str = "id:app-update-panel >> role:button[Installation instructions]";
     const FALLBACK: &str = "id:app-update-prompt >> text:Release notes and downloads";
     let Some(home) = isolated!() else { return };
@@ -1633,7 +1633,7 @@ fn copying_a_verified_linux_install_command_leaves_the_download_action_open() {
     step(app.set_environment("ltr", |env| env.rtl = false));
     step(app.press(INSTRUCTIONS));
     step(app.wait_for("id:app-update-prompt >> text:Update available"));
-    let command = "sudo apt install ./Patina-9.8.7-linux-x86_64.deb";
+    let command = "sudo apt install ./Zap-9.8.7-linux-x86_64.deb";
     let description = prompt_description(app);
     for expected in [
         "Synthetic release 9.8.7.",
@@ -1721,7 +1721,7 @@ fn copying_a_verified_linux_install_command_leaves_the_download_action_open() {
     assert!(
         requests
             .iter()
-            .all(|path| path.starts_with("/releases/") && !path.contains("Patina-9.8.7")),
+            .all(|path| path.starts_with("/releases/") && !path.contains("Zap-9.8.7")),
         "only the signed manifest was read, never a package: {requests:?}"
     );
 }
@@ -1755,7 +1755,7 @@ fn an_appimage_replaces_itself_with_the_verified_image_and_keeps_the_previous_on
         200,
         manifest_fixture("9.8.7.appimage.json.minisig"),
     );
-    let update = manifest_fixture("Patina-9.8.7-linux-x86_64.AppImage");
+    let update = manifest_fixture("Zap-9.8.7-linux-x86_64.AppImage");
     releases.serve("/asset", 200, update.clone());
     // SAFETY: isolated! gives this scenario a fresh process; the fixture's
     // thread never reads the environment, and the app has not started.
@@ -1836,7 +1836,7 @@ fn an_appimage_replaces_itself_with_the_verified_image_and_keeps_the_previous_on
     step(app.press_key("tab"));
     step(app.press_key("shift+tab"));
     step(app.press_key("enter"));
-    step(app.wait_for("id:app-update-prompt >> text:Restart Patina to use the update."));
+    step(app.wait_for("id:app-update-prompt >> text:Restart Zap to use the update."));
     assert_eq!(std::fs::read(&image).unwrap(), update);
     let replaced = std::fs::metadata(&image).unwrap();
     assert_ne!(replaced.ino(), meta.ino(), "a new file took the name");
@@ -1894,7 +1894,7 @@ fn update_channel_defaults_to_stable_and_beta_channel_offers_prereleases() {
         "tag_name": "v9.8.7",
         "draft": false,
         "prerelease": false,
-        "html_url": "https://github.com/teng-lin/patina-iptv/releases/tag/v9.8.7",
+        "html_url": "https://github.com/joeseesun/zap/releases/tag/v9.8.7",
         "body": "Stable notes for 9.8.7",
         "published_at": "2026-12-01T12:00:00Z",
         "assets": [],
@@ -1903,7 +1903,7 @@ fn update_channel_defaults_to_stable_and_beta_channel_offers_prereleases() {
         "tag_name": "v9.9.0-beta.1",
         "draft": false,
         "prerelease": true,
-        "html_url": "https://github.com/teng-lin/patina-iptv/releases/tag/v9.9.0-beta.1",
+        "html_url": "https://github.com/joeseesun/zap/releases/tag/v9.9.0-beta.1",
         "body": "Beta notes for 9.9.0-beta.1",
         "published_at": "2026-12-05T12:00:00Z",
         "assets": [],

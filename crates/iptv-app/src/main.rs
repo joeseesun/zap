@@ -14,7 +14,7 @@ fn main() -> impl std::process::Termination {
     let code = platform::run_app(
         platform::AppSource::Rust(platform::Root::of::<iptv_app::App>()),
         platform::AppOptions {
-            title: "Patina".to_owned(),
+            title: "Zap".to_owned(),
             app_id: "com.hantekllc.iptvrs".to_owned(),
             size: (960, 540),
             schemes: vec!["patina".into()],
@@ -34,7 +34,7 @@ fn main() -> impl std::process::Termination {
     let code = platform::run_app(
         platform::AppSource::Rust(platform::Root::of::<iptv_app::App>()),
         platform::AppOptions {
-            title: "Patina".to_owned(),
+            title: "Zap".to_owned(),
             app_id: "com.hantekllc.iptvrs".to_owned(),
             size: (1280, 720),
             ..Default::default()
@@ -54,7 +54,7 @@ fn main() -> impl std::process::Termination {
     let code = platform::run_app(
         platform::AppSource::Rust(platform::Root::of::<iptv_app::App>()),
         platform::AppOptions {
-            title: "Patina".to_owned(),
+            title: "Zap".to_owned(),
             app_id: "com.hantekllc.iptvrs".to_owned(),
             size: (1280, 720),
             schemes: vec!["patina".into()],

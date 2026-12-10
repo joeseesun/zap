@@ -85,7 +85,7 @@ pub fn App() -> impl IntoElement {
                         .justify_center()
                         .child(text(i18n::tr("Private app storage is unavailable")))
                         .child(text(i18n::tr(
-                            "Check your home directory and file permissions, then reopen Patina.",
+                            "Check your home directory and file permissions, then reopen Zap.",
                         )))
                 })
                 .into_element();
@@ -184,7 +184,7 @@ pub fn App() -> impl IntoElement {
                                     .justify_center()
                                     .child(text(i18n::tr("Saved data could not be recovered")))
                                     .child(text(i18n::tr(message)))
-                                    .child(text(i18n::tr("Close Patina and try opening it again.")))
+                                    .child(text(i18n::tr("Close Zap and try opening it again.")))
                                     .into_element(),
                                 Some(Ok(())) => {
                                     ready_app(input, main_ui, startup_pending).into_element()

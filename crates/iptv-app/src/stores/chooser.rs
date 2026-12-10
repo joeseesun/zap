@@ -179,7 +179,7 @@ pub(crate) fn title(kind: Kind) -> &'static str {
         Kind::History => tr("Recently watched"),
         Kind::Cast => tr("Cast to TV"),
         Kind::AirPlay => tr("Cast to TV"),
-        Kind::Leave => tr("Close Patina?"),
+        Kind::Leave => tr("Close Zap?"),
         Kind::RemoveMissing => tr("Remove missing favorites?"),
     }
 }

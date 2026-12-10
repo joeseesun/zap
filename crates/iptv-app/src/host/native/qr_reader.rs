@@ -4,7 +4,7 @@ use jni::JNIEnv;
 use jni::objects::{JByteBuffer, JObject};
 use jni::sys::{jint, jstring};
 
-/// The Patina library code in the middle square, which the viewfinder shows, of
+/// The Zap library code in the middle square, which the viewfinder shows, of
 /// a gray image of `height` rows, `stride` bytes apart; null when there is none.
 #[unsafe(no_mangle)]
 pub extern "system" fn Java_com_hantekllc_iptvrs_host_QrReader_read(

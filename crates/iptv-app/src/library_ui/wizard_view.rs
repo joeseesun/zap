@@ -201,7 +201,7 @@ fn empty(store: WizardStore, kit: Kit, touch: TouchHook) -> View {
                 scrolling,
                 Target::RestoreBackup,
                 || tr("Restore a backup"),
-                || tr("Open a Patina backup file"),
+                || tr("Open a Zap backup file"),
                 Some(Icon::BackToApp),
             )
             .test_id("wizard-welcome-restore")
@@ -218,7 +218,7 @@ fn empty(store: WizardStore, kit: Kit, touch: TouchHook) -> View {
                 || tr("Set up your library"),
                 move || {
                     if can_restore() || can_sync() {
-                        tr("Add a playlist from your TV provider, or bring your library over from another Patina installation.")
+                        tr("Add a playlist from your TV provider, or bring your library over from another Zap installation.")
                     } else {
                         tr("Add a playlist from your TV provider.")
                     }

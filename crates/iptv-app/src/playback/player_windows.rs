@@ -330,7 +330,7 @@ fn player_window(
                 .get()
                 .map(crate::channel_name)
             else {
-                return "Patina".to_owned();
+                return "Zap".to_owned();
             };
             // Which window has the sound shows in its title, where the
             // taskbar and window switcher show it too (`docs/interaction.md`).

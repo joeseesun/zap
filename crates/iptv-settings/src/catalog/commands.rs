@@ -141,13 +141,13 @@ pub static COMMANDS: &[Command] = &[
         S::Playlists,
         "",
         "playlists.share_library",
-        key("Copy playlists, favorites and watch history from this device to another one running Patina."),
+        key("Copy playlists, favorites and watch history from this device to another one running Zap."),
     ),
     Command::new(
         S::Playlists,
         "",
         "playlists.import_library",
-        key("Copy playlists, favorites and watch history from another device running Patina."),
+        key("Copy playlists, favorites and watch history from another device running Zap."),
     ),
     Command::new(
         S::Playlists,

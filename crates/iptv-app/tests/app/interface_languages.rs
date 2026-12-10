@@ -432,7 +432,7 @@ fn backup_remote_keys_and_the_clock_speak_the_interface_language() {
     // Backing up asks first, in Japanese; the answer here is "Cancel".
     app.answer_dialogs_myself();
     press(app, &ja.t("Back up"));
-    step(app.wait_for_dialog(&ja.t("Back up Patina"), Duration::from_secs(5)));
+    step(app.wait_for_dialog(&ja.t("Back up Zap"), Duration::from_secs(5)));
     let dialog = app.pending_dialog().unwrap();
     assert_eq!(
         dialog.message.as_deref().unwrap(),
@@ -453,7 +453,7 @@ fn backup_remote_keys_and_the_clock_speak_the_interface_language() {
     press(app, &ja.t("Restore a backup"));
     shown(
         app,
-        &ja.t("Choose a backup to apply when you next open Patina. You can cancel the scheduled restore before closing the app."),
+        &ja.t("Choose a backup to apply when you next open Zap. You can cancel the scheduled restore before closing the app."),
     );
     step(app.back());
     // The clock setting names its choice.

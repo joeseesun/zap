@@ -452,7 +452,7 @@ fn check_channel_change_and_beta_labels() {
             version: "0.3.0".into(),
             notes: "Stable notes".into(),
             published_at: None,
-            url: "https://github.com/teng-lin/patina-iptv/releases/tag/v0.3.0".into(),
+            url: "https://github.com/joeseesun/zap/releases/tag/v0.3.0".into(),
             download: None,
         },
     });

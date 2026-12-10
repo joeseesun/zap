@@ -152,7 +152,7 @@ mod android {
     }
     pub async fn save(busy: &Busy, root: PathBuf, settings: String) -> Result<bool> {
         let request_id = next_document_request();
-        let path = root.join(format!("backup-export-{request_id}.patinabackup"));
+        let path = root.join(format!("backup-export-{request_id}.zapbackup"));
         let prepared = path.clone();
         busy.worker(move |archive| archive.export(&prepared, &settings))
             .await?;
@@ -187,7 +187,7 @@ mod android {
     }
     pub async fn select(root: PathBuf) -> Result<Option<ImportFile>> {
         let request_id = next_document_request();
-        let path = root.join(format!("backup-import-{request_id}.patinabackup"));
+        let path = root.join(format!("backup-import-{request_id}.zapbackup"));
         let mut file = ImportFile {
             path,
             name: None,
@@ -234,8 +234,8 @@ pub(crate) async fn save_export(
     use nsh_core::file_dialog::{FileFilter, SaveDialog};
     let destination = nsh_core::element::pick_save_path(
         SaveDialog::new()
-            .file_name("Patina.patinabackup")
-            .filter(FileFilter::new(label, ["patinabackup"])),
+            .file_name("Zap.zapbackup")
+            .filter(FileFilter::new(label, ["zapbackup"])),
     )
     .await;
     let destination = match destination {
@@ -316,7 +316,7 @@ pub(crate) async fn select_import(
 ) -> Result<Option<ImportFile>> {
     use nsh_core::file_dialog::{FileFilter, OpenDialog};
     match nsh_core::element::pick_paths(
-        OpenDialog::files().filter(FileFilter::new(label, ["patinabackup"])),
+        OpenDialog::files().filter(FileFilter::new(label, ["zapbackup", "patinabackup"])),
     )
     .await
     {

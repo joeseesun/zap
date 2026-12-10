@@ -52,9 +52,9 @@ val releaseSigning: String? = when {
 // Disposable validation can never replace the installed application, including
 // when an operator accidentally points the test at a non-disposable device.
 val validationAppId = System.getenv("IPTV_VALIDATION_APP_ID")
-val disposableAppId = "com.hantekllc.iptvrs.validation"
+val disposableAppId = "ai.qiaomu.zap.validation"
 require(validationAppId == null || validationAppId == disposableAppId) {
-    "IPTV_VALIDATION_APP_ID must be com.hantekllc.iptvrs.validation"
+    "IPTV_VALIDATION_APP_ID must be ai.qiaomu.zap.validation"
 }
 
 android {
@@ -64,7 +64,7 @@ android {
     buildFeatures { buildConfig = true }
 
     defaultConfig {
-        applicationId = "com.hantekllc.iptvrs"
+        applicationId = "ai.qiaomu.zap"
         minSdk = 26
         targetSdk = 36
         testInstrumentationRunner = "com.hantekllc.iptvrs.host.CastPlatformInstrumentation"

@@ -138,7 +138,7 @@ fn appearance_controls_apply_live_persist_and_change_actual_guide_geometry() {
 
 #[test]
 fn the_about_page_shows_the_privacy_address_before_opening_and_after_browser_failure() {
-    const URL: &str = "https://teng-lin.github.io/patina-iptv/privacy-policy/";
+    const URL: &str = "https://github.com/joeseesun/zap/blob/master/docs/privacy-policy/index.md";
     let Some(home) = isolated!() else { return };
     let mut fixture = start(home, Settings::new(), false);
     let app = &mut fixture.app;

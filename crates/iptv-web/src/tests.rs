@@ -398,7 +398,7 @@ fn imports_a_playlist_and_its_guide_then_plays_and_zaps() {
     assert_eq!(asked(&fake), 1);
     assert_eq!(
         last_of(&fake, "leave"),
-        serde_json::json!({ "type": "leave", "lang": "en", "title": "Close Patina?", "no": "No", "yes": "Yes" })
+        serde_json::json!({ "type": "leave", "lang": "en", "title": "Close Zap?", "no": "No", "yes": "Yes" })
     );
     send(serde_json::json!({ "cmd": "locale", "locale": "de-DE" }));
     key("back");

@@ -60,9 +60,9 @@ fn backup_export_cancel_restore_and_restart_preserve_personalized_library() {
     let root = home.join(if cfg!(windows) {
         "Patina"
     } else if cfg!(target_os = "macos") {
-        "Library/Application Support/iptv-rs"
+        "Library/Application Support/Zap"
     } else {
-        ".local/share/iptv-rs"
+        ".local/share/zap"
     });
     if phase.as_deref() == Some("welcome") {
         restore_from_welcome(&root);
@@ -189,12 +189,12 @@ fn backup_export_cancel_restore_and_restart_preserve_personalized_library() {
     // Native dialogs default to Cancel: canceling export creates no archive.
     app.answer_dialogs_myself();
     step(app.press(&message("Back up")));
-    step(app.wait_for_dialog(&word("Back up Patina"), Duration::from_secs(5)));
+    step(app.wait_for_dialog(&word("Back up Zap"), Duration::from_secs(5)));
     let cancel = nsh_testing::default_answer(app.pending_dialog().unwrap()).unwrap();
     step(app.answer_dialog(cancel));
     assert!(!archive.exists());
     step(app.press(&message("Back up")));
-    step(app.wait_for_dialog(&word("Back up Patina"), Duration::from_secs(5)));
+    step(app.wait_for_dialog(&word("Back up Zap"), Duration::from_secs(5)));
     step(app.answer_dialog(DialogAnswer::Press(word("Choose file…"))));
     step(app.wait_for_within(&message("Backup saved"), Duration::from_secs(20)));
     let bytes = std::fs::read(&archive).unwrap();
@@ -314,7 +314,7 @@ fn restore_from_welcome(root: &std::path::Path) {
     step(app.wait_for("id:restore-review"));
     step(app.press(&message("Schedule restore")));
     step(app.wait_for_within(
-        &message("Restore scheduled. Close and reopen Patina to apply it"),
+        &message("Restore scheduled. Close and reopen Zap to apply it"),
         Duration::from_secs(20),
     ));
     assert!(root.with_extension("restore-pending").exists());
@@ -408,7 +408,7 @@ fn review(app: &mut Headless) {
     step(app.press_key("enter"));
     step(app.wait_for("id:restore-review"));
     step(app.wait_for("text:generated.patinabackup"));
-    step(app.wait_for(&message("When you reopen Patina, this backup replaces any current playlists, settings, favorites, groups, and watch history.")));
+    step(app.wait_for(&message("When you reopen Zap, this backup replaces any current playlists, settings, favorites, groups, and watch history.")));
 }
 
 fn schedule(app: &mut Headless) {
@@ -416,7 +416,7 @@ fn schedule(app: &mut Headless) {
     step(app.press_key("left"));
     step(app.press_key("enter"));
     step(app.wait_for_within(
-        &message("Restore scheduled. Close and reopen Patina to apply it"),
+        &message("Restore scheduled. Close and reopen Zap to apply it"),
         Duration::from_secs(20),
     ));
 }
@@ -550,7 +550,7 @@ fn without_pickers_a_scheduled_restore_stays_reviewable_and_cancelable() {
         step(app.on_pick_save_path(Some(archive.clone())));
         app.answer_dialogs_myself();
         step(app.press(&message("Back up")));
-        step(app.wait_for_dialog(&word("Back up Patina"), Duration::from_secs(5)));
+        step(app.wait_for_dialog(&word("Back up Zap"), Duration::from_secs(5)));
         step(app.answer_dialog(DialogAnswer::Press(word("Choose file…"))));
         step(app.wait_for_within(&message("Backup saved"), Duration::from_secs(20)));
         step(app.on_pick_paths(vec![archive.clone()]));
@@ -813,7 +813,7 @@ fn exercise_compatibility_failures(
     select_and_schedule_generated(app, &selected, welcome, "supported baseline", false);
     compatibility_step(app, "supported baseline", |app| {
         app.wait_for_within(
-            &message("Restore scheduled. Close and reopen Patina to apply it"),
+            &message("Restore scheduled. Close and reopen Zap to apply it"),
             Duration::from_secs(20),
         )
     });
@@ -828,19 +828,19 @@ fn exercise_compatibility_failures(
             .replace("{supported}", &supported.to_string())
     };
     let newer =
-        word("Use a newer Patina version that supports this backup, or choose another backup.");
+        word("Use a newer Zap version that supports this backup, or choose another backup.");
     let format_detail = version_message(
-        "Backup format version {found} is not supported; this Patina supports version {supported}.",
+        "Backup format version {found} is not supported; this Zap supports version {supported}.",
         2,
         1,
     );
     let settings_detail = version_message(
-        "This Patina cannot restore these backup settings (version {found}; supported version {supported}).",
+        "This Zap cannot restore these backup settings (version {found}; supported version {supported}).",
         u64::from(iptv_settings::backup::VERSION + 1),
         u64::from(iptv_settings::backup::VERSION),
     );
     let database_detail = version_message(
-        "Backup database schema {found} is not supported; this Patina supports schema {supported}.",
+        "Backup database schema {found} is not supported; this Zap supports schema {supported}.",
         u64::from(iptv_store_sqlite::SCHEMA_VERSION + 1),
         u64::from(iptv_store_sqlite::SCHEMA_VERSION),
     );
@@ -888,11 +888,11 @@ fn exercise_compatibility_failures(
             header["format"] = serde_json::json!("generated-private-format-token");
         }),
         word("This backup format is not supported."),
-        word("Choose another backup, or use a Patina version that supports this backup."),
+        word("Choose another backup, or use a Zap version that supports this backup."),
     ));
 
     let compatible =
-        word("Choose another backup, or use a Patina version that supports this backup.");
+        word("Choose another backup, or use a Zap version that supports this backup.");
     cases.push((
         "unsupported settings enum",
         rewrite_generated_archive(&baseline, |_, payloads| {
@@ -903,7 +903,7 @@ fn exercise_compatibility_failures(
             })).unwrap();
         }),
         version_message(
-            "This Patina cannot restore these backup settings (version {found}; supported version {supported}).",
+            "This Zap cannot restore these backup settings (version {found}; supported version {supported}).",
             u64::from(iptv_settings::backup::VERSION),
             u64::from(iptv_settings::backup::VERSION),
         ),

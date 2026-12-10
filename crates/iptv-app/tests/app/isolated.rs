@@ -105,9 +105,9 @@ pub fn data_dir(home: &Path) -> PathBuf {
     if cfg!(windows) {
         home.join("Patina")
     } else if cfg!(target_os = "macos") {
-        home.join("Library/Application Support/iptv-rs")
+        home.join("Library/Application Support/Zap")
     } else {
-        home.join(".local/share/iptv-rs")
+        home.join(".local/share/zap")
     }
 }
 

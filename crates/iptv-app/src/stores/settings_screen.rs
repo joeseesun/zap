@@ -290,7 +290,7 @@ pub(crate) fn confirm_question_for(key: &str, restore_pending: bool) -> &'static
             tr("A restore is already scheduled. Next, choose what happens to it.")
         }
         "general.restore" => tr(
-            "Choose a backup to apply when you next open Patina. You can cancel the scheduled restore before closing the app.",
+            "Choose a backup to apply when you next open Zap. You can cancel the scheduled restore before closing the app.",
         ),
         "general.send_logs" => tr(
             "Includes the app version, platform, and redacted event log; no playlists, URLs or passwords.",

@@ -11,9 +11,9 @@ pub(super) const LOCKED: &str =
 pub(super) const NO_KEYRING_NEW: &str = "no Secret Service keyring for a new library";
 pub(super) const LOCKED_NEW: &str = "locked Secret Service keyring for a new library";
 pub(super) const FILE_KEY_ERROR: &str =
-    key("Patina couldn’t open the file key. Check permissions and free space, then try again.");
+    key("Zap couldn’t open the file key. Check permissions and free space, then try again.");
 pub(super) const FILE_KEY_EXISTING: &str =
-    key("Patina found an existing library. Restore access to its keyring, then try again.");
+    key("Zap found an existing library. Restore access to its keyring, then try again.");
 
 pub(crate) fn recovery(reason: &'static str) -> Option<(&'static str, bool)> {
     match reason {

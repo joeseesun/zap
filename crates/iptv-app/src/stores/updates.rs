@@ -339,7 +339,7 @@ fn status_for(
     state.cached.as_ref().map_or_else(
         || tr("Check for updates").to_owned(),
         |check| match check.status {
-            ReleaseStatus::Current => tr("Patina is up to date.").to_owned(),
+            ReleaseStatus::Current => tr("Zap is up to date.").to_owned(),
             ReleaseStatus::Ahead => {
                 if check.installed_version.contains('-') && !check.release.is_prerelease() {
                     tr("This beta build is ahead of the latest stable release.").to_owned()

@@ -760,11 +760,11 @@ fn stage_into_scratch(
     let mut magic = [0; 9];
     input
         .read_exact(&mut magic)
-        .context("This is not a complete Patina backup")
+        .context("This is not a complete Zap backup")
         .map_err(Error::damaged)?;
     if magic[..8] != MAGIC[..8] {
         return Err(Error::rejected(
-            "This is not a supported Patina backup",
+            "This is not a supported Zap backup",
             Rejection::Format {
                 found: None,
                 supported: 1,
@@ -776,7 +776,7 @@ fn stage_into_scratch(
     }
     if magic[8] != MAGIC[8] {
         return Err(Error::rejected(
-            "This is not a supported Patina backup",
+            "This is not a supported Zap backup",
             Rejection::Format {
                 found: Some(magic[8].into()),
                 supported: 1,
@@ -1984,7 +1984,7 @@ fn commit_corrupt_restore(
     })
     .ok_or_else(|| {
         RecoveryRestoreError::Backup(Error::from(iptv_core::message::key(
-            "Recording host did not close; restart Patina before restoring",
+            "Recording host did not close; restart Zap before restoring",
         )))
     })?
 }

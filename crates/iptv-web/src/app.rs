@@ -182,7 +182,7 @@ fn ask_to_leave() {
         &json!({
             "type": "leave",
             "lang": language.tag,
-            "title": tr("Close Patina?"),
+            "title": tr("Close Zap?"),
             "no": tr("No"),
             "yes": tr("Yes"),
         })

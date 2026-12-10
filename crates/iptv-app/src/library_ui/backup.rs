@@ -67,7 +67,7 @@ fn screen(
         .child(archive(store, kit, size))
         .child(
             ui_kit::body(size, move || {
-                tr("When you reopen Patina, this backup replaces any current playlists, settings, favorites, groups, and watch history.")
+                tr("When you reopen Zap, this backup replaces any current playlists, settings, favorites, groups, and watch history.")
             })
             .test_id("restore-warning")
             .text_color(rgb(LIST_TEXT)),
@@ -110,7 +110,7 @@ fn screen(
 
 fn archive(store: BackupStore, kit: Kit, size: Scale) -> View {
     let filename = move || store.view().and_then(|v| v.filename);
-    let shown = move || filename().unwrap_or_else(|| tr("Patina backup").to_owned());
+    let shown = move || filename().unwrap_or_else(|| tr("Zap backup").to_owned());
     view()
         .test_id("restore-file")
         .rounded(px(RADIUS))
@@ -138,7 +138,7 @@ fn archive(store: BackupStore, kit: Kit, size: Scale) -> View {
                 )
                 .child(when(
                     move || filename().is_some(),
-                    move || ui_kit::caption(size, move || tr("Patina backup")),
+                    move || ui_kit::caption(size, move || tr("Zap backup")),
                 )),
         )
 }

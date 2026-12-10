@@ -226,11 +226,11 @@ mod tests {
         let index = serde_json::json!({
             "schema": 1, "purpose": "patina-update-manifest", "source": "github-release",
             "version": "9.8.7", "tag": "v9.8.7", "released": "2026-12-01", "summary": "",
-            "notes": "https://github.com/teng-lin/patina-iptv/releases/tag/v9.8.7",
+            "notes": "https://github.com/joeseesun/zap/releases/tag/v9.8.7",
             "packages": [{
                 "platform": "windows", "format": "exe", "architectures": ["x86_64"],
                 "minimum": {"windows": "10.0"}, "signing": "preview",
-                "url": "https://github.com/teng-lin/patina-iptv/releases/download/v9.8.7/Patina-9.8.7-windows-x86_64-setup.exe",
+                "url": "https://github.com/joeseesun/zap/releases/download/v9.8.7/Zap-9.8.7-windows-x86_64-setup.exe",
                 "length": bytes.len(), "sha256": format!("{:x}", Sha256::digest(bytes))
             }]
         });
@@ -288,7 +288,7 @@ mod tests {
         assert!(!original.exists(), "the download moved into its own stage");
         assert_eq!(
             setup.path.file_name().unwrap(),
-            "Patina-9.8.7-windows-x86_64-setup.exe"
+            "Zap-9.8.7-windows-x86_64-setup.exe"
         );
         let staged: Vec<_> = std::fs::read_dir(setup.directory.path())
             .unwrap()

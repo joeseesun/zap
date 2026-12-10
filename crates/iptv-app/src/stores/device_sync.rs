@@ -288,7 +288,7 @@ impl DeviceSyncPort for LiveDeviceSyncPort {
     }
 
     fn share_text(&self, text: String) -> BoxFuture<bool> {
-        let title = tr("Patina library code").to_owned();
+        let title = tr("Zap library code").to_owned();
         Box::pin(qr_scan::share_text(title, text))
     }
 
@@ -1026,7 +1026,7 @@ fn device_name() -> String {
         (Platform::Macos, _) => tr("Mac"),
         (Platform::Windows, _) => tr("Windows PC"),
         (Platform::Linux, _) => tr("Linux PC"),
-        (Platform::Unknown, _) => tr("Patina device"),
+        (Platform::Unknown, _) => tr("Zap device"),
     };
     label.to_owned()
 }

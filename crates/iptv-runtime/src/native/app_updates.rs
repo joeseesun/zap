@@ -15,7 +15,7 @@ pub use selection::{InstalledPackage, ReleaseAsset, UpdateResult};
 
 use std::cell::RefCell;
 
-const USER_AGENT: &str = "Patina";
+const USER_AGENT: &str = "Zap";
 
 /// Held by every running Patina.exe (`windows::hold_install_mutex`). The
 /// Windows installer waits for it to disappear before it replaces files

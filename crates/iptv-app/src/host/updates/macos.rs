@@ -117,7 +117,7 @@ pub(super) async fn update(owner: &Rc<Runtime>, prompts: &impl UpdatePrompts, ve
         prompts.notify(key("The installer could not be verified or opened."));
     } else if outcome == 8 {
         prompts.notify(key(
-            "The update is prepared. Quit Patina to finish installing it, or check again to retry.",
+            "The update is prepared. Quit Zap to finish installing it, or check again to retry.",
         ));
     }
 }

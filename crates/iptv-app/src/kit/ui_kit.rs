@@ -112,7 +112,7 @@ pub const HEADING_ROW: f32 = 40.0;
 /// status.
 pub const ROW_THREE: f32 = 80.0;
 /// Problems: a light red.
-pub(crate) const APP_NAME: &str = "Patina";
+pub(crate) const APP_NAME: &str = "Zap";
 
 pub use crate::theme::{ERROR, ERROR_FOCUSED};
 /// A screen's margins (dp at full size).

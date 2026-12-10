@@ -69,7 +69,7 @@ fn qr_to_svg(qr: &QrCode) -> String {
 /// for a code that is small or out of focus.
 const MAX_DOUBLED_SIDE: usize = 1080;
 
-/// Reads a Patina library code off an 8-bit gray `width * height` image.
+/// Reads a Zap library code off an 8-bit gray `width * height` image.
 ///
 /// # Errors
 /// Returns [`SyncError::InvalidTicket`] if the dimensions are invalid or the
@@ -216,7 +216,7 @@ fn read(image: &Gray<'_>) -> Result<String, SyncError> {
     }
     if saw_qr_text {
         Err(SyncError::InvalidTicket(
-            "QR code is not a Patina pairing code",
+            "QR code is not a Zap pairing code",
         ))
     } else {
         Err(SyncError::InvalidTicket("could not read QR code"))
@@ -224,7 +224,7 @@ fn read(image: &Gray<'_>) -> Result<String, SyncError> {
 }
 
 /// Decodes a JPEG photo (for example from a mobile camera capture) and
-/// extracts a validated Patina device sync pairing code.
+/// extracts a validated Zap device sync pairing code.
 ///
 /// # Errors
 /// Returns [`SyncError::InvalidTicket`] if the JPEG cannot be decoded, no QR
@@ -411,7 +411,7 @@ mod tests {
         let err = decode_ticket_from_luma(w, h, &luma).unwrap_err();
         assert_eq!(
             err,
-            SyncError::InvalidTicket("QR code is not a Patina pairing code")
+            SyncError::InvalidTicket("QR code is not a Zap pairing code")
         );
 
         let blank = vec![255u8; 64 * 64];

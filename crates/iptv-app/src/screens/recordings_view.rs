@@ -149,7 +149,7 @@ fn action_view(store: RecordingsStore, touch: TouchHook, size: Scale) -> impl In
 
 fn requirements(store: RecordingsStore) -> &'static str {
     if store.is_ipad() {
-        tr("Keep Patina open and this device awake for recordings. \
+        tr("Keep Zap open and this device awake for recordings. \
              Recordings use local app storage and are excluded from backups.")
     } else {
         tr("Recordings continue when you close the player. \

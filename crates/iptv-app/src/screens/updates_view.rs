@@ -408,7 +408,7 @@ fn notice(store: UpdatesStore, kit: Kit, touch: TouchHook) -> View {
                 if store.notice_pending_ready() {
                     tr("Update ready to install. Install now?")
                 } else {
-                    tr("A new version of Patina is available. Update now?")
+                    tr("A new version of Zap is available. Update now?")
                 }
             })
             .text_center(),

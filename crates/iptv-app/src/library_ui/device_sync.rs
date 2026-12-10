@@ -115,7 +115,7 @@ impl Screen {
             move || title(role),
             move || match role {
                 SyncRole::Share => {
-                    tr("On the other device, open Patina and choose Import from another device.")
+                    tr("On the other device, open Zap and choose Import from another device.")
                 }
                 SyncRole::Import => tr(
                     "On the device that has your playlists, go to Settings → Playlists → Share with another device.",
@@ -756,7 +756,7 @@ fn notice_text(notice: SyncNotice) -> &'static str {
         SyncNotice::NoCodeInPhoto => {
             tr("No code was found in the photo. Try again, closer to the screen.")
         }
-        SyncNotice::CameraDenied => tr("Allow the camera for Patina in the system settings."),
+        SyncNotice::CameraDenied => tr("Allow the camera for Zap in the system settings."),
         SyncNotice::CameraFailed => tr("The camera did not work. Try again."),
     }
 }
@@ -773,7 +773,7 @@ fn failure_text(reason: SyncFailure) -> &'static str {
         ),
         SyncFailure::Expired => tr("The code ran out."),
         SyncFailure::InvalidCode => {
-            tr("That is not a Patina code. Copy it again on the other device.")
+            tr("That is not a Zap code. Copy it again on the other device.")
         }
         SyncFailure::CodeRefused => {
             tr("That code no longer works. Show a new one on the other device.")
@@ -782,7 +782,7 @@ fn failure_text(reason: SyncFailure) -> &'static str {
         SyncFailure::WrongDirection => tr(
             "Both devices are doing the same. Choose Share on the one that has your playlists and Import on the other.",
         ),
-        SyncFailure::Incompatible => tr("Update Patina on both devices, then try again."),
+        SyncFailure::Incompatible => tr("Update Zap on both devices, then try again."),
         SyncFailure::Declined => tr("The other device did not approve."),
         SyncFailure::Busy => {
             tr("The other device is sharing with someone else. Try again in a moment.")

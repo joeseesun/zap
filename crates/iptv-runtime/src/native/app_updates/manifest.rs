@@ -24,7 +24,7 @@ use super::selection::ReleaseVersion;
 
 const PURPOSE: &str = "patina-update-manifest";
 const SCHEMA: u64 = 1;
-const RELEASES: &str = "https://github.com/teng-lin/patina-iptv/releases";
+const RELEASES: &str = "https://github.com/joeseesun/zap/releases";
 const MANIFEST: &str = "update.json";
 const SIGNATURE: &str = "update.json.minisig";
 const MAX_MANIFEST: usize = 64 * 1024;

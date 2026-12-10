@@ -108,7 +108,7 @@ impl PackageAction {
                     .ask(super::Prompt {
                         title: key("Install update?"),
                         description: prompts
-                            .translate(key("Patina will close before the installer opens."))
+                            .translate(key("Zap will close before the installer opens."))
                             .to_owned(),
                         actions: vec![("install", key("Install update")).into()],
                         dismiss: key("Cancel"),

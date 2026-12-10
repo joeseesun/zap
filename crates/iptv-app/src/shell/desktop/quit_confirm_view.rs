@@ -28,7 +28,7 @@ fn sheet(chrome: ChromeStore, kit: Kit, touch: TouchHook) -> View {
         .child(
             ui_kit::dialog_card_kit(kit, size, 560.0)
                 .role(AccessibilityRole::Alert)
-                .child(ui_kit::title(size, move || tr("Patina is recording")))
+                .child(ui_kit::title(size, move || tr("Zap is recording")))
                 .child(ui_kit::body(size, move || {
                     tr("Quitting stops the recording. What was recorded until then is kept.")
                 }))

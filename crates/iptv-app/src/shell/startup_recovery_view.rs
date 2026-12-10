@@ -49,9 +49,9 @@ pub(crate) fn store_failure_layer(
                 size,
                 move || {
                     tr(if cause_kind() == Some(RecoveryCause::NewerSchema) {
-                        "Update Patina to open your library"
+                        "Update Zap to open your library"
                     } else {
-                        "Patina can’t open your library"
+                        "Zap can’t open your library"
                     })
                 },
                 move || {
@@ -60,18 +60,18 @@ pub(crate) fn store_failure_layer(
                     }
                     tr(match cause_kind() {
                         Some(RecoveryCause::NewerSchema) => {
-                            "This library was opened by a newer version of Patina."
+                            "This library was opened by a newer version of Zap."
                         }
                         Some(RecoveryCause::Corrupt) => {
                             "The saved library file is damaged and can’t be read."
                         }
                         Some(RecoveryCause::KeyUnavailable) => {
-                            "Patina couldn’t unlock your library from the device’s credential store."
+                            "Zap couldn’t unlock your library from the device’s credential store."
                         }
                         _ if retry() != Retry::Unavailable => {
-                            "The device’s storage was unavailable when Patina started."
+                            "The device’s storage was unavailable when Zap started."
                         }
-                        _ => "Patina couldn’t read the saved library.",
+                        _ => "Zap couldn’t read the saved library.",
                     })
                 },
             );
@@ -142,10 +142,10 @@ pub(crate) fn store_failure_layer(
             let instructions = move || {
                 tr(match cause_kind() {
                     Some(RecoveryCause::NewerSchema) => {
-                        "Install the same version you last used, or a newer one, then reopen Patina."
+                        "Install the same version you last used, or a newer one, then reopen Zap."
                     }
                     Some(RecoveryCause::Corrupt) if has_action(RecoveryAction::RestoreBackup) => {
-                        "Restore a Patina backup, or start fresh with an empty library. \
+                        "Restore a Zap backup, or start fresh with an empty library. \
                          Starting fresh keeps your app settings and device credentials and \
                          moves the unreadable library file into a recovery folder."
                     }
@@ -155,18 +155,18 @@ pub(crate) fn store_failure_layer(
                          library file into a recovery folder."
                     }
                     Some(RecoveryCause::RestartRequired) => {
-                        "Unlock the device, check file permissions, then reopen Patina."
+                        "Unlock the device, check file permissions, then reopen Zap."
                     }
                     Some(RecoveryCause::KeyUnavailable) if retry() != Retry::Unavailable => {
-                        "Unlock the device and check that Patina can access the system \
+                        "Unlock the device and check that Zap can access the system \
                          credential store, then try again. Your saved library has not \
                          been changed."
                     }
                     _ if retry() != Retry::Unavailable => {
-                        "Unlock the device and check that Patina has access to storage \
+                        "Unlock the device and check that Zap has access to storage \
                          and enough free space. Then try again."
                     }
-                    _ => "Open the details to see what prevented Patina from loading your library.",
+                    _ => "Open the details to see what prevented Zap from loading your library.",
                 })
             };
             let content = view()
@@ -197,7 +197,7 @@ pub(crate) fn store_failure_layer(
                 .child(when(
                     move || retry() == Retry::Failed,
                     move || {
-                        ui_kit::body(size, tr("Patina still can’t open your library."))
+                        ui_kit::body(size, tr("Zap still can’t open your library."))
                             .role(AccessibilityRole::Alert)
                             .text_color(rgb(ui_kit::ERROR))
                     },
@@ -385,7 +385,7 @@ fn action_buttons(
 
 fn file_key_warning() -> &'static str {
     crate::kit::i18n::tr(
-        "A file key is stored unencrypted in a 0600 file in Patina’s data folder. \
+        "A file key is stored unencrypted in a 0600 file in Zap’s data folder. \
          Anyone with access to your user account can read this library.",
     )
 }

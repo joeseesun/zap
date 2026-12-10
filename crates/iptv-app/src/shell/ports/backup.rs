@@ -28,12 +28,12 @@ const EXPORT_NOTE: &str = crate::kit::i18n::key(
 );
 /// A restore is already scheduled: what happens to changes until then.
 const PENDING_NOTE: &str = crate::kit::i18n::key(
-    "The backup replaces current data when you next open Patina. \
+    "The backup replaces current data when you next open Zap. \
      Changes made before then will be replaced.",
 );
 /// Android: the app has to be closed and opened for the restore to apply.
 const RESTART_NOTE: &str = crate::kit::i18n::key(
-    "Close Patina, then open it again to apply the backup. Keep the \
+    "Close Zap, then open it again to apply the backup. Keep the \
      app open to cancel the scheduled restore from Settings first.",
 );
 
@@ -56,7 +56,7 @@ impl BackupSession for LiveBackupSession {
         let settings = runtime.settings().to_json_string();
         let root = runtime.data_dir().to_path_buf();
         Box::pin(async move {
-            match documents::save_export(&busy, root, settings, tr("Patina backup")).await {
+            match documents::save_export(&busy, root, settings, tr("Zap backup")).await {
                 Ok(true) => ExportOutcome::Saved,
                 Ok(false) => ExportOutcome::Canceled,
                 Err(error) => {
@@ -164,7 +164,7 @@ impl BackupPort for LiveBackupPort {
     fn confirm_export_dialog(&self) -> BoxFuture<bool> {
         Box::pin(async {
             let answer = nsh_base::alert_dialog()
-                .title(tr("Back up Patina"))
+                .title(tr("Back up Zap"))
                 .description(tr(EXPORT_NOTE))
                 .cancel("cancel", tr("Cancel"))
                 .action("export", tr("Choose file…"))
@@ -198,7 +198,7 @@ impl BackupPort for LiveBackupPort {
     fn select_import(&self) -> BoxFuture<Option<SelectedBackup>> {
         let root = self.runtime.data_dir().to_path_buf();
         Box::pin(async move {
-            match documents::select_import(root, tr("Patina backup")).await {
+            match documents::select_import(root, tr("Zap backup")).await {
                 Ok(Some(mut file)) => Some(SelectedBackup {
                     name: file.name.take(),
                     payload: Box::new(file),
@@ -220,7 +220,7 @@ impl BackupPort for LiveBackupPort {
                     .title(tr("Restore scheduled"))
                     .description(tr(RESTART_NOTE))
                     .cancel("keep", tr("Keep app open"))
-                    .action("close", tr("Close Patina"))
+                    .action("close", tr("Close Zap"))
                     .show()
                     .await;
                 if answer.is_ok_and(|a| a.action.as_deref() == Some("close")) {

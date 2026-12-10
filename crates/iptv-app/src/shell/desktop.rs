@@ -416,7 +416,7 @@ pub(crate) fn application_menu_items(
     vec![
         // The app menu (AppKit titles it with the app's name).
         MenuItem::submenu(
-            "Patina",
+            "Zap",
             [
                 role(MenuRole::About),
                 MenuItem::separator(),

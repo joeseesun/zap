@@ -190,7 +190,7 @@ impl Screen for FakeScreen {
 }
 
 const APK: u64 = 87 * 1024 * 1024;
-const URL: &str = "https://github.com/teng-lin/patina-iptv/releases/tag/v9.8.7";
+const URL: &str = "https://github.com/joeseesun/zap/releases/tag/v9.8.7";
 
 #[test]
 fn explicit_dismissal_wins_when_install_permission_resolves_at_the_same_time() {
@@ -240,7 +240,7 @@ fn a_ready_device_streams_commits_and_waits_for_android_s_confirmation() {
     );
     assert_eq!(
         screen.notices(),
-        ["Downloading…", "Update installed. Patina will restart.",]
+        ["Downloading…", "Update installed. Zap will restart.",]
     );
 }
 
@@ -413,7 +413,7 @@ fn recording_or_an_installed_version_end_with_a_notice_and_no_session() {
         (Prepared::Recording, RECORDING),
         (
             Prepared::NotNewer,
-            "This version of Patina is already installed.",
+            "This version of Zap is already installed.",
         ),
     ] {
         let device = FakeDevice::new(&[prepared]);

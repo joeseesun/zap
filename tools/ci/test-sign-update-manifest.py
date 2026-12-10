@@ -30,7 +30,7 @@ import update_manifest as manifest  # noqa: E402
 ROOT = Path(__file__).resolve().parents[2]
 SCRIPT = Path(__file__).with_name("sign-update-manifest.py")
 FIXTURES = ROOT / "crates/iptv-runtime/tests/fixtures/update-manifest"
-REPOSITORY = "teng-lin/patina-iptv"
+REPOSITORY = "joeseesun/zap"
 
 
 def module(name):
@@ -77,7 +77,7 @@ def release(version, platforms=("android", "windows", "macos", "linux")):
         if platform not in platforms:
             continue
         entry = {"platform": platform, "format": kind, "architectures": architectures, "minimum": minimum,
-                 "url": f"{base}/download/v{version}/Patina-{version}-{suffix}", "length": 9, "sha256": digest}
+                 "url": f"{base}/download/v{version}/Zap-{version}-{suffix}", "length": 9, "sha256": digest}
         if platform == "android":
             entry.update(versionCode=manifest.android_version_code(version), signing="apk")
         elif platform in ("macos", "windows"):

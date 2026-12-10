@@ -353,7 +353,7 @@ fn run_effect(ui_owner: Owner, effect: Effect) {
             crate::wiring::tasks::spawn_in_app(async move {
                 let owner = crate::wiring::runtime_owner::runtime();
                 let root = owner.data_dir().to_owned();
-                let label = crate::kit::i18n::tr("Patina backup");
+                let label = crate::kit::i18n::tr("Zap backup");
                 let file =
                     match crate::host::backup_documents::select_import(root.clone(), label).await {
                         Ok(Some(file)) => file,
