@@ -442,9 +442,22 @@ pub(crate) async fn connect_external_player(
 }
 pub(crate) fn set_caption_stream(_url: Option<String>, _source_lang: Option<&str>) {}
 
+pub(crate) async fn prepare_synced_caption_stream(
+    _url: String,
+    _source_lang: Option<&'static str>,
+) -> Option<String> {
+    None
+}
+
 pub(crate) fn toggle_captions() -> bool {
     false
 }
+
+pub(crate) fn set_captions_enabled(_enabled: bool) -> bool {
+    false
+}
+
+pub(crate) fn set_caption_player_position_ms(_ms: u64) {}
 
 pub(crate) fn cycle_caption_mode() -> crate::host::CaptionMode {
     crate::host::CaptionMode::Bilingual

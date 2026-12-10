@@ -76,7 +76,6 @@ pub(crate) fn build_player_store() -> (PlayerStore, Player) {
         player.stream(0).key,
         player.main().key,
         player.vod,
-        player.recorded,
         build_hooks(owner),
     );
     (store, player)
@@ -93,7 +92,6 @@ pub(crate) fn build_secondary_player_store(parent: Owner, surface: usize) -> (Pl
         local.stream(surface).key,
         local.main().key,
         local.vod,
-        local.recorded,
         build_hooks(owner),
     );
     (store, local)
@@ -239,7 +237,6 @@ impl VideoCoord {
         if surface == 0 {
             playing(self.0).is_some()
                 || crate::playback::player::resume::playing(self.0)
-                || p.recorded.with(Option::is_some)
                 || p.vod.with(Option::is_some)
         } else {
             p.stream(surface).channel.get().is_some()
@@ -352,6 +349,9 @@ impl VideoCoord {
             }
             PlayerEvent::Position { ms } => {
                 stream.position_ms.set(ms);
+                if surface == 0 {
+                    crate::host::set_caption_player_position_ms(ms);
+                }
                 crate::playback::player::watch_time::observe(ui, surface, ms);
                 return;
             }

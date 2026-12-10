@@ -444,8 +444,34 @@ pub(crate) fn set_caption_stream(url: Option<String>, source_lang: Option<&str>)
     captions::set_stream_url(url, source_lang);
 }
 
+pub(crate) async fn prepare_synced_caption_stream(
+    url: String,
+    source_lang: Option<&'static str>,
+) -> Option<String> {
+    if cfg!(feature = "test-support")
+        || !captions::snapshot().enabled
+        || (!url.starts_with("http://") && !url.starts_with("https://"))
+    {
+        return None;
+    }
+    let (tx, rx) = futures_channel::oneshot::channel();
+    std::thread::spawn(move || {
+        let res = captions::prepare_synced_stream(url, source_lang);
+        let _ = tx.send(res);
+    });
+    rx.await.ok().flatten()
+}
+
 pub(crate) fn toggle_captions() -> bool {
     captions::toggle_enabled()
+}
+
+pub(crate) fn set_captions_enabled(enabled: bool) -> bool {
+    captions::set_enabled(enabled)
+}
+
+pub(crate) fn set_caption_player_position_ms(ms: u64) {
+    captions::set_player_position_ms(ms);
 }
 
 pub(crate) fn cycle_caption_mode() -> crate::host::CaptionMode {

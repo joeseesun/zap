@@ -239,14 +239,14 @@ pub(crate) fn subtitle_text(
                         let cur_font = move || snap.with(|s| s.font_scale);
                         view()
                             .test_id("caption-style-menu")
-                            .w(px(268.0))
+                            .w(px(312.0))
                             .p(px(14.0))
                             .rounded(px(14.0))
                             .border(px(1.0))
                             .border_color(tint(0xFFFFFF, 0x22))
                             .bg(tint(0x0E121A, 0xF5))
                             .gap(px(12.0))
-                            // Row 1: Header + Live Status Dot + Clear ON/OFF Switch Pill
+                            // Row 1: Header + Live Status Dot + Status Pill
                             .child(
                                 view()
                                     .flex_row()
@@ -296,55 +296,26 @@ pub(crate) fn subtitle_text(
                                             ),
                                     )
                                     .child(
-                                        view()
-                                            .role(AccessibilityRole::Button)
-                                            .accessible(true)
-                                            .label(move || tr("Bilingual captions"))
-                                            .cursor(Cursor::Pointer)
-                                            .px(px(12.0))
-                                            .py(px(4.5))
-                                            .rounded(px(999.0))
-                                            .border(px(1.0))
-                                            .border_color(move || {
-                                                if is_enabled() {
-                                                    rgb(RADIO_GREEN)
-                                                } else {
-                                                    tint(0xFFFFFF, 0x26)
-                                                }
-                                            })
-                                            .bg(move || {
-                                                if is_enabled() {
-                                                    rgb(RADIO_GREEN)
-                                                } else {
-                                                    tint(0xFFFFFF, 0x12)
-                                                }
-                                            })
-                                            .on_press(move || {
-                                                crate::host::toggle_captions();
-                                                refresh();
-                                            })
-                                            .child(
-                                                text(move || {
-                                                    if is_enabled() {
-                                                        tr("On")
-                                                    } else {
-                                                        tr("Off")
-                                                    }
-                                                })
-                                                .font_family(EDITORIAL_SANS)
-                                                .font_weight(FontWeight::BOLD)
-                                                .text_size(px(11.5))
-                                                .text_color(move || {
-                                                    rgb(if is_enabled() {
-                                                        FOCUSED_TEXT
-                                                    } else {
-                                                        BRIGHT_TEXT
-                                                    })
-                                                }),
-                                            ),
+                                        text(move || {
+                                            if is_enabled() {
+                                                tr("On")
+                                            } else {
+                                                tr("Off")
+                                            }
+                                        })
+                                        .font_family(EDITORIAL_SANS)
+                                        .font_weight(FontWeight::BOLD)
+                                        .text_size(px(11.5))
+                                        .text_color(move || {
+                                            if is_enabled() {
+                                                rgb(RADIO_GREEN)
+                                            } else {
+                                                tint(0xFFFFFF, 0x72)
+                                            }
+                                        }),
                                     ),
                             )
-                            // Row 2: Caption Mode Segmented Control
+                            // Row 2: Caption Mode Segmented Control (includes Off directly!)
                             .child(
                                 view()
                                     .gap(px(6.0))
@@ -356,42 +327,135 @@ pub(crate) fn subtitle_text(
                                     )
                                     .child(when(is_chinese, move || {
                                         view()
-                                            .px(px(10.0))
-                                            .py(px(6.5))
-                                            .rounded(px(8.0))
-                                            .border(px(1.0))
-                                            .border_color(tint(ZAP_CYAN, 0x55))
-                                            .bg(tint(ZAP_CYAN, 0x1E))
-                                            .items_center()
+                                            .flex_row()
+                                            .gap(px(6.0))
                                             .child(
-                                                text(move || tr("Single language"))
-                                                    .font_family(EDITORIAL_SANS)
-                                                    .font_weight(FontWeight::BOLD)
-                                                    .text_size(px(12.0))
-                                                    .text_color(rgb(ZAP_CYAN)),
+                                                view()
+                                                    .flex_1()
+                                                    .role(AccessibilityRole::Button)
+                                                    .accessible(true)
+                                                    .label(move || tr("Off"))
+                                                    .cursor(Cursor::Pointer)
+                                                    .py(px(6.5))
+                                                    .px(px(6.0))
+                                                    .rounded(px(8.0))
+                                                    .border(px(1.0))
+                                                    .border_color(move || {
+                                                        if !is_enabled() {
+                                                            rgb(FOCUSED_CELL)
+                                                        } else {
+                                                            tint(0xFFFFFF, 0x18)
+                                                        }
+                                                    })
+                                                    .bg(move || {
+                                                        if !is_enabled() {
+                                                            rgb(FOCUSED_CELL)
+                                                        } else {
+                                                            tint(0xFFFFFF, 0x0C)
+                                                        }
+                                                    })
+                                                    .hover(|s| {
+                                                        s.border_color(tint(ZAP_CYAN, 0x88))
+                                                    })
+                                                    .items_center()
+                                                    .justify_center()
+                                                    .on_press(move || {
+                                                        crate::host::set_captions_enabled(false);
+                                                        refresh();
+                                                    })
+                                                    .child(
+                                                        text(move || tr("Off"))
+                                                            .number_of_lines(1)
+                                                            .font_family(EDITORIAL_SANS)
+                                                            .font_weight(FontWeight::SEMIBOLD)
+                                                            .text_size(px(11.5))
+                                                            .text_color(move || {
+                                                                rgb(if !is_enabled() {
+                                                                    FOCUSED_TEXT
+                                                                } else {
+                                                                    BRIGHT_TEXT
+                                                                })
+                                                            }),
+                                                    ),
+                                            )
+                                            .child(
+                                                view()
+                                                    .flex_1()
+                                                    .role(AccessibilityRole::Button)
+                                                    .accessible(true)
+                                                    .label(move || tr("Single language"))
+                                                    .cursor(Cursor::Pointer)
+                                                    .py(px(6.5))
+                                                    .px(px(6.0))
+                                                    .rounded(px(8.0))
+                                                    .border(px(1.0))
+                                                    .border_color(move || {
+                                                        if is_enabled() {
+                                                            rgb(FOCUSED_CELL)
+                                                        } else {
+                                                            tint(0xFFFFFF, 0x18)
+                                                        }
+                                                    })
+                                                    .bg(move || {
+                                                        if is_enabled() {
+                                                            rgb(FOCUSED_CELL)
+                                                        } else {
+                                                            tint(0xFFFFFF, 0x0C)
+                                                        }
+                                                    })
+                                                    .hover(|s| {
+                                                        s.border_color(tint(ZAP_CYAN, 0x88))
+                                                    })
+                                                    .items_center()
+                                                    .justify_center()
+                                                    .on_press(move || {
+                                                        crate::host::set_captions_enabled(true);
+                                                        refresh();
+                                                    })
+                                                    .child(
+                                                        text(move || tr("Single language"))
+                                                            .number_of_lines(1)
+                                                            .font_family(EDITORIAL_SANS)
+                                                            .font_weight(FontWeight::SEMIBOLD)
+                                                            .text_size(px(11.5))
+                                                            .text_color(move || {
+                                                                rgb(if is_enabled() {
+                                                                    FOCUSED_TEXT
+                                                                } else {
+                                                                    BRIGHT_TEXT
+                                                                })
+                                                            }),
+                                                    ),
                                             )
                                     }))
                                     .child(when(
                                         move || !is_chinese(),
                                         move || {
-                                            view().flex_row().gap(px(6.0)).children(
+                                            view().flex_row().gap(px(5.0)).children(
                                                 [
-                                                    CaptionMode::Bilingual,
-                                                    CaptionMode::ChineseOnly,
-                                                    CaptionMode::OriginalOnly,
+                                                    None,
+                                                    Some(CaptionMode::Bilingual),
+                                                    Some(CaptionMode::ChineseOnly),
+                                                    Some(CaptionMode::OriginalOnly),
                                                 ]
                                                 .into_iter()
-                                                .map(move |mode| {
-                                                    let label_of = move || match mode {
-                                                        CaptionMode::Bilingual => tr("Bilingual"),
-                                                        CaptionMode::ChineseOnly => {
+                                                .map(move |choice| {
+                                                    let label_of = move || match choice {
+                                                        None => tr("Off"),
+                                                        Some(CaptionMode::Bilingual) => {
+                                                            tr("Bilingual")
+                                                        }
+                                                        Some(CaptionMode::ChineseOnly) => {
                                                             tr("Chinese only")
                                                         }
-                                                        CaptionMode::OriginalOnly => {
+                                                        Some(CaptionMode::OriginalOnly) => {
                                                             tr("Original only")
                                                         }
                                                     };
-                                                    let active = move || cur_mode() == mode;
+                                                    let active = move || match choice {
+                                                        None => !is_enabled(),
+                                                        Some(m) => is_enabled() && cur_mode() == m,
+                                                    };
                                                     view()
                                                         .flex_1()
                                                         .role(AccessibilityRole::Button)
@@ -422,7 +486,21 @@ pub(crate) fn subtitle_text(
                                                         .items_center()
                                                         .justify_center()
                                                         .on_press(move || {
-                                                            crate::host::set_caption_mode(mode);
+                                                            match choice {
+                                                                None => {
+                                                                    crate::host::set_captions_enabled(
+                                                                        false,
+                                                                    );
+                                                                }
+                                                                Some(mode) => {
+                                                                    crate::host::set_caption_mode(
+                                                                        mode,
+                                                                    );
+                                                                    crate::host::set_captions_enabled(
+                                                                        true,
+                                                                    );
+                                                                }
+                                                            }
                                                             refresh();
                                                         })
                                                         .child(

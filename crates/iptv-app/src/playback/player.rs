@@ -1356,17 +1356,19 @@ fn load_authorized(
     }
 
     let sched = crate::wiring::runtime_owner::schedule();
-    if surface == 0 {
-        let lang = target(ui, surface).map(|(channel, _)| {
+    let caption_lang = if surface == 0 {
+        target(ui, surface).map(|(channel, _)| {
             let name = sched.channel_name(channel);
             let group = sched
                 .channel_group_label(channel)
                 .map(crate::kit::listing_labels::group)
                 .unwrap_or_default();
             crate::kit::listing_labels::detect_channel_language(&group, &name)
-        });
-        crate::host::set_caption_stream(Some(source.url.clone()), lang);
-    }
+        })
+    } else {
+        None
+    };
+    let is_live_stream = stream.health.with_untracked(|h| h.live());
     stream
         .viewing_owner
         .with(|slot| *slot.borrow_mut() = Some(Rc::clone(&owner)));
@@ -1416,7 +1418,24 @@ fn load_authorized(
                 return;
             }
             match result {
-                Ok(source) => publish_source(ui, player, surface, session, source),
+                Ok(mut source) => {
+                    if surface == 0 && is_live_stream {
+                        if let Some(synced_url) = crate::host::prepare_synced_caption_stream(
+                            source.url.clone(),
+                            caption_lang,
+                        )
+                        .await
+                        {
+                            if !ui.is_live() || !stream.is_current(session) {
+                                return;
+                            }
+                            source.url = synced_url;
+                        } else {
+                            crate::host::set_caption_stream(Some(source.url.clone()), caption_lang);
+                        }
+                    }
+                    publish_source(ui, player, surface, session, source);
+                }
                 Err(error) => {
                     if !fail_capacity(ui, player, surface, session, &error) {
                         fail(
@@ -1484,7 +1503,7 @@ fn load_authorized(
             if !ui.is_live() || !stream.is_current(session) {
                 return;
             }
-            let source = match result {
+            let mut source = match result {
                 Ok(source) => source,
                 Err(error) => {
                     if !fail_capacity(ui, player, surface, session, &error) {
@@ -1501,6 +1520,22 @@ fn load_authorized(
                 if !authorized {
                     stop_surface(ui, surface);
                     return;
+                }
+            }
+            if surface == 0 {
+                if is_live_stream
+                    && let Some(synced_url) = crate::host::prepare_synced_caption_stream(
+                        source.url.clone(),
+                        caption_lang,
+                    )
+                    .await
+                {
+                    if !ui.is_live() || !stream.is_current(session) {
+                        return;
+                    }
+                    source.url = synced_url;
+                } else {
+                    crate::host::set_caption_stream(Some(source.url.clone()), caption_lang);
                 }
             }
             publish_source(ui, player, surface, session, source);

@@ -251,14 +251,33 @@ def _normalize_lang_code(raw: object) -> str:
     return mapping.get(s, s[:2] if len(s) >= 2 else s)
 
 
+def _qwen_language_name(code: str) -> str | None:
+    mapping = {
+        "en": "English",
+        "zh": "Chinese",
+        "ja": "Japanese",
+        "ko": "Korean",
+        "fr": "French",
+        "es": "Spanish",
+        "de": "German",
+        "it": "Italian",
+        "ru": "Russian",
+    }
+    return mapping.get((code or "").strip().lower())
+
+
 def transcribe_wav(wav_path: pathlib.Path, source_lang: str, preferred_model: str) -> tuple[str, str]:
     backend = init_warm_asr(preferred_model)
 
     if backend == "qwen3_mlx" and _WARM_QWEN is not None:
+        lang_hint = _qwen_language_name(source_lang)
         with _MODEL_LOCK:
-            out = _WARM_QWEN.generate(str(wav_path))
+            if lang_hint:
+                out = _WARM_QWEN.generate(str(wav_path), language=lang_hint)
+            else:
+                out = _WARM_QWEN.generate(str(wav_path))
         text = " ".join(str(getattr(out, "text", out)).split())
-        lang = _normalize_lang_code(getattr(out, "language", source_lang))
+        lang = _normalize_lang_code(getattr(out, "language", source_lang)) or source_lang
         return text, lang
 
     if backend.startswith("mlx_whisper:") and _WARM_MLX_WHISPER is not None:
@@ -450,9 +469,10 @@ def vad_reader_loop(
     min_speech_ms: int,
     max_speech_ms: int,
     pause_commit_ms: int,
-    asr_enabled: bool,
+    asr_active: threading.Event,
     on_first_audio,
     on_levels,
+    on_progress,
     stop_event: threading.Event,
 ) -> None:
     """Continuously reads 100ms PCM frames, emits 24-band FFT levels, and segments via VAD."""
@@ -492,8 +512,10 @@ def vad_reader_loop(
         if on_levels is not None:
             on_levels(compute_spectrum_24(frame))
 
-        if not asr_enabled:
+        if not asr_active.is_set():
             stream_ms += FRAME_MS
+            if on_progress is not None:
+                on_progress(stream_ms)
             continue
 
         rms = pcm16_rms(frame)
@@ -539,8 +561,10 @@ def vad_reader_loop(
                 silence_ms = 0
 
         stream_ms += FRAME_MS
+        if on_progress is not None:
+            on_progress(stream_ms)
 
-    if asr_enabled and active_frames and (stream_ms - speech_start_ms) >= 600:
+    if asr_active.is_set() and active_frames and (stream_ms - speech_start_ms) >= 600:
         enqueue_segment(active_frames, speech_start_ms, stream_ms)
     try:
         segment_queue.put_nowait(None)
@@ -549,7 +573,7 @@ def vad_reader_loop(
 
 
 class StreamSession:
-    """Manages one ffmpeg audio tap + VAD/ASR worker pair inside the persistent daemon."""
+    """Manages one ffmpeg single-stream tee (optional local HLS + PCM) + VAD/ASR worker pair."""
 
     def __init__(
         self,
@@ -558,6 +582,7 @@ class StreamSession:
         source_lang: str,
         asr_enabled: bool,
         translate_enabled: bool,
+        tee_enabled: bool,
         target_lang: str,
         model: str,
         out_path: pathlib.Path,
@@ -569,10 +594,17 @@ class StreamSession:
         gen: int = 0,
     ) -> None:
         self.stop_event = threading.Event()
+        self.asr_active = threading.Event()
+        if asr_enabled:
+            self.asr_active.set()
         self.proc: subprocess.Popen | None = None
         self.threads: list[threading.Thread] = []
         self.gen = gen
         self.translate_enabled = translate_enabled
+        self.tee_enabled = tee_enabled
+        self.sync_dir: str | None = None
+        self.ready_emitted = False
+        self.started_at = time.monotonic()
         self._start(
             ffmpeg,
             url,
@@ -603,6 +635,7 @@ class StreamSession:
         max_speech_ms: int,
         pause_ms: int,
     ) -> None:
+        m3u8_path: str | None = None
         cmd = [
             ffmpeg,
             "-loglevel",
@@ -615,20 +648,54 @@ class StreamSession:
             "1",
             "-i",
             url,
-            "-vn",
-            "-ac",
-            str(CHANNELS),
-            "-ar",
-            str(SAMPLE_RATE),
-            "-f",
-            "s16le",
-            "pipe:1",
         ]
+        if self.tee_enabled:
+            self.sync_dir = tempfile.mkdtemp(prefix=f"zap-sync-{os.getpid()}-{self.gen}-")
+            m3u8_path = os.path.join(self.sync_dir, "live.m3u8")
+            seg_pat = os.path.join(self.sync_dir, "seg_%06d.ts")
+            cmd.extend(
+                [
+                    "-map",
+                    "0:v?",
+                    "-map",
+                    "0:a",
+                    "-c",
+                    "copy",
+                    "-muxdelay",
+                    "0",
+                    "-muxpreload",
+                    "0",
+                    "-f",
+                    "hls",
+                    "-hls_time",
+                    "1",
+                    "-hls_list_size",
+                    "300",
+                    "-hls_flags",
+                    "delete_segments+temp_file",
+                    "-hls_segment_filename",
+                    seg_pat,
+                    m3u8_path,
+                ]
+            )
+        cmd.extend(
+            [
+                "-map",
+                "0:a",
+                "-vn",
+                "-ac",
+                str(CHANNELS),
+                "-ar",
+                str(SAMPLE_RATE),
+                "-f",
+                "s16le",
+                "pipe:1",
+            ]
+        )
         self.proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
         assert self.proc.stdout is not None
-        # Keep only the 2 freshest speech clauses so subtitles always track live audio
-        # instead of falling behind during initial model warm-up.
-        seg_queue: queue.Queue = queue.Queue(maxsize=2)
+        # Keep up to 4 clauses in lookahead mode so early sentences at 0..4s are never dropped.
+        seg_queue: queue.Queue = queue.Queue(maxsize=4 if self.tee_enabled else 2)
 
         def _on_first_audio() -> None:
             if not self.stop_event.is_set() and asr_enabled:
@@ -640,6 +707,31 @@ class StreamSession:
             if not self.stop_event.is_set():
                 emit_levels(bands, stream_jsonl, gen=self.gen)
 
+        def _on_progress(stream_ms: int) -> None:
+            if (
+                self.tee_enabled
+                and not self.ready_emitted
+                and m3u8_path is not None
+                and not self.stop_event.is_set()
+            ):
+                # Wait until at least 1 HLS segment is written AND >=3.2s of audio has entered
+                # the ASR lookahead pipeline (or >=4.2s wall time) before handing live.m3u8 to mpv.
+                if (stream_ms >= 3200 or (time.monotonic() - self.started_at) >= 4.2) and os.path.exists(
+                    m3u8_path
+                ):
+                    try:
+                        if ".ts" in pathlib.Path(m3u8_path).read_text(encoding="utf-8", errors="ignore"):
+                            self.ready_emitted = True
+                            payload = {
+                                "status": "ready",
+                                "gen": self.gen,
+                                "mediaPath": m3u8_path,
+                            }
+                            with _STDOUT_LOCK:
+                                print(json.dumps(payload, ensure_ascii=False), flush=True)
+                    except Exception:
+                        pass
+
         reader = threading.Thread(
             target=vad_reader_loop,
             args=(
@@ -649,9 +741,10 @@ class StreamSession:
                 min_speech_ms,
                 max_speech_ms,
                 pause_ms,
-                asr_enabled,
+                self.asr_active,
                 _on_first_audio,
                 _on_levels,
+                _on_progress,
                 self.stop_event,
             ),
             daemon=True,
@@ -659,14 +752,13 @@ class StreamSession:
         reader.start()
         self.threads.append(reader)
 
-        if asr_enabled:
-            worker = threading.Thread(
-                target=self._asr_loop,
-                args=(seg_queue, source_lang, target_lang, model, out_path, stream_jsonl),
-                daemon=True,
-            )
-            worker.start()
-            self.threads.append(worker)
+        worker = threading.Thread(
+            target=self._asr_loop,
+            args=(seg_queue, source_lang, target_lang, model, out_path, stream_jsonl),
+            daemon=True,
+        )
+        worker.start()
+        self.threads.append(worker)
 
     def _asr_loop(
         self,
@@ -688,6 +780,8 @@ class StreamSession:
                     continue
                 if item is None or self.stop_event.is_set():
                     break
+                if not self.asr_active.is_set():
+                    continue
                 start_ms, end_ms, pcm = item
                 write_wav(wav_path, pcm)
                 try:
@@ -709,8 +803,15 @@ class StreamSession:
                     continue
                 if self.stop_event.is_set() or is_hallucination(text):
                     continue
-                # Chinese channels (or Chinese speech when target is Chinese) emit clean
-                # single-language transcription without redundant translation.
+                # On explicitly foreign channels, discard short CJK music hallucinations
+                # instead of displaying garbled Chinese lines.
+                if (
+                    self.translate_enabled
+                    and source_lang not in ("", "auto", "zh")
+                    and cjk_ratio(text) >= 0.45
+                ):
+                    continue
+                # Chinese channels emit clean single-language transcription without translation.
                 already_chinese = target_lang.lower().startswith("zh") and (
                     not self.translate_enabled
                     or lang == "zh"
@@ -748,9 +849,20 @@ class StreamSession:
                 except Exception:
                     pass
             self.proc = None
+        if self.sync_dir:
+            shutil.rmtree(self.sync_dir, ignore_errors=True)
+            self.sync_dir = None
+
+
+def _cleanup_stale_sync_dirs() -> None:
+    tmp_root = pathlib.Path(tempfile.gettempdir())
+    for entry in tmp_root.glob("zap-sync-*"):
+        if entry.is_dir():
+            shutil.rmtree(entry, ignore_errors=True)
 
 
 def run_daemon(args, ffmpeg: str, out_path: pathlib.Path, target_lang: str, model: str) -> int:
+    _cleanup_stale_sync_dirs()
     # Warm up Qwen3-ASR-0.6B-8bit asynchronously in the background right on launch
     # so ffmpeg audio levels start instantly and channel flips have 0ms model reload!
     def _warmup() -> None:
@@ -790,6 +902,12 @@ def run_daemon(args, ffmpeg: str, out_path: pathlib.Path, target_lang: str, mode
             if session is not None:
                 session.stop()
                 session = None
+        elif action == "asr":
+            if session is not None:
+                if bool(cmd.get("enabled", True)):
+                    session.asr_active.set()
+                else:
+                    session.asr_active.clear()
         elif action == "switch":
             if session is not None:
                 session.stop()
@@ -798,6 +916,7 @@ def run_daemon(args, ffmpeg: str, out_path: pathlib.Path, target_lang: str, mode
             src = str(cmd.get("source") or "auto").strip()
             asr_on = bool(cmd.get("asr", True))
             translate_on = bool(cmd.get("translate", not src.lower().startswith("zh")))
+            tee_on = bool(cmd.get("tee", False))
             gen = int(cmd.get("gen") or 0)
             if url:
                 session = StreamSession(
@@ -806,6 +925,7 @@ def run_daemon(args, ffmpeg: str, out_path: pathlib.Path, target_lang: str, mode
                     source_lang=src,
                     asr_enabled=asr_on,
                     translate_enabled=translate_on,
+                    tee_enabled=tee_on,
                     target_lang=target_lang,
                     model=model,
                     out_path=out_path,
@@ -880,6 +1000,7 @@ def main() -> int:
         source_lang=args.source,
         asr_enabled=True,
         translate_enabled=not args.source.lower().startswith("zh"),
+        tee_enabled=False,
         target_lang=target_lang,
         model=model,
         out_path=out_path,

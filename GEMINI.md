@@ -35,7 +35,7 @@ hosts/tizen/ + hosts/tizen-nsh/ - Samsung Tizen TV 宿主
 art/icon/ - 闪电台矢量母版（glyph.svg / splash.svg / banner.svg），经 tools/make-icons.py 生成全平台图标
 docs/spec/ - 跨平台身份、能力对齐与电台/字幕架构契约（CROSS_PLATFORM.md）
 scripts/ - 本机构建与安装脚本（install_local.sh）
-tools/ - CI 校验、libmpv 锁定运行时拉取、多端打包脚本（package-macos.sh / make-icons.py）与桌面端常驻热加载 `Qwen3-ASR-0.6B-8bit` 实时双语字幕 & 24 段 FFT 频谱守护引擎（earshot-live.py）
+tools/ - CI 校验、libmpv 锁定运行时拉取、多端打包脚本（package-macos.sh / make-icons.py）与桌面端常驻热加载 `Qwen3-ASR-0.6B-8bit` 单流双路 3.5s 预读 HLS+PCM 实时字幕与 24 段 FFT 频谱守护引擎（earshot-live.py）
 </directory>
 
 <config>

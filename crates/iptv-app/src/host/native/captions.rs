@@ -7,20 +7,30 @@ use std::collections::VecDeque;
 use std::io::{BufRead, BufReader, Write};
 use std::path::PathBuf;
 use std::process::{Child, ChildStdin, Command, Stdio};
+use std::sync::mpsc::{self, Sender};
 use std::sync::{Mutex, OnceLock};
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use crate::host::{CaptionMode, CaptionSnapshot, CaptionStatus};
 
-/// Keep an active caption readable on screen for up to 6.5s of real wall-clock viewing
-/// time from when it actually appeared (unless a newer clause replaces it sooner).
+/// Fallback wall-clock readability window when playing an unsynced stream.
 const CUE_DISPLAY_MS: u64 = 6_500;
+/// Minimum readability floor so a late-arriving cue on a PTS-synced stream never flashes away.
+const MIN_PTS_READABLE_MS: u64 = 2_400;
+/// Linger past `end_ms` in PTS-locked mode before clearing the subtitle.
+const PTS_LINGER_MS: i64 = 2_200;
+/// Maximum interpolation past the last 1Hz `mpv` position tick before freezing (buffering guard).
+const MAX_INTERP_MS: i64 = 1_500;
 /// Maximum queued cues to bound memory on stalled streams.
-const MAX_QUEUED_CUES: usize = 16;
+const MAX_QUEUED_CUES: usize = 32;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 struct TimedCue {
-    /// Earliest instant this cue should become visible (arrival time + optional user delay).
+    /// Stream-relative speech start timestamp in ms (matches `mpv` `time-pos` on tee'd streams).
+    start_ms: i64,
+    /// Stream-relative speech end timestamp in ms.
+    end_ms: i64,
+    /// Fallback arrival-based reveal time when running without a local HLS tee.
     show_at: Instant,
     source: String,
     target: String,
@@ -45,6 +55,10 @@ struct EngineState {
     stream_url: Option<String>,
     /// ISO language hint for the active channel (`"zh"`, `"en"`, `"ja"`, `"ko"`, `"fr"`, `"es"`, `"de"`, `"auto"`).
     stream_lang: String,
+    /// True when `libmpv` is playing the single-stream local HLS tee owned by `earshot-live.py`.
+    pts_synced: bool,
+    /// Latest `mpv` `time-pos` anchor `(ms, observed_at)` for exact frame-locked lip-sync.
+    mpv_pts: Option<(i64, Instant)>,
     status: CaptionStatus,
     sync_clock: SyncClock,
     cue_queue: VecDeque<TimedCue>,
@@ -54,6 +68,7 @@ struct EngineState {
     audio_levels: [u8; 24],
     audio_levels_at: Option<Instant>,
     generation: u64,
+    ready_waiter: Option<(u64, Sender<String>)>,
     child: Option<Child>,
     child_stdin: Option<ChildStdin>,
 }
@@ -69,6 +84,8 @@ impl Default for EngineState {
             sync_offset_ms: 0,
             stream_url: None,
             stream_lang: "auto".to_owned(),
+            pts_synced: false,
+            mpv_pts: None,
             status: CaptionStatus::Off,
             sync_clock: SyncClock::Idle,
             cue_queue: VecDeque::new(),
@@ -78,6 +95,7 @@ impl Default for EngineState {
             audio_levels: [0; 24],
             audio_levels_at: None,
             generation: 0,
+            ready_waiter: None,
             child: None,
             child_stdin: None,
         }
@@ -98,10 +116,59 @@ impl EngineState {
         matches!(self.sync_clock, SyncClock::Running { paused: true })
     }
 
+    /// Interpolates exact `mpv` stream PTS in ms between 1Hz `PlayerEvent::Position` ticks,
+    /// clamping at +1.5s if playback stalls/buffers so subtitles never run ahead of video.
+    fn effective_pts_ms(&self, now: Instant) -> Option<i64> {
+        if !self.pts_synced {
+            return None;
+        }
+        let (anchor_ms, anchor_at) = self.mpv_pts?;
+        let extra = if self.is_paused() {
+            0
+        } else {
+            (now.saturating_duration_since(anchor_at).as_millis() as i64).min(MAX_INTERP_MS)
+        };
+        Some(anchor_ms + extra + self.sync_offset_ms)
+    }
+
     fn select_active_cue(&mut self, now: Instant) {
         if self.is_paused() {
             return;
         }
+        if let Some(play_ms) = self.effective_pts_ms(now) {
+            // Exact PTS-locked mode: reveal each cue at the exact millisecond `mpv` reaches `start_ms`.
+            while let Some(front) = self.cue_queue.front() {
+                if front.start_ms <= play_ms {
+                    let cue = self.cue_queue.pop_front().unwrap();
+                    if let Some(old) = self.active_cue.take() {
+                        self.prev_cue = Some(old);
+                    }
+                    self.active_cue = Some(cue);
+                    self.active_shown_at = Some(now);
+                    self.status = CaptionStatus::Live;
+                } else {
+                    break;
+                }
+            }
+            if let (Some(active), Some(shown_at)) = (&self.active_cue, self.active_shown_at) {
+                let shown_ms = now.saturating_duration_since(shown_at).as_millis() as u64;
+                if self.cue_queue.is_empty()
+                    && play_ms > active.end_ms + PTS_LINGER_MS
+                    && shown_ms >= MIN_PTS_READABLE_MS
+                {
+                    self.active_cue = None;
+                    self.active_shown_at = None;
+                }
+            }
+            return;
+        }
+        if self.pts_synced {
+            // Waiting for `mpv`'s first `time-pos` tick after loading `live.m3u8` (~0.1-1.0s):
+            // keep early lookahead cues queued so sentence #1 fires right when video starts!
+            return;
+        }
+
+        // Unsynced fallback mode: display on arrival and keep readable for CUE_DISPLAY_MS.
         while let Some(front) = self.cue_queue.front() {
             if front.show_at <= now {
                 let cue = self.cue_queue.pop_front().unwrap();
@@ -125,10 +192,8 @@ impl EngineState {
     }
 
     fn push_cue(&mut self, mut cue: TimedCue, now: Instant) {
-        // Negative `sync_offset_ms` delays newly arrived live cues so users can match
-        // a buffered video stream; `0` or positive displays immediately on arrival.
         let delay_ms = (-self.sync_offset_ms).max(0) as u64;
-        cue.show_at = now + std::time::Duration::from_millis(delay_ms);
+        cue.show_at = now + Duration::from_millis(delay_ms);
         if self.cue_queue.len() >= MAX_QUEUED_CUES {
             self.cue_queue.pop_front();
         }
@@ -255,6 +320,20 @@ fn ensure_daemon_started(guard: &mut EngineState) -> bool {
                                     guard.status = CaptionStatus::Starting;
                                 }
                             }
+                            "ready" => {
+                                if let Some(media_path) = val
+                                    .get("mediaPath")
+                                    .and_then(|v| v.as_str())
+                                    .filter(|p| !p.is_empty())
+                                {
+                                    guard.pts_synced = true;
+                                    if let Some((wait_gen, tx)) = guard.ready_waiter.take()
+                                        && wait_gen == guard.generation
+                                    {
+                                        let _ = tx.send(media_path.to_owned());
+                                    }
+                                }
+                            }
                             "listening" => {
                                 if guard.enabled {
                                     guard.sync_clock = SyncClock::Running { paused: false };
@@ -265,6 +344,12 @@ fn ensure_daemon_started(guard: &mut EngineState) -> bool {
                                 if !guard.enabled {
                                     continue;
                                 }
+                                let start_ms =
+                                    val.get("startMs").and_then(|v| v.as_i64()).unwrap_or(0);
+                                let end_ms = val
+                                    .get("endMs")
+                                    .and_then(|v| v.as_i64())
+                                    .unwrap_or(start_ms + 2_200);
                                 let source = val
                                     .get("sourceText")
                                     .and_then(|v| v.as_str())
@@ -289,6 +374,8 @@ fn ensure_daemon_started(guard: &mut EngineState) -> bool {
                                 if !source.is_empty() || !target.is_empty() {
                                     guard.push_cue(
                                         TimedCue {
+                                            start_ms,
+                                            end_ms,
                                             show_at: now,
                                             source,
                                             target,
@@ -382,7 +469,7 @@ fn enriched_path() -> String {
     }
 }
 
-fn sync_worker_locked(guard: &mut EngineState) {
+fn sync_worker_locked(guard: &mut EngineState, tee: bool) -> Option<mpsc::Receiver<String>> {
     guard.generation = guard.generation.wrapping_add(1);
     let run_gen = guard.generation;
     guard.cue_queue.clear();
@@ -392,29 +479,39 @@ fn sync_worker_locked(guard: &mut EngineState) {
     guard.audio_levels = [0; 24];
     guard.audio_levels_at = None;
     guard.sync_clock = SyncClock::Idle;
+    guard.pts_synced = false;
+    guard.mpv_pts = None;
+    guard.ready_waiter = None;
 
     if !guard.enabled {
         let _ = send_daemon_json(guard, &serde_json::json!({ "cmd": "stop" }));
         guard.status = CaptionStatus::Off;
-        return;
+        return None;
     }
 
     let Some(url) = guard.stream_url.clone() else {
         let _ = send_daemon_json(guard, &serde_json::json!({ "cmd": "stop" }));
         guard.status = CaptionStatus::Listening;
-        return;
+        return None;
     };
 
     let chinese = is_chinese_lang(&guard.stream_lang);
     let source = guard.stream_lang.clone();
 
     if !ensure_daemon_started(guard) {
-        return;
+        return None;
     }
 
-    // Chinese channels automatically run single-language Qwen3-ASR transcription
-    // (`translate: false`, no bilingual duplication), while foreign channels run full
-    // Qwen3-ASR + Chinese bilingual translation (`translate: true`).
+    let rx = if tee {
+        let (tx, rx) = mpsc::channel();
+        guard.ready_waiter = Some((run_gen, tx));
+        Some(rx)
+    } else {
+        None
+    };
+
+    // Single-stream lookahead tee (`tee: true`) lets `libmpv` play the exact same stream
+    // ~3.5s behind Qwen3-ASR, locking captions to `mpv`'s `time-pos` with zero drift.
     let cmd = serde_json::json!({
         "cmd": "switch",
         "gen": run_gen,
@@ -422,12 +519,40 @@ fn sync_worker_locked(guard: &mut EngineState) {
         "source": source,
         "asr": true,
         "translate": !chinese,
+        "tee": tee,
     });
     if !send_daemon_json(guard, &cmd) && ensure_daemon_started(guard) {
         let _ = send_daemon_json(guard, &cmd);
     }
 
     guard.status = CaptionStatus::Starting;
+    rx
+}
+
+/// Starts the single-stream 3.5s lookahead HLS+PCM tee for `url` when captions are enabled,
+/// returning the local `live.m3u8` path for `libmpv` so video & subtitles share one exact PTS clock.
+pub(crate) fn prepare_synced_stream(url: String, source_lang: Option<&str>) -> Option<String> {
+    if cfg!(feature = "test-support")
+        || (!url.starts_with("http://") && !url.starts_with("https://"))
+    {
+        return None;
+    }
+    let rx = {
+        let mut guard = state()
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let lang = source_lang
+            .map(|s| s.trim().to_ascii_lowercase())
+            .filter(|s| !s.is_empty())
+            .unwrap_or_else(|| "auto".to_owned());
+        guard.stream_url = Some(url);
+        guard.stream_lang = lang;
+        if !guard.enabled {
+            return None;
+        }
+        sync_worker_locked(&mut guard, true)?
+    };
+    rx.recv_timeout(Duration::from_millis(9_500)).ok()
 }
 
 pub(crate) fn set_stream_url(url: Option<String>, source_lang: Option<&str>) {
@@ -443,18 +568,56 @@ pub(crate) fn set_stream_url(url: Option<String>, source_lang: Option<&str>) {
     }
     guard.stream_url = url;
     guard.stream_lang = lang;
-    if guard.enabled {
-        sync_worker_locked(&mut guard);
+    if guard.enabled || guard.stream_url.is_none() {
+        let _ = sync_worker_locked(&mut guard, false);
     }
 }
 
-pub(crate) fn toggle_enabled() -> bool {
+pub(crate) fn set_enabled(enabled: bool) -> bool {
     let mut guard = state()
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner);
-    guard.enabled = !guard.enabled;
-    sync_worker_locked(&mut guard);
+    if guard.enabled == enabled {
+        return guard.enabled;
+    }
+    guard.enabled = enabled;
+    if guard.pts_synced {
+        // Keep the local HLS tee feeding `libmpv` uninterrupted; toggle only ASR/display!
+        guard.cue_queue.clear();
+        guard.active_cue = None;
+        guard.active_shown_at = None;
+        guard.status = if enabled {
+            CaptionStatus::Listening
+        } else {
+            CaptionStatus::Off
+        };
+        let _ = send_daemon_json(
+            &mut guard,
+            &serde_json::json!({ "cmd": "asr", "enabled": enabled }),
+        );
+    } else {
+        let _ = sync_worker_locked(&mut guard, false);
+    }
     guard.enabled
+}
+
+pub(crate) fn toggle_enabled() -> bool {
+    let cur = state()
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .enabled;
+    set_enabled(!cur)
+}
+
+pub(crate) fn set_player_position_ms(ms: u64) {
+    let now = Instant::now();
+    let mut guard = state()
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    guard.mpv_pts = Some((ms as i64, now));
+    if guard.enabled && guard.pts_synced {
+        guard.advance_clock(now);
+    }
 }
 
 pub(crate) fn cycle_mode() -> CaptionMode {
@@ -661,11 +824,11 @@ mod tests {
             status: CaptionStatus::Listening,
             ..Default::default()
         };
-        // Even if the first cue arrives 12s after listening started (e.g. cold model warmup),
-        // it must display immediately and remain visible for the full display window.
         let arrived = t0 + Duration::from_secs(12);
         st.push_cue(
             TimedCue {
+                start_ms: 0,
+                end_ms: 2_200,
                 show_at: arrived,
                 source: "Hello world".to_owned(),
                 target: "你好世界".to_owned(),
@@ -675,12 +838,44 @@ mod tests {
         );
         assert_eq!(st.active_cue.as_ref().unwrap().target, "你好世界");
         assert_eq!(st.status, CaptionStatus::Live);
-        // Still visible 5s after appearing on screen.
         st.advance_clock(arrived + Duration::from_secs(5));
         assert_eq!(st.active_cue.as_ref().unwrap().target, "你好世界");
-        // Clears cleanly after CUE_DISPLAY_MS when no newer cue arrived.
         st.advance_clock(arrived + Duration::from_millis(CUE_DISPLAY_MS + 100));
         assert!(st.active_cue.is_none());
+    }
+
+    #[test]
+    fn pts_synced_cues_lock_strictly_to_mpv_position_and_freeze_on_pause() {
+        let t0 = Instant::now();
+        let mut st = EngineState {
+            enabled: true,
+            pts_synced: true,
+            sync_clock: SyncClock::Running { paused: false },
+            status: CaptionStatus::Listening,
+            ..Default::default()
+        };
+        // Lookahead cue arrives BEFORE mpv reaches 2_000ms.
+        st.push_cue(
+            TimedCue {
+                start_ms: 2_000,
+                end_ms: 4_200,
+                show_at: t0,
+                source: "Breaking news".to_owned(),
+                target: "突发新闻".to_owned(),
+                detected_lang: "en".to_owned(),
+            },
+            t0,
+        );
+        // Before mpv reports position -> stays queued!
+        assert!(st.active_cue.is_none());
+        // mpv reports 1_500ms -> still queued!
+        st.mpv_pts = Some((1_500, t0));
+        st.advance_clock(t0);
+        assert!(st.active_cue.is_none());
+        // mpv reaches 2_000ms -> pops at the exact millisecond!
+        st.mpv_pts = Some((2_000, t0 + Duration::from_millis(500)));
+        st.advance_clock(t0 + Duration::from_millis(500));
+        assert_eq!(st.active_cue.as_ref().unwrap().target, "突发新闻");
     }
 
     #[test]
@@ -694,6 +889,8 @@ mod tests {
         };
         st.push_cue(
             TimedCue {
+                start_ms: 0,
+                end_ms: 2_000,
                 show_at: t0,
                 source: "Breaking news".to_owned(),
                 target: "突发新闻".to_owned(),

@@ -16,6 +16,7 @@
 //! without a length, so live HLS falls behind and stalls.
 
 use std::ffi::{CStr, CString, c_int};
+use std::path::{Component, Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{Receiver, Sender, channel};
 use std::sync::{Arc, Mutex};
@@ -323,7 +324,8 @@ fn run(
                     let allowed = bridge
                         .transport
                         .as_ref()
-                        .is_some_and(|relay| relay.owns_url(&path));
+                        .is_some_and(|relay| relay.owns_url(&path))
+                        || bridge.allows_local_sync(&path);
                     // Worker-only unit fixtures synthesize tones without IO.
                     let allowed = allowed || (cfg!(test) && path.starts_with("av://lavfi:"));
                     if !allowed {
@@ -453,6 +455,7 @@ fn execute(mpv: &Mpv, cmd: Cmd, bridge: &mut Bridge) -> Vec<Note> {
                 mpv.set(name, value);
             }
             bridge.retire_transport();
+            bridge.local_sync_dir = None;
             let url = if url
                 .get(..7)
                 .is_some_and(|s| s.eq_ignore_ascii_case("http://"))
@@ -502,6 +505,13 @@ fn execute(mpv: &Mpv, cmd: Cmd, bridge: &mut Bridge) -> Vec<Note> {
                 let local = transport.url().to_owned();
                 bridge.transport = Some(transport);
                 local
+            } else if let Some((dir, canonical_playlist)) = resolve_local_sync_playlist(&url) {
+                // Scoped local lookahead HLS tee owned by Zap's caption daemon:
+                // starts at segment 0 so libmpv plays the exact same bytes ~3.5s behind ASR.
+                bridge.local_sync_dir = Some(dir);
+                mpv.set("stream-lavf-o", "");
+                mpv.set("demuxer-lavf-o", "live_start_index=0");
+                canonical_playlist
             } else {
                 mpv.set("stream-lavf-o", "");
                 url
@@ -511,12 +521,13 @@ fn execute(mpv: &Mpv, cmd: Cmd, bridge: &mut Bridge) -> Vec<Note> {
             // stopping one until it ends).
             let id = ok.then(|| last_entry(mpv)).flatten();
             bridge.load_request = Some(load.clone());
-            bridge.load(url, live, id);
+            bridge.load(url, live && bridge.local_sync_dir.is_none(), id);
             vec![Note::Loading { load, entry: id }]
         }
         Cmd::Stop => {
             mpv.command(&["stop"]);
             bridge.retire_transport();
+            bridge.local_sync_dir = None;
             bridge.load(String::new(), false, None);
             Vec::new()
         }
@@ -655,6 +666,8 @@ struct Bridge {
     enabled: bool,
     headers: Vec<(String, String)>,
     transport: Option<iptv_net::playback::PlaybackRelay>,
+    /// Scoped temporary directory (`zap-sync-*`) for Zap's single-stream lookahead HLS tee.
+    local_sync_dir: Option<PathBuf>,
     retired_prefixes: std::collections::VecDeque<String>,
     /// The request that produced current/spare, retained after Loading.
     load_request: Option<LoadId>,
@@ -682,6 +695,30 @@ impl Bridge {
             self.retired_prefixes.push_back(relay.prefix().to_owned());
         }
     }
+    fn allows_local_sync(&self, raw: &str) -> bool {
+        let Some(sync_dir) = &self.local_sync_dir else {
+            return false;
+        };
+        let stripped = raw.strip_prefix("file://").unwrap_or(raw);
+        let candidate = Path::new(stripped);
+        if candidate
+            .components()
+            .any(|c| matches!(c, Component::ParentDir))
+        {
+            return false;
+        }
+        let Some(ext) = candidate.extension().and_then(|e| e.to_str()) else {
+            return false;
+        };
+        if !matches!(ext, "m3u8" | "ts") {
+            return false;
+        }
+        let Some(parent) = candidate.parent() else {
+            return false;
+        };
+        std::fs::canonicalize(parent).is_ok_and(|p| &p == sync_dir)
+    }
+
     fn retired(&self, url: &str) -> bool {
         self.retired_prefixes
             .iter()
@@ -703,6 +740,7 @@ impl Bridge {
             enabled: !off,
             headers: Vec::new(),
             transport: None,
+            local_sync_dir: None,
             retired_prefixes: std::collections::VecDeque::new(),
             load_request: None,
             url: None,
@@ -897,6 +935,30 @@ fn convert(mpv: &Mpv, ev: &ffi::mpv_event) -> Option<Note> {
         }
         _ => None,
     }
+}
+
+fn resolve_local_sync_playlist(raw: &str) -> Option<(PathBuf, String)> {
+    let stripped = raw.strip_prefix("file://").unwrap_or(raw);
+    let path = Path::new(stripped);
+    if path.components().any(|c| matches!(c, Component::ParentDir)) {
+        return None;
+    }
+    if path.file_name().and_then(|n| n.to_str()) != Some("live.m3u8") {
+        return None;
+    }
+    let parent = path.parent()?;
+    let dir_name = parent.file_name().and_then(|n| n.to_str())?;
+    if !dir_name.starts_with("zap-sync-") {
+        return None;
+    }
+    let canon_tmp = std::fs::canonicalize(std::env::temp_dir()).ok()?;
+    let canon_parent = std::fs::canonicalize(parent).ok()?;
+    if !canon_parent.starts_with(&canon_tmp) {
+        return None;
+    }
+    let canon_playlist = std::fs::canonicalize(path).ok()?;
+    let playlist_str = canon_playlist.to_str()?.to_owned();
+    Some((canon_parent, playlist_str))
 }
 
 #[cfg(test)]
