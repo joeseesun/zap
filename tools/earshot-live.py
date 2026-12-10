@@ -626,7 +626,9 @@ class StreamSession:
         ]
         self.proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
         assert self.proc.stdout is not None
-        seg_queue: queue.Queue = queue.Queue(maxsize=6)
+        # Keep only the 2 freshest speech clauses so subtitles always track live audio
+        # instead of falling behind during initial model warm-up.
+        seg_queue: queue.Queue = queue.Queue(maxsize=2)
 
         def _on_first_audio() -> None:
             if not self.stop_event.is_set() and asr_enabled:
@@ -832,10 +834,10 @@ def main() -> int:
     parser.add_argument("--source", default="auto", help="Source language (auto, en, ja, ko, fr, es)")
     parser.add_argument("--target", default="zh", help="Target translation language (default: zh)")
     parser.add_argument("--model", default="", help="Optional ASR model override")
-    parser.add_argument("--rms-threshold", type=float, default=0.010, help="Base VAD RMS floor")
-    parser.add_argument("--min-speech-ms", type=int, default=1200, help="Min clause ms")
-    parser.add_argument("--max-speech-ms", type=int, default=3400, help="Max clause ms")
-    parser.add_argument("--pause-ms", type=int, default=320, help="Pause boundary ms")
+    parser.add_argument("--rms-threshold", type=float, default=0.008, help="Base VAD RMS floor")
+    parser.add_argument("--min-speech-ms", type=int, default=900, help="Min clause ms")
+    parser.add_argument("--max-speech-ms", type=int, default=2200, help="Max clause ms")
+    parser.add_argument("--pause-ms", type=int, default=220, help="Pause boundary ms")
     parser.add_argument("--out", default=str(default_output_path()), help="live_captions.json path")
     parser.add_argument("--stream-jsonl", action="store_true", help="Emit JSONL events on stdout")
     args = parser.parse_args()

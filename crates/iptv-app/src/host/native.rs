@@ -452,8 +452,16 @@ pub(crate) fn cycle_caption_mode() -> crate::host::CaptionMode {
     captions::cycle_mode()
 }
 
+pub(crate) fn set_caption_mode(mode: crate::host::CaptionMode) -> crate::host::CaptionMode {
+    captions::set_mode(mode)
+}
+
 pub(crate) fn cycle_caption_font() -> u8 {
     captions::cycle_font_scale()
+}
+
+pub(crate) fn set_caption_font(scale: u8) -> u8 {
+    captions::set_font_scale(scale)
 }
 
 pub(crate) fn set_caption_position(position: u8) {

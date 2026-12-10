@@ -12,16 +12,16 @@ use std::time::Instant;
 
 use crate::host::{CaptionMode, CaptionSnapshot, CaptionStatus};
 
-/// Keep an active caption readable for up to 3.4s after its spoken end unless a
-/// newer clause arrives sooner.
-const CUE_LINGER_MS: i64 = 3_400;
-/// Maximum queued lookahead cues to bound memory on stalled streams.
-const MAX_QUEUED_CUES: usize = 48;
+/// Keep an active caption readable on screen for up to 6.5s of real wall-clock viewing
+/// time from when it actually appeared (unless a newer clause replaces it sooner).
+const CUE_DISPLAY_MS: u64 = 6_500;
+/// Maximum queued cues to bound memory on stalled streams.
+const MAX_QUEUED_CUES: usize = 16;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 struct TimedCue {
-    start_ms: i64,
-    end_ms: i64,
+    /// Earliest instant this cue should become visible (arrival time + optional user delay).
+    show_at: Instant,
     source: String,
     target: String,
     detected_lang: String,
@@ -30,11 +30,8 @@ struct TimedCue {
 #[derive(Clone, Debug)]
 enum SyncClock {
     Idle,
-    /// `anchor` corresponds to `stream_ms == 0` when the audio tap starts.
     Running {
-        anchor: Instant,
-        paused_accum_ms: u64,
-        paused_since: Option<Instant>,
+        paused: bool,
     },
 }
 
@@ -53,6 +50,7 @@ struct EngineState {
     cue_queue: VecDeque<TimedCue>,
     prev_cue: Option<TimedCue>,
     active_cue: Option<TimedCue>,
+    active_shown_at: Option<Instant>,
     audio_levels: [u8; 24],
     audio_levels_at: Option<Instant>,
     generation: u64,
@@ -76,6 +74,7 @@ impl Default for EngineState {
             cue_queue: VecDeque::new(),
             prev_cue: None,
             active_cue: None,
+            active_shown_at: None,
             audio_levels: [0; 24],
             audio_levels_at: None,
             generation: 0,
@@ -95,48 +94,41 @@ impl EngineState {
         self.select_active_cue(now);
     }
 
-    fn effective_playback_ms(&self, now: Instant) -> Option<i64> {
-        match self.sync_clock {
-            SyncClock::Running {
-                anchor,
-                paused_accum_ms,
-                paused_since,
-            } => {
-                let effective_now = paused_since.unwrap_or(now);
-                let total = effective_now.saturating_duration_since(anchor).as_millis() as u64;
-                let active = total.saturating_sub(paused_accum_ms) as i64;
-                Some(active + self.sync_offset_ms)
-            }
-            _ => None,
-        }
+    fn is_paused(&self) -> bool {
+        matches!(self.sync_clock, SyncClock::Running { paused: true })
     }
 
     fn select_active_cue(&mut self, now: Instant) {
-        let Some(play_ms) = self.effective_playback_ms(now) else {
+        if self.is_paused() {
             return;
-        };
+        }
         while let Some(front) = self.cue_queue.front() {
-            if front.start_ms <= play_ms {
+            if front.show_at <= now {
                 let cue = self.cue_queue.pop_front().unwrap();
                 if let Some(old) = self.active_cue.take() {
                     self.prev_cue = Some(old);
                 }
                 self.active_cue = Some(cue);
+                self.active_shown_at = Some(now);
                 self.status = CaptionStatus::Live;
             } else {
                 break;
             }
         }
-        if let Some(active) = &self.active_cue
-            && play_ms > active.end_ms + CUE_LINGER_MS
+        if let Some(shown_at) = self.active_shown_at
             && self.cue_queue.is_empty()
+            && now.saturating_duration_since(shown_at).as_millis() as u64 > CUE_DISPLAY_MS
         {
             self.active_cue = None;
+            self.active_shown_at = None;
         }
     }
 
-    fn push_cue(&mut self, cue: TimedCue, now: Instant) {
-        // Insert in ascending `start_ms` order.
+    fn push_cue(&mut self, mut cue: TimedCue, now: Instant) {
+        // Negative `sync_offset_ms` delays newly arrived live cues so users can match
+        // a buffered video stream; `0` or positive displays immediately on arrival.
+        let delay_ms = (-self.sync_offset_ms).max(0) as u64;
+        cue.show_at = now + std::time::Duration::from_millis(delay_ms);
         if self.cue_queue.len() >= MAX_QUEUED_CUES {
             self.cue_queue.pop_front();
         }
@@ -265,11 +257,7 @@ fn ensure_daemon_started(guard: &mut EngineState) -> bool {
                             }
                             "listening" => {
                                 if guard.enabled {
-                                    guard.sync_clock = SyncClock::Running {
-                                        anchor: now,
-                                        paused_accum_ms: 0,
-                                        paused_since: None,
-                                    };
+                                    guard.sync_clock = SyncClock::Running { paused: false };
                                     guard.status = CaptionStatus::Listening;
                                 }
                             }
@@ -277,12 +265,6 @@ fn ensure_daemon_started(guard: &mut EngineState) -> bool {
                                 if !guard.enabled {
                                     continue;
                                 }
-                                let start_ms =
-                                    val.get("startMs").and_then(|v| v.as_i64()).unwrap_or(0);
-                                let end_ms = val
-                                    .get("endMs")
-                                    .and_then(|v| v.as_i64())
-                                    .unwrap_or(start_ms + 2_200);
                                 let source = val
                                     .get("sourceText")
                                     .and_then(|v| v.as_str())
@@ -307,8 +289,7 @@ fn ensure_daemon_started(guard: &mut EngineState) -> bool {
                                 if !source.is_empty() || !target.is_empty() {
                                     guard.push_cue(
                                         TimedCue {
-                                            start_ms,
-                                            end_ms,
+                                            show_at: now,
                                             source,
                                             target,
                                             detected_lang,
@@ -407,6 +388,7 @@ fn sync_worker_locked(guard: &mut EngineState) {
     guard.cue_queue.clear();
     guard.prev_cue = None;
     guard.active_cue = None;
+    guard.active_shown_at = None;
     guard.audio_levels = [0; 24];
     guard.audio_levels_at = None;
     guard.sync_clock = SyncClock::Idle;
@@ -487,11 +469,28 @@ pub(crate) fn cycle_mode() -> CaptionMode {
     guard.mode
 }
 
+pub(crate) fn set_mode(mode: CaptionMode) -> CaptionMode {
+    let mut guard = state()
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    guard.mode = mode;
+    guard.mode
+}
+
 pub(crate) fn cycle_font_scale() -> u8 {
     let mut guard = state()
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner);
     guard.font_scale = (guard.font_scale + 1) % 3;
+    save_style(&guard);
+    guard.font_scale
+}
+
+pub(crate) fn set_font_scale(scale: u8) -> u8 {
+    let mut guard = state()
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    guard.font_scale = scale.min(2);
     save_style(&guard);
     guard.font_scale
 }
@@ -509,20 +508,8 @@ pub(crate) fn set_player_paused(paused: bool) {
     let mut guard = state()
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner);
-    let now = Instant::now();
-    if let SyncClock::Running {
-        paused_accum_ms,
-        paused_since,
-        ..
-    } = &mut guard.sync_clock
-    {
-        if paused {
-            if paused_since.is_none() {
-                *paused_since = Some(now);
-            }
-        } else if let Some(since) = paused_since.take() {
-            *paused_accum_ms += now.saturating_duration_since(since).as_millis() as u64;
-        }
+    if let SyncClock::Running { paused: p } = &mut guard.sync_clock {
+        *p = paused;
     }
 }
 
@@ -535,6 +522,7 @@ pub(crate) fn stop_all() {
     guard.cue_queue.clear();
     guard.prev_cue = None;
     guard.active_cue = None;
+    guard.active_shown_at = None;
     guard.audio_levels = [0; 24];
     guard.audio_levels_at = None;
     guard.sync_clock = SyncClock::Idle;
@@ -665,60 +653,56 @@ mod tests {
     use std::time::Duration;
 
     #[test]
-    fn captions_follow_audio_time_without_a_startup_hold() {
+    fn arriving_live_cue_displays_immediately_and_stays_readable() {
         let t0 = Instant::now();
         let mut st = EngineState {
             enabled: true,
-            sync_clock: SyncClock::Running {
-                anchor: t0,
-                paused_accum_ms: 0,
-                paused_since: None,
-            },
+            sync_clock: SyncClock::Running { paused: false },
             status: CaptionStatus::Listening,
             ..Default::default()
         };
+        // Even if the first cue arrives 12s after listening started (e.g. cold model warmup),
+        // it must display immediately and remain visible for the full display window.
+        let arrived = t0 + Duration::from_secs(12);
         st.push_cue(
             TimedCue {
-                start_ms: 1_200,
-                end_ms: 3_200,
+                show_at: arrived,
                 source: "Hello world".to_owned(),
                 target: "你好世界".to_owned(),
                 detected_lang: "en".to_owned(),
             },
-            t0 + Duration::from_millis(1_199),
+            arrived,
         );
-        assert!(st.active_cue.is_none());
-        st.advance_clock(t0 + Duration::from_millis(1_200));
         assert_eq!(st.active_cue.as_ref().unwrap().target, "你好世界");
         assert_eq!(st.status, CaptionStatus::Live);
+        // Still visible 5s after appearing on screen.
+        st.advance_clock(arrived + Duration::from_secs(5));
+        assert_eq!(st.active_cue.as_ref().unwrap().target, "你好世界");
+        // Clears cleanly after CUE_DISPLAY_MS when no newer cue arrived.
+        st.advance_clock(arrived + Duration::from_millis(CUE_DISPLAY_MS + 100));
+        assert!(st.active_cue.is_none());
     }
 
     #[test]
-    fn user_offset_nudge_shifts_cue_timing_immediately() {
+    fn negative_sync_offset_delays_cue_display_cleanly() {
         let t0 = Instant::now();
         let mut st = EngineState {
             enabled: true,
-            sync_clock: SyncClock::Running {
-                anchor: t0,
-                paused_accum_ms: 0,
-                paused_since: None,
-            },
+            sync_offset_ms: -500,
+            sync_clock: SyncClock::Running { paused: false },
             ..Default::default()
         };
         st.push_cue(
             TimedCue {
-                start_ms: 2_000,
-                end_ms: 4_000,
+                show_at: t0,
                 source: "Breaking news".to_owned(),
                 target: "突发新闻".to_owned(),
                 detected_lang: "en".to_owned(),
             },
-            t0 + Duration::from_millis(1_500),
+            t0,
         );
         assert!(st.active_cue.is_none());
-        // Nudging +500ms advances caption timeline to 2000ms -> pops immediately.
-        st.sync_offset_ms = 500;
-        st.advance_clock(t0 + Duration::from_millis(1_500));
+        st.advance_clock(t0 + Duration::from_millis(500));
         assert_eq!(st.active_cue.as_ref().unwrap().target, "突发新闻");
     }
 }

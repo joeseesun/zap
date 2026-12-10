@@ -12,7 +12,10 @@ use nsh_core::prelude::*;
 use crate::host::{CaptionMode, CaptionSnapshot, CaptionStatus};
 use crate::kit::fonts::EDITORIAL_SANS;
 use crate::kit::i18n::tr;
-use crate::theme::{BRIGHT_TEXT, GLASS_TOP_ALPHA, RADIO_GREEN, ZAP_AZURE, ZAP_BLUE, ZAP_CYAN};
+use crate::theme::{
+    BRIGHT_TEXT, FOCUSED_CELL, FOCUSED_TEXT, GLASS_TOP_ALPHA, RADIO_GREEN, RECORDING, ZAP_AZURE,
+    ZAP_BLUE, ZAP_CYAN, ZAP_GOLD,
+};
 use crate::tint;
 
 const CAPTION_POLL: Duration = Duration::from_millis(85);
@@ -142,17 +145,25 @@ pub(crate) fn subtitle_text(
             },
         ))
         .child(when(
-            move || !cue() && snap.with(|s| s.enabled && s.status != CaptionStatus::Off),
+            move || {
+                !cue()
+                    && snap.with(|s| {
+                        s.enabled
+                            && matches!(s.status, CaptionStatus::Starting | CaptionStatus::Error(_))
+                    })
+            },
             move || {
                 view()
                     .test_id("caption-activity")
                     .absolute()
                     .left(px(18.0))
                     .top(px(18.0))
-                    .rounded(px(7.0))
+                    .rounded(px(8.0))
                     .px(px(12.0))
-                    .py(px(8.0))
-                    .bg(tint(0x000000, 0x99))
+                    .py(px(7.0))
+                    .border(px(1.0))
+                    .border_color(tint(0xFFFFFF, 0x1A))
+                    .bg(tint(0x0B0E14, 0xC8))
                     .pointer_events(PointerEvents::None)
                     .child(
                         text(move || {
@@ -160,7 +171,6 @@ pub(crate) fn subtitle_text(
                                 CaptionStatus::Error(error) => {
                                     format!("{} · {error}", tr("Captions unavailable"))
                                 }
-                                CaptionStatus::Live => tr("Listening for speech…").to_owned(),
                                 _ => tr("Generating bilingual captions…").to_owned(),
                             })
                         })
@@ -184,10 +194,24 @@ pub(crate) fn subtitle_text(
                         .accessible(true)
                         .label(move || tr("Bilingual captions"))
                         .cursor(Cursor::Pointer)
-                        .w(px(36.0))
-                        .h(px(32.0))
-                        .rounded(px(6.0))
-                        .bg(tint(0x000000, 0x99))
+                        .w(px(38.0))
+                        .h(px(34.0))
+                        .rounded(px(9.0))
+                        .border(px(1.0))
+                        .border_color(move || {
+                            if menu.get() || snap.with(|s| s.enabled) {
+                                tint(ZAP_CYAN, 0x88)
+                            } else {
+                                tint(0xFFFFFF, 0x26)
+                            }
+                        })
+                        .bg(move || {
+                            if menu.get() {
+                                tint(ZAP_CYAN, 0x36)
+                            } else {
+                                tint(0x0B0E14, 0xCC)
+                            }
+                        })
                         .items_center()
                         .justify_center()
                         .on_press(move || menu.set(!menu.get_untracked()))
@@ -197,96 +221,331 @@ pub(crate) fn subtitle_text(
                             ))
                             .w(px(20.0))
                             .h(px(20.0))
-                            .text_color(rgb(BRIGHT_TEXT)),
+                            .text_color(move || {
+                                rgb(if snap.with(|s| s.enabled) {
+                                    ZAP_CYAN
+                                } else {
+                                    BRIGHT_TEXT
+                                })
+                            }),
                         ),
                 )
                 .child(when(
                     move || menu.get(),
                     move || {
+                        let is_enabled = move || snap.with(|s| s.enabled);
+                        let is_chinese = move || snap.with(|s| s.source_lang == "zh");
+                        let cur_mode = move || snap.with(|s| s.mode);
+                        let cur_font = move || snap.with(|s| s.font_scale);
                         view()
                             .test_id("caption-style-menu")
-                            .w(px(220.0))
-                            .p(px(8.0))
-                            .rounded(px(10.0))
-                            .bg(tint(0x11151C, 0xFA))
-                            .gap(px(4.0))
-                            .children((0..4).map(move |at| {
+                            .w(px(268.0))
+                            .p(px(14.0))
+                            .rounded(px(14.0))
+                            .border(px(1.0))
+                            .border_color(tint(0xFFFFFF, 0x22))
+                            .bg(tint(0x0E121A, 0xF5))
+                            .gap(px(12.0))
+                            // Row 1: Header + Live Status Dot + Clear ON/OFF Switch Pill
+                            .child(
                                 view()
-                                    .role(AccessibilityRole::Button)
-                                    .accessible(true)
-                                    .cursor(Cursor::Pointer)
-                                    .h(px(36.0))
-                                    .px(px(8.0))
-                                    .justify_center()
-                                    .rounded(px(5.0))
-                                    .hover(|s| s.bg(tint(0xFFFFFF, 0x18)))
-                                    .label(move || match at {
-                                        0 => tr("Bilingual captions"),
-                                        1 => tr("Caption mode"),
-                                        2 => tr("Subtitle size"),
-                                        _ => tr("Reset subtitle position"),
-                                    })
-                                    .on_press(move || {
-                                        match at {
-                                            0 => {
-                                                crate::host::toggle_captions();
-                                            }
-                                            1 => {
-                                                crate::host::cycle_caption_mode();
-                                            }
-                                            2 => {
-                                                crate::host::cycle_caption_font();
-                                            }
-                                            _ => crate::host::set_caption_position(8),
-                                        }
-                                        refresh();
-                                    })
+                                    .flex_row()
+                                    .items_center()
+                                    .justify_between()
+                                    .gap(px(8.0))
                                     .child(
-                                        text(move || match at {
-                                            0 => format!(
-                                                "{} · {}",
-                                                tr("Bilingual captions"),
-                                                if snap.with(|s| s.enabled) {
-                                                    tr("On")
-                                                } else {
-                                                    tr("Off")
-                                                }
+                                        view()
+                                            .flex_row()
+                                            .items_center()
+                                            .gap(px(8.0))
+                                            .child(
+                                                view()
+                                                    .w(px(8.0))
+                                                    .h(px(8.0))
+                                                    .rounded(px(4.0))
+                                                    .bg(move || {
+                                                        snap.with(|s| {
+                                                            if !s.enabled {
+                                                                tint(0xFFFFFF, 0x38)
+                                                            } else {
+                                                                match s.status {
+                                                                    CaptionStatus::Live
+                                                                    | CaptionStatus::Listening => {
+                                                                        rgb(RADIO_GREEN)
+                                                                    }
+                                                                    CaptionStatus::Starting => {
+                                                                        rgb(ZAP_GOLD)
+                                                                    }
+                                                                    CaptionStatus::Error(_) => {
+                                                                        rgb(RECORDING)
+                                                                    }
+                                                                    CaptionStatus::Off => {
+                                                                        tint(0xFFFFFF, 0x38)
+                                                                    }
+                                                                }
+                                                            }
+                                                        })
+                                                    }),
+                                            )
+                                            .child(
+                                                text(move || tr("Bilingual captions"))
+                                                    .font_family(EDITORIAL_SANS)
+                                                    .font_weight(FontWeight::BOLD)
+                                                    .text_size(px(13.5))
+                                                    .text_color(rgb(BRIGHT_TEXT)),
                                             ),
-                                            1 => snap
-                                                .with(|s| {
-                                                    if s.source_lang == "zh" {
-                                                        tr("Single language")
+                                    )
+                                    .child(
+                                        view()
+                                            .role(AccessibilityRole::Button)
+                                            .accessible(true)
+                                            .label(move || tr("Bilingual captions"))
+                                            .cursor(Cursor::Pointer)
+                                            .px(px(12.0))
+                                            .py(px(4.5))
+                                            .rounded(px(999.0))
+                                            .border(px(1.0))
+                                            .border_color(move || {
+                                                if is_enabled() {
+                                                    rgb(RADIO_GREEN)
+                                                } else {
+                                                    tint(0xFFFFFF, 0x26)
+                                                }
+                                            })
+                                            .bg(move || {
+                                                if is_enabled() {
+                                                    rgb(RADIO_GREEN)
+                                                } else {
+                                                    tint(0xFFFFFF, 0x12)
+                                                }
+                                            })
+                                            .on_press(move || {
+                                                crate::host::toggle_captions();
+                                                refresh();
+                                            })
+                                            .child(
+                                                text(move || {
+                                                    if is_enabled() {
+                                                        tr("On")
                                                     } else {
-                                                        match s.mode {
-                                                            CaptionMode::Bilingual => {
-                                                                tr("Bilingual")
-                                                            }
-                                                            CaptionMode::ChineseOnly => {
-                                                                tr("Chinese only")
-                                                            }
-                                                            CaptionMode::OriginalOnly => {
-                                                                tr("Original only")
-                                                            }
-                                                        }
+                                                        tr("Off")
                                                     }
                                                 })
-                                                .to_owned(),
-                                            2 => format!(
-                                                "{} · {}",
-                                                tr("Subtitle size"),
-                                                snap.with(|s| match s.font_scale {
-                                                    0 => tr("Small"),
-                                                    2 => tr("Large"),
-                                                    _ => tr("Medium"),
-                                                })
+                                                .font_family(EDITORIAL_SANS)
+                                                .font_weight(FontWeight::BOLD)
+                                                .text_size(px(11.5))
+                                                .text_color(move || {
+                                                    rgb(if is_enabled() {
+                                                        FOCUSED_TEXT
+                                                    } else {
+                                                        BRIGHT_TEXT
+                                                    })
+                                                }),
                                             ),
-                                            _ => tr("Reset subtitle position").to_owned(),
-                                        })
-                                        .font_family(EDITORIAL_SANS)
-                                        .text_size(px(12.0))
-                                        .text_color(rgb(BRIGHT_TEXT)),
+                                    ),
+                            )
+                            // Row 2: Caption Mode Segmented Control
+                            .child(
+                                view()
+                                    .gap(px(6.0))
+                                    .child(
+                                        text(move || tr("Caption mode"))
+                                            .font_family(EDITORIAL_SANS)
+                                            .text_size(px(11.0))
+                                            .text_color(tint(0xFFFFFF, 0x8C)),
                                     )
-                            }))
+                                    .child(when(is_chinese, move || {
+                                        view()
+                                            .px(px(10.0))
+                                            .py(px(6.5))
+                                            .rounded(px(8.0))
+                                            .border(px(1.0))
+                                            .border_color(tint(ZAP_CYAN, 0x55))
+                                            .bg(tint(ZAP_CYAN, 0x1E))
+                                            .items_center()
+                                            .child(
+                                                text(move || tr("Single language"))
+                                                    .font_family(EDITORIAL_SANS)
+                                                    .font_weight(FontWeight::BOLD)
+                                                    .text_size(px(12.0))
+                                                    .text_color(rgb(ZAP_CYAN)),
+                                            )
+                                    }))
+                                    .child(when(
+                                        move || !is_chinese(),
+                                        move || {
+                                            view().flex_row().gap(px(6.0)).children(
+                                                [
+                                                    CaptionMode::Bilingual,
+                                                    CaptionMode::ChineseOnly,
+                                                    CaptionMode::OriginalOnly,
+                                                ]
+                                                .into_iter()
+                                                .map(move |mode| {
+                                                    let label_of = move || match mode {
+                                                        CaptionMode::Bilingual => tr("Bilingual"),
+                                                        CaptionMode::ChineseOnly => {
+                                                            tr("Chinese only")
+                                                        }
+                                                        CaptionMode::OriginalOnly => {
+                                                            tr("Original only")
+                                                        }
+                                                    };
+                                                    let active = move || cur_mode() == mode;
+                                                    view()
+                                                        .flex_1()
+                                                        .role(AccessibilityRole::Button)
+                                                        .accessible(true)
+                                                        .label(label_of)
+                                                        .cursor(Cursor::Pointer)
+                                                        .py(px(6.5))
+                                                        .px(px(4.0))
+                                                        .rounded(px(8.0))
+                                                        .border(px(1.0))
+                                                        .border_color(move || {
+                                                            if active() {
+                                                                rgb(FOCUSED_CELL)
+                                                            } else {
+                                                                tint(0xFFFFFF, 0x18)
+                                                            }
+                                                        })
+                                                        .bg(move || {
+                                                            if active() {
+                                                                rgb(FOCUSED_CELL)
+                                                            } else {
+                                                                tint(0xFFFFFF, 0x0C)
+                                                            }
+                                                        })
+                                                        .hover(|s| {
+                                                            s.border_color(tint(ZAP_CYAN, 0x88))
+                                                        })
+                                                        .items_center()
+                                                        .justify_center()
+                                                        .on_press(move || {
+                                                            crate::host::set_caption_mode(mode);
+                                                            refresh();
+                                                        })
+                                                        .child(
+                                                            text(label_of)
+                                                                .number_of_lines(1)
+                                                                .font_family(EDITORIAL_SANS)
+                                                                .font_weight(FontWeight::SEMIBOLD)
+                                                                .text_size(px(11.5))
+                                                                .text_color(move || {
+                                                                    rgb(if active() {
+                                                                        FOCUSED_TEXT
+                                                                    } else {
+                                                                        BRIGHT_TEXT
+                                                                    })
+                                                                }),
+                                                        )
+                                                }),
+                                            )
+                                        },
+                                    )),
+                            )
+                            // Row 3: Subtitle Size Segmented Control (Small / Medium / Large)
+                            .child(
+                                view()
+                                    .gap(px(6.0))
+                                    .child(
+                                        text(move || tr("Subtitle size"))
+                                            .font_family(EDITORIAL_SANS)
+                                            .text_size(px(11.0))
+                                            .text_color(tint(0xFFFFFF, 0x8C)),
+                                    )
+                                    .child(view().flex_row().gap(px(6.0)).children(
+                                        [0u8, 1u8, 2u8].into_iter().map(move |scale| {
+                                            let label_of = move || match scale {
+                                                0 => tr("Small"),
+                                                2 => tr("Large"),
+                                                _ => tr("Medium"),
+                                            };
+                                            let active = move || cur_font() == scale;
+                                            view()
+                                                .flex_1()
+                                                .role(AccessibilityRole::Button)
+                                                .accessible(true)
+                                                .label(label_of)
+                                                .cursor(Cursor::Pointer)
+                                                .py(px(6.5))
+                                                .rounded(px(8.0))
+                                                .border(px(1.0))
+                                                .border_color(move || {
+                                                    if active() {
+                                                        rgb(FOCUSED_CELL)
+                                                    } else {
+                                                        tint(0xFFFFFF, 0x18)
+                                                    }
+                                                })
+                                                .bg(move || {
+                                                    if active() {
+                                                        rgb(FOCUSED_CELL)
+                                                    } else {
+                                                        tint(0xFFFFFF, 0x0C)
+                                                    }
+                                                })
+                                                .hover(|s| s.border_color(tint(ZAP_CYAN, 0x88)))
+                                                .items_center()
+                                                .justify_center()
+                                                .on_press(move || {
+                                                    crate::host::set_caption_font(scale);
+                                                    refresh();
+                                                })
+                                                .child(
+                                                    text(label_of)
+                                                        .number_of_lines(1)
+                                                        .font_family(EDITORIAL_SANS)
+                                                        .font_weight(FontWeight::SEMIBOLD)
+                                                        .text_size(px(11.5))
+                                                        .text_color(move || {
+                                                            rgb(if active() {
+                                                                FOCUSED_TEXT
+                                                            } else {
+                                                                BRIGHT_TEXT
+                                                            })
+                                                        }),
+                                                )
+                                        }),
+                                    )),
+                            )
+                            // Row 4: Reset Subtitle Position + Drag Hint
+                            .child(
+                                view()
+                                    .gap(px(5.0))
+                                    .child(
+                                        view()
+                                            .role(AccessibilityRole::Button)
+                                            .accessible(true)
+                                            .label(move || tr("Reset subtitle position"))
+                                            .cursor(Cursor::Pointer)
+                                            .py(px(7.0))
+                                            .rounded(px(8.0))
+                                            .border(px(1.0))
+                                            .border_color(tint(0xFFFFFF, 0x1A))
+                                            .bg(tint(0xFFFFFF, 0x0A))
+                                            .hover(|s| s.border_color(tint(0xFFFFFF, 0x44)))
+                                            .items_center()
+                                            .justify_center()
+                                            .on_press(move || {
+                                                crate::host::set_caption_position(8);
+                                                refresh();
+                                            })
+                                            .child(
+                                                text(move || tr("Reset subtitle position"))
+                                                    .font_family(EDITORIAL_SANS)
+                                                    .text_size(px(12.0))
+                                                    .text_color(rgb(BRIGHT_TEXT)),
+                                            ),
+                                    )
+                                    .child(
+                                        text(move || tr("Drag subtitles to reposition"))
+                                            .font_family(EDITORIAL_SANS)
+                                            .text_size(px(10.5))
+                                            .text_center()
+                                            .text_color(tint(0xFFFFFF, 0x6E)),
+                                    ),
+                            )
                     },
                 )),
         )
