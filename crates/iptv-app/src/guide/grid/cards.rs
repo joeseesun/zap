@@ -1,6 +1,6 @@
 // [INPUT]: depends on `GuideStore`, `Kit`, `TouchHook`, `Scale`, `super::BrowseMode`, `super::channel::{monogram_color, monogram_text, no_logo, signal_cover_svg}`, `crate::kit::content_image::zap_logo_src`, `crate::kit::fonts::EDITORIAL_SANS`, and `crate::theme`.
-// [OUTPUT]: exports `floating_dock` (OwnTV-inspired left floating vertical pill dock with Liquid Glass Zap Logo), `top_bar` (strictly media-separated category pills + OwnTV top-right Resume pill & Cyan Clock), `wall` (Video-ONLY 16:10 Signal-Cover card wall), and `is_radio_channel`.
-// [POS]: OwnTV-inspired desktop/tablet browse surface inside `crates/iptv-app/src/guide/grid`.
+// [OUTPUT]: exports `floating_dock` (YouTube x iQIYI slim labeled left navigation sidebar with Zap Liquid Glass Logo), `top_bar` (YouTube-style category filter chips + clickable Pill Search Bar + Cyan Clock), `wall` (borderless 16:9 cinema poster gallery, Video-ONLY), and `is_radio_channel`.
+// [POS]: YouTube x Netflix x iQIYI desktop/tablet browse surface inside `crates/iptv-app/src/guide/grid`.
 // [PROTOCOL]: Update this header on change, then check ../../../../GEMINI.md
 
 use iptv_presentation::browse::RailItem;
@@ -11,11 +11,12 @@ use crate::kit::facts::{Kit, TouchHook};
 use crate::kit::fonts::EDITORIAL_SANS;
 use crate::kit::i18n::tr;
 use crate::kit::scale::Scale;
+use crate::kit::ui_kit::APP_NAME;
 use crate::stores::guide::{GuideCommand, GuideStore};
 use crate::theme::{
-    BRIGHT_TEXT, CARD_H_16X10, FOCUSED_CELL, FOCUSED_TEXT, GAP_CARD, GLASS_BG_ALPHA,
-    GLASS_TOP_ALPHA, PAD_PAGE, RADIO_GREEN, RADIUS_CARD, RADIUS_PILL, RECORDING,
-    SURFACE_BORDER_ALPHA, TEXT_SECONDARY_ALPHA, TS_CARD_NAME, TS_CARD_TAG, ZAP_AZURE, ZAP_CYAN,
+    BRIGHT_TEXT, FOCUSED_CELL, FOCUSED_TEXT, GAP_CARD, GLASS_BG_ALPHA, GLASS_TOP_ALPHA, PAD_PAGE,
+    RADIO_GREEN, RADIUS_CARD, RADIUS_PILL, RECORDING, SURFACE_BORDER_ALPHA, TEXT_SECONDARY_ALPHA,
+    TS_CARD_NAME, TS_CARD_TAG, ZAP_AZURE, ZAP_CYAN,
 };
 use crate::tint;
 
@@ -23,7 +24,8 @@ use super::BrowseMode;
 use super::channel::{monogram_color, monogram_text, no_logo, signal_cover_svg};
 
 const WHITE: u32 = 0xFFFFFF;
-const COVER_H: f32 = 80.0;
+const THUMB_H: f32 = 114.0;
+const CARD_UNIT_H: f32 = 166.0;
 const MAX_COLS: usize = 5;
 
 pub(super) fn short_group_label(raw: &str) -> String {
@@ -100,6 +102,12 @@ fn star_icon_svg() -> nsh_core::element::ImageSrc {
     )
 }
 
+fn clock_icon_svg() -> nsh_core::element::ImageSrc {
+    nsh_core::element::ImageSrc::svg_markup(
+        r##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="#EAEAEF" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/></svg>"##,
+    )
+}
+
 fn sliders_icon_svg() -> nsh_core::element::ImageSrc {
     nsh_core::element::ImageSrc::svg_markup(
         r##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="#EAEAEF" stroke-width="2" stroke-linecap="round"><line x1="4" y1="7" x2="20" y2="7"/><circle cx="9" cy="7" r="2.2" fill="#07080B"/><line x1="4" y1="17" x2="20" y2="17"/><circle cx="15" cy="17" r="2.2" fill="#07080B"/></svg>"##,
@@ -134,7 +142,8 @@ fn select_first_matching_group(store: GuideStore, want_radio: bool) {
     select_entry_if_present(store, ALL);
 }
 
-/// OwnTV-inspired floating left vertical glass pill dock with Zap Liquid Glass Logo.
+/// YouTube x iQIYI slim labeled left navigation sidebar (icon + unmistakable Chinese label,
+/// zero guessing, zero hover jitter, Liquid Glass Zap Logo header).
 pub(super) fn floating_dock(
     store: GuideStore,
     kit: Kit,
@@ -149,163 +158,190 @@ pub(super) fn floating_dock(
     };
     view()
         .test_id("zap-floating-dock")
-        .w(px(74.0))
+        .w(px(156.0))
         .flex_shrink_0()
-        .items_center()
-        .justify_center()
+        .border_r(px(1.0))
+        .border_color(tint(WHITE, 0x10))
+        .bg(move || tint(kit.with_theme(|t| t.background.panel), 0x7A))
+        .px(px(12.0))
         .py(px(14.0))
+        .gap(px(4.0))
+        // Brand Identity Row
         .child(
             view()
-                .w(px(52.0))
-                .py(px(10.0))
-                .rounded(px(26.0))
-                .border(px(1.0))
-                .border_color(tint(WHITE, GLASS_TOP_ALPHA))
-                .bg(move || tint(kit.with_theme(|t| t.background.panel), 0xE6))
+                .flex_row()
                 .items_center()
-                .gap(px(8.0))
-                // Top Brand Logo (Liquid Glass Zap Squircle)
+                .gap(px(9.0))
+                .px(px(8.0))
+                .pb(px(10.0))
+                .cursor(Cursor::Pointer)
+                .on_press(move || {
+                    touch.notify();
+                    browse_mode.set(BrowseMode::LiveTv);
+                    select_entry_if_present(store, ALL);
+                })
                 .child(
-                    view()
-                        .w(px(36.0))
-                        .h(px(36.0))
-                        .rounded(px(10.0))
-                        .overflow_hidden()
-                        .items_center()
-                        .justify_center()
-                        .cursor(Cursor::Pointer)
-                        .on_press(move || {
-                            touch.notify();
-                            browse_mode.set(BrowseMode::LiveTv);
-                            select_entry_if_present(store, ALL);
-                        })
-                        .child(
-                            image(crate::kit::content_image::zap_logo_src())
-                                .w(px(36.0))
-                                .h(px(36.0))
-                                .object_fit(ResizeMode::Contain),
-                        ),
+                    image(crate::kit::content_image::zap_logo_src())
+                        .w(px(28.0))
+                        .h(px(28.0))
+                        .rounded(px(7.0))
+                        .object_fit(ResizeMode::Contain),
                 )
-                .child(view().w(px(22.0)).h(px(1.0)).bg(tint(WHITE, 0x1A)))
-                // Search
-                .child(dock_button(
-                    touch,
-                    search_icon_svg,
-                    move || tr("Search"),
-                    || false,
-                    ZAP_AZURE,
-                    move || tap_rail_item(RailItem::Search),
-                ))
-                // Live TV (Video ONLY)
-                .child(dock_button(
-                    touch,
-                    tv_icon_svg,
-                    move || tr("Live TV"),
-                    move || browse_mode.get() == BrowseMode::LiveTv && store.list_entry() != FAVORITES,
-                    ZAP_AZURE,
-                    move || {
-                        browse_mode.set(BrowseMode::LiveTv);
-                        let cur = store.list_entry();
-                        let catalog = (store.hooks().catalog)();
-                        let raw = crate::kit::listing_labels::entry_name(cur, &*catalog);
-                        if cur == FAVORITES || is_radio_group_label(&raw) {
-                            select_entry_if_present(store, ALL);
-                        }
-                    },
-                ))
-                // Zap Radio (Audio ONLY + 24-Band FFT Spectrum Visualizer)
-                .child(dock_button(
-                    touch,
-                    radio_wave_icon_svg,
-                    move || tr("Zap Radio"),
-                    move || browse_mode.get() == BrowseMode::RadioStage,
-                    RADIO_GREEN,
-                    move || {
-                        browse_mode.set(BrowseMode::RadioStage);
-                        let cur = store.list_entry();
-                        let catalog = (store.hooks().catalog)();
-                        let raw = crate::kit::listing_labels::entry_name(cur, &*catalog);
-                        if !is_radio_group_label(&raw) {
-                            select_first_matching_group(store, true);
-                        }
-                    },
-                ))
-                // EPG Schedule
-                .child(dock_button(
-                    touch,
-                    schedule_icon_svg,
-                    move || tr("Schedule"),
-                    move || browse_mode.get() == BrowseMode::Schedule,
-                    ZAP_AZURE,
-                    move || browse_mode.set(BrowseMode::Schedule),
-                ))
-                // Favorites
-                .child(dock_button(
-                    touch,
-                    star_icon_svg,
-                    move || tr("Favorites"),
-                    move || store.list_entry() == FAVORITES,
-                    ZAP_AZURE,
-                    move || {
-                        browse_mode.set(BrowseMode::LiveTv);
-                        select_entry_if_present(store, FAVORITES);
-                    },
-                ))
-                .child(view().w(px(22.0)).h(px(1.0)).bg(tint(WHITE, 0x1A)))
-                // Settings
-                .child(dock_button(
-                    touch,
-                    sliders_icon_svg,
-                    move || tr("Settings"),
-                    || false,
-                    ZAP_AZURE,
-                    move || tap_rail_item(RailItem::Settings),
-                )),
+                .child(
+                    text(APP_NAME)
+                        .font_family(EDITORIAL_SANS)
+                        .font_weight(FontWeight::BOLD)
+                        .text_size(px(15.5))
+                        .text_color(rgb(BRIGHT_TEXT)),
+                ),
         )
+        // Primary Navigation
+        .child(nav_item(
+            touch,
+            tv_icon_svg,
+            move || tr("Live TV"),
+            move || {
+                browse_mode.get() == BrowseMode::LiveTv
+                    && store.list_entry() != FAVORITES
+                    && store.list_entry() != RECENT
+            },
+            ZAP_AZURE,
+            move || {
+                browse_mode.set(BrowseMode::LiveTv);
+                let cur = store.list_entry();
+                let catalog = (store.hooks().catalog)();
+                let raw = crate::kit::listing_labels::entry_name(cur, &*catalog);
+                if cur == FAVORITES || cur == RECENT || is_radio_group_label(&raw) {
+                    select_entry_if_present(store, ALL);
+                }
+            },
+        ))
+        .child(nav_item(
+            touch,
+            radio_wave_icon_svg,
+            move || tr("Zap Radio"),
+            move || browse_mode.get() == BrowseMode::RadioStage,
+            RADIO_GREEN,
+            move || {
+                browse_mode.set(BrowseMode::RadioStage);
+                let cur = store.list_entry();
+                let catalog = (store.hooks().catalog)();
+                let raw = crate::kit::listing_labels::entry_name(cur, &*catalog);
+                if !is_radio_group_label(&raw) {
+                    select_first_matching_group(store, true);
+                }
+            },
+        ))
+        .child(nav_item(
+            touch,
+            star_icon_svg,
+            move || tr("Favorites"),
+            move || store.list_entry() == FAVORITES,
+            ZAP_AZURE,
+            move || {
+                browse_mode.set(BrowseMode::LiveTv);
+                select_entry_if_present(store, FAVORITES);
+            },
+        ))
+        .child(nav_item(
+            touch,
+            clock_icon_svg,
+            move || tr("Recently watched"),
+            move || store.list_entry() == RECENT,
+            ZAP_AZURE,
+            move || {
+                browse_mode.set(BrowseMode::LiveTv);
+                select_entry_if_present(store, RECENT);
+            },
+        ))
+        .child(nav_item(
+            touch,
+            schedule_icon_svg,
+            move || tr("Schedule"),
+            move || browse_mode.get() == BrowseMode::Schedule,
+            ZAP_AZURE,
+            move || browse_mode.set(BrowseMode::Schedule),
+        ))
+        .child(view().flex_1())
+        .child(view().h(px(1.0)).my(px(6.0)).bg(tint(WHITE, 0x12)))
+        .child(nav_item(
+            touch,
+            search_icon_svg,
+            move || tr("Search"),
+            || false,
+            ZAP_AZURE,
+            move || tap_rail_item(RailItem::Search),
+        ))
+        .child(nav_item(
+            touch,
+            sliders_icon_svg,
+            move || tr("Settings"),
+            || false,
+            ZAP_AZURE,
+            move || tap_rail_item(RailItem::Settings),
+        ))
 }
 
-fn dock_button(
+fn nav_item(
     touch: TouchHook,
     icon: fn() -> nsh_core::element::ImageSrc,
     label: impl Fn() -> &'static str + Copy + 'static,
     active: impl Fn() -> bool + Copy + 'static,
-    active_hex: u32,
+    accent: u32,
     on_press: impl Fn() + 'static,
 ) -> impl IntoElement {
     view()
-        .role(AccessibilityRole::Button)
+        .role(AccessibilityRole::Tab)
         .accessible(true)
         .label(move || label().to_owned())
         .cursor(Cursor::Pointer)
-        .w(px(38.0))
         .h(px(38.0))
-        .rounded(px(19.0))
+        .px(px(10.0))
+        .rounded(px(10.0))
+        .flex_row()
+        .items_center()
+        .gap(px(10.0))
         .border(px(1.0))
         .border_color(move || {
             if active() {
-                tint(ZAP_CYAN, 0x66)
+                tint(accent, 0x48)
             } else {
                 tint(WHITE, 0x00)
             }
         })
         .bg(move || {
             if active() {
-                rgb(active_hex)
+                tint(accent, 0x26)
             } else {
                 tint(WHITE, 0x00)
             }
         })
-        .hover(|s| s.border_color(tint(WHITE, 0x3A)))
-        .items_center()
-        .justify_center()
+        .hover(|s| s.bg(tint(WHITE, 0x10)))
         .on_press(move || {
             touch.notify();
             on_press();
         })
-        .child(svg(icon()).w(px(18.0)).h(px(18.0)))
+        .child(svg(icon()).w(px(16.0)).h(px(16.0)).flex_shrink_0())
+        .child(
+            text(label)
+                .flex_1()
+                .min_w(px(0.0))
+                .number_of_lines(1)
+                .text_overflow(nsh_core::EllipsizeMode::Tail)
+                .font_family(EDITORIAL_SANS)
+                .font_weight(FontWeight::BOLD)
+                .text_size(px(13.0))
+                .text_color(move || {
+                    if active() {
+                        rgb(BRIGHT_TEXT)
+                    } else {
+                        tint(WHITE, TEXT_SECONDARY_ALPHA)
+                    }
+                }),
+        )
 }
 
-/// Media-separated category pill bar + OwnTV top-right Now Playing pill & Cyan Clock.
+/// YouTube x iQIYI Category Filter Chips + Clickable Pill Search Bar + Crisp Cyan Clock.
 pub(super) fn top_bar(
     store: GuideStore,
     kit: Kit,
@@ -324,19 +360,19 @@ pub(super) fn top_bar(
                 let is_radio_grp = is_radio_group_label(&raw);
                 match mode {
                     BrowseMode::LiveTv => {
-                        if is_radio_grp {
+                        if entry == FAVORITES || entry == RECENT || is_radio_grp {
                             return None;
                         }
                     }
                     BrowseMode::RadioStage => {
-                        if entry != FAVORITES && !is_radio_grp {
+                        if !is_radio_grp {
                             return None;
                         }
                     }
                     BrowseMode::Schedule => {}
                 }
                 let display = if entry == ALL && mode == BrowseMode::LiveTv {
-                    tr("Live TV").to_owned()
+                    tr("All channels").to_owned()
                 } else {
                     short_group_label(&raw)
                 };
@@ -344,11 +380,11 @@ pub(super) fn top_bar(
             })
             .collect::<Vec<_>>()
     });
-    let playing_name = move || {
-        (store.hooks().guide_data)();
-        (store.hooks().playing_channel)()
-            .map(|ch| (store.hooks().catalog)().channel_name(ch))
-            .unwrap_or_default()
+    let tap_search = move || {
+        let items = (store.hooks().rail_items)();
+        if let Some(idx) = items.iter().position(|&item| item == RailItem::Search) {
+            (store.hooks().tap_rail)(idx);
+        }
     };
     let clock_str = move || crate::clock(store.focus_now());
 
@@ -356,13 +392,13 @@ pub(super) fn top_bar(
         .test_id("zap-browse-toolbar")
         .flex_row()
         .items_center()
-        .gap(px(12.0))
-        .pr(px(PAD_PAGE))
-        .pl(px(4.0))
-        .py(px(10.0))
+        .gap(px(14.0))
+        .px(px(PAD_PAGE))
+        .py(px(12.0))
         .bg(move || {
             crate::guide::panels::grid_fill(store, kit.with_theme(|t| t.background.window))
         })
+        // YouTube-style Category Chips
         .child(
             scroll()
                 .horizontal()
@@ -423,69 +459,56 @@ pub(super) fn top_bar(
                     )
                 })),
         )
-        // OwnTV Top-Right Floating Status: Resume Playing Pill + Crisp Liquid-Cyan Clock
+        // YouTube / iQIYI Pill Search Box + Cyan Digital Clock
         .child(
             view()
                 .flex_row()
                 .items_center()
                 .flex_shrink_0()
-                .gap(px(10.0))
-                .child(when(
-                    move || !playing_name().is_empty(),
-                    move || {
-                        view()
-                            .role(AccessibilityRole::Button)
-                            .accessible(true)
-                            .label(playing_name)
-                            .cursor(Cursor::Pointer)
-                            .flex_row()
-                            .items_center()
-                            .gap(px(6.0))
-                            .px(px(12.0))
-                            .py(px(6.0))
-                            .rounded(px(RADIUS_PILL))
-                            .border(px(1.0))
-                            .border_color(tint(ZAP_CYAN, 0x44))
-                            .bg(move || {
-                                tint(kit.with_theme(|t| t.background.panel), GLASS_BG_ALPHA)
-                            })
-                            .hover(|s| s.border_color(tint(ZAP_CYAN, 0x99)))
-                            .on_press(move || {
-                                touch.notify();
-                                let hooks = store.hooks();
-                                (hooks.enter_fullscreen)();
-                                (hooks.show_playing_panel)();
-                            })
-                            .child(
-                                view()
-                                    .w(px(6.0))
-                                    .h(px(6.0))
-                                    .rounded(px(3.0))
-                                    .bg(rgb(RADIO_GREEN)),
-                            )
-                            .child(
-                                text(move || format!("▶  {}", playing_name()))
-                                    .max_w(px(180.0))
-                                    .number_of_lines(1)
-                                    .text_overflow(nsh_core::EllipsizeMode::Tail)
-                                    .font_family(EDITORIAL_SANS)
-                                    .font_weight(FontWeight::BOLD)
-                                    .text_size(px(12.0))
-                                    .text_color(rgb(BRIGHT_TEXT)),
-                            )
-                    },
-                ))
+                .gap(px(12.0))
+                .child(
+                    view()
+                        .role(AccessibilityRole::Button)
+                        .accessible(true)
+                        .label(move || tr("Search").to_owned())
+                        .cursor(Cursor::Pointer)
+                        .w(px(210.0))
+                        .flex_row()
+                        .items_center()
+                        .gap(px(8.0))
+                        .px(px(14.0))
+                        .py(px(6.5))
+                        .rounded(px(RADIUS_PILL))
+                        .border(px(1.0))
+                        .border_color(tint(WHITE, GLASS_TOP_ALPHA))
+                        .bg(move || tint(kit.with_theme(|t| t.background.panel), GLASS_BG_ALPHA))
+                        .hover(|s| s.border_color(tint(ZAP_CYAN, 0x77)))
+                        .on_press(move || {
+                            touch.notify();
+                            tap_search();
+                        })
+                        .child(svg(search_icon_svg()).w(px(13.0)).h(px(13.0)))
+                        .child(
+                            text(move || tr("Channel, number or program"))
+                                .flex_1()
+                                .number_of_lines(1)
+                                .text_overflow(nsh_core::EllipsizeMode::Tail)
+                                .font_family(EDITORIAL_SANS)
+                                .text_size(px(12.0))
+                                .text_color(tint(WHITE, 0x88)),
+                        ),
+                )
                 .child(
                     text(clock_str)
                         .font_family(EDITORIAL_SANS)
                         .font_weight(FontWeight::BOLD)
-                        .text_size(px(17.0))
+                        .text_size(px(16.0))
                         .text_color(rgb(ZAP_CYAN)),
                 ),
         )
 }
 
-/// Strictly Video-ONLY 16:10 Editorial Signal-Cover Card Wall (never mixes audio radio stations).
+/// YouTube x Apple TV+ x iQIYI Borderless 16:9 Cinema Poster Gallery (Video-ONLY).
 pub(super) fn wall(store: GuideStore, kit: Kit, touch: TouchHook, size: Scale) -> impl IntoElement {
     let columns = signal(4usize);
     let video_rows = computed(move || {
@@ -518,18 +541,17 @@ pub(super) fn wall(store: GuideStore, kit: Kit, touch: TouchHook, size: Scale) -
         .test_id("zap-channel-card-wall")
         .flex_1()
         .min_h(px(0.0))
-        .pr(px(PAD_PAGE))
-        .pl(px(4.0))
-        .pt(px(4.0))
+        .px(px(PAD_PAGE))
+        .pt(px(2.0))
         .on_layout(move |b: &Bounds<Points>| {
             let w = b.size.width.0;
-            let cols = if w >= 1380.0 {
+            let cols = if w >= 1340.0 {
                 5
-            } else if w >= 940.0 {
+            } else if w >= 920.0 {
                 4
-            } else if w >= 640.0 {
+            } else if w >= 620.0 {
                 3
-            } else if w >= 400.0 {
+            } else if w >= 380.0 {
                 2
             } else {
                 1
@@ -544,8 +566,8 @@ pub(super) fn wall(store: GuideStore, kit: Kit, touch: TouchHook, size: Scale) -
                 move |row| {
                     view()
                         .flex_row()
-                        .gap(px(GAP_CARD))
-                        .pb(px(GAP_CARD))
+                        .gap(px(GAP_CARD + 4.0))
+                        .pb(px(GAP_CARD + 6.0))
                         .children((0..MAX_COLS).map(move |col| {
                             when(
                                 move || col < columns.get(),
@@ -556,7 +578,7 @@ pub(super) fn wall(store: GuideStore, kit: Kit, touch: TouchHook, size: Scale) -
                                     when(
                                         move || real_row().is_some(),
                                         move || {
-                                            channel_card(
+                                            channel_poster(
                                                 store,
                                                 kit,
                                                 touch,
@@ -571,14 +593,14 @@ pub(super) fn wall(store: GuideStore, kit: Kit, touch: TouchHook, size: Scale) -
                         }))
                 },
             )
-            .estimated_item_size(move || px(CARD_H_16X10 + GAP_CARD))
+            .estimated_item_size(move || px(CARD_UNIT_H + GAP_CARD + 6.0))
             .flex_1(),
         )
 }
 
-fn channel_card(
+fn channel_poster(
     store: GuideStore,
-    kit: Kit,
+    _kit: Kit,
     touch: TouchHook,
     _size: Scale,
     index: impl Fn() -> usize + Copy + 'static,
@@ -626,6 +648,8 @@ fn channel_card(
     };
     let is_4k = move || name().contains("4K");
     let is_audio = move || is_radio_channel(&group_raw(), &name());
+
+    // Borderless YouTube / Apple TV+ / iQIYI poster unit (clean 16:9 cover + open typography below)
     view()
         .test_id("zap-channel-card")
         .role(AccessibilityRole::Button)
@@ -634,25 +658,7 @@ fn channel_card(
         .cursor(Cursor::Pointer)
         .flex_1()
         .min_w(px(0.0))
-        .h(px(CARD_H_16X10))
-        .rounded(px(RADIUS_CARD))
-        .overflow_hidden()
-        .border(px(1.5))
-        .border_color(move || {
-            if playing() {
-                rgb(ZAP_CYAN)
-            } else {
-                tint(WHITE, SURFACE_BORDER_ALPHA)
-            }
-        })
-        .bg(move || {
-            if playing() {
-                rgb(kit.with_theme(|t| t.background.alt))
-            } else {
-                rgb(kit.with_theme(|t| t.background.panel))
-            }
-        })
-        .hover(|s| s.border_color(tint(ZAP_CYAN, 0x88)))
+        .gap(px(8.0))
         .on_press(move || {
             touch.notify();
             if playing() {
@@ -678,35 +684,46 @@ fn channel_card(
                 (store.hooks().open_menu_at)(ch);
             }
         })
-        // Top 62.5%: Atmospheric SVG Broadcast-Signal Cover + Logo / Monogram + Badge
+        // 16:9 Rounded Cinema Poster Thumbnail
         .child(
             view()
-                .h(px(COVER_H))
+                .h(px(THUMB_H))
                 .w_full()
+                .rounded(px(RADIUS_CARD - 2.0))
                 .overflow_hidden()
+                // Constant 1.5px rim guarantees zero hover jitter.
+                .border(px(1.5))
+                .border_color(move || {
+                    if playing() {
+                        rgb(ZAP_CYAN)
+                    } else {
+                        tint(WHITE, SURFACE_BORDER_ALPHA)
+                    }
+                })
+                .hover(|s| s.border_color(tint(ZAP_CYAN, 0xB8)))
                 .items_center()
                 .justify_center()
                 .child(
-                    svg(move || signal_cover_svg(&name()))
+                    svg(move || signal_cover_svg(&group_raw(), &name()))
                         .absolute()
                         .inset_0(),
                 )
                 .child(when(has_logo, move || {
                     image(crate::kit::content_image::source(logo))
-                        .w(px(64.0))
-                        .h(px(42.0))
+                        .w(px(82.0))
+                        .h(px(50.0))
                         .object_fit(ResizeMode::Contain)
                 }))
                 .child(when(
                     move || !has_logo(),
                     move || {
                         view()
-                            .w(px(44.0))
-                            .h(px(44.0))
-                            .rounded(px(11.0))
+                            .w(px(52.0))
+                            .h(px(52.0))
+                            .rounded(px(14.0))
                             .border(px(1.0))
-                            .border_color(tint(WHITE, 0x30))
-                            .bg(move || tint(monogram_color(&name()), 0xD8))
+                            .border_color(tint(WHITE, 0x34))
+                            .bg(move || tint(monogram_color(&name()), 0xCC))
                             .items_center()
                             .justify_center()
                             .child(
@@ -714,19 +731,19 @@ fn channel_card(
                                     .number_of_lines(1)
                                     .font_family(EDITORIAL_SANS)
                                     .font_weight(FontWeight::BOLD)
-                                    .text_size(px(15.0))
+                                    .text_size(px(17.0))
                                     .text_color(rgb(BRIGHT_TEXT)),
                             )
                     },
                 ))
-                // Top-right micro quality badge (LIVE / 4K / HD / FM)
+                // Bottom-right crisp YouTube-style quality / LIVE badge
                 .child(
                     view()
                         .absolute()
-                        .top(px(8.0))
+                        .bottom(px(8.0))
                         .right(px(8.0))
-                        .px(px(6.0))
-                        .py(px(2.0))
+                        .px(px(6.5))
+                        .py(px(2.5))
                         .rounded(px(5.0))
                         .bg(move || {
                             if playing() {
@@ -734,11 +751,9 @@ fn channel_card(
                             } else if is_4k() {
                                 rgb(ZAP_AZURE)
                             } else {
-                                tint(0x07080B, 0x99)
+                                tint(0x07080B, 0xBA)
                             }
                         })
-                        .border(px(1.0))
-                        .border_color(tint(WHITE, 0x1A))
                         .child(
                             text(move || {
                                 if playing() {
@@ -753,28 +768,25 @@ fn channel_card(
                             })
                             .font_family(EDITORIAL_SANS)
                             .font_weight(FontWeight::BOLD)
-                            .text_size(px(9.5))
+                            .text_size(px(10.0))
                             .text_color(rgb(BRIGHT_TEXT)),
                         ),
                 )
                 .child(when(favorited, move || {
                     text("★")
                         .absolute()
-                        .top(px(7.0))
-                        .left(px(9.0))
+                        .top(px(8.0))
+                        .left(px(10.0))
                         .font_family(EDITORIAL_SANS)
-                        .text_size(px(12.0))
+                        .text_size(px(13.0))
                         .text_color(rgb(crate::theme::ZAP_GOLD))
                 })),
         )
-        // Bottom 37.5%: Crisp Editorial Title + Calm Status
+        // Clean Borderless Editorial Typography Below Thumbnail
         .child(
             view()
-                .flex_1()
-                .px(px(12.0))
-                .py(px(7.0))
-                .justify_center()
-                .gap(px(2.0))
+                .px(px(2.0))
+                .gap(px(2.5))
                 .child(
                     text(name)
                         .number_of_lines(1)

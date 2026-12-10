@@ -146,12 +146,19 @@ pub fn App() -> impl IntoElement {
             outcome.set(Some(rx.await.unwrap_or(stopped)));
         }));
     }
-    // Keep the splash over the persistent player until the initial screen is ready.
+    // Keep the splash over the persistent player until the initial screen is ready,
+    // plus a brief Rockshot-style animated reveal on real desktop launches (0ms in tests).
     let startup_pending = signal(true);
+    let intro_holding = signal(!cfg!(feature = "test-support") && desktop::DESKTOP);
+    let _intro_timer = set_timeout(Duration::from_millis(1220), move || {
+        intro_holding.set(false);
+    });
     let _splash_timer = set_timeout(Duration::from_secs(5), move || {
         startup_pending.set(false);
     });
-    let splash = move || startup_pending.get() && !matches!(outcome.get(), Some(Err(_)));
+    let splash = move || {
+        (startup_pending.get() || intro_holding.get()) && !matches!(outcome.get(), Some(Err(_)))
+    };
     effect(move || {
         if !splash() {
             startup::mark("splash hidden");

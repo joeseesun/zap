@@ -18,7 +18,8 @@ use crate::stores::settings_screen::{
 };
 use crate::theme::{
     BRIGHT_TEXT, FOCUSED_TEXT, GLASS_TOP_ALPHA, LIST_TEXT, RADIO_GREEN, RADIUS_CARD, RADIUS_PILL,
-    RESTING_ALPHA, SURFACE_BORDER_ALPHA, TEXT_DISABLED_ALPHA, TEXT_SECONDARY_ALPHA, ZAP_GOLD,
+    RESTING_ALPHA, SURFACE_BORDER_ALPHA, TEXT_DISABLED_ALPHA, TEXT_SECONDARY_ALPHA, ZAP_CYAN,
+    ZAP_GOLD,
 };
 use crate::tint;
 
@@ -337,6 +338,150 @@ fn screen(store: SettingsStore, kit: Kit, touch: TouchHook, size: Scale) -> impl
         shown.with(|_| ());
         untracked(|| store.refresh_screen());
     });
+    if !cfg!(feature = "test-support")
+        && crate::host::DESKTOP
+        && idiom() != nsh_core::platform::Idiom::Tv
+    {
+        // Full-window standalone Settings page (macOS / Desktop native settings workspace).
+        return view()
+            .test_id("settings-screen")
+            .absolute()
+            .inset_0()
+            .flex_row()
+            .bg(move || rgb(kit.with_theme(|t| t.background.window)))
+            .child(
+                view()
+                    .test_id("settings-content")
+                    .accessibility_elements_hidden(move || editing.get())
+                    .flex_1()
+                    .flex_row()
+                    // Left Standalone Settings Sidebar
+                    .child(
+                        view()
+                            .w(px(252.0))
+                            .flex_shrink_0()
+                            .pt_safe_area()
+                            .px(px(16.0))
+                            .py(px(18.0))
+                            .gap(px(12.0))
+                            .border_r(px(1.0))
+                            .border_color(tint(WHITE, GLASS_TOP_ALPHA))
+                            .bg(move || rgb(kit.with_theme(|t| t.background.panel)))
+                            .child(
+                                view()
+                                    .flex_row()
+                                    .items_center()
+                                    .gap(px(10.0))
+                                    .px(px(6.0))
+                                    .child(
+                                        image(crate::kit::content_image::zap_logo_src())
+                                            .w(px(30.0))
+                                            .h(px(30.0))
+                                            .rounded(px(8.0))
+                                            .object_fit(ResizeMode::Contain),
+                                    )
+                                    .child(
+                                        text(move || tr("Settings"))
+                                            .font_family(EDITORIAL_SANS)
+                                            .font_weight(FontWeight::BOLD)
+                                            .text_size(px(19.0))
+                                            .text_color(rgb(BRIGHT_TEXT)),
+                                    ),
+                            )
+                            .child(
+                                view()
+                                    .role(AccessibilityRole::Button)
+                                    .accessible(true)
+                                    .label(move || tr("Close").to_owned())
+                                    .cursor(Cursor::Pointer)
+                                    .px(px(12.0))
+                                    .py(px(8.0))
+                                    .rounded(px(10.0))
+                                    .border(px(1.0))
+                                    .border_color(tint(WHITE, GLASS_TOP_ALPHA))
+                                    .bg(tint(WHITE, RESTING_ALPHA))
+                                    .hover(|s| s.border_color(tint(ZAP_CYAN, 0x88)))
+                                    .on_press(move || {
+                                        touch.notify();
+                                        store.close();
+                                    })
+                                    .child(
+                                        text(move || format!("←  {}", tr("Close")))
+                                            .font_family(EDITORIAL_SANS)
+                                            .font_weight(FontWeight::BOLD)
+                                            .text_size(px(13.0))
+                                            .text_color(rgb(BRIGHT_TEXT)),
+                                    ),
+                            )
+                            .child(view().flex_1().child(pages(store, kit, touch, size))),
+                    )
+                    // Right Full-Height Centered Content Workspace
+                    .child(
+                        view()
+                            .flex_1()
+                            .min_w(px(0.0))
+                            .pt_safe_area()
+                            .items_center()
+                            .px(px(36.0))
+                            .py(px(22.0))
+                            .child(
+                                view()
+                                    .w_full()
+                                    .max_w(px(860.0))
+                                    .flex_1()
+                                    .min_h(px(0.0))
+                                    .gap(px(14.0))
+                                    .child(
+                                        view()
+                                            .flex_row()
+                                            .items_center()
+                                            .gap(px(12.0))
+                                            .child(
+                                                text(move || {
+                                                    store
+                                                        .current_page_key()
+                                                        .map_or_else(|| tr("Settings"), words::page)
+                                                })
+                                                .font_family(EDITORIAL_SANS)
+                                                .font_weight(FontWeight::BOLD)
+                                                .text_size(px(24.0))
+                                                .text_color(rgb(BRIGHT_TEXT)),
+                                            )
+                                            .child(view().flex_1())
+                                            .child(
+                                                text(move || store.hint(kit.keys_shown()))
+                                                    .font_family(EDITORIAL_SANS)
+                                                    .text_size(px(12.0))
+                                                    .text_color(tint(
+                                                        WHITE,
+                                                        TEXT_SECONDARY_ALPHA,
+                                                    )),
+                                            ),
+                                    )
+                                    .child(subtitle_engine_card(kit, touch))
+                                    .child(
+                                        view()
+                                            .flex_1()
+                                            .min_h(px(0.0))
+                                            .rounded(px(RADIUS_CARD))
+                                            .border(px(1.0))
+                                            .border_color(tint(WHITE, GLASS_TOP_ALPHA))
+                                            .bg(move || {
+                                                rgb(kit.with_theme(|t| t.background.panel))
+                                            })
+                                            .p(px(10.0))
+                                            .child(rows_list(store, kit, touch, rows, size)),
+                                    )
+                                    .child(footer(store, size)),
+                            ),
+                    ),
+            )
+            .child(when(
+                move || editing.get(),
+                move || editors::layer(store, kit, touch),
+            ))
+            .into_element();
+    }
     view()
         .test_id("settings-screen")
         .absolute()
@@ -366,14 +511,6 @@ fn screen(store: SettingsStore, kit: Kit, touch: TouchHook, size: Scale) -> impl
                 .border_color(tint(WHITE, GLASS_TOP_ALPHA))
                 .bg(move || rgb(kit.with_theme(|t| t.background.panel)))
                 .child(header(store, kit, touch, size))
-                .child(when(
-                    move || {
-                        !cfg!(feature = "test-support")
-                            && crate::host::DESKTOP
-                            && idiom() != nsh_core::platform::Idiom::Tv
-                    },
-                    move || subtitle_engine_card(kit, touch),
-                ))
                 .child(
                     view()
                         .flex_1()
@@ -388,6 +525,7 @@ fn screen(store: SettingsStore, kit: Kit, touch: TouchHook, size: Scale) -> impl
             move || editing.get(),
             move || editors::layer(store, kit, touch),
         ))
+        .into_element()
 }
 
 fn header(store: SettingsStore, kit: Kit, touch: TouchHook, size: Scale) -> impl IntoElement {

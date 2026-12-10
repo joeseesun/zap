@@ -27,7 +27,7 @@ crates/iptv-runtime/ - 异步运行时、SQLCipher 存储调度、更新发现�
 crates/iptv-player-mpv/ - 桌面端 libmpv 渲染与画中画适配器（保留 patina-relay-guard-v1 校验）
 crates/iptv-cast/ - Chromecast 与 AirPlay 投屏中继
 crates/iptv-sync/ - 局域网设备同步与二维码配对（_zap-sync._udp）
-crates/iptv-app/ - NSH 多端主应用界面（全新 Liquid Glass 闪电台 Logo、OwnTV 风格左侧悬浮图标胶囊 Dock + 右上角正在播放与青蓝数字时钟、电视视频与电台音频彻底分离浏览、16:10 广播电波 SVG 封面卡片墙 `guide/grid/cards.rs`、24 段实时 CAVA FFT 音频电平动效与 4 行滚动双语转写舞台 `guide/grid/radio_stage.rs` + 全屏音频可视化舞台、默认开启且零同步步骤暴露的静默 3s Lookahead 双语字幕 `host/native/captions.rs` + `playback/play_bar/captions.rs`、编辑感欢迎页、Spotlight 浮层搜索、设置页双语字幕引擎置顶卡）
+crates/iptv-app/ - NSH 多端主应用界面（Rockshot 风格三段式 GPU 启动动画 `shell/startup_view.rs` + Liquid Glass 品牌 Logo、YouTube × Netflix × 爱奇艺风格左侧清晰中文导航栏 + 顶部搜索栏 + 无边框 16:9 四类型影院海报墙 `guide/grid/cards.rs` + 无遮挡 Hero 影院舞台 `guide/header.rs`、电视视频与电台音频彻底分离浏览、24 段实时 CAVA FFT 音频电平动效与 4 行滚动双语转写舞台 `guide/grid/radio_stage.rs` + 全屏音频可视化舞台、完整独立全窗口设置页 `screens/settings_view/view.rs`、默认开启且零同步步骤暴露的静默 3s Lookahead 双语字幕）
 crates/iptv-web/ - WebAssembly 电视端入口
 crates/iptv-tui/ - 终端界面调试入口
 hosts/android/ - Android TV 与 Android 平板/手机宿主（applicationId: ai.qiaomu.zap）

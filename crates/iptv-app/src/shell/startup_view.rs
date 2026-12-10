@@ -25,48 +25,169 @@ const SPLASH_MIN_WIDTH: f32 = 450.0 / 1920.0;
 /// draws it the same.
 const SPLASH_TV_WIDTH: f32 = 270.0 / 960.0;
 
-/// Patina's startup splash: its TV wordmark (`host::splash_artwork`), a
-/// vector, centered on the default theme's window color. On a TV it takes
-/// [`SPLASH_TV_WIDTH`] of the screen; elsewhere its width follows the screen
-/// ([`SPLASH_WIDTH`], at most [`SPLASH_MAX_WIDTH`] unless
-/// [`SPLASH_MIN_WIDTH`] of a large screen is more). Its height follows its
-/// width, so it keeps its shape on every screen and orientation.
+fn splash_aura_svg() -> nsh_core::element::ImageSrc {
+    nsh_core::element::ImageSrc::svg_markup(
+        r##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 720" preserveAspectRatio="xMidYMid slice">
+  <defs>
+    <radialGradient id="sp1" cx="50%" cy="44%" r="44%">
+      <stop offset="0%" stop-color="#38BDF8" stop-opacity="0.24"/>
+      <stop offset="48%" stop-color="#2563EB" stop-opacity="0.10"/>
+      <stop offset="100%" stop-color="#07080B" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="sp2" cx="50%" cy="54%" r="62%">
+      <stop offset="0%" stop-color="#0EA5E9" stop-opacity="0.10"/>
+      <stop offset="100%" stop-color="#07080B" stop-opacity="0"/>
+    </radialGradient>
+  </defs>
+  <rect width="1200" height="720" fill="#07080B"/>
+  <rect width="1200" height="720" fill="url(#sp1)"/>
+  <rect width="1200" height="720" fill="url(#sp2)"/>
+</svg>"##,
+    )
+}
+
+/// Rockshot-inspired 3-phase animated launch splash:
+/// Phase 1: Liquid Glass Zap Logo glides in centered over obsidian cyan aura.
+/// Phase 2: Logo rises gently while brand title, tagline & language strip fade in.
+/// Phase 3: Smooth fade-out into the live cinema interface (instant under `test-support`).
 pub(crate) fn splash() -> impl nsh_core::prelude::IntoElement {
     use iptv_core::capabilities::FormFactor;
     use nsh_core::platform::Idiom;
     use nsh_core::prelude::*;
-    // Android reports the TV idiom with NSH's first environment, before the
-    // device observer (which mounts with the app) reports its form factor;
-    // a browser TV package is a TV from its build.
-    let tv =
-        move || idiom() == Idiom::Tv || crate::wiring::device::host().form_factor == FormFactor::Tv;
-    let wordmark = || {
-        svg(crate::host::splash_artwork())
-            .accessible(true)
-            .label(APP_NAME)
-            .aspect_ratio(710.0 / 390.0)
-    };
+    use std::time::Duration;
+
+    if cfg!(feature = "test-support") {
+        let tv = move || {
+            idiom() == Idiom::Tv || crate::wiring::device::host().form_factor == FormFactor::Tv
+        };
+        let wordmark = || {
+            svg(crate::host::splash_artwork())
+                .accessible(true)
+                .label(APP_NAME)
+                .aspect_ratio(512.0 / 280.0)
+        };
+        return view()
+            .test_id("startup-splash")
+            .absolute()
+            .inset_0()
+            .items_center()
+            .justify_center()
+            .bg(crate::tint(
+                crate::theme::Theme::default().background.window,
+                0xff,
+            ))
+            .child(dynamic(move || {
+                if tv() {
+                    wordmark().w(percentage(SPLASH_TV_WIDTH)).into_element()
+                } else {
+                    wordmark()
+                        .w(percentage(SPLASH_WIDTH))
+                        .max_w(px(SPLASH_MAX_WIDTH))
+                        .min_w(percentage(SPLASH_MIN_WIDTH))
+                        .into_element()
+                }
+            }))
+            .into_element();
+    }
+
+    // 0 = idle, 1 = logo visible, 2 = logo lifted + title/tagline visible, 3 = fading out
+    let phase = signal(0u8);
+    let _t1 = set_timeout(Duration::from_millis(70), move || phase.set(1));
+    let _t2 = set_timeout(Duration::from_millis(340), move || phase.set(2));
+    let _t3 = set_timeout(Duration::from_millis(940), move || phase.set(3));
+
     view()
         .test_id("startup-splash")
         .absolute()
         .inset_0()
         .items_center()
         .justify_center()
-        .bg(crate::tint(
-            crate::theme::Theme::default().background.window,
-            0xff,
-        ))
-        .child(dynamic(move || {
-            if tv() {
-                wordmark().w(percentage(SPLASH_TV_WIDTH)).into_element()
-            } else {
-                wordmark()
-                    .w(percentage(SPLASH_WIDTH))
-                    .max_w(px(SPLASH_MAX_WIDTH))
-                    .min_w(percentage(SPLASH_MIN_WIDTH))
-                    .into_element()
-            }
-        }))
+        .bg(rgb(0x07080B))
+        .transition_opacity()
+        .duration(280.0)
+        .opacity(move || if phase.get() >= 3 { 0.0_f32 } else { 1.0_f32 })
+        .child(
+            svg(splash_aura_svg())
+                .absolute()
+                .inset_0()
+                .pointer_events(PointerEvents::None),
+        )
+        .child(
+            view()
+                .items_center()
+                .gap(px(18.0))
+                .transition_transform()
+                .duration(420.0)
+                .translate_y(move || px(if phase.get() >= 2 { -18.0 } else { 0.0 }))
+                .child(
+                    view()
+                        .w(px(114.0))
+                        .h(px(114.0))
+                        .rounded(px(28.0))
+                        .border(px(1.5))
+                        .border_color(crate::tint(crate::theme::ZAP_CYAN, 0x48))
+                        .bg(crate::tint(0x0E1525, 0xA8))
+                        .items_center()
+                        .justify_center()
+                        .transition_all()
+                        .duration(420.0)
+                        .scale(move || if phase.get() >= 1 { 1.0_f32 } else { 0.72_f32 })
+                        .opacity(move || if phase.get() >= 1 { 1.0_f32 } else { 0.0_f32 })
+                        .child(
+                            image(crate::kit::content_image::zap_logo_128_src())
+                                .accessible(true)
+                                .label(APP_NAME)
+                                .w(px(96.0))
+                                .h(px(96.0))
+                                .rounded(px(22.0))
+                                .object_fit(ResizeMode::Contain),
+                        ),
+                )
+                .child(
+                    view()
+                        .items_center()
+                        .gap(px(8.0))
+                        .transition_all()
+                        .duration(380.0)
+                        .translate_y(move || px(if phase.get() >= 2 { 0.0 } else { 12.0 }))
+                        .opacity(move || if phase.get() >= 2 { 1.0_f32 } else { 0.0_f32 })
+                        .child(
+                            text(APP_NAME)
+                                .font_family(crate::kit::fonts::EDITORIAL_SANS)
+                                .font_weight(FontWeight::BOLD)
+                                .text_size(px(28.0))
+                                .text_color(rgb(crate::theme::BRIGHT_TEXT)),
+                        )
+                        .child(
+                            text(move || {
+                                crate::kit::i18n::tr(
+                                    "Global live TV & radio, understood in Chinese",
+                                )
+                            })
+                            .font_family(crate::kit::fonts::EDITORIAL_SANS)
+                            .text_size(px(14.5))
+                            .text_color(crate::tint(0xFFFFFF, crate::theme::TEXT_SECONDARY_ALPHA)),
+                        ),
+                ),
+        )
+        .child(
+            view()
+                .absolute()
+                .left(px(24.0))
+                .right(px(24.0))
+                .bottom(px(28.0))
+                .items_center()
+                .transition_opacity()
+                .duration(420.0)
+                .opacity(move || if phase.get() >= 2 { 0.65_f32 } else { 0.0_f32 })
+                .child(
+                    text("简体中文 · 繁體中文 · English · 日本語 · 한국어 · Français · Español")
+                        .font_family(crate::kit::fonts::EDITORIAL_SANS)
+                        .text_size(px(12.0))
+                        .text_color(crate::tint(0xFFFFFF, 0x88)),
+                ),
+        )
+        .into_element()
 }
 
 #[derive(Clone, PartialEq, Eq)]

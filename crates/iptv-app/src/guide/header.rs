@@ -64,6 +64,32 @@ fn left(now: i32, p: Program) -> String {
     }
 }
 
+fn hero_ambient_svg() -> nsh_core::element::ImageSrc {
+    nsh_core::element::ImageSrc::svg_markup(
+        r##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 280" preserveAspectRatio="xMidYMid slice">
+  <defs>
+    <radialGradient id="hbg1" cx="18%" cy="42%" r="54%">
+      <stop offset="0%" stop-color="#0EA5E9" stop-opacity="0.18"/>
+      <stop offset="56%" stop-color="#2563EB" stop-opacity="0.06"/>
+      <stop offset="100%" stop-color="#07080B" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="hbg2" cx="84%" cy="22%" r="48%">
+      <stop offset="0%" stop-color="#38BDF8" stop-opacity="0.10"/>
+      <stop offset="100%" stop-color="#07080B" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="hfade" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#07080B" stop-opacity="0"/>
+      <stop offset="82%" stop-color="#07080B" stop-opacity="0.18"/>
+      <stop offset="100%" stop-color="#07080B" stop-opacity="0.96"/>
+    </linearGradient>
+  </defs>
+  <rect width="1200" height="280" fill="url(#hbg1)"/>
+  <rect width="1200" height="280" fill="url(#hbg2)"/>
+  <rect width="1200" height="280" fill="url(#hfade)"/>
+</svg>"##,
+    )
+}
+
 fn preview_vignette_svg() -> nsh_core::element::ImageSrc {
     nsh_core::element::ImageSrc::svg_markup(
         r##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100" preserveAspectRatio="none">
@@ -331,21 +357,29 @@ fn details(
             (hooks.open_menu)();
         }
     };
+    let desktop_editorial = !cfg!(feature = "test-support")
+        && crate::host::DESKTOP
+        && idiom() != nsh_core::platform::Idiom::Tv;
     view()
         .test_id("guide-header-details")
         .flex_1()
         // A compact header gives it less room than its lines want: clip them
         // (the header grows for the channel, title and times).
         .overflow_hidden()
-        .px(move || size.px(22.0))
-        .py(move || size.px(16.0))
+        .justify_center()
+        .px(move || size.px(if desktop_editorial { 12.0 } else { 22.0 }))
+        .py(move || size.px(if desktop_editorial { 8.0 } else { 16.0 }))
         .rounded(px(14.0))
-        .border(px(1.0))
+        .border(px(if desktop_editorial { 0.0 } else { 1.0 }))
         .border_color(tint(WHITE, GLASS_TOP_ALPHA))
         .bg(move || {
-            tint(kit.with_theme(|t| t.background.panel), GLASS_BG_ALPHA)
+            if desktop_editorial {
+                tint(0x07080B, 0x00)
+            } else {
+                tint(kit.with_theme(|t| t.background.panel), GLASS_BG_ALPHA)
+            }
         })
-        .gap(move || size.px(DETAILS_GAP + 2.0))
+        .gap(move || size.px(DETAILS_GAP + 4.0))
         .child(
             view()
                 .flex_row()
@@ -441,7 +475,9 @@ fn details(
                     .number_of_lines(1)
                     .font_family(EDITORIAL_SANS)
                     .font_weight(FontWeight::BOLD)
-                    .text_size(move || size.text_px(TS_HERO))
+                    .text_size(move || {
+                        size.text_px(if desktop_editorial { 31.0 } else { TS_HERO })
+                    })
                     .text_color(rgb(WHITE))
                 })),
         )
@@ -520,11 +556,25 @@ fn details(
             },
         ))
         .child(
-            text(move || description.get().unwrap_or_default())
-                .number_of_lines(BODY_LINES)
-                .font_family(SANS)
-                .text_size(move || size.text_px(HEADER_BODY))
-                .text_color(secondary()),
+            text(move || {
+                if let Some(desc) = description.get().filter(|d| !d.trim().is_empty()) {
+                    desc
+                } else if desktop_editorial {
+                    preview_caption.with(|s| {
+                        if !s.target.is_empty() {
+                            s.target.clone()
+                        } else {
+                            s.source.clone()
+                        }
+                    })
+                } else {
+                    String::new()
+                }
+            })
+            .number_of_lines(if desktop_editorial { 2 } else { BODY_LINES })
+            .font_family(EDITORIAL_SANS)
+            .text_size(move || size.text_px(if desktop_editorial { 14.5 } else { HEADER_BODY }))
+            .text_color(secondary()),
         )
         .child(when(
             move || {
@@ -725,14 +775,26 @@ pub(crate) fn header(store: GuideStore, kit: Kit, touch: TouchHook) -> impl Into
         }
         poll_preview(std::rc::Rc::clone(&alive), preview_caption);
     }
+    let desktop_editorial = !cfg!(feature = "test-support")
+        && crate::host::DESKTOP
+        && idiom() != nsh_core::platform::Idiom::Tv;
     view()
         .test_id("guide-header")
         .pt_safe_area()
         .accessibility_elements_hidden(move || (store.hooks().guide_order_open)())
         .pointer_events(move || (store.hooks().guide_chrome_pointer_events)())
-        .border_b(px(1.0))
+        .border_b(px(if desktop_editorial { 0.0 } else { 1.0 }))
         .border_color(tint(WHITE, SURFACE_BORDER_ALPHA))
         .bg(move || (store.hooks().surface_bg)(kit.with_theme(|t| t.background.window)))
+        .child(when(
+            move || desktop_editorial,
+            move || {
+                svg(hero_ambient_svg())
+                    .absolute()
+                    .inset_0()
+                    .pointer_events(PointerEvents::None)
+            },
+        ))
         .child(
             view()
                 .h(move || px((store.hooks().guide_header)().height))
@@ -766,8 +828,15 @@ pub(crate) fn header(store: GuideStore, kit: Kit, touch: TouchHook) -> impl Into
 }
 
 /// Whether the guide's ‹ shows: on pointer and touch devices, until the rail
-/// (the top of the chain) is open.
+/// (the top of the chain) is open. Hidden on desktop where the labeled navigation
+/// sidebar provides direct 1-click access without blocking the live video preview.
 fn corner_back_shown(store: GuideStore, kit: Kit) -> bool {
+    if !cfg!(feature = "test-support")
+        && crate::host::DESKTOP
+        && idiom() != nsh_core::platform::Idiom::Tv
+    {
+        return false;
+    }
     kit.back_controls()
         && (store.hooks().mode)() != ViewMode::Fullscreen
         && store.focus().layout_pane() != Pane::Rail

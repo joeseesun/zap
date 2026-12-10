@@ -47,33 +47,85 @@ pub(super) fn monogram_color(name: &str) -> u32 {
     BADGE_PALETTE[(hash as usize) % BADGE_PALETTE.len()]
 }
 
-/// Programmatic atmospheric broadcast-signal cover art for 16:10 editorial channel cards
-/// ("broadcast waves crossing the atmosphere into a cinema"). Zero network dependency.
-pub(super) fn signal_cover_svg(name: &str) -> nsh_core::element::ImageSrc {
-    let hex = monogram_color(name);
-    let r = (hex >> 16) & 0xFF;
-    let g = (hex >> 8) & 0xFF;
-    let b = hex & 0xFF;
-    let svg = format!(
-        r##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 240 100" preserveAspectRatio="xMidYMid slice">
+/// Genre-aware cinema poster art SVG for 16:9 editorial thumbnails (Chinese Crimson-Gold,
+/// Global News Midnight Globe, Documentary Emerald Horizon, Studio Acoustic Waves).
+pub(super) fn signal_cover_svg(group: &str, name: &str) -> nsh_core::element::ImageSrc {
+    let (c1, c2, motif) = if group.contains("中文") || name.contains("卫视") || name.contains("CCTV")
+    {
+        (
+            "#DC2626",
+            "#F59E0B",
+            r##"<path d="M0 92 Q120 58 240 82 L240 135 L0 135 Z" fill="#F59E0B" fill-opacity="0.10"/><line x1="18" y1="22" x2="88" y2="22" stroke="#FFFFFF" stroke-opacity="0.14" stroke-width="1.2"/><line x1="18" y1="29" x2="54" y2="29" stroke="#FFFFFF" stroke-opacity="0.08" stroke-width="1.2"/>"##,
+        )
+    } else if group.contains("纪录")
+        || group.contains("旅行")
+        || name.contains("Documentary")
+        || name.contains("China")
+    {
+        (
+            "#059669",
+            "#0EA5E9",
+            r##"<path d="M0 102 Q72 64 148 86 T240 74 L240 135 L0 135 Z" fill="#38BDF8" fill-opacity="0.12"/><path d="M0 116 Q96 86 180 104 T240 94 L240 135 L0 135 Z" fill="#10B981" fill-opacity="0.14"/>"##,
+        )
+    } else if group.contains("新闻")
+        || name.contains("BBC")
+        || name.contains("CNA")
+        || name.contains("France")
+        || name.contains("CGTN")
+        || name.contains("TRT")
+        || name.contains("WION")
+    {
+        (
+            "#2563EB",
+            "#38BDF8",
+            r##"<circle cx="206" cy="112" r="56" fill="none" stroke="#38BDF8" stroke-opacity="0.16" stroke-width="1"/><circle cx="206" cy="112" r="88" fill="none" stroke="#FFFFFF" stroke-opacity="0.08" stroke-width="1"/><ellipse cx="206" cy="112" rx="88" ry="30" fill="none" stroke="#38BDF8" stroke-opacity="0.10" stroke-width="1"/>"##,
+        )
+    } else {
+        let hex = monogram_color(name);
+        let r = (hex >> 16) & 0xFF;
+        let g = (hex >> 8) & 0xFF;
+        let b = hex & 0xFF;
+        let fallback = format!(
+            r##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 240 135" preserveAspectRatio="xMidYMid slice">
   <defs>
-    <radialGradient id="glow" cx="24%" cy="22%" r="86%">
-      <stop offset="0%" stop-color="rgb({r},{g},{b})" stop-opacity="0.58"/>
-      <stop offset="55%" stop-color="rgb({r},{g},{b})" stop-opacity="0.18"/>
-      <stop offset="100%" stop-color="#0B0D13" stop-opacity="0.96"/>
+    <radialGradient id="fg1" cx="24%" cy="22%" r="86%">
+      <stop offset="0%" stop-color="rgb({r},{g},{b})" stop-opacity="0.55"/>
+      <stop offset="56%" stop-color="rgb({r},{g},{b})" stop-opacity="0.18"/>
+      <stop offset="100%" stop-color="#0B0D14" stop-opacity="0.98"/>
     </radialGradient>
-    <linearGradient id="floor" x1="0" y1="0" x2="0" y2="1">
-      <stop offset="0%" stop-color="#FFFFFF" stop-opacity="0.06"/>
-      <stop offset="65%" stop-color="#0B0D13" stop-opacity="0.0"/>
-      <stop offset="100%" stop-color="#14161D" stop-opacity="0.92"/>
+    <linearGradient id="fg2" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#FFFFFF" stop-opacity="0.05"/>
+      <stop offset="68%" stop-color="#07080B" stop-opacity="0.0"/>
+      <stop offset="100%" stop-color="#07080B" stop-opacity="0.88"/>
     </linearGradient>
   </defs>
-  <rect width="240" height="100" fill="#0B0D13"/>
-  <rect width="240" height="100" fill="url(#glow)"/>
-  <circle cx="215" cy="94" r="44" fill="none" stroke="#FFFFFF" stroke-opacity="0.09" stroke-width="1"/>
-  <circle cx="215" cy="94" r="72" fill="none" stroke="#FFFFFF" stroke-opacity="0.06" stroke-width="1"/>
-  <circle cx="215" cy="94" r="100" fill="none" stroke="#FFFFFF" stroke-opacity="0.04" stroke-width="1"/>
-  <rect width="240" height="100" fill="url(#floor)"/>
+  <rect width="240" height="135" fill="#0B0D14"/>
+  <rect width="240" height="135" fill="url(#fg1)"/>
+  <circle cx="210" cy="115" r="52" fill="none" stroke="#FFFFFF" stroke-opacity="0.09" stroke-width="1"/>
+  <circle cx="210" cy="115" r="84" fill="none" stroke="#FFFFFF" stroke-opacity="0.05" stroke-width="1"/>
+  <rect width="240" height="135" fill="url(#fg2)"/>
+</svg>"##
+        );
+        return nsh_core::element::ImageSrc::svg_markup(&fallback);
+    };
+    let svg = format!(
+        r##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 240 135" preserveAspectRatio="xMidYMid slice">
+  <defs>
+    <radialGradient id="cg1" cx="22%" cy="20%" r="86%">
+      <stop offset="0%" stop-color="{c1}" stop-opacity="0.56"/>
+      <stop offset="52%" stop-color="{c2}" stop-opacity="0.22"/>
+      <stop offset="100%" stop-color="#0A0D14" stop-opacity="0.98"/>
+    </radialGradient>
+    <linearGradient id="cg2" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#FFFFFF" stop-opacity="0.06"/>
+      <stop offset="64%" stop-color="#07080B" stop-opacity="0.0"/>
+      <stop offset="100%" stop-color="#07080B" stop-opacity="0.86"/>
+    </linearGradient>
+  </defs>
+  <rect width="240" height="135" fill="#0A0D14"/>
+  <rect width="240" height="135" fill="url(#cg1)"/>
+  {motif}
+  <rect width="240" height="135" fill="url(#cg2)"/>
 </svg>"##
     );
     nsh_core::element::ImageSrc::svg_markup(&svg)
