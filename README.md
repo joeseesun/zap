@@ -1,658 +1,157 @@
-# Patina IPTV
+<div align="center">
 
-<img src="art/icon/banner.svg" width="100%" alt="Patina — the patina wordmark on a vintage TV set with rabbit-ear antennas">
+<img src="art/icon/banner.svg" width="760" alt="Zap 闪电台 — 跨平台开源电视直播与全球电台播放器" />
 
-**Keep watching. Find what’s next.**
+# 闪电台 · Zap
 
-Browse the guide over live TV, keep your favorites close, and make your
-own IPTV playlists feel at home. Pick up a remote, tap the screen, or
-reach for your mouse and keyboard.
+**闪电换台，视听随行。**  
+*Live TV, Global Radio & On-Device Live Captions — one zap away.*
 
-For Android TV, Android tablets, Linux, macOS, Windows (experimental) and
-iPad, and Live TV on Samsung Tizen TVs (experimental, see
-[hosts/tizen](hosts/tizen/README.md)). Built in Rust with
-[Native Shell (NSH)](https://github.com/longbridge/nsh).
+**中文** | [English](#english)
 
-Inspired by TiviMate’s TV guide experience, Patina is an independent
-project with its own design, code and artwork, and no affiliation with
-TiviMate.
+<p>
+  <a href="https://github.com/joeseesun/zap/releases"><img alt="GitHub Releases" src="https://img.shields.io/github/v/release/joeseesun/zap?label=Releases&style=flat-square&color=111827" /></a>
+  <img alt="多端支持" src="https://img.shields.io/badge/Platforms-macOS%20%7C%20Linux%20%7C%20Windows%20%7C%20Android%20TV%20%7C%20iPad%20%7C%20Tizen-0F766E?style=flat-square" />
+  <img alt="技术栈" src="https://img.shields.io/badge/Built%20with-Rust%20%2B%20NSH%20%2B%20libmpv-1E293B?style=flat-square" />
+  <a href="LICENSE"><img alt="开源协议" src="https://img.shields.io/badge/License-AGPL--3.0--only-475569?style=flat-square" /></a>
+</p>
 
-![The TV guide on Linux: the playing channel in the preview, its program description beside it, and the channel rows on a timeline below](docs/screenshots/guide.webp)
+<p>
+  <a href="#核心能力速览">核心能力</a> ·
+  <a href="#闪电电台与实时双语字幕">电台与字幕翻译</a> ·
+  <a href="#多端支持与本地构建">多端与构建</a> ·
+  <a href="#与上游开源项目的关系">开源谱系</a> ·
+  <a href="#隐私与安全边界">隐私安全</a> ·
+  <a href="#english">English</a>
+</p>
 
-<p align="center"><sub>The TV guide, with the playing channel in the preview</sub></p>
+</div>
 
-![Full-screen playback with the play bar: sound and picture on the left, playback in the middle, the program and the ways to watch on the right](docs/screenshots/play-bar.webp)
+---
 
-<p align="center"><sub>Full screen with the <a href="#the-play-bar">play bar</a></sub></p>
+## 这是什么
 
-![The channel list over full-screen video, with the program on air under each channel](docs/screenshots/channel-list.webp)
+**闪电台（Zap）** 是一款**开源、本机优先、单仓多端**的跨平台视听客户端，使用 **Rust + Native Shell (NSH) + libmpv + SQLCipher** 构建，覆盖 **macOS、Linux、Windows、Android TV、Android 手机/平板、iPad 与 Samsung Tizen TV**。
 
-<p align="center"><sub>The channel list over the video</sub></p>
+它将三类高频视听需求整合进同一个干净克制的播放器里：
 
-<sub>Screenshots: Patina 0.1.14 on Linux with a real playlist. Channel
-names, logos and programs belong to their owners, who have no affiliation
-with Patina.</sub>
+1. **TiviMate 级电视直播与点播体验**：支持 M3U / Xtream Codes / Stalker、XMLTV EPG 节目单、回看、多画面同屏、画中画、Chromecast / AirPlay 投屏与本地直播录制；
+2. **原生融合乔木电台（`crates/iptv-radio`）**：内置 7 大场景电台频道（为你推荐 / 专注 / 松弛 / 爵士 / 古典 / 能量 / 世界音乐）、全球 Radio Browser 目录、广电官方中文与全球精选冷启动台单，以及纯本机口味排序；
+3. **Earshot 架构实时转写与双语字幕翻译引擎（`crates/iptv-captions`）**：面向外语新闻台、海外播客与国际电台，适配 Earshot 的 Cohere Transcribe 2 ONNX Q4 + Firefox Translations（Bergamot）本机离线转写与英语中转翻译管线。
 
-Patina provides no channels or content. You add the playlist or account
-your IPTV provider gave you.
+> Zap 本身不提供任何未授权电视频道或侵权影视内容；电视直播需由你自行导入合法的 IPTV 播放列表或账号，内置电台仅包含开放广播目录（Radio Browser）与广电机构公开 HTTPS 直播流。
 
-### Why "Patina"
+---
 
-A patina is the finish that metal earns with age and handling, like the
-green of weathered copper. Rust is iron's patina, and Patina is written in
-Rust. The name also fits the app's look (dark ink surfaces with mineral
-accents, and the metal P of its icon) and the way it is meant to be used:
-a player that settles into a household's habits through its favorites,
-custom groups and history.
+## 核心能力速览
 
-## Features
-
-- **Sources:** M3U playlists (by URL or file), Xtream Codes and Stalker
-  portals, with several playlists browsable together.
-- **Guide:** XMLTV EPG (plain or gzip) with automatic channel matching,
-  per-channel guide choice, catch-up playback where the provider offers it.
-- **Watching:** guide over live video, channel list beside the video,
-  multiview (up to four tiles on desktop, two on Android tablets and iPad),
-  picture in picture on the desktops, Android phones and tablets and iPad,
-  several player windows on the desktops, track and picture-size choice.
-- **Casting:** send the channel to a Chromecast or Google TV from Android,
-  Linux, macOS and Windows, and to AirPlay receivers from all of them and
-  the iPad. **Play here** brings the channel back to your device.
-- **Library:** favorites, custom groups, reordering, hiding, history and
-  channel/program search.
-- **Movies and series:** browse provider catalogs by playlist and category,
-  search and sort titles, choose seasons and episodes, resume unfinished items
-  and continue to the next episode.
-- **Parental controls:** protect channels, groups, movies and series with a PIN,
-  timed or session unlocks, protected settings and a one-time recovery code.
-- **Recording:** record the live channel you are watching, from the play bar
-  or the guide, and keep the capture running independently of the player
-  window. Patina does not schedule future or repeating recordings. Retained
-  recordings support pause, seeking, resume and playback from the beginning.
-  MPEG-TS and unencrypted MPEG-TS HLS use private local storage outside backups;
-  [background execution depends on the host](#recordings-on-tv-tablet-and-desktop).
-- **Resilient live playback:** streams that the provider cuts reconnect
-  without dropping to an error screen.
-- **Interface languages:** 11 language options with system-language detection
-  and a live language picker; [coverage and translation guide](docs/localization.md).
-- **Private by default:** on desktop, iPad and Android the local catalog,
-  including credentials, is encrypted with SQLCipher (browser TVs have no
-  keystore; see [security](docs/security.md#samsung-tizen-host)); HTTPS is
-  the default transport. Desktop and Android support whole-app backup and
-  restore with a `.patinabackup` file. Backups keep the TV guide's setup and
-  the app downloads the guide programs again after a restore.
-
-## The play bar
-
-Move the mouse over full-screen video, or tap it, and the play bar appears
-along the bottom. It hides after three seconds without use, but stays while
-the pointer rests on it or a menu it opened is open. A TV remote reaches the
-same controls with OK or Menu.
-
-![The play bar's buttons, numbered from left to right](docs/screenshots/play-bar-controls.webp)
-
-The top line names the channel and program, marks **LIVE**, shows the
-picture's resolution and frame rate, and names the next program. The buttons
-sit in three groups: sound, picture and browsing at the left edge, playback in
-the middle, and the program and the ways to watch it at the right edge.
-
-| # | Button | What it does |
-| --- | --- | --- |
-| 1 | **Mute** and volume | Click the speaker to mute; drag the slider to set the volume (computers only). |
-| 2 | **Display** | The picture size: Normal, Zoom, Zoom wide films, Stretch to fill, Smaller, 4:3, 16:9 or 2.35:1, for this channel or every channel. |
-| 3 | **Subtitles and tracks** | Choose the subtitles, then the audio language or video quality when the stream offers a choice. Always shown while a stream plays; it says when there are no subtitles. |
-| 4 | **Channel list** | The channels of the playing group over the video. Pick one without leaving full screen. |
-| 5 | **TV guide** | Back to the guide. The channel keeps playing in the preview. |
-| 6, 8 | **Previous** and **Next channel** | Ch− and Ch+ through the list on screen. |
-| 7 | **Play or pause** | Pause and resume. |
-| 9 | **Favorite** | Add the channel to Favorites, or remove it. The star fills in for a favorite. |
-| 10 | **Program details** | The program's description, times and what follows. |
-| 11 | **Record** | Record the program on air. The button turns red; press it again to stop. |
-| 12 | **Multiview** | Watch several channels at once. |
-| 13 | **New window** | Another Patina window, on its own guide (Linux, macOS, Windows). |
-| 14 | **Picture in picture** | Keep watching in a small window while you do something else. |
-| 15 | **Cast to TV** | Play the channel on a Chromecast, Google TV or AirPlay receiver. |
-| 16 | **Full screen** | The window fills the screen, and back. |
-
-Some buttons appear only when they apply:
-
-- **Rewind**, **Fast-forward** and a timeline join the playback buttons for a
-  replay, a recording, a movie or an episode.
-- **AirPlay** opens the system's AirPlay menu on macOS (beside **Cast to TV**)
-  and on the iPad (in its place).
-- **Listen to this** in multiview chooses which screen you hear.
-- **More** holds the buttons a narrow window has no room for. A wider window
-  shows them all.
-
-Each device shows only what it can do: the volume slider, **New window** and
-**Full screen** are on computers only, and a TV leaves out picture in picture.
-
-## Controls
-
-Patina works the same way whichever input you use: choose a channel once to
-preview it, and choose it again to watch it full screen. Every shortcut has a
-visible way to do the same thing, and **Back** always returns to where you
-were. Mod is Ctrl on Linux and Windows and Cmd on macOS. A remote's D-pad
-works the same as the arrow keys.
-
-### In the guide
-
-| What | Keyboard | Mouse | Touch | Remote (D-pad) |
-| --- | --- | --- | --- | --- |
-| Move between channels | ↑ ↓ | Scroll the wheel | Drag up or down | ↑ ↓ |
-| Move through time | ← →; Shift+← → an hour, Mod+← → a day; Home for now | Shift+wheel or swipe sideways | Drag sideways | ← → |
-| A page of channels | `=` `-`, Page Up and Page Down | — | — | Ch+ Ch− |
-| The groups column | Tab (Shift+Tab to leave) | Click a group | Tap a group | ← past the first program |
-| Preview a channel; again to watch it full screen | Enter | Click | Tap | OK |
-| Menu of a channel, program or group | M or Shift+F10 | Right-click | Long press | Menu, or hold OK |
-| Search | `/` or Mod+F | Search in the side menu | Search in the side menu | Search key |
-
-### While watching
-
-| What | Keyboard | Mouse | Touch | Remote (D-pad) |
-| --- | --- | --- | --- | --- |
-| Show the controls | Enter or M | Move the mouse | Tap the video | OK or Menu |
-| Play or pause | Space | ⏯ in the play bar | ⏯ in the play bar | Play/Pause |
-| Next or previous channel | ↑ ↓, or `=` `-` | ⏭ ⏮ in the play bar | Swipe up or down, or ⏭ ⏮ | ↑ ↓ or Ch+ Ch− |
-| The channel you watched before | P | — | — | → (hold for recently watched) |
-| A channel by number | 0–9 | — | — | Number keys |
-| Channel list | ← | Channel list button | Channel list button | ← (hold to show it beside the video) |
-| Program information | I | Program details button | Program details button | Info |
-| The guide | G (O shows it over the video) | TV guide button | TV guide button | Guide |
-| Rewind or fast-forward a replay or video on demand | `[` `]` | Click the timeline | Tap the timeline | ← → or ⏪ ⏩ |
-| Back to live from a replay | N | — | — | ⏭ |
-| Volume and mute | Mod+↑ ↓, Ctrl+M | Volume slider, speaker | The device's volume buttons; the speaker mutes | The TV's volume |
-| Full screen | F11 (Ctrl+Cmd+F on macOS); F fills Patina's window | Double-click the video, or the Full screen button | — | — |
-| New window | Mod+N | New window button | — | — |
-| Record | — | Record button | Under More on Android phones and tablets | Record |
-| Favorite | — | ☆ in the play bar | ☆ in the play bar | Red |
-| Back; stop | Escape or Backspace | ‹ at the top left | Back gesture, or ‹ | Back (hold to stop) |
-
-On a remote, hold a key for its second action. Settings → **Remote control**
-(**Keyboard** on a computer) lets you change the keys. The
-[interaction guide](docs/interaction.md) covers every surface in detail,
-including the [desktop keyboard](docs/interaction.md#desktop-keyboard) and
-[touch gestures](docs/interaction.md#touch-gestures-in-the-guide).
-
-## Install
-
-Release builds are published on
-[GitHub Releases](https://github.com/teng-lin/patina-iptv/releases):
-
-| Platform | Package |
+| 模块 | 你能直接得到什么 |
 | --- | --- |
-| Android TV and tablets (Android 8.0+) | `.apk` |
-| Linux x86_64 (glibc 2.39+, GTK 4.14+) | `.deb`, `.rpm`, `.pkg.tar.zst`, `.AppImage` |
-| macOS 14+ (Apple silicon) | `.dmg` (preview: ad hoc signed, not notarized) |
-| Windows x64 (experimental) | `-setup.exe` installer (preview: unsigned) |
-| iPad | Not released yet; [build from source](#ipad) |
+| **多源直播与点播** | 支持 M3U（链接或本地文件）、Xtream Codes、Stalker 门户，多播放列表统一浏览；电影与剧集按分类浏览、检索、续播与自动下一集 |
+| **XMLTV 节目单与回看** | 支持明文与 Gzip XMLTV EPG、频道自动匹配、按频道手选节目单、提供商支持的时移回看（Catch-up） |
+| **沉浸观看与多路同屏** | 直播画面浮层节目单、侧栏频道列表、桌面/iPad 最多 4 路多画面（Android 2 路）、画中画、多窗口、音轨/字幕/画幅比例调节 |
+| **跨设备投屏与同步** | 支持 Chromecast / Google TV 与 AirPlay 投屏及「切回本机播放」；局域网 `_zap-sync._udp` 与二维码免账号同步播放列表、收藏与历史 |
+| **独立后台录制与家长控制** | 从播控栏或节目单直接录制当前节目，独立于窗口生命周期；PIN 码保护频道/分组/点播与设置项，支持一次性恢复码 |
+| **闪电电台（`iptv-radio`）** | 移植自[乔木电台](https://github.com/joeseesun/qiaomu-radio)：7 大场景频道、Radio Browser 镜像与 `radio.qiaomu.ai` 备用目录、广电中文与全球精选台单、本机口味评分、标准 `#EXTM3U` 无缝桥接 |
+| **实时转写与双语字幕（`iptv-captions`）** | 借鉴 [Earshot](https://github.com/rjwittams/earshot)：Cohere Transcribe 2 Nano ONNX Q4 + Mozilla Firefox Translations（Bergamot）模型清单、16 kHz 静音/VAD 切片、14 语种自动识别与双语滚动字幕状态机 |
+| **11 语种界面与默认加密** | 内置简体中文、繁体中文、English、日本語、한국어 等 11 种界面语言；桌面/Android/iPad 本地数据与凭据均由 SQLCipher 加密，支持 `.zapbackup` 整库备份（兼容导入旧 `.patinabackup`） |
 
-The native Linux packages need the system's GTK 4 and GStreamer; they carry
-Patina's guarded libmpv in a private directory.
-The AppImage bundles them: GTK and GStreamer from Ubuntu 24.04, and Patina's
-own libmpv, built with an LGPL-only FFmpeg from pinned sources. The macOS
-disk image and the Windows installer bundle the same build of libmpv.
+---
 
-Release artifacts carry `SHA256SUMS`. With the
-[GitHub CLI](https://cli.github.com/) you can check that a download was built
-by this repository's release workflow:
+## 闪电电台与实时双语字幕
 
-```sh
-gh attestation verify Patina-<version>-linux-x86_64.AppImage --repo teng-lin/patina-iptv
-```
+### 1. `crates/iptv-radio`（闪电电台便携引擎）
+- 零平台依赖、通过 `wasm32-unknown-unknown` 编译，全端共享；
+- 内置广电官方公开 HTTPS 台单（央广中国之声、经济之声、北京音乐/交通广播、CRI 南海之声、FIP、Radio Paradise、KEXP、NTS、Radio Swiss Jazz、Classic FM、WQXR、BBC Radio 6 Music 等）；
+- 通过 `iptv_radio::render_curated_pack_m3u()` 直接导出带 `radio="true"` 与分场景分组的标准 `#EXTM3U`，无缝享受 Zap 的收藏、换台、投屏与录制能力。
 
-[The release guide](docs/release.md#checksums-provenance-and-sbom) has the
-stricter form, checksum verification and the SBOM. Releases up to v0.1.1
-predate build provenance. v0.1.4, including the separate `macos-v0.1.4`
-download, is also an exception: this command cannot establish its build origin.
+### 2. `crates/iptv-captions`（Earshot 实时转写与字幕翻译引擎）
+- 零平台依赖、通过 `wasm32-unknown-unknown` 编译；
+- 内置 `rjwittams/cohere-transcribe-2-nano-onnx-q4` 与 `rjwittams/firefox-translations-models` 模型目录解析、英语中转两跳路由（如 `ja -> en -> zh`）、16 kHz 静音/VAD 切片、中日泰无空格分句、14 语种自动检测与增量翻译缓存；
+- 通过 `AsrEngine` / `TranslatorEngine` trait 解耦推理后端，支持桌面端按需接入本地 ONNX Runtime / Bergamot / Apple Speech 或自定义翻译模型。
 
-### Opening the macOS and Windows builds
+详细跨端身份、能力矩阵与演进契约见 [docs/spec/CROSS_PLATFORM.md](docs/spec/CROSS_PLATFORM.md)。
 
-The macOS and Windows packages are **previews** until platform signing is
-configured: they are not signed with an Apple Developer ID or a Windows
-code-signing certificate, and the macOS image is not notarized, so the
-system warns before the first launch. Each release's notes say whether its
-packages are signed. Check hashes and, where available, build provenance first.
+---
 
-- **macOS (Gatekeeper):** drag Patina to Applications and open it once; macOS
-  refuses. Then open System Settings, Privacy & Security, scroll to the
-  message about Patina and choose **Open Anyway**. Alternatively remove the
-  download marker in a terminal:
-  `xattr -dr com.apple.quarantine /Applications/Patina.app`.
-- **Windows (SmartScreen):** when "Windows protected your PC" appears, choose
-  **More info**, then **Run anyway**.
+## 多端支持与本地构建
 
-## Build from source
+### 前置依赖
 
-### Setup
+1. **Rust 工具链**：`rust-toolchain.toml` 锁定的 `1.99.1`（含 `clippy`、`rustfmt`、`wasm32-unknown-unknown`）。
+2. **锁定版 NSH 检出**：与 `zap/` 同级放置 `../nsh-patina`，检出 `nsh.rev` 指定提交：
+   ```bash
+   git clone --filter=blob:none https://github.com/longbridge/nsh.git ../nsh-patina
+   git -C ../nsh-patina checkout "$(tr -d '[:space:]' < nsh.rev)"
+   ```
+3. **macOS 本地运行与打包**：
+   ```bash
+   # 拉取锁定版 libmpv 运行时、构建自包含 Zap.app 并安装到 /Applications/Zap.app
+   chmod +x scripts/install_local.sh
+   ./scripts/install_local.sh
+   ```
 
-On Linux and macOS, run the idempotent bootstrap script from the repository
-root (or any git worktree):
-
-```sh
-tools/bootstrap.sh               # add --install-packages to install missing OS packages
-source target/dev-env.sh         # load the pinned guarded libmpv library paths
-```
-
-Pass `--check-only` to inspect prerequisites without modifying anything, or
-`--direnv` to also write `.envrc`.
-
-On Windows (PowerShell):
-
-```powershell
-./tools/bootstrap.ps1
-```
-
-### What bootstrap does
-
-- **Rust:** checks or installs the release pinned in `rust-toolchain.toml` with
-  `clippy`, `rustfmt` and the `wasm32-unknown-unknown` target (for Android add
-  `aarch64-linux-android`, `armv7-linux-androideabi` and `x86_64-linux-android`).
-- **NSH:** clones or updates the sibling [NSH checkout](docs/development.md#nsh-pin) at
-  `../nsh-patina` to `nsh.rev` and builds `nsh-cli` (`--skip-nsh` skips this).
-- **Linux host packages:** checks (or installs with `--install-packages`) the
-  same package list as CI (`tools/ci/linux-packages.txt`, plus `dnf` and
-  `pacman` equivalents on Fedora and Arch):
-  <!-- linux-packages:start -->
-  `clang`, `cmake`, `dbus-daemon`, `ffmpeg`, `libdbus-1-dev`,
-  `libgstreamer-plugins-base1.0-dev`, `libgstreamer1.0-dev`, `libgtk-4-dev`,
-  `libmpv-dev`, `libpipewire-0.3-0t64`, `libssl-dev`, `libva-drm2`,
-  `ninja-build` and `pkg-config`.
-  <!-- linux-packages:end -->
-- **macOS:** checks Xcode Command Line Tools and Homebrew `python` (3.11+),
-  `pkgconf` and `ffmpeg`.
-- **Bundled fonts:** verifies `crates/iptv-app/fonts` and runs
-  `tools/fetch-fonts.sh` only if the font files are absent.
-- `python3` (3.11+) and `ffmpeg` for the build helpers and synthetic test streams.
-
-Mobile targets have separate toolchain prerequisites outside `bootstrap.sh`:
-
-- **Android:** JDK 21, SDK platforms `android-35` (NSH packaging) and
-  `android-36` (Gradle host), build-tools `35.0.1` and NDK `30.0.16248370`.
-- **iPad:** Xcode. `tools/fetch-mpvkit.sh` downloads the libmpv build.
-
-Linux and macOS development builds also require Patina's native relay guard.
-`tools/bootstrap.sh` fetches and SHA-256-verifies the pinned runtime into
-`target/mpv-runtime-<platform>` and writes `target/dev-env.sh` (`--skip-runtime`
-skips this). To perform that step manually (use `platform=macos` on macOS):
-
-```sh
-platform=linux
-archive=$(python3 tools/ci/native_candidates.py "$platform")
-python3 tools/mpv-runtime-unix/runtime.py fetch --platform "$platform" --archive "$archive" --destination "target/mpv-runtime-$platform"
-export LIBRARY_PATH="$PWD/target/mpv-runtime-$platform/lib"
-export LD_LIBRARY_PATH="$LIBRARY_PATH"
-export IPTV_RS_MPV_LIB_DIR="$LIBRARY_PATH"
-export DYLD_LIBRARY_PATH="$LIBRARY_PATH"
-```
-
-Published assets are verified by SHA-256. During an unmerged runtime update,
-`gh` with read access to the repository's Actions artifacts fetches the exact
-checksum-pinned candidate instead. HTTP playback fails closed when the native
-guard is absent. Windows and iPad build scripts fetch the guarded runtime.
-
-### Windows (x64, experimental)
-
-Windows uses NSH's Win32/Direct2D backend. Install Visual Studio
-2022 Build Tools with **Desktop development with C++** and a Windows SDK,
-Rust's MSVC toolchain, and Strawberry Perl on `PATH` (for bundled OpenSSL).
-The Windows build requires the pinned NSH checkout above. You can skip building
-the NSH CLI.
-
-From PowerShell:
-
-```powershell
-./tools/build-windows.ps1 -Check -Run
-# Optimized executable and libmpv DLL in target/release:
-./tools/build-windows.ps1 -Release
-```
-
-The script downloads Patina's checksum-pinned x64 libmpv runtime and copies
-`libmpv-2.dll` beside `iptv-app.exe`. Keep these two files together when
-running the app. `-Check` runs the full Windows suite ([validation
-tiers](docs/ci.md)) and also needs Python to compare the NSH checkout with
-`nsh.rev`. A first build compiles OpenSSL from source and can take several
-minutes. For direct Cargo commands, put Strawberry Perl's `perl/bin` and
-`c/bin` directories, plus `target/mpv`, on `PATH`.
-
-The per-user installer adds a Start menu shortcut, bundles libmpv and the VC
-runtime, and preserves settings and playlists on uninstall. It is currently
-unsigned, and no portable app ZIP is produced. See
-[the release guide](docs/release.md#windows-installer-experimental) for how it
-is built, the [runtime build](tools/mpv-runtime/README.md) and source
-retention.
-
-Settings and encrypted data live in `%LOCALAPPDATA%\Patina`; the database
-key lives in Windows Credential Manager. The existing desktop keyboard,
-fullscreen, multiview and picture-in-picture paths are enabled. PiP shares
-the original player. Video is composed below the UI through mpv's software
-renderer, with output capped at 1920×1080 and scaled by Direct2D. This is
-CPU intensive; high-resolution playback and multiview need performance
-validation. GPU rendering is not yet implemented on Windows.
-
-To build the installer locally (requires Python and `cargo-about` 0.9.3):
-
-```powershell
-cargo install cargo-about --version 0.9.3 --features cli --locked
-./tools/package-windows.ps1
-./tools/ci/check-windows-package.ps1
-```
-
-The packaging script installs a checksum-pinned Inno Setup compiler under
-`target/tools`. The smoke check uses a fresh synthetic profile and refuses to
-replace an existing installed copy.
-
-### Run
-
-```sh
-cargo run -p iptv-app            # Linux or macOS desktop
-```
-
-Android:
-
-```sh
-tools/sync-host.sh               # builds libnsh.so into the Android host
-(cd hosts/android && ./gradlew assembleDebug)
-adb install -r hosts/android/app/build/outputs/apk/debug/app-debug.apk
-```
-
-#### iPad
-
-The iPad app runs on devices but is not yet distributed. It plays video
-through the same libmpv player as the desktops (MPVKit's LGPL build) and adds
-touch navigation of its own. For the simulator, follow
-[iOS simulator validation](docs/testing.md#build-install-and-launch).
-
-Installing on a device needs Developer Mode on the iPad and a development
-profile for `com.hantekllc.iptvrs`. Set `signing_identity` to the signing
-identity's SHA-1, `provisioning_profile` to the profile's absolute path and
-`device_id` to the iPad's identifier:
+### 常用验证命令
 
 ```bash
-rustup target add aarch64-apple-ios
-tools/fetch-mpvkit.sh            # libmpv xcframeworks, checksums pinned
-export IPTV_RS_MPVKIT="$PWD/target/mpvkit"
-source tools/ci/locked-build-env.sh
-nsh="$PWD/../nsh-patina/target/release/nsh"
-(cd crates/iptv-app && "$nsh" package . --target ios --icon icon-ios.png \
-  -o ../../target/ios --sign "${signing_identity:?}" --profile "${provisioning_profile:?}")
-xcrun devicectl device install app --device "${device_id:?}" target/ios/Patina.app
+# 核心便携 crate 单测与 wasm32 检查
+cargo test -p iptv-core -p iptv-presentation -p iptv-radio -p iptv-captions
+cargo check -p iptv-core -p iptv-presentation -p iptv-radio -p iptv-captions --target wasm32-unknown-unknown
+
+# 应用架构护栏与 11 语种翻译目录检查（macOS 需指向锁定 libmpv）
+python3 tools/mpv-runtime-unix/runtime.py fetch --platform macos --destination target/mpv-runtime-macos
+LIBRARY_PATH="$PWD/target/mpv-runtime-macos/lib" \
+DYLD_FALLBACK_LIBRARY_PATH="$PWD/target/mpv-runtime-macos/lib" \
+cargo test -p iptv-app --features test-support --test app -- architecture:: catalog_lint::
 ```
 
-Desktop packages: `tools/ci/package-linux.sh` and `tools/package-macos.sh`.
+---
 
-### Try it with synthetic data
+## 与上游开源项目的关系
 
-The repository has no real provider data. Local mock servers stand in:
+Zap（闪电台）严格遵守 **GNU AGPLv3（`AGPL-3.0-only`）** 开源协议，完整保留上游 Git 历史、版权声明与开源致谢（详见 [LICENSE](LICENSE) 与 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)）：
 
-```sh
-python3 -I tools/make-iptv-fixtures.py --host 127.0.0.1:8089
-tools/make-hls-fixtures.sh --serve &      # playlist, EPG and HLS on :8089
-IPTV_RS_DEV_PLAYLIST=http://127.0.0.1:8089/iptv/playlist.m3u cargo run -p iptv-app
-```
+| 上游 / 灵感来源 | 协议 | 与 Zap 的关系 |
+| --- | --- | --- |
+| **[Patina IPTV](https://github.com/teng-lin/patina-iptv)** | `AGPL-3.0-only` | Zap 的上游起点。我们保留 `upstream` remote 追踪上游演进，并独立演化为由 **向阳乔木（[@joeseesun](https://github.com/joeseesun)）** 维护的多端品牌 **Zap（闪电台）**（独立 Bundle ID `ai.qiaomu.zap`、原创闪电图标、独立发布渠道 `joeseesun/zap` 与跨端产品规格）。 |
+| **[乔木电台 qiaomu-radio](https://github.com/joeseesun/qiaomu-radio)** | `GPL-3.0-or-later` | 将场景电台频道、全球 Radio Browser + `radio.qiaomu.ai` 目录策略、广电中英精选冷启动台单与本机口味推荐模型移植为纯 Rust 便携 crate `crates/iptv-radio`。 |
+| **[Earshot](https://github.com/rjwittams/earshot)** | `Apache-2.0` | 借鉴其 Cohere Transcribe 2 ONNX Q4 本地语音识别与 Firefox Translations（Bergamot）离线翻译管线设计，构建便携实时字幕引擎 `crates/iptv-captions`。 |
 
-Use `10.0.2.2` instead of `127.0.0.1` from an Android emulator. The
-fixture channels end; `tools/mock-server.py --loop` serves them as endless
-live streams for long runs (see
-[fixture streams](docs/testing.md#fixture-streams-ending-or-looping-live)). Other
-mocks: `tools/mock-xtream.py` (Xtream API), `tools/mock-live-cuts.py`
-(live streams the server keeps cutting), `tools/make-track-fixtures.sh`
-(multiple audio and subtitle tracks).
+---
 
-## Movies, series and parental controls
+## 隐私与安全边界
 
-**Movies** and **Shows** in the navigation rail open the on-demand catalog
-provided by Xtream Codes or Stalker sources. Filter by playlist/category, search
-by title and choose a sort order. Details show available metadata, seasons and
-episodes; Continue watching restores saved progress. Episode playback can
-continue into the next season. Availability and metadata depend on the provider.
-M3U imports remain channel playlists; Patina does not guess a movie catalog
-from channel names or URL extensions.
+- **100% 本机优先，零账号、零遥测**：播放列表、账号凭据、收藏、历史与电台口味权重仅保存在本机（桌面/Android/iPad 经 SQLCipher 加密），不上传云端。
+- **HTTPS 默认传输**：电台目录与流媒体严格过滤不安全源；本地字幕转写与翻译模型按需缓存在本机 `<ZapDataDir>/models/earshot/`，音视频流无需上传第三方服务器。
+- 完整安全模型见 [docs/security.md](docs/security.md) 与 [SECURITY.md](SECURITY.md)。
 
-**Continue watching** and **Recently added**, below Live TV in the rail, list
-movies and series from every enabled playlist in one place; the app still
-starts on the guide. They appear whenever any enabled playlist has movies or
-series, even while a live-only playlist is shown (Movies and Shows follow the
-playlist on screen). Each row names its playlist, so titles that two
-playlists share stay separate. Choosing a row opens the same details as Movies
-and Shows: play, resume, seasons and episodes, on the same player. Leaving
-and reopening a shelf returns to the same title, found by identity wherever
-it now is, however deep: the shelf shows the page of 40 holding it. **Load
-more** continues below and **Load previous** (or Up on the first title with a
-remote) above, a page at a time. If the title has left the shelf, it opens at
-the top; if the lookup fails, an error and **Retry** keep the title to find.
+---
 
-- *Continue watching* holds movies started for at least five seconds and not
-  finished, the most recently watched first. A series appears once and
-  follows the episode watched last. It stays while you are watching it, even
-  if the next episode was stopped within five seconds, but a series only
-  glanced at does not appear. When the episode watched last was finished, the
-  row offers the next episode from its start. Finishing the final episode
-  removes the series, and an older half-watched episode does not bring it
-  back; playing one of its episodes again does.
-- *Recently added* sorts by the date the provider reports adding a movie or
-  last changing a series, newest first. Titles without such a date follow by
-  name. The release year is never used as that date.
-- Disabled playlists are left out, and a deleted playlist's progress goes
-  with it. Protected titles keep their row but not their poster or plot, and
-  open only after the parental PIN. Playing always asks the provider for a
-  fresh link.
-- When something fails, **Retry** repeats exactly that: the same page (the
-  titles already shown stay), the same title's details, or the same episode
-  played the same way (resumed or from its start), after reading its details
-  and link afresh and checking the parental lock and the playlist again. A
-  playlist deleted and added again, or whose provider settings were edited,
-  since the title was chosen is not used by Retry: nothing plays, and the
-  title has to be chosen again.
+## 关于向阳乔木
 
-Use **Block channel**, **Block group** or the on-demand block control to protect
-content. The first protected action sets a four-to-eight-digit PIN and displays
-a recovery code. Parental settings control live/on-demand protection, unlock
-scope and whether opening general settings requires the PIN. Changing parental
-policy, protected organization or backups still requires administrative unlock.
-Recovery resets the PIN and rotates the recovery code. Viewing locks do not
-cancel recordings that were already authorized.
+由 **向阳乔木（Joe / 乔向阳）** 持续维护与迭代，把前沿 AI 与跨平台视听/效率工具打磨成真正顺手的日常产品。
 
-## Recordings on TV, tablet and desktop
+- 个人主页：[qiaomu.ai](https://qiaomu.ai)
+- 乔木博客：[blog.qiaomu.ai](https://blog.qiaomu.ai)
+- 乔木推荐与作品集：[tuijian.qiaomu.ai](https://tuijian.qiaomu.ai/)
+- 播客：《Next Token｜词元之外》[nexttoken.tv](https://nexttoken.tv)
+- X (Twitter)：[@vista8](https://x.com/vista8)
+- GitHub：[@joeseesun](https://github.com/joeseesun)
 
-Choose **Record** on the play bar to start recording the playing live channel
-immediately; the control turns red while capture is active. Press it again to
-stop recording while playback continues.
+---
 
-Record is offered where you stay with the capture until it ends: on Android TV
-and the desktops in the play bar, the program details and the Record key; on
-Android phones and tablets under the play bar's **More** and in the program
-menu. The iPad and the Samsung TV packages do not record. **Recordings** is in
-the rail on Android TV and the desktops; on Android phones and tablets and on
-the iPad it appears once the library holds a recording. Before a capture starts
-Patina checks the 32 GiB library budget, the free space it needs (about 3.6 GB
-an hour) and a free provider connection, and says what could stop it; see
-[host limits and notices](docs/platform-support.md#record-now-and-the-recordings-library).
+<a id="english"></a>
 
-On a TV while watching, press Menu or long-press OK to open the control strip,
-then choose **Record**.
-In the guide, long-press a current program (right-click on desktop) to open
-its menu and choose **Record**, without starting or changing playback.
-Only a program on now can be recorded: Patina does not schedule future
-programs, repeat recordings or wake the device to record.
-The navigation rail's **Recordings** entry manages current and finished
-recordings. Tap a finished recording to play or resume it. Back returns
-to Recordings while playback continues; the playing row or **Return to playback**
-returns to the player without reopening the stream. The guide's video preview
-also returns to saved playback.
+# English
 
-The row's stop control ends a recording and retains captured media; a
-recording that has not started yet can be canceled. The trash icon on the right asks for confirmation.
-Canceling leaves playback and the file intact. Confirming deletion automatically
-stops that file if it is playing, then deletes it; other playback is unaffected.
-Remote users can open secondary actions with Menu. A dot marks recording
-programs in the guide.
+**Zap (闪电台)** is an open-source, local-first, cross-platform **Live TV (IPTV), Global Radio & On-Device Live Captions** player built in **Rust + Native Shell (NSH) + libmpv + SQLCipher** for **macOS, Linux, Windows, Android TV, Android tablets/phones, iPad, and Samsung Tizen TV**.
 
-On Android, capture runs in a foreground service with a notification. Android
-force stop prevents execution until Patina is opened again, and Android 15 can
-limit background capture to six hours in a 24-hour period. Device, network and
-storage availability still apply. On desktop, quitting while a recording runs
-asks first, then stops the recording and keeps what was recorded; closing the
-window is covered in the [interaction contract](docs/interaction.md#closing).
+### Highlights
 
-Upgrading from a version that could schedule recordings cancels its pending
-jobs and repeating rules, keeps their recordings (an interrupted capture as a
-partial one), lists what was canceled in Recordings until you close the notice,
-and removes the background launchers and alarms that version registered.
+- **Full Cross-Platform IPTV Player**: M3U, Xtream Codes, Stalker portals, XMLTV EPG guide, catch-up TV, VOD movies & series, live recording, multiview (up to 4 tiles on desktop/iPad), PiP, Chromecast & AirPlay casting, parental PIN controls, SQLCipher encrypted storage, and LAN/QR device sync (`_zap-sync._udp`).
+- **Integrated Global & Chinese Radio (`crates/iptv-radio`)**: Ported from [Qiaomu Radio](https://github.com/joeseesun/qiaomu-radio) — 7 mood channels (*For You, Focus, Unwind, Jazz, Classical, Energy, World*), Radio Browser mirrors + `radio.qiaomu.ai` fallback, broadcaster-owned curated Chinese & global HTTPS cold-start stations, local `TasteProfile` ranking, and `#EXTM3U` export.
+- **Earshot-Inspired On-Device Live Captions & Translation (`crates/iptv-captions`)**: Adapts [Earshot](https://github.com/rjwittams/earshot)'s Cohere Transcribe 2 Nano ONNX Q4 + Mozilla Firefox Translations (Bergamot) pipeline — 16 kHz silence/VAD live windowing, 14-language detection, English-pivot MT routing, incremental sentence translation cache, and rolling bilingual caption overlay state.
 
-Finished and partial recordings offer resume and playback from the beginning;
-the player uses its normal pause, rewind, fast-forward and seek bar controls.
-Interrupted recordings retain captured media and recover the remaining time
-when possible; gaps are reported. Reminders and network recording
-destinations remain outside this feature. Provider accounts need enough
-connections for watching plus recording. **Streams at once** (**Settings →
-Playlists**) is one value for every playlist: **Automatic** uses each
-provider's reported allowance, or two streams when the allowance is unknown,
-and a number from 1 to 20 caps every playlist. Known provider limits still
-apply. Watching and recording currently use separate upstream connections. Accounts identified
-as the same Xtream/portal account share their budget. M3U account associations
-are unknown and are counted conservatively against other streams.
+### Open-Source Genealogy & License
 
-Media is stored beside the catalog directory, in its `-recordings` sibling,
-with a limit of 8 GiB per recording, four simultaneous recorders and a
-conservative 32 GiB media budget. Recordings are not encrypted with the
-catalog and are excluded from portable and OS backups. Catalog restore drops
-the backup's recording jobs and history (including schedules an earlier
-version kept) and keeps this device's recordings, so their media in that
-directory stays playable.
-
-## Development
-
-| Path | What |
-| --- | --- |
-| `crates/iptv-core` | Domain types and rules for guide, playback, recording and user data |
-| `crates/iptv-presentation` | Shared feature state, display data and localization |
-| `crates/iptv-nav` | Remote keys, long presses, key-to-action map |
-| `crates/iptv-settings` | Settings schema, store and backup JSON |
-| `crates/iptv-providers` | M3U parser, Xtream and Stalker clients |
-| `crates/iptv-epg` | XMLTV parser and channel matching |
-| `crates/iptv-guide` | Guide schedule and stream resolution |
-| `crates/iptv-import` | Source and guide import pipeline |
-| `crates/iptv-search` | Channel and program search |
-| `crates/iptv-library` | Channel organization, custom groups, ordering, favorites and history |
-| `crates/iptv-player-mpv` | libmpv playback adapter for desktop and iPad |
-| `crates/iptv-cast` | Native Chromecast and AirPlay discovery, pairing and control |
-| `crates/iptv-runtime` | Headless application runtime, lanes, background tasks and recorder |
-| `crates/iptv-sync` | Sharing a library with another device: model, merge rules, codes, nearby devices and Iroh transport |
-| `crates/iptv-net` | HTTP adapter (reqwest + rustls) |
-| `crates/iptv-store-sqlite` | SQLite store: encrypted natively, in-memory chunk files in the browser |
-| `crates/iptv-sqlcipher-init` | Native SQLCipher initialization barrier |
-| `crates/iptv-web` | Browser adapters and Live TV web bridge for Samsung Tizen |
-| `crates/iptv-app` | NSH app: screens, theme, video layer (libmpv on desktop and iPad) |
-| `crates/iptv-test-headless` | Dev-only headless test wrapper shared by `iptv-app` unit and scenario tests |
-| `crates/iptv-tui` | Terminal host for synthetic-playlist inspection |
-| `vendor/nsh-tv` | Vendored Android TV raw key-event adapter for NSH |
-| `hosts/android` | Kotlin host with the Media3 player |
-| `tools/` | Bootstrap, mock servers, fixtures, packaging and CI scripts |
-
-All crates under `crates/` except `iptv-app`, `iptv-cast`, `iptv-net`,
-`iptv-store-sqlite`, `iptv-sqlcipher-init`, `iptv-player-mpv`, `iptv-runtime`,
-`iptv-tui` and `iptv-web` are sans-IO and build for `wasm32-unknown-unknown`.
-`iptv-store-sqlite` (through `sqlite-wasm-rs`, without SQLCipher), `iptv-web`,
-`iptv-runtime` (without its `native` feature) and `iptv-app` (web host) also
-build for `wasm32-unknown-unknown`.
-
-Run every check before committing:
-
-```sh
-tools/check.sh
-```
-
-The app's scenario tests in `crates/iptv-app/tests/app/` run the whole app
-headless, each in its own process with an empty `$HOME`.
-`cargo test -p iptv-app --features test-support <name>` runs one.
-
-Useful environment variables: `IPTV_RS_AUDIO=null` (mute),
-`IPTV_RS_HWDEC` (mpv `hwdec`), `RUST_LOG=info` (player state, never stream
-addresses).
-
-On Android and desktop, turn on **Settings → General → Data and privacy → Playback diagnostics**
-to sample active playback every second. The switch takes effect while a stream
-is playing and is saved for the next launch. **Send a diagnostic log** includes samples
-on devices that offer it.
-
-On desktop, for scripted runs,
-`IPTV_RS_PLAYBACK_STATS=1` enables sampling regardless of the switch. Filter the local diagnostic log for
-`iptv_player_mpv::playback_stats` to see one JSON record per sample. Each
-record includes decoded dimensions, frame rates, decoder, mpv drop counters,
-estimated demuxer buffer and input rate, and buffering and pause flags. Missing
-values are `null`. Compare successive drop counters during uninterrupted
-playback within the same `worker` and `entry`. Start a new comparison after a
-seek or video reconfiguration, or if a counter decreases. Input rate is
-measured at mpv's demuxer and can drop between batches or while the cache is
-full. The counters cover mpv's decoder and video output. The compositor has
-its own presentation timing. On Linux, macOS and Windows, look for
-`iptv_player_mpv::frame_timing`. Match it to the mpv sample by `player`
-and `entry`, then compare the log timestamps. The record summarizes fresh
-draws, the longest wait from a pending mpv update to the surface's draw, the
-longest draw time on the UI thread and the largest gap between fresh draws. It
-also includes the framebuffer size, scale, refresh rate and GPU vendor. When
-the system provides presentation timestamps, the record includes the count and
-the maximum draw-to-presentation time and inter-presentation gap. Feedback may
-arrive after the corresponding draw sample. During a stall, the report shows
-how long it has been since the last fresh draw and the age of any pending mpv
-update. A null latency means no timing was available. Use steady playback on
-the same display as a baseline. A long request-to-draw interval alone does not
-establish that a deadline was missed. On Linux, when two surfaces share a
-player, the fresh draw belongs to the surface that consumes the mpv update. A
-zero-draw report for the other surface can occur during normal playback.
-The summaries are periodic, so playback can stop before a partial interval
-is written.
-Windows adds `renderer` (`angle` on the GPU, or `software`),
-`max_request_to_ui_us` (the part of the wait before the UI thread heard of the
-update) and `max_gpu_finish_us` (the part of the draw the UI thread spent
-waiting for the GPU; null when GPU fences make that wait unnecessary). Its
-presentation fields are null.
-macOS reports the draw duration before Core Animation flushes the OpenGL
-context. Its presentation and refresh-rate fields are null.
-`display_max_fps` is the maximum rate the current screen supports.
-When the player buffers with an empty cache, check the same timestamps for
-provider request failures or a live relay wait for new media. Rising frame
-drops while the cache has video are a cue to check decoder load, stream
-timestamps, and presentation timing.
-
-On Android, filter `adb -s SERIAL logcat -s nsh:I` for `iptv_app::playback::android_stats`.
-Each JSON sample identifies the player surface and playback attempt (`entry`),
-and includes video dimensions, the declared frame rate, the active display
-mode's refresh rate, effective video playback speed, buffered milliseconds and pause and
-buffering flags. Compare Media3's cumulative `dropped_buffers` within the same
-`entry` and `decoder_generation`. `dropped_inputs` counts the subset dropped
-before decoding. For positive `window_ms`, divide `releases` by the window's
-duration in seconds for the rate of video frames submitted to the surface. The record
-includes the largest completed interval between releases and the age of the
-last release, in microseconds. `codec_rendered` counts Android 14+ codec
-callbacks, which can arrive after the release window. Missing values are
-`null`. Use the [Android cadence probe](docs/testing.md#frame-cadence-on-android)
-for SurfaceFlinger presentation timing.
-
-- [CONTRIBUTING.md](CONTRIBUTING.md): setup, checks and commit style;
-  [AGENTS.md](AGENTS.md) has the project rules for contributors and coding
-  agents.
-- [Documentation map](docs/README.md): the maintained document for each topic,
-  including [architecture](docs/architecture.md), the
-  [subsystem map](docs/development.md), the
-  [runtime API contract](docs/architecture/service-contract.md),
-  [feature availability](docs/platform-support.md),
-  [accessibility](docs/testing.md#accessibility-journeys), [security](docs/security.md) and
-  [releases](docs/release.md).
-- [CHANGELOG.md](CHANGELOG.md): changes per release.
-- [SECURITY.md](SECURITY.md): how to report a vulnerability.
-
-`python3 tools/bump-version.py patch` bumps the version. A `v<version>`
-tag builds and publishes the release.
-
-## License
-
-[AGPL-3.0-only](LICENSE). Bundled Roboto fonts are under the
-[SIL Open Font License](crates/iptv-app/fonts/OFL.txt). Packages that
-bundle FFmpeg and mpv carry their licenses too, and the
-[source of those bundled libraries](docs/release.md#corresponding-source-for-bundled-media-libraries)
-is published: the retained source archive of each platform's libmpv build
-(named in the package's `SOURCE.txt`), and
-`Patina-<version>-linux-native-sources.tar` beside the packages for the
-Ubuntu libraries the AppImage bundles.
+Zap is licensed under **GNU AGPL-3.0-only** ([LICENSE](LICENSE)). It evolved from **[Patina IPTV](https://github.com/teng-lin/patina-iptv)** (`AGPL-3.0-only`), integrates **[Qiaomu Radio](https://github.com/joeseesun/qiaomu-radio)** (`GPL-3.0-or-later`), and adapts live captioning design from **[Earshot](https://github.com/rjwittams/earshot)** (`Apache-2.0`). Full attributions live in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
