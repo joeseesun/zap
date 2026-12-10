@@ -18,6 +18,7 @@ use crate::theme::{
 };
 use crate::tint;
 
+use super::BrowseMode;
 use super::channel::{monogram_color, monogram_text, no_logo, signal_cover_svg};
 
 const WHITE: u32 = 0xFFFFFF;
@@ -62,12 +63,12 @@ fn is_hd_video_tag(group_tag: &str, name: &str) -> bool {
         || name.contains("BBC")
 }
 
-/// Content-attached category pill bar + minimalist Search / Settings / Schedule progressive controls.
+/// Content-attached category pill bar + minimalist Search / Settings / BrowseMode progressive controls.
 pub(super) fn top_bar(
     store: GuideStore,
     kit: Kit,
     touch: TouchHook,
-    card_mode: Signal<bool>,
+    browse_mode: Signal<BrowseMode>,
 ) -> impl IntoElement {
     let entries = computed(move || {
         (store.hooks().guide_data)();
@@ -209,14 +210,20 @@ pub(super) fn top_bar(
                         .child(segment_pill(
                             touch,
                             move || tr("Cards"),
-                            move || card_mode.get(),
-                            move || card_mode.set(true),
+                            move || browse_mode.get() == BrowseMode::Cards,
+                            move || browse_mode.set(BrowseMode::Cards),
+                        ))
+                        .child(segment_pill(
+                            touch,
+                            move || tr("Radio stage"),
+                            move || browse_mode.get() == BrowseMode::RadioStage,
+                            move || browse_mode.set(BrowseMode::RadioStage),
                         ))
                         .child(segment_pill(
                             touch,
                             move || tr("Schedule"),
-                            move || !card_mode.get(),
-                            move || card_mode.set(false),
+                            move || browse_mode.get() == BrowseMode::Schedule,
+                            move || browse_mode.set(BrowseMode::Schedule),
                         )),
                 ),
         )

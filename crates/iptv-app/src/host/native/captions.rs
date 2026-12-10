@@ -62,6 +62,7 @@ struct EngineState {
     /// One-shot pause/resume request consumed by the player driver on the UI thread.
     pending_pause_request: Option<bool>,
     cue_queue: VecDeque<TimedCue>,
+    prev_cue: Option<TimedCue>,
     active_cue: Option<TimedCue>,
     generation: u64,
     child: Option<Child>,
@@ -80,6 +81,7 @@ impl Default for EngineState {
             holding_player_for_sync: false,
             pending_pause_request: None,
             cue_queue: VecDeque::new(),
+            prev_cue: None,
             active_cue: None,
             generation: 0,
             child: None,
@@ -141,6 +143,9 @@ impl EngineState {
         while let Some(front) = self.cue_queue.front() {
             if front.start_ms <= play_ms {
                 let cue = self.cue_queue.pop_front().unwrap();
+                if let Some(old) = self.active_cue.take() {
+                    self.prev_cue = Some(old);
+                }
                 self.active_cue = Some(cue);
                 self.status = CaptionStatus::Live;
             } else {
@@ -237,6 +242,7 @@ fn restart_locked(guard: &mut EngineState) {
     guard.generation = guard.generation.wrapping_add(1);
     let run_gen = guard.generation;
     guard.cue_queue.clear();
+    guard.prev_cue = None;
     guard.active_cue = None;
     guard.sync_clock = SyncClock::Idle;
 
@@ -492,6 +498,28 @@ pub(crate) fn snapshot() -> CaptionSnapshot {
         ),
         None => (String::new(), String::new(), String::new()),
     };
+    let prev_target = guard
+        .prev_cue
+        .as_ref()
+        .map(|c| {
+            if !c.target.is_empty() {
+                c.target.clone()
+            } else {
+                c.source.clone()
+            }
+        })
+        .unwrap_or_default();
+    let next_target = guard
+        .cue_queue
+        .front()
+        .map(|c| {
+            if !c.target.is_empty() {
+                c.target.clone()
+            } else {
+                c.source.clone()
+            }
+        })
+        .unwrap_or_default();
     CaptionSnapshot {
         enabled: guard.enabled,
         mode: guard.mode,
@@ -502,7 +530,69 @@ pub(crate) fn snapshot() -> CaptionSnapshot {
         status: guard.status.clone(),
         source,
         target,
+        prev_target,
+        next_target,
         detected_lang,
+    }
+}
+
+fn config_file_path() -> Option<PathBuf> {
+    let dir = super::platform_data::resolve_data_dir().ok()?;
+    Some(dir.join("captions_config.json"))
+}
+
+pub(crate) fn backend_summary() -> String {
+    if let Some(path) = config_file_path()
+        && let Ok(raw) = std::fs::read_to_string(path)
+        && let Ok(val) = serde_json::from_str::<serde_json::Value>(&raw)
+    {
+        let api_key = val
+            .get("api_key")
+            .and_then(|v| v.as_str())
+            .unwrap_or("")
+            .trim();
+        let model = val
+            .get("model")
+            .and_then(|v| v.as_str())
+            .unwrap_or("deepseek-chat")
+            .trim();
+        if !api_key.is_empty() && !api_key.starts_with("sk-YOUR") {
+            return format!("LLM · {model}");
+        }
+    }
+    "Apple Silicon Whisper + Google".to_owned()
+}
+
+pub(crate) fn open_config_file() {
+    let Some(path) = config_file_path() else {
+        return;
+    };
+    if !path.exists() {
+        if let Some(parent) = path.parent() {
+            let _ = std::fs::create_dir_all(parent);
+        }
+        let template = r#"{
+  "api_base": "https://api.deepseek.com/v1",
+  "api_key": "",
+  "model": "deepseek-chat"
+}
+"#;
+        let _ = std::fs::write(&path, template);
+    }
+    #[cfg(target_os = "macos")]
+    {
+        let _ = Command::new("open").arg(&path).spawn();
+    }
+    #[cfg(target_os = "linux")]
+    {
+        let _ = Command::new("xdg-open").arg(&path).spawn();
+    }
+    #[cfg(target_os = "windows")]
+    {
+        let _ = Command::new("cmd")
+            .args(["/C", "start", ""])
+            .arg(&path)
+            .spawn();
     }
 }
 

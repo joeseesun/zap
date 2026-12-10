@@ -468,6 +468,12 @@ pub(crate) fn caption_snapshot() -> crate::host::CaptionSnapshot {
     crate::host::CaptionSnapshot::default()
 }
 
+pub(crate) fn caption_backend_summary() -> String {
+    String::new()
+}
+
+pub(crate) fn open_caption_config() {}
+
 pub(crate) fn read_live_caption() -> Option<(String, String)> {
     None
 }

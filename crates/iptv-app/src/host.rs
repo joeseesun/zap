@@ -67,6 +67,8 @@ pub(crate) struct CaptionSnapshot {
     pub(crate) status: CaptionStatus,
     pub(crate) source: String,
     pub(crate) target: String,
+    pub(crate) prev_target: String,
+    pub(crate) next_target: String,
     pub(crate) detected_lang: String,
 }
 

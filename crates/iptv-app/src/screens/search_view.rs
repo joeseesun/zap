@@ -12,12 +12,14 @@ use nsh_core::Checked;
 use nsh_core::prelude::*;
 
 use crate::kit::facts::{Kit, TouchHook};
-use crate::kit::fonts::{CAPTION, CONDENSED, SANS};
+use crate::kit::fonts::{CAPTION, CONDENSED, EDITORIAL_SANS, SANS};
 use crate::kit::i18n::{tr, trf};
 use crate::kit::list_rows::{self, Mark, ROW, ROW_TWO};
 use crate::kit::scale::Scale;
 use crate::kit::ui_kit;
 use crate::stores::search::{LIMIT, ProgramSearch, SearchStore};
+use crate::theme::{GLASS_TOP_ALPHA, RADIUS_CARD};
+use crate::tint;
 
 /// The airing and replay marker of a program result.
 fn badge(hit: &ProgramHit) -> String {
@@ -86,6 +88,52 @@ fn screen(
             .read_screen(|s| s.state.phase() == Phase::Idle)
             .unwrap_or(true)
     });
+    if !cfg!(feature = "test-support")
+        && crate::host::DESKTOP
+        && idiom() != nsh_core::platform::Idiom::Tv
+    {
+        return view()
+            .test_id("search-screen")
+            .absolute()
+            .inset_0()
+            .accessibility_elements_hidden(covered)
+            .bg(tint(0x07080B, 0xBD))
+            .items_center()
+            .justify_center()
+            .px(px(24.0))
+            .py(px(36.0))
+            .on_press(move || {
+                touch.notify();
+                store.close();
+            })
+            .child(
+                view()
+                    .w(px(740.0))
+                    .max_w(percentage(0.92))
+                    .h(percentage(0.78))
+                    .max_h(px(620.0))
+                    .rounded(px(RADIUS_CARD + 4.0))
+                    .border(px(1.0))
+                    .border_color(tint(0xFFFFFF, GLASS_TOP_ALPHA))
+                    .bg(move || tint(kit.with_theme(|t| t.background.panel), 0xEC))
+                    .px(px(22.0))
+                    .py(px(20.0))
+                    .gap(px(12.0))
+                    .on_press(|| {})
+                    .child(header(store, kit, touch, size))
+                    .child(
+                        ui_kit::caption(size, move || hint(store, kit))
+                            .font_family(EDITORIAL_SANS),
+                    )
+                    .child(
+                        view().flex_1().min_h(px(0.0)).child(
+                            when(move || idle.get(), move || history(store, kit, touch, size))
+                                .otherwise(move || results(store, kit, touch, size)),
+                        ),
+                    ),
+            )
+            .into_element();
+    }
     ui_kit::screen_kit(kit, size)
         .style_when(move || compact_header(size), move |s| s.px(size.px(16.0)))
         .test_id("search-screen")
@@ -98,6 +146,7 @@ fn screen(
                     .otherwise(move || results(store, kit, touch, size)),
             ),
         )
+        .into_element()
 }
 
 fn hint(store: SearchStore, kit: Kit) -> &'static str {

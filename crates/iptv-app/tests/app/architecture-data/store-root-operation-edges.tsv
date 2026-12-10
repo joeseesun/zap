@@ -11,6 +11,8 @@ guide/grid/keys.rs	stores::guide::GuideCommand
 guide/grid/keys.rs	stores::guide::GuideStore
 guide/grid/pan.rs	stores::guide::GuideCommand
 guide/grid/pan.rs	stores::guide::GuideStore
+guide/grid/radio_stage.rs	stores::guide::GuideCommand
+guide/grid/radio_stage.rs	stores::guide::GuideStore
 guide/grid/ruler.rs	stores::guide::GuideStore
 guide/guide_clock.rs	root::guide::GuideCommand
 guide/guide_clock.rs	root::guide::command

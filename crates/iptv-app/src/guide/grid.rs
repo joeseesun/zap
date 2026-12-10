@@ -24,8 +24,16 @@ mod channel;
 use cell::RowFocus;
 pub(crate) mod keys;
 mod pan;
+mod radio_stage;
 mod ruler;
 mod wheel;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum BrowseMode {
+    Cards,
+    RadioStage,
+    Schedule,
+}
 
 const BAND: i32 = 360 + 2 * iptv_presentation::guide::timeline::MARGIN;
 use pan::Pan;
@@ -286,16 +294,16 @@ pub(crate) fn guide(
     let use_desktop_browse = !is_tui_mode
         && !cfg!(feature = "test-support")
         && idiom() != nsh_core::platform::Idiom::Tv;
-    let card_mode = signal(use_desktop_browse);
+    let browse_mode = signal(BrowseMode::Cards);
     if use_desktop_browse {
         view()
             .flex_1()
             .bg(move || (store.hooks().surface_bg)(kit.with_theme(|t| t.background.window)))
-            .child(cards::top_bar(store, kit, touch, card_mode))
+            .child(cards::top_bar(store, kit, touch, browse_mode))
             .child(missing_banner)
             .child(
                 when(
-                    move || card_mode.get(),
+                    move || browse_mode.get() == BrowseMode::Cards,
                     move || {
                         view()
                             .flex_1()
@@ -304,10 +312,16 @@ pub(crate) fn guide(
                     },
                 )
                 .otherwise(move || {
-                    view()
-                        .flex_1()
-                        .child(ruler::ruler(store, kit, size, column, pan, now_x, width))
-                        .child(wheel::trackball(pan, make_list_body()).flex_1())
+                    when(
+                        move || browse_mode.get() == BrowseMode::RadioStage,
+                        move || radio_stage::stage(store, kit, touch),
+                    )
+                    .otherwise(move || {
+                        view()
+                            .flex_1()
+                            .child(ruler::ruler(store, kit, size, column, pan, now_x, width))
+                            .child(wheel::trackball(pan, make_list_body()).flex_1())
+                    })
                 }),
             )
             .into_element()

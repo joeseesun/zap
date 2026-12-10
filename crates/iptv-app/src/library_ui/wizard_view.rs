@@ -9,6 +9,7 @@ use iptv_presentation::wizard::{Field, Notice, PlaylistKind, Target, WizardEvent
 use nsh_core::prelude::*;
 
 use crate::kit::facts::{Kit, TouchHook};
+use crate::kit::fonts::EDITORIAL_SANS;
 use crate::kit::i18n::tr;
 use crate::kit::list_rows::Mark;
 use crate::kit::scale::Scale;
@@ -18,11 +19,40 @@ use crate::kit::ui_kit::{self, ERROR};
 use crate::kit::wizard_words as words;
 use crate::stores::wizard::{WizardScreen, WizardStore};
 use crate::theme::{
-    LIST_TEXT, RADIO_GREEN, RADIUS, RESTING_ALPHA, SURFACE_BORDER_ALPHA,
+    BRIGHT_TEXT, FOCUSED_CELL, FOCUSED_TEXT, GLASS_BG_ALPHA, GLASS_TOP_ALPHA, LIST_TEXT,
+    RADIO_GREEN, RADIUS, RADIUS_PILL, RESTING_ALPHA, SURFACE_BORDER_ALPHA, TEXT_SECONDARY_ALPHA,
+    ZAP_GOLD,
 };
 use crate::tint;
 
 const WHITE: u32 = 0xFFFFFF;
+
+fn welcome_ambient_svg() -> nsh_core::element::ImageSrc {
+    nsh_core::element::ImageSrc::svg_markup(
+        r##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 720" preserveAspectRatio="xMidYMid slice">
+  <defs>
+    <radialGradient id="wg1" cx="28%" cy="24%" r="58%">
+      <stop offset="0%" stop-color="#FACC15" stop-opacity="0.16"/>
+      <stop offset="60%" stop-color="#1DB954" stop-opacity="0.07"/>
+      <stop offset="100%" stop-color="#07080B" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="wg2" cx="76%" cy="72%" r="54%">
+      <stop offset="0%" stop-color="#1E3A5F" stop-opacity="0.34"/>
+      <stop offset="100%" stop-color="#07080B" stop-opacity="0"/>
+    </radialGradient>
+  </defs>
+  <rect width="1200" height="720" fill="#07080B"/>
+  <rect width="1200" height="720" fill="url(#wg1)"/>
+  <rect width="1200" height="720" fill="url(#wg2)"/>
+</svg>"##,
+    )
+}
+
+fn welcome_bolt_svg() -> nsh_core::element::ImageSrc {
+    nsh_core::element::ImageSrc::svg_markup(
+        r##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="#FACC15"><path d="M13 2L4.5 13.5h6.5L10 22l9.5-11.5H13V2z"/></svg>"##,
+    )
+}
 
 pub(crate) fn layer(
     store: WizardStore,
@@ -188,6 +218,182 @@ fn empty(store: WizardStore, kit: Kit, touch: TouchHook) -> View {
     let can_restore = move || store.can_restore();
     let can_sync = move || store.can_sync();
     let can_radio = move || store.can_quick_radio();
+    if !cfg!(feature = "test-support")
+        && crate::host::DESKTOP
+        && idiom() != nsh_core::platform::Idiom::Tv
+    {
+        return view()
+            .test_id("wizard-welcome")
+            .flex_1()
+            .overflow_hidden()
+            .items_center()
+            .justify_center()
+            .child(
+                svg(welcome_ambient_svg())
+                    .absolute()
+                    .inset_0()
+                    .pointer_events(PointerEvents::None),
+            )
+            .child(
+                view()
+                    .w(px(640.0))
+                    .max_w(percentage(0.90))
+                    .items_center()
+                    .gap(px(18.0))
+                    .px(px(28.0))
+                    .py(px(36.0))
+                    .rounded(px(20.0))
+                    .border(px(1.0))
+                    .border_color(tint(WHITE, GLASS_TOP_ALPHA))
+                    .bg(move || tint(kit.with_theme(|t| t.background.panel), GLASS_BG_ALPHA))
+                    .child(
+                        view()
+                            .w(px(56.0))
+                            .h(px(56.0))
+                            .rounded(px(16.0))
+                            .border(px(1.0))
+                            .border_color(tint(ZAP_GOLD, 0x44))
+                            .bg(tint(ZAP_GOLD, 0x1A))
+                            .items_center()
+                            .justify_center()
+                            .child(svg(welcome_bolt_svg()).w(px(28.0)).h(px(28.0))),
+                    )
+                    .child(
+                        text(move || tr("Global live TV & radio, understood in Chinese"))
+                            .font_family(EDITORIAL_SANS)
+                            .font_weight(FontWeight::BOLD)
+                            .text_size(px(30.0))
+                            .text_center()
+                            .text_color(rgb(BRIGHT_TEXT)),
+                    )
+                    .child(
+                        text(move || {
+                            tr("Instant Chinese & global live radio across 6 mood channels. No setup needed.")
+                        })
+                        .font_family(EDITORIAL_SANS)
+                        .text_size(px(14.5))
+                        .text_center()
+                        .text_color(tint(WHITE, TEXT_SECONDARY_ALPHA)),
+                    )
+                    .child(
+                        view()
+                            .flex_row()
+                            .flex_wrap()
+                            .items_center()
+                            .justify_center()
+                            .gap(px(12.0))
+                            .pt(px(8.0))
+                            .child(when(can_radio, move || {
+                                view()
+                                    .test_id("wizard-welcome-radio")
+                                    .role(AccessibilityRole::Button)
+                                    .accessible(true)
+                                    .label(move || tr("Watch now").to_owned())
+                                    .cursor(Cursor::Pointer)
+                                    .px(px(28.0))
+                                    .py(px(13.0))
+                                    .rounded(px(RADIUS_PILL))
+                                    .border(px(1.0))
+                                    .border_color(tint(WHITE, 0x00))
+                                    .bg(rgb(FOCUSED_CELL))
+                                    .hover(|s| s.bg(rgb(WHITE)))
+                                    .on_press(move || {
+                                        touch.notify();
+                                        store.start_zap_radio();
+                                    })
+                                    .child(
+                                        text(move || format!("▶  {}", tr("Watch now")))
+                                            .font_family(EDITORIAL_SANS)
+                                            .font_weight(FontWeight::BOLD)
+                                            .text_size(px(15.0))
+                                            .text_color(rgb(FOCUSED_TEXT)),
+                                    )
+                            }))
+                            .child(
+                                view()
+                                    .test_id("wizard-welcome-add")
+                                    .role(AccessibilityRole::Button)
+                                    .accessible(true)
+                                    .label(move || tr("Import my own playlist").to_owned())
+                                    .cursor(Cursor::Pointer)
+                                    .px(px(20.0))
+                                    .py(px(13.0))
+                                    .rounded(px(RADIUS_PILL))
+                                    .border(px(1.0))
+                                    .border_color(tint(WHITE, GLASS_TOP_ALPHA))
+                                    .bg(tint(WHITE, RESTING_ALPHA))
+                                    .hover(|s| s.border_color(tint(WHITE, 0x48)))
+                                    .on_press(move || {
+                                        touch.notify();
+                                        store.send(WizardEvent::Tap(Target::AddPlaylist));
+                                    })
+                                    .child(
+                                        text(move || tr("Import my own playlist"))
+                                            .font_family(EDITORIAL_SANS)
+                                            .font_weight(FontWeight::BOLD)
+                                            .text_size(px(14.0))
+                                            .text_color(rgb(BRIGHT_TEXT)),
+                                    ),
+                            ),
+                    )
+                    .child(
+                        view()
+                            .flex_row()
+                            .items_center()
+                            .justify_center()
+                            .gap(px(16.0))
+                            .pt(px(4.0))
+                            .child(when(can_sync, move || {
+                                view()
+                                    .test_id("wizard-welcome-sync")
+                                    .role(AccessibilityRole::Button)
+                                    .accessible(true)
+                                    .label(move || tr("Import from another device").to_owned())
+                                    .cursor(Cursor::Pointer)
+                                    .px(px(12.0))
+                                    .py(px(6.0))
+                                    .rounded(px(RADIUS_PILL))
+                                    .border(px(1.0))
+                                    .border_color(tint(WHITE, 0x00))
+                                    .hover(|s| s.border_color(tint(WHITE, GLASS_TOP_ALPHA)))
+                                    .on_press(move || {
+                                        touch.notify();
+                                        store.send(WizardEvent::Tap(Target::SyncDevice));
+                                    })
+                                    .child(
+                                        text(move || tr("Import from another device"))
+                                            .font_family(EDITORIAL_SANS)
+                                            .text_size(px(12.5))
+                                            .text_color(tint(WHITE, TEXT_SECONDARY_ALPHA)),
+                                    )
+                            }))
+                            .child(when(can_restore, move || {
+                                view()
+                                    .test_id("wizard-welcome-restore")
+                                    .role(AccessibilityRole::Button)
+                                    .accessible(true)
+                                    .label(move || tr("Restore a backup").to_owned())
+                                    .cursor(Cursor::Pointer)
+                                    .px(px(12.0))
+                                    .py(px(6.0))
+                                    .rounded(px(RADIUS_PILL))
+                                    .border(px(1.0))
+                                    .border_color(tint(WHITE, 0x00))
+                                    .hover(|s| s.border_color(tint(WHITE, GLASS_TOP_ALPHA)))
+                                    .on_press(move || {
+                                        touch.notify();
+                                        store.send(WizardEvent::Tap(Target::RestoreBackup));
+                                    })
+                                    .child(
+                                        text(move || tr("Restore a backup"))
+                                            .font_family(EDITORIAL_SANS)
+                                            .text_size(px(12.5))
+                                            .text_color(tint(WHITE, TEXT_SECONDARY_ALPHA)),
+                                    )
+                            })),
+                    ),
+            );
+    }
     let content = view()
         .gap(move || size.px(12.0))
         .child(when(can_radio, move || {

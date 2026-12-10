@@ -27,7 +27,7 @@ crates/iptv-runtime/ - 异步运行时、SQLCipher 存储调度、更新发现�
 crates/iptv-player-mpv/ - 桌面端 libmpv 渲染与画中画适配器（保留 patina-relay-guard-v1 校验）
 crates/iptv-cast/ - Chromecast 与 AirPlay 投屏中继
 crates/iptv-sync/ - 局域网设备同步与二维码配对（_zap-sync._udp）
-crates/iptv-app/ - NSH 多端主应用界面（桌面/平板默认影院舞台 + 卡片墙 `guide/grid/cards.rs`、分类胶囊与 EPG 时间表渐进切换、macOS Dark Aqua 原生深色顶栏、无台标频道彩色徽章、内置托管实时双语字幕引擎 `host/native/captions.rs` + `playback/play_bar/captions.rs`、架构护栏与翻译目录检查）
+crates/iptv-app/ - NSH 多端主应用界面（桌面/平板默认影院舞台 + 16:10 广播电波 SVG 封面卡片墙 `guide/grid/cards.rs`、闪电电台氛围舞台与 4 行滚动双语转写 `guide/grid/radio_stage.rs`、编辑感欢迎页 `library_ui/wizard_view.rs`、Spotlight 浮层搜索 `screens/search_view.rs`、设置页双语字幕引擎置顶卡 `screens/settings_view/view.rs`、零悬停抖动 Radio-Glass 与 PingFang SC 排版、内置 4.5s Lookahead 精准对齐双语字幕 `host/native/captions.rs` + `playback/play_bar/captions.rs`、架构护栏与翻译目录检查）
 crates/iptv-web/ - WebAssembly 电视端入口
 crates/iptv-tui/ - 终端界面调试入口
 hosts/android/ - Android TV 与 Android 平板/手机宿主（applicationId: ai.qiaomu.zap）

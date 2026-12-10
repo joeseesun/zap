@@ -502,6 +502,14 @@ pub(crate) fn caption_snapshot() -> crate::host::CaptionSnapshot {
     snap
 }
 
+pub(crate) fn caption_backend_summary() -> String {
+    captions::backend_summary()
+}
+
+pub(crate) fn open_caption_config() {
+    captions::open_config_file();
+}
+
 /// Reads the latest Earshot live caption cue (`live_captions.json`) written by
 /// `tools/earshot-live.py` or a local ASR/MT worker, expiring cues older than 12 s.
 pub(crate) fn read_live_caption() -> Option<(String, String)> {
