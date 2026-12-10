@@ -99,6 +99,12 @@ pub const RECORDING: u32 = 0xE50914;
 pub const RADIO_GREEN: u32 = 0x1DB954;
 /// Signature Zap electric lightning gold.
 pub const ZAP_GOLD: u32 = 0xFACC15;
+/// Zap Liquid Glass electric cyan (logo glow, clock, audio spectrum peaks).
+pub const ZAP_CYAN: u32 = 0x38BDF8;
+/// Zap Liquid Glass azure primary (OwnTV floating dock active button, live accents).
+pub const ZAP_AZURE: u32 = 0x0EA5E9;
+/// Zap Liquid Glass deep cobalt (spectrum gradient base).
+pub const ZAP_BLUE: u32 = 0x2563EB;
 
 /// Radio-Glass floating surface alphas (84% deep obsidian + 11% crisp top highlight).
 pub const GLASS_BG_ALPHA: u8 = 0xD6;

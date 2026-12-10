@@ -43,6 +43,66 @@ FRAME_BYTES = int(SAMPLE_RATE * SAMPLE_WIDTH * FRAME_MS / 1000)  # 3200 bytes
 _WARM_MLX = None
 _TRANSLATE_CACHE: collections.OrderedDict[str, str] = collections.OrderedDict()
 _MAX_CACHE = 256
+_STDOUT_LOCK = threading.Lock()
+_NUMPY = None
+_SPECTRUM_SMOOTH = [0.0] * 24
+
+
+def _load_numpy():
+    global _NUMPY
+    if _NUMPY is None:
+        try:
+            import numpy as np  # type: ignore
+
+            _NUMPY = np
+        except Exception:
+            _NUMPY = False
+    return _NUMPY
+
+
+def compute_spectrum_24(pcm: bytes) -> list[int]:
+    """CAVA-inspired 24-band logarithmic FFT audio spectrum (0..100) with smooth gravity falloff."""
+    global _SPECTRUM_SMOOTH
+    np = _load_numpy()
+    if np:
+        samples = np.frombuffer(pcm, dtype=np.int16).astype(np.float32) / 32768.0
+        if samples.size < 64:
+            return [0] * 24
+        window = np.hanning(samples.size).astype(np.float32)
+        mag = np.abs(np.fft.rfft(samples * window)) / (samples.size * 0.25)
+        freqs = np.fft.rfftfreq(samples.size, d=1.0 / SAMPLE_RATE)
+        # 24 log-spaced frequency edges from 65 Hz to 7200 Hz
+        edges = np.geomspace(65.0, 7200.0, 25)
+        raw = []
+        for i in range(24):
+            mask = (freqs >= edges[i]) & (freqs < edges[i + 1])
+            val = float(np.sqrt(np.mean(mag[mask] ** 2))) if np.any(mask) else 0.0
+            # Perceptual dB compression + gentle high-frequency lift
+            db = 20.0 * math.log10(max(val, 1e-5)) + 52.0 + (i * 0.45)
+            norm = max(0.0, min(100.0, db * 1.95))
+            raw.append(norm)
+    else:
+        rms = pcm16_rms(pcm)
+        level = max(0.0, min(100.0, rms * 340.0))
+        raw = [level * (0.45 + 0.55 * math.sin((i + 1) * 0.35) ** 2) for i in range(24)]
+
+    out: list[int] = []
+    for i in range(24):
+        prev = _SPECTRUM_SMOOTH[i]
+        cur = raw[i]
+        # Fast attack (0.72), smooth CAVA gravity decay (0.58)
+        smoothed = prev * 0.28 + cur * 0.72 if cur >= prev else prev * 0.58 + cur * 0.42
+        _SPECTRUM_SMOOTH[i] = smoothed
+        out.append(int(round(max(0.0, min(100.0, smoothed)))))
+    return out
+
+
+def emit_levels(bands: list[int], stream_jsonl: bool) -> None:
+    if not stream_jsonl:
+        return
+    line = json.dumps({"status": "levels", "bands": bands}, separators=(",", ":"))
+    with _STDOUT_LOCK:
+        print(line, flush=True)
 
 
 def zap_data_dir() -> pathlib.Path:
@@ -290,7 +350,8 @@ def emit_event(
         except Exception:
             pass
     if stream_jsonl:
-        print(json.dumps(payload, ensure_ascii=False), flush=True)
+        with _STDOUT_LOCK:
+            print(json.dumps(payload, ensure_ascii=False), flush=True)
     elif status == "live":
         print(
             f"[+{start_ms/1000:.1f}s..{end_ms/1000:.1f}s] {source_text}"
@@ -323,6 +384,7 @@ def vad_reader_loop(
     max_speech_ms: int,
     pause_commit_ms: int,
     on_first_audio,
+    on_levels,
     stop_event: threading.Event,
 ) -> None:
     """Continuously reads 100ms PCM frames, tracks exact sample clock, and segments via VAD."""
@@ -358,6 +420,9 @@ def vad_reader_loop(
         if not first_notified:
             first_notified = True
             on_first_audio()
+
+        if on_levels is not None:
+            on_levels(compute_spectrum_24(frame))
 
         rms = pcm16_rms(frame)
         threshold = max(base_rms, noise_floor * 2.2)
@@ -518,6 +583,9 @@ def main() -> int:
     def _on_first_audio() -> None:
         emit_event(out_path, args.stream_jsonl, "listening", "", "", "", target_lang)
 
+    def _on_levels(bands: list[int]) -> None:
+        emit_levels(bands, args.stream_jsonl)
+
     reader_thread = threading.Thread(
         target=vad_reader_loop,
         args=(
@@ -528,6 +596,7 @@ def main() -> int:
             args.max_speech_ms,
             args.pause_ms,
             _on_first_audio,
+            _on_levels,
             stop_event,
         ),
         daemon=True,

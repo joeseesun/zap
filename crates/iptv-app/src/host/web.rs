@@ -474,6 +474,8 @@ pub(crate) fn caption_backend_summary() -> String {
 
 pub(crate) fn open_caption_config() {}
 
+pub(crate) fn sync_curated_pack(_data_dir: &std::path::Path) {}
+
 pub(crate) fn read_live_caption() -> Option<(String, String)> {
     None
 }

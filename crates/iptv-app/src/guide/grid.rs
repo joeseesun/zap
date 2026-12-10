@@ -30,7 +30,7 @@ mod wheel;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum BrowseMode {
-    Cards,
+    LiveTv,
     RadioStage,
     Schedule,
 }
@@ -294,35 +294,42 @@ pub(crate) fn guide(
     let use_desktop_browse = !is_tui_mode
         && !cfg!(feature = "test-support")
         && idiom() != nsh_core::platform::Idiom::Tv;
-    let browse_mode = signal(BrowseMode::Cards);
+    let browse_mode = signal(BrowseMode::LiveTv);
     if use_desktop_browse {
         view()
             .flex_1()
+            .flex_row()
             .bg(move || (store.hooks().surface_bg)(kit.with_theme(|t| t.background.window)))
-            .child(cards::top_bar(store, kit, touch, browse_mode))
-            .child(missing_banner)
+            .child(cards::floating_dock(store, kit, touch, browse_mode))
             .child(
-                when(
-                    move || browse_mode.get() == BrowseMode::Cards,
-                    move || {
-                        view()
-                            .flex_1()
-                            .child(cards::wall(store, kit, touch, size))
-                            .child(empty_state(store, kit, touch, size))
-                    },
-                )
-                .otherwise(move || {
-                    when(
-                        move || browse_mode.get() == BrowseMode::RadioStage,
-                        move || radio_stage::stage(store, kit, touch),
-                    )
-                    .otherwise(move || {
-                        view()
-                            .flex_1()
-                            .child(ruler::ruler(store, kit, size, column, pan, now_x, width))
-                            .child(wheel::trackball(pan, make_list_body()).flex_1())
-                    })
-                }),
+                view()
+                    .flex_1()
+                    .min_w(px(0.0))
+                    .child(cards::top_bar(store, kit, touch, browse_mode))
+                    .child(missing_banner)
+                    .child(
+                        when(
+                            move || browse_mode.get() == BrowseMode::LiveTv,
+                            move || {
+                                view()
+                                    .flex_1()
+                                    .child(cards::wall(store, kit, touch, size))
+                                    .child(empty_state(store, kit, touch, size))
+                            },
+                        )
+                        .otherwise(move || {
+                            when(
+                                move || browse_mode.get() == BrowseMode::RadioStage,
+                                move || radio_stage::stage(store, kit, touch),
+                            )
+                            .otherwise(move || {
+                                view()
+                                    .flex_1()
+                                    .child(ruler::ruler(store, kit, size, column, pan, now_x, width))
+                                    .child(wheel::trackball(pan, make_list_body()).flex_1())
+                            })
+                        }),
+                    ),
             )
             .into_element()
     } else {

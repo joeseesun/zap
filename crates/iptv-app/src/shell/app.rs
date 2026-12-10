@@ -219,7 +219,9 @@ fn ready_app(
     main_ui: Signal<Option<nsh_core::prelude::Owner>>,
     startup_pending: Signal<bool>,
 ) -> impl IntoElement {
-    let diagnostics = host::diagnostics::activate_storage(&data::data_dir());
+    let data_dir = data::data_dir();
+    host::sync_curated_pack(&data_dir);
+    let diagnostics = host::diagnostics::activate_storage(&data_dir);
     settings::load();
     startup::mark("settings loaded");
     // Establish host-report signals before eager feature bindings subscribe.

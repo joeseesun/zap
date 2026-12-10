@@ -202,9 +202,25 @@ pub fn layer(
     let layer_hidden = hooks.layer_accessibility_hidden.clone();
     let back_controls = hooks.back_controls.clone();
     let playing_channel = hooks.playing_channel.clone();
+    let playing_channel_audio = hooks.playing_channel.clone();
+    let playing_channel_name = hooks.playing_channel.clone();
+    let channel_name_hook = hooks.channel_name.clone();
+    let video_size_hook = hooks.video_size.clone();
     let on_demand_active = hooks.on_demand_active.clone();
+    let on_demand_audio = hooks.on_demand_active.clone();
     let caption_visible: std::rc::Rc<dyn Fn() -> bool> = std::rc::Rc::new(move || {
         fullscreen() && (playing_channel().is_some() || on_demand_active())
+    });
+    let audio_only: std::rc::Rc<dyn Fn() -> bool> = std::rc::Rc::new(move || {
+        fullscreen()
+            && !on_demand_audio()
+            && playing_channel_audio().is_some()
+            && video_size_hook().is_none()
+    });
+    let station_title: std::rc::Rc<dyn Fn() -> String> = std::rc::Rc::new(move || {
+        playing_channel_name()
+            .map(|ch| channel_name_hook(ch))
+            .unwrap_or_default()
     });
     let caption_bottom: std::rc::Rc<dyn Fn() -> f32> = std::rc::Rc::new(move || {
         store.size().map_or(36.0, |s| s.height.0 + 18.0)
@@ -215,6 +231,8 @@ pub fn layer(
         .pointer_events(PointerEvents::BoxNone)
         .child(captions::layer(
             caption_visible,
+            audio_only,
+            station_title,
             caption_bottom,
         ))
         .child(when(

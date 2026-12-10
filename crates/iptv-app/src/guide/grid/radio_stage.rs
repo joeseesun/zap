@@ -1,5 +1,5 @@
-// [INPUT]: depends on `GuideStore`, `Kit`, `TouchHook`, `crate::host::{CaptionMode, CaptionSnapshot, CaptionStatus}`, `super::channel::{monogram_color, monogram_text, no_logo}`, `crate::kit::fonts::EDITORIAL_SANS`, and `crate::theme`.
-// [OUTPUT]: exports `stage` — P3 Dedicated Zap Radio Ambient Listening Stage with mood radial field, precision SVG vinyl cover, and 4-line rolling bilingual transcript.
+// [INPUT]: depends on `GuideStore`, `Kit`, `TouchHook`, `crate::host::{CaptionMode, CaptionSnapshot}`, `super::cards::is_radio_channel`, `super::channel::{monogram_color, monogram_text, no_logo}`, `crate::kit::fonts::EDITORIAL_SANS`, and `crate::theme`.
+// [OUTPUT]: exports `stage` — Dedicated Audio-Only Zap Radio Stage with 24-Band Real-Time CAVA FFT Audio Level Equalizer, precision SVG vinyl cover, silent-sync 4-line rolling bilingual transcript, and audio-only station switcher.
 // [POS]: ambient audio/radio listening view under `crates/iptv-app/src/guide/grid`, keeping `iptv-radio` 100% portable and wasm32-clean.
 // [PROTOCOL]: Update this header on change, then check ../../../../GEMINI.md
 
@@ -7,54 +7,47 @@ use std::time::Duration;
 
 use nsh_core::prelude::*;
 
-use crate::host::{CaptionMode, CaptionSnapshot, CaptionStatus};
+use crate::host::{CaptionMode, CaptionSnapshot};
 use crate::kit::facts::{Kit, TouchHook};
 use crate::kit::fonts::EDITORIAL_SANS;
-use crate::kit::i18n::{tr, trf};
+use crate::kit::i18n::tr;
 use crate::stores::guide::{GuideCommand, GuideStore};
 use crate::theme::{
     AMBIENT_ELECTRONIC, AMBIENT_JAZZ, AMBIENT_NATURE, AMBIENT_NEWS, AMBIENT_POP, AMBIENT_WORLD,
     BRIGHT_TEXT, FOCUSED_CELL, FOCUSED_TEXT, GLASS_BG_ALPHA, GLASS_TOP_ALPHA, PAD_PAGE,
-    RADIO_GREEN, RADIUS_CARD, RADIUS_PILL, RESTING_ALPHA, SURFACE_BORDER_ALPHA, SYNC_BAR_W,
-    SYNC_BUFFERING, SYNC_DRIFT, SYNC_READY, TEXT_SECONDARY_ALPHA, ZAP_GOLD,
+    RADIO_GREEN, RADIUS_CARD, RADIUS_PILL, RESTING_ALPHA, SURFACE_BORDER_ALPHA,
+    TEXT_SECONDARY_ALPHA, ZAP_AZURE, ZAP_BLUE, ZAP_CYAN, ZAP_GOLD,
 };
 use crate::tint;
 
+use super::cards::{is_radio_channel, short_group_label};
 use super::channel::{monogram_color, monogram_text, no_logo};
 
 const WHITE: u32 = 0xFFFFFF;
-const VINYL_SIZE: f32 = 196.0;
+const VINYL_SIZE: f32 = 166.0;
+const BAR_COUNT: usize = 24;
 
 fn mood_color(group: &str, name: &str) -> u32 {
     let hay = format!("{group} {name}").to_ascii_lowercase();
-    if group.contains("新闻")
-        || hay.contains("news")
-        || hay.contains("bbc")
-        || hay.contains("cgtn")
-        || hay.contains("cna")
-        || hay.contains("france 24")
-        || hay.contains("npr")
-    {
+    if group.contains("新闻") || hay.contains("news") || hay.contains("bbc") || hay.contains("npr") {
         AMBIENT_NEWS
     } else if group.contains("爵士") || hay.contains("jazz") || hay.contains("blues") {
         AMBIENT_JAZZ
     } else if group.contains("流行") || hay.contains("pop") || hay.contains("hits") {
         AMBIENT_POP
-    } else if group.contains("轻音乐")
+    } else if group.contains("古典")
+        || group.contains("轻音乐")
         || group.contains("白噪音")
         || hay.contains("classical")
         || hay.contains("chill")
-        || hay.contains("piano")
     {
         AMBIENT_NATURE
     } else if group.contains("世界") || hay.contains("world") || hay.contains("fip") {
         AMBIENT_WORLD
-    } else if group.contains("电子")
-        || group.contains("氛围")
+    } else if group.contains("能量")
+        || group.contains("专注")
         || hay.contains("groove")
-        || hay.contains("synth")
         || hay.contains("lofi")
-        || hay.contains("electronic")
     {
         AMBIENT_ELECTRONIC
     } else {
@@ -111,15 +104,37 @@ fn vinyl_disc_svg(hex: u32) -> nsh_core::element::ImageSrc {
     nsh_core::element::ImageSrc::svg_markup(&markup)
 }
 
-fn short_group(raw: &str) -> String {
-    raw.split_once(" · ")
-        .map_or(raw, |(_, rest)| rest)
-        .trim()
-        .to_owned()
+fn bar_color(idx: usize) -> Rgba {
+    if idx < 8 {
+        rgb(ZAP_BLUE)
+    } else if idx < 16 {
+        rgb(ZAP_AZURE)
+    } else if idx < 21 {
+        rgb(ZAP_CYAN)
+    } else {
+        rgb(RADIO_GREEN)
+    }
+}
+
+fn bar_height(levels: &[u8; BAR_COUNT], idx: usize, tick: u64, playing: bool) -> f32 {
+    if !playing {
+        return 4.0;
+    }
+    let has_real = levels.iter().any(|&v| v > 2);
+    let pct = if has_real {
+        f32::from(levels[idx]) / 100.0
+    } else {
+        let t = tick as f32 * 0.24;
+        let p = idx as f32 * 0.44;
+        (0.20 + 0.18 * (t + p).sin().abs() + 0.12 * (t * 0.68 - p * 1.2).cos().abs())
+            .clamp(0.08, 0.56)
+    };
+    (44.0 * pct).clamp(4.0, 44.0)
 }
 
 pub(super) fn stage(store: GuideStore, kit: Kit, touch: TouchHook) -> impl IntoElement {
     let snap = signal(crate::host::caption_snapshot());
+    let tick = signal(0u64);
     let alive = std::rc::Rc::new(std::cell::Cell::new(true));
     let cleanup_alive = std::rc::Rc::clone(&alive);
     cleanup(move || cleanup_alive.set(false));
@@ -127,8 +142,9 @@ pub(super) fn stage(store: GuideStore, kit: Kit, touch: TouchHook) -> impl IntoE
         fn poll_stage(
             alive: std::rc::Rc<std::cell::Cell<bool>>,
             snap: Signal<CaptionSnapshot>,
+            tick: Signal<u64>,
         ) {
-            let _t = set_timeout(Duration::from_millis(220), move || {
+            let _t = set_timeout(Duration::from_millis(85), move || {
                 if !alive.get() {
                     return;
                 }
@@ -136,16 +152,41 @@ pub(super) fn stage(store: GuideStore, kit: Kit, touch: TouchHook) -> impl IntoE
                 if snap.with_untracked(|cur| *cur != next) {
                     snap.set(next);
                 }
-                poll_stage(alive, snap);
+                tick.set(tick.get_untracked().wrapping_add(1));
+                poll_stage(alive, snap, tick);
             });
         }
-        poll_stage(std::rc::Rc::clone(&alive), snap);
+        poll_stage(std::rc::Rc::clone(&alive), snap, tick);
     }
+
+    let quick_stations = computed(move || {
+        (store.hooks().guide_data)();
+        let len = store.list_len();
+        let catalog = (store.hooks().catalog)();
+        (0..len)
+            .filter_map(|row| {
+                let ch = store.list_channel(row)?;
+                let name = catalog.channel_name(ch);
+                let grp = catalog
+                    .channel_group_label(ch)
+                    .map(crate::kit::listing_labels::group)
+                    .unwrap_or_default();
+                if is_radio_channel(&grp, &name) {
+                    Some((row, ch, name))
+                } else {
+                    None
+                }
+            })
+            .take(36)
+            .collect::<Vec<_>>()
+    });
 
     let active_ch = computed(move || {
         (store.hooks().guide_data)();
-        (store.hooks().playing_channel)().or_else(|| store.list_channel(store.focus_channel()))
+        (store.hooks().playing_channel)()
+            .or_else(|| quick_stations.with(|s| s.first().map(|(_, ch, _)| *ch)))
     });
+    let is_playing_any = move || (store.hooks().has_active_playback)();
     let ch_name = move || {
         (store.hooks().guide_data)();
         active_ch
@@ -158,7 +199,7 @@ pub(super) fn stage(store: GuideStore, kit: Kit, touch: TouchHook) -> impl IntoE
         active_ch
             .get()
             .and_then(|ch| (store.hooks().catalog)().channel_group_label(ch))
-            .map(|g| short_group(&crate::kit::listing_labels::group(g)))
+            .map(|g| short_group_label(&crate::kit::listing_labels::group(g)))
             .unwrap_or_else(|| tr("Zap Radio").to_owned())
     };
     let has_logo = move || {
@@ -182,40 +223,6 @@ pub(super) fn stage(store: GuideStore, kit: Kit, touch: TouchHook) -> impl IntoE
         CaptionMode::ChineseOnly => tr("Chinese only"),
         CaptionMode::OriginalOnly => tr("Original only"),
     };
-    let sync_offset_label = move || {
-        let ms = snap.with(|s| s.sync_offset_ms);
-        if ms == 0 {
-            "0.0s".to_owned()
-        } else {
-            format!("{:+.1}s", ms as f32 / 1000.0)
-        }
-    };
-    let show_sync_bar = move || {
-        snap.with(|s| {
-            matches!(
-                s.status,
-                CaptionStatus::Starting | CaptionStatus::Buffering(_) | CaptionStatus::Error(_)
-            ) || s.sync_ready_flash
-        })
-    };
-    let sync_bar_color = move || {
-        snap.with(|s| match s.status {
-            CaptionStatus::Error(_) => rgb(SYNC_DRIFT),
-            _ if s.sync_ready_flash => rgb(SYNC_READY),
-            _ => rgb(SYNC_BUFFERING),
-        })
-    };
-    let quick_stations = computed(move || {
-        (store.hooks().guide_data)();
-        let len = store.list_len().min(20);
-        let catalog = (store.hooks().catalog)();
-        (0..len)
-            .filter_map(|row| {
-                let ch = store.list_channel(row)?;
-                Some((row, ch, catalog.channel_name(ch)))
-            })
-            .collect::<Vec<_>>()
-    });
 
     view()
         .test_id("zap-radio-stage")
@@ -232,24 +239,25 @@ pub(super) fn stage(store: GuideStore, kit: Kit, touch: TouchHook) -> impl IntoE
             view()
                 .flex_1()
                 .min_h(px(0.0))
-                .px(px(PAD_PAGE + 8.0))
-                .py(px(18.0))
-                .gap(px(16.0))
-                // Main Stage Row: Vinyl Cover & Controls (Left) + 4-Line Rolling Bilingual Transcript (Right)
+                .pr(px(PAD_PAGE + 4.0))
+                .pl(px(8.0))
+                .py(px(14.0))
+                .gap(px(14.0))
+                // Main Stage Row: Vinyl Cover & 24-Band FFT Visualizer (Left) + Rolling Bilingual Transcript (Right)
                 .child(
                     view()
                         .flex_1()
                         .min_h(px(0.0))
                         .flex_row()
                         .items_center()
-                        .gap(px(28.0))
-                        // Left: Vinyl Cover & Station Identity
+                        .gap(px(24.0))
+                        // Left: Vinyl Cover + Real-Time 24-Band Audio Level Visualizer + Controls
                         .child(
                             view()
-                                .w(px(270.0))
+                                .w(px(284.0))
                                 .flex_shrink_0()
                                 .items_center()
-                                .gap(px(12.0))
+                                .gap(px(10.0))
                                 .child(
                                     view()
                                         .w(px(VINYL_SIZE))
@@ -263,9 +271,9 @@ pub(super) fn stage(store: GuideStore, kit: Kit, touch: TouchHook) -> impl IntoE
                                         )
                                         .child(when(has_logo, move || {
                                             image(crate::kit::content_image::source(logo_url))
-                                                .w(px(58.0))
-                                                .h(px(58.0))
-                                                .rounded(px(29.0))
+                                                .w(px(52.0))
+                                                .h(px(52.0))
+                                                .rounded(px(26.0))
                                                 .object_fit(ResizeMode::Contain)
                                         }))
                                         .child(when(
@@ -275,7 +283,7 @@ pub(super) fn stage(store: GuideStore, kit: Kit, touch: TouchHook) -> impl IntoE
                                                     .number_of_lines(1)
                                                     .font_family(EDITORIAL_SANS)
                                                     .font_weight(FontWeight::BOLD)
-                                                    .text_size(px(24.0))
+                                                    .text_size(px(22.0))
                                                     .text_color(rgb(BRIGHT_TEXT))
                                             },
                                         )),
@@ -286,17 +294,21 @@ pub(super) fn stage(store: GuideStore, kit: Kit, touch: TouchHook) -> impl IntoE
                                         .text_overflow(nsh_core::EllipsizeMode::Tail)
                                         .font_family(EDITORIAL_SANS)
                                         .font_weight(FontWeight::BOLD)
-                                        .text_size(px(20.0))
+                                        .text_size(px(18.5))
                                         .text_color(rgb(BRIGHT_TEXT)),
                                 )
+                                // 24-Band Real-Time CAVA FFT Audio Level Equalizer
                                 .child(
                                     view()
+                                        .test_id("radio-stage-visualizer")
+                                        .h(px(58.0))
                                         .flex_row()
-                                        .items_center()
-                                        .gap(px(6.0))
-                                        .px(px(12.0))
-                                        .py(px(4.0))
-                                        .rounded(px(RADIUS_PILL))
+                                        .items_end()
+                                        .justify_center()
+                                        .gap(px(4.5))
+                                        .px(px(14.0))
+                                        .py(px(7.0))
+                                        .rounded(px(14.0))
                                         .border(px(1.0))
                                         .border_color(tint(WHITE, GLASS_TOP_ALPHA))
                                         .bg(move || {
@@ -305,26 +317,24 @@ pub(super) fn stage(store: GuideStore, kit: Kit, touch: TouchHook) -> impl IntoE
                                                 GLASS_BG_ALPHA,
                                             )
                                         })
-                                        .child(
+                                        .children((0..BAR_COUNT).map(move |idx| {
                                             view()
-                                                .w(px(6.0))
-                                                .h(px(6.0))
-                                                .rounded(px(3.0))
-                                                .bg(rgb(RADIO_GREEN)),
-                                        )
-                                        .child(
-                                            text(ch_group)
-                                                .number_of_lines(1)
-                                                .font_family(EDITORIAL_SANS)
-                                                .text_size(px(12.0))
-                                                .text_color(tint(WHITE, TEXT_SECONDARY_ALPHA)),
-                                        ),
+                                                .w(px(5.0))
+                                                .h(move || {
+                                                    let t = tick.get();
+                                                    let p = is_playing_any();
+                                                    px(snap.with(|s| {
+                                                        bar_height(&s.audio_levels, idx, t, p)
+                                                    }))
+                                                })
+                                                .rounded(px(2.5))
+                                                .bg(bar_color(idx))
+                                        })),
                                 )
-                                // Caption controls row
+                                // Clean Bilingual Captions Controls (Zero exposed technical sync knobs)
                                 .child(
                                     view()
                                         .flex_row()
-                                        .flex_wrap()
                                         .items_center()
                                         .justify_center()
                                         .gap(px(6.0))
@@ -334,8 +344,8 @@ pub(super) fn stage(store: GuideStore, kit: Kit, touch: TouchHook) -> impl IntoE
                                                 .accessible(true)
                                                 .label(move || tr("Bilingual captions").to_owned())
                                                 .cursor(Cursor::Pointer)
-                                                .px(px(14.0))
-                                                .py(px(7.0))
+                                                .px(px(13.0))
+                                                .py(px(6.5))
                                                 .rounded(px(RADIUS_PILL))
                                                 .border(px(1.0))
                                                 .border_color(move || {
@@ -362,7 +372,7 @@ pub(super) fn stage(store: GuideStore, kit: Kit, touch: TouchHook) -> impl IntoE
                                                     text(move || tr("Bilingual captions"))
                                                         .font_family(EDITORIAL_SANS)
                                                         .font_weight(FontWeight::BOLD)
-                                                        .text_size(px(12.5))
+                                                        .text_size(px(12.0))
                                                         .text_color(move || {
                                                             rgb(if cap_on() {
                                                                 FOCUSED_TEXT
@@ -379,7 +389,7 @@ pub(super) fn stage(store: GuideStore, kit: Kit, touch: TouchHook) -> impl IntoE
                                                 .label(move || cap_mode_label().to_owned())
                                                 .cursor(Cursor::Pointer)
                                                 .px(px(10.0))
-                                                .py(px(7.0))
+                                                .py(px(6.5))
                                                 .rounded(px(RADIUS_PILL))
                                                 .border(px(1.0))
                                                 .border_color(tint(WHITE, GLASS_TOP_ALPHA))
@@ -396,79 +406,15 @@ pub(super) fn stage(store: GuideStore, kit: Kit, touch: TouchHook) -> impl IntoE
                                                         .text_size(px(12.0))
                                                         .text_color(rgb(BRIGHT_TEXT)),
                                                 )
-                                        }))
-                                        .child(when(cap_on, move || {
-                                            view()
-                                                .flex_row()
-                                                .items_center()
-                                                .rounded(px(RADIUS_PILL))
-                                                .border(px(1.0))
-                                                .border_color(tint(WHITE, GLASS_TOP_ALPHA))
-                                                .bg(tint(WHITE, RESTING_ALPHA * 2))
-                                                .child(
-                                                    view()
-                                                        .role(AccessibilityRole::Button)
-                                                        .accessible(true)
-                                                        .label("-0.5s")
-                                                        .cursor(Cursor::Pointer)
-                                                        .px(px(8.0))
-                                                        .py(px(6.0))
-                                                        .on_press(move || {
-                                                            touch.notify();
-                                                            crate::host::nudge_caption_sync(-500);
-                                                            snap.set(
-                                                                crate::host::caption_snapshot(),
-                                                            );
-                                                        })
-                                                        .child(
-                                                            text("−")
-                                                                .font_family(EDITORIAL_SANS)
-                                                                .font_weight(FontWeight::BOLD)
-                                                                .text_size(px(12.0))
-                                                                .text_color(rgb(BRIGHT_TEXT)),
-                                                        ),
-                                                )
-                                                .child(
-                                                    text(sync_offset_label)
-                                                        .font_family(EDITORIAL_SANS)
-                                                        .text_size(px(11.5))
-                                                        .text_color(tint(
-                                                            WHITE,
-                                                            TEXT_SECONDARY_ALPHA,
-                                                        )),
-                                                )
-                                                .child(
-                                                    view()
-                                                        .role(AccessibilityRole::Button)
-                                                        .accessible(true)
-                                                        .label("+0.5s")
-                                                        .cursor(Cursor::Pointer)
-                                                        .px(px(8.0))
-                                                        .py(px(6.0))
-                                                        .on_press(move || {
-                                                            touch.notify();
-                                                            crate::host::nudge_caption_sync(500);
-                                                            snap.set(
-                                                                crate::host::caption_snapshot(),
-                                                            );
-                                                        })
-                                                        .child(
-                                                            text("+")
-                                                                .font_family(EDITORIAL_SANS)
-                                                                .font_weight(FontWeight::BOLD)
-                                                                .text_size(px(12.0))
-                                                                .text_color(rgb(BRIGHT_TEXT)),
-                                                        ),
-                                                )
                                         })),
                                 ),
                         )
-                        // Right: 4-Line Rolling Bilingual Transcript Card (Radio-Glass)
+                        // Right: 4-Line Rolling Bilingual Transcript Card (Zero exposed sync banners)
                         .child(
                             view()
                                 .flex_1()
                                 .min_w(px(0.0))
-                                .min_h(px(230.0))
+                                .min_h(px(210.0))
                                 .rounded(px(RADIUS_CARD + 4.0))
                                 .overflow_hidden()
                                 .border(px(1.0))
@@ -476,133 +422,97 @@ pub(super) fn stage(store: GuideStore, kit: Kit, touch: TouchHook) -> impl IntoE
                                 .bg(move || {
                                     tint(kit.with_theme(|t| t.background.panel), GLASS_BG_ALPHA)
                                 })
-                                .flex_row()
-                                .child(when(show_sync_bar, move || {
-                                    view()
-                                        .w(px(SYNC_BAR_W))
-                                        .h_full()
-                                        .bg(sync_bar_color)
-                                }))
+                                .px(px(26.0))
+                                .py(px(22.0))
+                                .justify_center()
+                                .gap(px(10.0))
+                                .child(when(
+                                    move || snap.with(|s| !s.prev_target.is_empty()),
+                                    move || {
+                                        text(move || snap.with(|s| s.prev_target.clone()))
+                                            .number_of_lines(1)
+                                            .text_overflow(nsh_core::EllipsizeMode::Tail)
+                                            .font_family(EDITORIAL_SANS)
+                                            .text_size(px(14.0))
+                                            .text_color(tint(WHITE, 0x62))
+                                    },
+                                ))
+                                .child(when(
+                                    move || {
+                                        snap.with(|s| {
+                                            !s.source.is_empty()
+                                                && !matches!(s.mode, CaptionMode::ChineseOnly)
+                                        })
+                                    },
+                                    move || {
+                                        text(move || snap.with(|s| s.source.clone()))
+                                            .number_of_lines(2)
+                                            .font_family(EDITORIAL_SANS)
+                                            .text_size(px(15.0))
+                                            .text_color(tint(WHITE, 0xC2))
+                                    },
+                                ))
+                                .child(when(
+                                    move || {
+                                        snap.with(|s| {
+                                            matches!(s.mode, CaptionMode::Bilingual)
+                                                && !s.source.is_empty()
+                                                && !s.target.is_empty()
+                                                && s.source != s.target
+                                        })
+                                    },
+                                    move || view().w(px(64.0)).h(px(0.5)).bg(tint(WHITE, 0x30)),
+                                ))
                                 .child(
-                                    view()
-                                        .flex_1()
-                                        .min_w(px(0.0))
-                                        .px(px(26.0))
-                                        .py(px(22.0))
-                                        .justify_center()
-                                        .gap(px(10.0))
-                                        // Line 1: Previous spoken Chinese cue (faded)
-                                        .child(when(
-                                            move || snap.with(|s| !s.prev_target.is_empty()),
-                                            move || {
-                                                text(move || snap.with(|s| s.prev_target.clone()))
-                                                    .number_of_lines(1)
-                                                    .text_overflow(nsh_core::EllipsizeMode::Tail)
-                                                    .font_family(EDITORIAL_SANS)
-                                                    .text_size(px(14.0))
-                                                    .text_color(tint(WHITE, 0x62))
-                                            },
-                                        ))
-                                        // Line 2: Active source text
-                                        .child(when(
-                                            move || {
-                                                snap.with(|s| {
-                                                    !s.source.is_empty()
-                                                        && !matches!(
-                                                            s.mode,
-                                                            CaptionMode::ChineseOnly
-                                                        )
-                                                })
-                                            },
-                                            move || {
-                                                text(move || snap.with(|s| s.source.clone()))
-                                                    .number_of_lines(2)
-                                                    .font_family(EDITORIAL_SANS)
-                                                    .text_size(px(15.0))
-                                                    .text_color(tint(WHITE, 0xC2))
-                                            },
-                                        ))
-                                        // 0.5dp Editorial Narrative Divider
-                                        .child(when(
-                                            move || {
-                                                snap.with(|s| {
-                                                    matches!(s.mode, CaptionMode::Bilingual)
-                                                        && !s.source.is_empty()
-                                                        && !s.target.is_empty()
-                                                        && s.source != s.target
-                                                })
-                                            },
-                                            move || {
-                                                view()
-                                                    .w(px(64.0))
-                                                    .h(px(0.5))
-                                                    .bg(tint(WHITE, 0x30))
-                                            },
-                                        ))
-                                        // Line 3: Active Chinese translation (or calm status/invite)
-                                        .child(
-                                            text(move || {
-                                                snap.with(|s| {
-                                                    if !s.target.is_empty() || !s.source.is_empty()
-                                                    {
-                                                        match s.mode {
-                                                            CaptionMode::OriginalOnly => {
-                                                                s.source.clone()
-                                                            }
-                                                            CaptionMode::ChineseOnly
-                                                            | CaptionMode::Bilingual => {
-                                                                if !s.target.is_empty() {
-                                                                    s.target.clone()
-                                                                } else {
-                                                                    s.source.clone()
-                                                                }
-                                                            }
-                                                        }
-                                                    } else {
-                                                        match &s.status {
-                                                            CaptionStatus::Off => tr("Tap Bilingual captions to see real-time Chinese translation here.").to_owned(),
-                                                            CaptionStatus::Starting => tr("Starting live captions…").to_owned(),
-                                                            CaptionStatus::Buffering(secs) => trf(
-                                                                "Syncing live captions ({secs}s)…",
-                                                                &[("secs", (*secs).into())],
-                                                            ),
-                                                            CaptionStatus::Listening => tr("Listening for speech…").to_owned(),
-                                                            CaptionStatus::Error(msg) => msg.clone(),
-                                                            CaptionStatus::Live => String::new(),
+                                    text(move || {
+                                        snap.with(|s| {
+                                            if !s.target.is_empty() || !s.source.is_empty() {
+                                                match s.mode {
+                                                    CaptionMode::OriginalOnly => s.source.clone(),
+                                                    CaptionMode::ChineseOnly
+                                                    | CaptionMode::Bilingual => {
+                                                        if !s.target.is_empty() {
+                                                            s.target.clone()
+                                                        } else {
+                                                            s.source.clone()
                                                         }
                                                     }
-                                                })
-                                            })
-                                            .number_of_lines(3)
-                                            .font_family(EDITORIAL_SANS)
-                                            .font_weight(FontWeight::BOLD)
-                                            .text_size(px(22.0))
-                                            .text_color(move || {
-                                                if snap.with(|s| {
-                                                    s.target.is_empty() && s.source.is_empty()
-                                                }) {
-                                                    tint(WHITE, TEXT_SECONDARY_ALPHA)
-                                                } else {
-                                                    rgb(BRIGHT_TEXT)
                                                 }
-                                            }),
-                                        )
-                                        // Line 4: Queued Lookahead preview cue
-                                        .child(when(
-                                            move || snap.with(|s| !s.next_target.is_empty()),
-                                            move || {
-                                                text(move || snap.with(|s| s.next_target.clone()))
-                                                    .number_of_lines(1)
-                                                    .text_overflow(nsh_core::EllipsizeMode::Tail)
-                                                    .font_family(EDITORIAL_SANS)
-                                                    .text_size(px(13.0))
-                                                    .text_color(tint(WHITE, 0x52))
-                                            },
-                                        )),
-                                ),
+                                            } else if !s.enabled {
+                                                tr("Tap Bilingual captions to see real-time Chinese translation here.").to_owned()
+                                            } else {
+                                                ch_name()
+                                            }
+                                        })
+                                    })
+                                    .number_of_lines(3)
+                                    .font_family(EDITORIAL_SANS)
+                                    .font_weight(FontWeight::BOLD)
+                                    .text_size(px(22.0))
+                                    .text_color(move || {
+                                        if snap.with(|s| {
+                                            s.target.is_empty() && s.source.is_empty()
+                                        }) {
+                                            tint(WHITE, TEXT_SECONDARY_ALPHA)
+                                        } else {
+                                            rgb(BRIGHT_TEXT)
+                                        }
+                                    }),
+                                )
+                                .child(when(
+                                    move || snap.with(|s| !s.next_target.is_empty()),
+                                    move || {
+                                        text(move || snap.with(|s| s.next_target.clone()))
+                                            .number_of_lines(1)
+                                            .text_overflow(nsh_core::EllipsizeMode::Tail)
+                                            .font_family(EDITORIAL_SANS)
+                                            .text_size(px(13.0))
+                                            .text_color(tint(WHITE, 0x52))
+                                    },
+                                )),
                         ),
                 )
-                // Bottom Strip: Quick Station Switcher Pills
+                // Bottom Strip: Audio-Only Radio Station Switcher Pills
                 .child(
                     scroll()
                         .horizontal()
@@ -621,13 +531,13 @@ pub(super) fn stage(store: GuideStore, kit: Kit, touch: TouchHook) -> impl IntoE
                                         .flex_row()
                                         .items_center()
                                         .gap(px(6.0))
-                                        .px(px(12.0))
-                                        .py(px(7.0))
+                                        .px(px(13.0))
+                                        .py(px(7.5))
                                         .rounded(px(RADIUS_PILL))
                                         .border(px(1.0))
                                         .border_color(move || {
                                             if is_playing() {
-                                                tint(WHITE, 0x00)
+                                                tint(ZAP_CYAN, 0x88)
                                             } else {
                                                 tint(WHITE, SURFACE_BORDER_ALPHA)
                                             }
@@ -642,7 +552,7 @@ pub(super) fn stage(store: GuideStore, kit: Kit, touch: TouchHook) -> impl IntoE
                                                 )
                                             }
                                         })
-                                        .hover(|s| s.border_color(tint(WHITE, 0x48)))
+                                        .hover(|s| s.border_color(tint(ZAP_CYAN, 0x88)))
                                         .on_press(move || {
                                             touch.notify();
                                             (store.hooks().forgo_preview)();

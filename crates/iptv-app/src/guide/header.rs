@@ -16,7 +16,7 @@ use crate::kit::fonts::{EDITORIAL_SANS, HEADER_BODY, HEADER_TIMES, SANS};
 use crate::kit::layout::{COLUMN_GAP, DETAILS_GAP, MAX_TIMES_LINES, TIMES_GAP, TIMES_PROGRESS_W};
 use crate::kit::scale::Scale;
 use crate::stores::guide::GuideStore;
-use crate::host::{CaptionMode, CaptionSnapshot, CaptionStatus};
+use crate::host::{CaptionMode, CaptionSnapshot};
 use crate::theme::{
     BRIGHT_TEXT, FOCUSED_CELL, FOCUSED_TEXT, GLASS_BG_ALPHA, GLASS_TOP_ALPHA, RECORDING,
     RESTING_ALPHA, SURFACE_BORDER_ALPHA, TEXT_SECONDARY_ALPHA, TS_HERO, ZAP_GOLD,
@@ -148,11 +148,8 @@ fn preview(
         .child(when(
             move || {
                 !idle()
-                    && preview_caption.with(|s| {
-                        !matches!(s.status, CaptionStatus::Off)
-                            || !s.source.is_empty()
-                            || !s.target.is_empty()
-                    })
+                    && preview_caption
+                        .with(|s| !s.source.is_empty() || !s.target.is_empty())
             },
             move || {
                 view()
@@ -170,41 +167,25 @@ fn preview(
                     .pointer_events(PointerEvents::None)
                     .child(
                         text(move || {
-                            preview_caption.with(|s| {
-                                if !s.target.is_empty() || !s.source.is_empty() {
-                                    match s.mode {
-                                        CaptionMode::OriginalOnly => s.source.clone(),
-                                        CaptionMode::ChineseOnly => {
-                                            if !s.target.is_empty() {
-                                                s.target.clone()
-                                            } else {
-                                                s.source.clone()
-                                            }
-                                        }
-                                        CaptionMode::Bilingual => {
-                                            if !s.target.is_empty() && !s.source.is_empty() && s.source != s.target {
-                                                format!("{}\n{}", s.source, s.target)
-                                            } else if !s.target.is_empty() {
-                                                s.target.clone()
-                                            } else {
-                                                s.source.clone()
-                                            }
-                                        }
+                            preview_caption.with(|s| match s.mode {
+                                CaptionMode::OriginalOnly => s.source.clone(),
+                                CaptionMode::ChineseOnly => {
+                                    if !s.target.is_empty() {
+                                        s.target.clone()
+                                    } else {
+                                        s.source.clone()
                                     }
-                                } else {
-                                    match &s.status {
-                                        CaptionStatus::Starting => {
-                                            tr("Starting live captions…").to_owned()
-                                        }
-                                        CaptionStatus::Buffering(secs) => trf(
-                                            "Syncing live captions ({secs}s)…",
-                                            &[("secs", (*secs).into())],
-                                        ),
-                                        CaptionStatus::Listening => {
-                                            tr("Listening for speech…").to_owned()
-                                        }
-                                        CaptionStatus::Error(msg) => msg.clone(),
-                                        _ => String::new(),
+                                }
+                                CaptionMode::Bilingual => {
+                                    if !s.target.is_empty()
+                                        && !s.source.is_empty()
+                                        && s.source != s.target
+                                    {
+                                        format!("{}\n{}", s.source, s.target)
+                                    } else if !s.target.is_empty() {
+                                        s.target.clone()
+                                    } else {
+                                        s.source.clone()
                                     }
                                 }
                             })
@@ -464,67 +445,80 @@ fn details(
                     .text_color(rgb(WHITE))
                 })),
         )
-        .child(
-            // Times, progress and minutes left wrap in compact windows.
-            view()
-                .flex_row()
-                .flex_wrap()
-                .items_center()
-                .gap(move || size.px(TIMES_GAP))
-                .child(
-                    text(move || program.with(|p| p.map(|p| span(p.4)).unwrap_or_default()))
+        .child(when(
+            move || {
+                cfg!(feature = "test-support")
+                    || program.with(|p| {
+                        p.is_some_and(|(_, _, _, ch, p)| {
+                            !matches!(
+                                (store.hooks().catalog)().listing(ch, p),
+                                Some(Listing::Gap) | None
+                            )
+                        })
+                    })
+            },
+            move || {
+                // Times, progress and minutes left wrap in compact windows (hidden on EPG-less live streams).
+                view()
+                    .flex_row()
+                    .flex_wrap()
+                    .items_center()
+                    .gap(move || size.px(TIMES_GAP))
+                    .child(
+                        text(move || program.with(|p| p.map(|p| span(p.4)).unwrap_or_default()))
+                            .max_w(percentage(1.0))
+                            .number_of_lines(MAX_TIMES_LINES)
+                            .font_family(SANS)
+                            .text_size(move || size.text_px(HEADER_TIMES))
+                            .text_color(rgb(BRIGHT_TEXT)),
+                    )
+                    .child(
+                        view()
+                            .w(move || {
+                                px(if live() {
+                                    size.of(TIMES_PROGRESS_W)
+                                } else {
+                                    0.0
+                                })
+                            })
+                            .h(move || size.px(PROGRESS_H))
+                            .rounded(move || size.px(PROGRESS_H / 2.0))
+                            .bg(tint(WHITE, RESTING_ALPHA * 3))
+                            .child(
+                                view()
+                                    .h_full()
+                                    .rounded(move || size.px(PROGRESS_H / 2.0))
+                                    .w(move || {
+                                        let done = program.with(|p| {
+                                            p.map_or(0.0, |(_, now, _, _, p)| {
+                                                iptv_presentation::player_info::ProgramTiming::in_guide(
+                                                    p, now,
+                                                )
+                                                .progress
+                                            })
+                                        });
+                                        px(if live() {
+                                            size.of(TIMES_PROGRESS_W) * done
+                                        } else {
+                                            0.0
+                                        })
+                                    })
+                                    .bg(move || rgb(kit.with_theme(|t| t.accent.light))),
+                            ),
+                    )
+                    .child(
+                        text(move || {
+                            program
+                                .with(|p| p.map(|(_, now, _, _, p)| left(now, p)).unwrap_or_default())
+                        })
                         .max_w(percentage(1.0))
                         .number_of_lines(MAX_TIMES_LINES)
                         .font_family(SANS)
                         .text_size(move || size.text_px(HEADER_TIMES))
-                        .text_color(rgb(BRIGHT_TEXT)),
-                )
-                .child(
-                    view()
-                        .w(move || {
-                            px(if live() {
-                                size.of(TIMES_PROGRESS_W)
-                            } else {
-                                0.0
-                            })
-                        })
-                        .h(move || size.px(PROGRESS_H))
-                        .rounded(move || size.px(PROGRESS_H / 2.0))
-                        .bg(tint(WHITE, RESTING_ALPHA * 3))
-                        .child(
-                            view()
-                                .h_full()
-                                .rounded(move || size.px(PROGRESS_H / 2.0))
-                                .w(move || {
-                                    let done = program.with(|p| {
-                                        p.map_or(0.0, |(_, now, _, _, p)| {
-                                            iptv_presentation::player_info::ProgramTiming::in_guide(
-                                                p, now,
-                                            )
-                                            .progress
-                                        })
-                                    });
-                                    px(if live() {
-                                        size.of(TIMES_PROGRESS_W) * done
-                                    } else {
-                                        0.0
-                                    })
-                                })
-                                .bg(move || rgb(kit.with_theme(|t| t.accent.light))),
-                        ),
-                )
-                .child(
-                    text(move || {
-                        program
-                            .with(|p| p.map(|(_, now, _, _, p)| left(now, p)).unwrap_or_default())
-                    })
-                    .max_w(percentage(1.0))
-                    .number_of_lines(MAX_TIMES_LINES)
-                    .font_family(SANS)
-                    .text_size(move || size.text_px(HEADER_TIMES))
-                    .text_color(secondary()),
-                ),
-        )
+                        .text_color(secondary()),
+                    )
+            },
+        ))
         .child(
             text(move || description.get().unwrap_or_default())
                 .number_of_lines(BODY_LINES)

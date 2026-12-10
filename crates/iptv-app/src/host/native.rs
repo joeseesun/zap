@@ -510,6 +510,13 @@ pub(crate) fn open_caption_config() {
     captions::open_config_file();
 }
 
+pub(crate) fn sync_curated_pack(data_dir: &std::path::Path) {
+    let curated_path = data_dir.join("zap-radio-curated.m3u");
+    if curated_path.exists() {
+        let _ = std::fs::write(&curated_path, iptv_runtime::radio::render_curated_pack_m3u());
+    }
+}
+
 /// Reads the latest Earshot live caption cue (`live_captions.json`) written by
 /// `tools/earshot-live.py` or a local ASR/MT worker, expiring cues older than 12 s.
 pub(crate) fn read_live_caption() -> Option<(String, String)> {

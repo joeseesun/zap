@@ -25,6 +25,13 @@ pub(crate) fn no_logo() -> String {
         .to_owned()
 }
 
+/// Crisp 64x64 Retina RGBA asset for Zap's Liquid Glass squircle brand logo.
+const ZAP_LOGO_RGBA: &[u8] = include_bytes!("zap_logo_64.rgba");
+
+pub(crate) fn zap_logo_src() -> nsh_core::element::ImageSrc {
+    nsh_core::element::ImageSrc::rgba(64, 64, ZAP_LOGO_RGBA)
+}
+
 /// Encoded size alone does not bound a raster decoder's allocation. Read its
 /// header before handing bytes to any native backend. SVG uses NSH's bounded
 /// parser/rasterizer, which also disables external resources.

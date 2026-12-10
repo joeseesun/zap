@@ -12,10 +12,10 @@ use std::time::Instant;
 
 use crate::host::{CaptionMode, CaptionSnapshot, CaptionStatus};
 
-/// Default broadcast-grade lookahead lead (ms): pauses libmpv in RAM cache for 4.5s
+/// Silent broadcast-grade lookahead lead (ms): holds libmpv in RAM cache briefly
 /// right when the audio tap locks onto the live edge so ASR+MT cues land *before*
-/// the video reaches `start_ms`.
-const LOOKAHEAD_MS: u64 = 4_500;
+/// the video reaches `start_ms` — without exposing any sync countdown to the user.
+const LOOKAHEAD_MS: u64 = 3_000;
 /// Keep an active caption readable for up to 3.4s after its spoken end unless a
 /// newer clause arrives sooner.
 const CUE_LINGER_MS: i64 = 3_400;
@@ -64,6 +64,8 @@ struct EngineState {
     cue_queue: VecDeque<TimedCue>,
     prev_cue: Option<TimedCue>,
     active_cue: Option<TimedCue>,
+    audio_levels: [u8; 24],
+    audio_levels_at: Option<Instant>,
     generation: u64,
     child: Option<Child>,
 }
@@ -71,7 +73,8 @@ struct EngineState {
 impl Default for EngineState {
     fn default() -> Self {
         Self {
-            enabled: false,
+            // Default ON real-time bilingual subtitles on desktop (kept off in headless test-support).
+            enabled: !cfg!(feature = "test-support"),
             mode: CaptionMode::Bilingual,
             font_scale: 1,
             sync_offset_ms: 0,
@@ -83,6 +86,8 @@ impl Default for EngineState {
             cue_queue: VecDeque::new(),
             prev_cue: None,
             active_cue: None,
+            audio_levels: [0; 24],
+            audio_levels_at: None,
             generation: 0,
             child: None,
         }
@@ -244,6 +249,8 @@ fn restart_locked(guard: &mut EngineState) {
     guard.cue_queue.clear();
     guard.prev_cue = None;
     guard.active_cue = None;
+    guard.audio_levels = [0; 24];
+    guard.audio_levels_at = None;
     guard.sync_clock = SyncClock::Idle;
 
     if guard.holding_player_for_sync {
@@ -300,6 +307,16 @@ fn restart_locked(guard: &mut EngineState) {
                         }
                         let st = val.get("status").and_then(|v| v.as_str()).unwrap_or("");
                         match st {
+                            "levels" => {
+                                if let Some(arr) = val.get("bands").and_then(|v| v.as_array()) {
+                                    let mut bands = [0u8; 24];
+                                    for (idx, item) in arr.iter().take(24).enumerate() {
+                                        bands[idx] = item.as_u64().unwrap_or(0).min(100) as u8;
+                                    }
+                                    guard.audio_levels = bands;
+                                    guard.audio_levels_at = Some(now);
+                                }
+                            }
                             "loading" => guard.status = CaptionStatus::Starting,
                             "listening" => {
                                 // Exact moment ffmpeg locks onto the live audio edge (`stream_ms = 0`).
@@ -520,6 +537,10 @@ pub(crate) fn snapshot() -> CaptionSnapshot {
             }
         })
         .unwrap_or_default();
+    let audio_levels = match guard.audio_levels_at {
+        Some(ts) if now.saturating_duration_since(ts).as_millis() <= 600 => guard.audio_levels,
+        _ => [0; 24],
+    };
     CaptionSnapshot {
         enabled: guard.enabled,
         mode: guard.mode,
@@ -533,6 +554,7 @@ pub(crate) fn snapshot() -> CaptionSnapshot {
         prev_target,
         next_target,
         detected_lang,
+        audio_levels,
     }
 }
 

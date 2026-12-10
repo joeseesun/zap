@@ -70,6 +70,8 @@ pub(crate) struct CaptionSnapshot {
     pub(crate) prev_target: String,
     pub(crate) next_target: String,
     pub(crate) detected_lang: String,
+    /// Real-time 24-band CAVA-style logarithmic FFT audio spectrum (0..=100 per band).
+    pub(crate) audio_levels: [u8; 24],
 }
 
 /// The firewall CLI detected on Linux desktops for AirPlay setup hints.
