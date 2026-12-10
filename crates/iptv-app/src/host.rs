@@ -45,9 +45,6 @@ pub(crate) enum CaptionStatus {
     #[default]
     Off,
     Starting,
-    /// Holding live video in libmpv's RAM cache for `secs` remaining seconds so
-    /// captions lead playback by 4.5 s and render lip-synced.
-    Buffering(u8),
     Listening,
     Live,
     Error(String),
@@ -59,17 +56,16 @@ pub(crate) struct CaptionSnapshot {
     pub(crate) enabled: bool,
     pub(crate) mode: CaptionMode,
     pub(crate) font_scale: u8,
+    pub(crate) position: u8,
     pub(crate) sync_offset_ms: i64,
-    /// 0.0..=1.0 during the 4.5s lookahead buffer hold; 1.0 once synced.
-    pub(crate) sync_progress: f32,
-    /// True for 600ms right after lookahead alignment completes (emerald flash), then vanishes.
-    pub(crate) sync_ready_flash: bool,
     pub(crate) status: CaptionStatus,
     pub(crate) source: String,
     pub(crate) target: String,
     pub(crate) prev_target: String,
     pub(crate) next_target: String,
     pub(crate) detected_lang: String,
+    /// Active channel ISO source language hint (`"zh"`, `"en"`, `"ja"`, `"ko"`, `"fr"`, `"de"`, `"es"`, `"it"`, `"auto"`).
+    pub(crate) source_lang: String,
     /// Real-time 24-band CAVA-style logarithmic FFT audio spectrum (0..=100 per band).
     pub(crate) audio_levels: [u8; 24],
 }
@@ -159,12 +155,6 @@ pub(crate) fn airplay_firewall_notice() -> bool {
 /// (Android's, and a browser TV's through its NSH platform), not from a
 /// keyboard whose bindings NSH's keymap fires.
 pub(crate) const REMOTE_KEYS: bool = ANDROID || REMOTE_ONLY;
-
-/// Ask for Android's optional notification permission after accepting a capture.
-pub(crate) async fn request_recording_notification_permission() {
-    #[cfg(target_os = "android")]
-    let _ = nsh_core::prelude::request_notification_permission().await;
-}
 
 /// The font files the app registers itself, WOFF2. A browser package's
 /// page loads them instead (feature `browser-package`, `hosts/tizen-nsh`),

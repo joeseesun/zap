@@ -7,6 +7,8 @@ guide/grid/cell.rs	stores::guide::GuideCommand
 guide/grid/cell.rs	stores::guide::GuideStore
 guide/grid/channel.rs	stores::guide::GuideCommand
 guide/grid/channel.rs	stores::guide::GuideStore
+guide/grid/desktop.rs	stores::guide::GuideCommand
+guide/grid/desktop.rs	stores::guide::GuideStore
 guide/grid/keys.rs	stores::guide::GuideCommand
 guide/grid/keys.rs	stores::guide::GuideStore
 guide/grid/pan.rs	stores::guide::GuideCommand
@@ -48,7 +50,6 @@ guide/lists.rs	root::live_tune::watch_focused
 guide/lists.rs	root::panels::show_playing
 guide/lists.rs	root::player::can_return
 guide/lists.rs	root::player::surface
-guide/lists.rs	root::recordings::open
 guide/lists.rs	root::search::open
 guide/lists.rs	root::settings_screen::open
 guide/lists.rs	root::shared::any_vod
@@ -374,11 +375,13 @@ playback/player_keys.rs	root::chrome::mode
 playback/player_keys.rs	root::chrome::mode_untracked
 playback/player_keys.rs	root::guide::focus_channel
 playback/player_keys.rs	root::guide::list_rc
+playback/player_keys.rs	root::media::step_volume
 playback/player_keys.rs	root::panels::PanelCommand
 playback/player_keys.rs	root::panels::captures_input
 playback/player_keys.rs	root::panels::command
 playback/player_keys.rs	root::panels::enabled
 playback/player_keys.rs	root::panels::select
+playback/player_keys.rs	root::play_bar::captures
 playback/player_keys.rs	root::play_bar::remote
 playback/player_keys.rs	root::player::PlayerCommand
 playback/player_keys.rs	root::player::command
@@ -386,8 +389,6 @@ playback/player_keys.rs	root::player::pending_zap_untracked
 playback/player_keys.rs	root::player::playback_untracked
 playback/player_keys.rs	root::player::playing
 playback/player_keys.rs	root::player::surface
-playback/player_keys.rs	root::recordings::current
-playback/player_keys.rs	root::recordings::open
 playback/player_keys.rs	root::search::open
 playback/player_panels.rs	stores::panels::PanelCommand
 playback/player_panels.rs	stores::panels::PanelsStore
@@ -553,6 +554,7 @@ root/guide.rs	root::chrome::apply
 root/guide.rs	root::chrome::mode
 root/guide.rs	root::chrome::stats
 root/guide.rs	root::chrome::surface
+root/guide.rs	root::live_tune::tune
 root/guide.rs	root::live_tune::watch_focused
 root/guide.rs	root::organization::draft_playlist
 root/guide.rs	root::organization::drag_callbacks
@@ -564,11 +566,12 @@ root/guide.rs	root::organization::guide_order_scope
 root/guide.rs	root::organization::inline_order_open
 root/guide.rs	root::organization::invalidate_changed_guide_order
 root/guide.rs	root::panels::show_playing
+root/guide.rs	root::play_bar::activate
 root/guide.rs	root::player::backdrop_clear
 root/guide.rs	root::player::can_return
 root/guide.rs	root::player::layout_rect
+root/guide.rs	root::player::paused
 root/guide.rs	root::player::playing
-root/guide.rs	root::recordings::badge
 root/guide.rs	root::shared::data_version
 root/guide.rs	root::shared::favorites_contains
 root/guide.rs	root::shared::guide_data
@@ -604,7 +607,6 @@ root/live_tune.rs	root::player::playing
 root/live_tune.rs	root::player::playing_untracked
 root/live_tune.rs	root::player::surface
 root/live_tune.rs	root::player::try_player
-root/live_tune.rs	root::recordings::remember
 root/live_tune.rs	root::shared::library_shown_untracked
 root/live_tune.rs	stores::window::WindowSet
 root/live_tune.rs	stores::window::WindowSet.parental
@@ -634,13 +636,6 @@ root/menu.rs	root::organization::set_block
 root/menu.rs	root::player::playing_untracked
 root/menu.rs	root::player_windows::subscribe
 root/menu.rs	root::playlists::open_only
-root/menu.rs	root::recordings::channel_menu_action
-root/menu.rs	root::recordings::details_can_record
-root/menu.rs	root::recordings::perform_channel_action
-root/menu.rs	root::recordings::record_details
-root/menu.rs	root::recordings::record_origin
-root/menu.rs	root::recordings::remember
-root/menu.rs	root::recordings::subscribe
 root/menu.rs	root::search::open
 root/menu.rs	root::settings_screen::open
 root/menu.rs	root::shared::favorites_contains
@@ -651,7 +646,6 @@ root/menu.rs	root::shared::settings_version
 root/menu.rs	root::shared::with_favorites
 root/menu.rs	stores::menu::MenuHooks
 root/menu.rs	stores::menu::MenuOrgAction
-root/menu.rs	stores::menu::MenuRecordingAction
 root/menu.rs	stores::menu::MenuStore
 root/menu.rs	stores::window::WindowSet
 root/menu.rs	stores::window::WindowSet.custom_groups
@@ -729,9 +723,6 @@ root/panels.rs	root::player::playing
 root/panels.rs	root::player::seek_target
 root/panels.rs	root::player::surface
 root/panels.rs	root::player::try_player
-root/panels.rs	root::recordings::available
-root/panels.rs	root::recordings::is_busy_or_starting
-root/panels.rs	root::recordings::recording_active
 root/panels.rs	root::shared::favorites_contains
 root/panels.rs	root::shared::guide_data
 root/panels.rs	root::shared::now_ms
@@ -788,7 +779,6 @@ root/play_bar.rs	root::menu::is_description_open_untracked
 root/play_bar.rs	root::menu::open_description
 root/play_bar.rs	root::panels::PanelCommand
 root/play_bar.rs	root::panels::command
-root/play_bar.rs	root::panels::enabled
 root/play_bar.rs	root::panels::shown_untracked
 root/play_bar.rs	root::panels::touch_zap_live
 root/play_bar.rs	root::panels::touch_zap_touched
@@ -798,9 +788,6 @@ root/play_bar.rs	root::player::playback
 root/play_bar.rs	root::player::playing
 root/play_bar.rs	root::player::playing_untracked
 root/play_bar.rs	root::player::try_player
-root/play_bar.rs	root::recordings::recording_active
-root/play_bar.rs	root::recordings::remember
-root/play_bar.rs	root::recordings::toggle_current
 root/play_bar.rs	root::search::open
 root/play_bar.rs	root::shared::favorites_contains
 root/play_bar.rs	root::shared::guide_data
@@ -845,19 +832,6 @@ root/rate_match.rs	root::player::try_player
 root/rate_match.rs	stores::rate_match::RateMatchStore
 root/rate_match.rs	stores::window::WindowSet
 root/rate_match.rs	stores::window::WindowSet.rate_match
-root/recordings.rs	root::chrome::ChromeCommand
-root/recordings.rs	root::chrome::apply
-root/recordings.rs	root::chrome::mode_untracked
-root/recordings.rs	root::guide::focus_untracked
-root/recordings.rs	root::menu::close_description
-root/recordings.rs	root::play_bar::tapped
-root/recordings.rs	root::player::playback
-root/recordings.rs	root::player::playing
-root/recordings.rs	root::player::surface
-root/recordings.rs	stores::recordings::RecordingsHooks
-root/recordings.rs	stores::recordings::RecordingsStore
-root/recordings.rs	stores::window::WindowSet
-root/recordings.rs	stores::window::WindowSet.recordings
 root/remote_editor.rs	stores::remote_editor::RemoteEditorStore
 root/remote_editor.rs	stores::window::WindowSet
 root/remote_editor.rs	stores::window::WindowSet.remote_editor
@@ -935,8 +909,6 @@ screens/parental_view.rs	stores::parental::ManageRowFact
 screens/parental_view.rs	stores::parental::ParentalStore
 screens/parental_view.rs	stores::parental::PromptHeading
 screens/parental_view.rs	stores::parental::StatusFact
-screens/recordings_view.rs	stores::recordings::RecordingAction
-screens/recordings_view.rs	stores::recordings::RecordingsStore
 screens/search_view.rs	stores::search::LIMIT
 screens/search_view.rs	stores::search::ProgramSearch
 screens/search_view.rs	stores::search::SearchStore
@@ -944,6 +916,7 @@ screens/settings_view/editors.rs	stores::settings_screen::EditorAction
 screens/settings_view/editors.rs	stores::settings_screen::EditorKind
 screens/settings_view/editors.rs	stores::settings_screen::SettingsStore
 screens/settings_view/view.rs	stores::settings_screen::PlaylistControl
+screens/settings_view/view.rs	stores::settings_screen::RowId
 screens/settings_view/view.rs	stores::settings_screen::SettingsRowKind
 screens/settings_view/view.rs	stores::settings_screen::SettingsRowView
 screens/settings_view/view.rs	stores::settings_screen::SettingsStore
@@ -1013,8 +986,6 @@ shell/app.rs	root::player::surface
 shell/app.rs	root::player_windows::build_player_windows_store
 shell/app.rs	root::rate_match::bind
 shell/app.rs	root::rate_match::build_rate_match_store
-shell/app.rs	root::recordings::hooks
-shell/app.rs	root::recordings::open
 shell/app.rs	root::remote_editor::build_remote_editor_store
 shell/app.rs	root::search::hooks
 shell/app.rs	root::settings_screen::build_settings_store
@@ -1053,7 +1024,6 @@ shell/app.rs	stores::playlists::LibrarySync
 shell/app.rs	stores::playlists::PlaylistsHooks
 shell/app.rs	stores::playlists::PlaylistsOrgRequest
 shell/app.rs	stores::playlists::PlaylistsStore
-shell/app.rs	stores::recordings::RecordingsStore
 shell/app.rs	stores::search::SearchRegistry
 shell/app.rs	stores::search::SearchStore
 shell/app.rs	stores::updates::UpdatesStore
@@ -1103,7 +1073,6 @@ shell/back.rs	root::player::playing
 shell/back.rs	root::player::surface
 shell/back.rs	root::rate_match::back
 shell/back.rs	root::rate_match::back_from_prompt
-shell/back.rs	root::recordings::open
 shell/back.rs	root::search::apply
 shell/back.rs	root::settings_screen::back
 shell/back.rs	root::updates::back
@@ -1121,20 +1090,13 @@ shell/back.rs	stores::window::WindowSet.guide_repair
 shell/back.rs	stores::window::WindowSet.organization
 shell/back.rs	stores::window::WindowSet.parental
 shell/back.rs	stores::window::WindowSet.playlists
-shell/back.rs	stores::window::WindowSet.recordings
 shell/back.rs	stores::window::WindowSet.remote_editor
 shell/back.rs	stores::window::WindowSet.vod
 shell/back.rs	stores::window::WindowSet.wizard
 shell/chooser.rs	stores::chooser::ChooserStore
 shell/desktop.rs	root::settings_screen::open
 shell/desktop.rs	stores::window::WindowSet
-shell/desktop.rs	stores::window::WindowSet.chrome
 shell/desktop.rs	stores::window::WindowSet.parental
-shell/desktop/quit_confirm.rs	root::chrome::ChromeCommand
-shell/desktop/quit_confirm.rs	root::chrome::apply
-shell/desktop/quit_confirm.rs	root::chrome::quit_confirm
-shell/desktop/quit_confirm.rs	root::chrome::quit_confirm_untracked
-shell/desktop/quit_confirm_view.rs	stores::chrome::ChromeStore
 shell/exit_confirmation.rs	root::chrome::ChromeCommand
 shell/exit_confirmation.rs	root::chrome::apply
 shell/exit_confirmation.rs	root::chrome::exit_deadline_untracked
@@ -1201,7 +1163,6 @@ shell/input/guide_actions.rs	root::menu::open_group_options
 shell/input/guide_actions.rs	root::menu::open_timeline_context
 shell/input/guide_actions.rs	root::player::can_return
 shell/input/guide_actions.rs	root::player::playing
-shell/input/guide_actions.rs	root::recordings::current
 shell/input/guide_actions.rs	root::search::open
 shell/input/guide_actions.rs	root::shared::library_shown_untracked
 shell/input/guide_actions.rs	stores::window::WindowSet
@@ -1230,7 +1191,6 @@ shell/input/modal_actions.rs	stores::window::WindowSet.guide_repair
 shell/input/modal_actions.rs	stores::window::WindowSet.organization
 shell/input/modal_actions.rs	stores::window::WindowSet.parental
 shell/input/modal_actions.rs	stores::window::WindowSet.playlists
-shell/input/modal_actions.rs	stores::window::WindowSet.recordings
 shell/input/modal_actions.rs	stores::window::WindowSet.remote_editor
 shell/input/modal_actions.rs	stores::window::WindowSet.vod
 shell/input/modal_actions.rs	stores::window::WindowSet.wizard
@@ -1282,7 +1242,6 @@ shell/overlays.rs	stores::window::WindowSet.guide_repair
 shell/overlays.rs	stores::window::WindowSet.organization
 shell/overlays.rs	stores::window::WindowSet.parental
 shell/overlays.rs	stores::window::WindowSet.playlists
-shell/overlays.rs	stores::window::WindowSet.recordings
 shell/overlays.rs	stores::window::WindowSet.remote_editor
 shell/overlays.rs	stores::window::WindowSet.vod
 shell/overlays.rs	stores::window::WindowSet.wizard
@@ -1338,8 +1297,6 @@ shell/ports/playlists.rs	stores::playlists::PlaylistSaveError
 shell/ports/playlists.rs	stores::playlists::PlaylistsPort
 shell/ports/playlists.rs	stores::ports::BoxFuture
 shell/ports/rate_match.rs	stores::rate_match::RateMatchPort
-shell/ports/recordings.rs	stores::ports::BoxFuture
-shell/ports/recordings.rs	stores::recordings::RecordingsPort
 shell/ports/remote_editor.rs	stores::remote_editor::RemoteEditorPort
 shell/ports/search.rs	stores::ports::BoxFuture
 shell/ports/search.rs	stores::search::SearchPort
@@ -1412,10 +1369,6 @@ stores/parental.rs	stores::ports::TaskPort
 stores/playlists.rs	stores::ports::BoxFuture
 stores/playlists.rs	stores::ports::KeyboardPort
 stores/playlists.rs	stores::ports::TaskPort
-stores/recordings.rs	stores::ports::BoxFuture
-stores/recordings.rs	stores::ports::NoticePort
-stores/recordings.rs	stores::ports::StoreNotice
-stores/recordings.rs	stores::ports::TaskPort
 stores/search.rs	stores::ports::BoxFuture
 stores/search.rs	stores::ports::KeyboardPort
 stores/search.rs	stores::ports::NoticePort
@@ -1458,7 +1411,6 @@ stores/window.rs	stores::player::PlayerStore
 stores/window.rs	stores::player_windows::PlayerWindowsStore
 stores/window.rs	stores::playlists::PlaylistsStore
 stores/window.rs	stores::rate_match::RateMatchStore
-stores/window.rs	stores::recordings::RecordingsStore
 stores/window.rs	stores::remote_editor::RemoteEditorStore
 stores/window.rs	stores::search::SearchStore
 stores/window.rs	stores::settings_screen::SettingsStore
@@ -1472,7 +1424,6 @@ stores/wizard.rs	stores::ports::KeyboardPort
 stores/wizard.rs	stores::ports::NoticePort
 stores/wizard.rs	stores::ports::StoreNotice
 stores/wizard.rs	stores::ports::TaskPort
-wiring/capabilities.rs	root::recordings::library_offered
 wiring/data/pages.rs	root::guide::focus
 wiring/data/pages.rs	root::player::playback
 wiring/data/pages.rs	root::player::playing
@@ -1543,8 +1494,6 @@ wiring/runtime_events.rs	root::player::playing_untracked
 wiring/runtime_events.rs	root::player::try_player
 wiring/runtime_events.rs	root::playlists::close
 wiring/runtime_events.rs	root::playlists::open
-wiring/runtime_events.rs	root::recordings::invalidate_context
-wiring/runtime_events.rs	root::recordings::on_startup_recovered
 wiring/runtime_events.rs	root::search::refresh_saved_history
 wiring/runtime_events.rs	root::settings_screen::save_failed
 wiring/runtime_events.rs	root::shared::SharedCommand
@@ -1553,7 +1502,6 @@ wiring/runtime_events.rs	root::shared::library_catalog_shown_untracked
 wiring/runtime_events.rs	root::wizard::open_first_run
 wiring/runtime_wiring.rs	root::live_tune::bind
 wiring/runtime_wiring.rs	root::player::playing_untracked
-wiring/runtime_wiring.rs	root::recordings::bind
 wiring/runtime_wiring.rs	root::search::load_saved_history
 wiring/settings_offer.rs	root::backup::offered
 wiring/settings_offer.rs	root::backup::pickers

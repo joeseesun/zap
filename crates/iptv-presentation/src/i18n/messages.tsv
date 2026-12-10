@@ -1956,10 +1956,14 @@ Zap Radio	Zap Radio	Zap Radio	Zap Radio	Zap Radio	Zap Radio	Zap Radio	闪电电�
 Cards	Tarjetas	Cartes	Karten	Schede	Cartões	Карточки	卡片	卡片	カード	카드
 Schedule	Guía	Grille	Programm	Guida	Guia	Программа	节目表	節目表	番組表	편성표
 Watch fullscreen	Pantalla completa	Plein écran	Vollbild	Schermo intero	Ecrã inteiro	На весь экран	全屏观看	全螢幕觀看	全画面再生	전체 화면
-Bilingual captions	Subtítulos bilingües	Sous-titres bilingues	Zweisprachige Untertitel	Sottotitoli bilingue	Legendas bilíngues	Двуязычные субтитры	双语字幕	雙語字幕	バイリンガル字幕	이중 자막
-Bilingual	Bilingüe	Bilingue	Zweisprachig	Bilingue	Bilíngue	Двуязычный	双语	雙語	二言語	이중
+Bilingual captions	Subtítulos en vivo	Sous-titres en direct	Live-Untertitel	Sottotitoli live	Legendas ao vivo	Живые субтитры	实时字幕	即時字幕	ライブ字幕	실시간 자막
+Bilingual	Bilingüe	Bilingue	Zweisprachig	Bilingue	Bilíngue	Двуязычный	双语对照	雙語對照	二言語対訳	이중 대조
 Chinese only	Solo chino	Chinois seul	Nur Chinesisch	Solo cinese	Apenas chinês	Только китайский	仅中文	僅中文	中国語のみ	중국어만
 Original only	Solo original	Original seul	Nur Original	Solo originale	Apenas original	Только оригинал	仅原文	僅原文	原文のみ	원문만
+Single language	Un idioma	Monolingue	Einsprachig	Monolingua	Idioma único	Один язык	单语中文	單語中文	単一言語	단일 언어
+Add source	Añadir fuente	Ajouter une source	Quelle hinzufügen	Aggiungi sorgente	Adicionar fonte	Добавить источник	添加频道源	新增頻道來源	ソースを追加	소스 추가
+Previous station	Emisora anterior	Station précédente	Vorheriger Sender	Stazione precedente	Estação anterior	Предыдущая станция	上一台	上一台	前の局	이전 방송국
+Next station	Siguiente emisora	Station suivante	Nächster Sender	Stazione successiva	Próxima estação	Следующая станция	下一台	下一台	次の局	다음 방송국
 Now playing	Reproduciendo	En lecture	Wird abgespielt	In riproduzione	A reproduzir	Сейчас играет	正在播放	正在播放	再生中	재생 중
 More protocols	Más protocolos	Plus de protocoles	Weitere Protokolle	Altri protocolli	Mais protocolos	Другие протоколы	更多专业协议	更多專業協定	その他のプロトコル	추가 프로토콜
 Starting live captions…	Iniciando subtítulos…	Démarrage des sous-titres…	Untertitel werden gestartet…	Avvio sottotitoli…	A iniciar legendas…	Запуск субтитров…	正在启动实时双语字幕…	正在啟動即時雙語字幕…	ライブ字幕を起動中…	실시간 자막 시작 중…
@@ -1971,5 +1975,11 @@ Watch now	Ver ahora	Regarder	Jetzt ansehen	Guarda ora	Ver agora	Смотреть
 Import my own playlist	Importar mi lista	Importer ma liste	Eigene Playlist importieren	Importa la mia playlist	Importar a minha lista	Импортировать свой плейлист	导入我的直播源	匯入我的直播源	プレイリストをインポート	내 재생 목록 가져오기
 Bilingual Subtitle Engine	Motor de subtítulos bilingües	Moteur de sous-titres bilingues	Zweisprachige Untertitel-Engine	Motore sottotitoli bilingue	Motor de legendas bilíngues	Движок двуязычных субтитров	实时双语字幕引擎	即時雙語字幕引擎	リアルタイム二言語字幕エンジン	실시간 이중 자막 엔진
 Subtitle preview	Vista previa	Aperçu	Vorschau	Anteprima	Pré-visualização	Предпросмотр	字幕效果预览	字幕效果預覽	字幕プレビュー	자막 미리보기
+Generating bilingual captions…	Generando subtítulos bilingües…	Génération des sous-titres bilingues…	Zweisprachige Untertitel werden erstellt…	Generazione sottotitoli bilingue…	Gerando legendas bilíngues…	Создаются двуязычные субтитры…	正在生成双语字幕…	正在產生雙語字幕…	二言語字幕を生成中…	이중 자막 생성 중…
+Captions unavailable	Subtítulos no disponibles	Sous-titres indisponibles	Untertitel nicht verfügbar	Sottotitoli non disponibili	Legendas indisponíveis	Субтитры недоступны	字幕暂不可用	字幕暫不可用	字幕を利用できません	자막을 사용할 수 없음
+Caption mode	Modo de subtítulos	Mode de sous-titres	Untertitelmodus	Modalità sottotitoli	Modo de legendas	Режим субтитров	字幕模式	字幕模式	字幕モード	자막 모드
+Subtitle size	Tamaño de subtítulos	Taille des sous-titres	Untertitelgröße	Dimensione sottotitoli	Tamanho das legendas	Размер субтитров	字幕大小	字幕大小	字幕サイズ	자막 크기
+Reset subtitle position	Restablecer posición	Réinitialiser la position	Untertitelposition zurücksetzen	Ripristina posizione	Repor posição	Сбросить положение	恢复字幕位置	還原字幕位置	字幕位置をリセット	자막 위치 초기화
+Drag subtitles to reposition	Arrastra para mover los subtítulos	Glisser pour déplacer les sous-titres	Untertitel zum Verschieben ziehen	Trascina per spostare i sottotitoli	Arraste para mover as legendas	Перетащите субтитры	上下拖动字幕调整位置	上下拖曳字幕調整位置	字幕をドラッグして移動	자막을 드래그하여 이동
 Edit API config	Configurar API	Configurer l'API	API konfigurieren	Configura API	Configurar API	Настроить API	配置翻译 API	設定翻譯 API	API設定を編集	API 설정 편집
-Tap Bilingual captions to see real-time Chinese translation here.	Pulsa Subtítulos bilingües para ver la traducción en vivo aquí.	Appuyez sur Sous-titres bilingues pour afficher la traduction en direct.	Tippen Sie auf Zweisprachige Untertitel für die Live-Übersetzung.	Tocca Sottotitoli bilingue per la traduzione in tempo reale.	Toque em Legendas bilíngues para ver a tradução ao vivo.	Нажмите Двуязычные субтитры для живого перевода.	点按「双语字幕」，即可在此同步滚动查看实时中文转写。	點按「雙語字幕」，即可在此同步捲動查看即時中文轉寫。	「バイリンガル字幕」を押すと、リアルタイム翻訳がここに表示されます。	「이중 자막」을 누르면 실시간 번역이 여기에 표시됩니다.
+Tap Bilingual captions to see real-time Chinese translation here.	Pulsa Subtítulos en vivo para ver la transcripción y traducción aquí.	Appuyez sur Sous-titres en direct pour voir la transcription et la traduction ici.	Tippen Sie auf Live-Untertitel für die Echtzeit-Transkription und Übersetzung.	Tocca Sottotitoli live per vedere trascrizione e traduzione qui.	Toque em Legendas ao vivo para ver a transcrição e tradução aqui.	Нажмите Живые субтитры для просмотра транскрипции и перевода.	点按「实时字幕」，即可在此同步滚动查看实时转写与翻译。	點按「即時字幕」，即可在此同步捲動查看即時轉寫與翻譯。	「ライブ字幕」を押すと、リアルタイム文字起こしと翻訳が表示されます。	「실시간 자막」을 누르면 실시간 전사와 번역이 여기에 표시됩니다.

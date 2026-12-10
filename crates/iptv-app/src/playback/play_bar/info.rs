@@ -116,10 +116,15 @@ pub(super) fn header(store: PlayBarStore) -> impl IntoElement {
     };
     let caption_mode_label = move || {
         let _ = caption_tick.get();
-        match crate::host::caption_snapshot().mode {
-            CaptionMode::Bilingual => tr("Bilingual"),
-            CaptionMode::ChineseOnly => tr("Chinese only"),
-            CaptionMode::OriginalOnly => tr("Original only"),
+        let snap = crate::host::caption_snapshot();
+        if snap.source_lang == "zh" {
+            tr("Single language")
+        } else {
+            match snap.mode {
+                CaptionMode::Bilingual => tr("Bilingual"),
+                CaptionMode::ChineseOnly => tr("Chinese only"),
+                CaptionMode::OriginalOnly => tr("Original only"),
+            }
         }
     };
     let caption_font_label = move || {
@@ -130,9 +135,8 @@ pub(super) fn header(store: PlayBarStore) -> impl IntoElement {
             _ => "A",
         }
     };
-    let show_caption_controls = move || {
-        !cfg!(feature = "test-support") && crate::host::DESKTOP && idiom() != Idiom::Tv
-    };
+    let show_caption_controls =
+        move || !cfg!(feature = "test-support") && crate::host::DESKTOP && idiom() != Idiom::Tv;
     let secondary = tint(WHITE, TEXT_SECONDARY_ALPHA);
     view()
         .flex_row()
@@ -161,7 +165,11 @@ pub(super) fn header(store: PlayBarStore) -> impl IntoElement {
                         .number_of_lines(1)
                         .font_family(EDITORIAL_SANS)
                         .font_weight(FontWeight::BOLD)
-                        .text_size(px(if idiom() == Idiom::Tv { detail_size } else { 14.5 }))
+                        .text_size(px(if idiom() == Idiom::Tv {
+                            detail_size
+                        } else {
+                            14.5
+                        }))
                         .text_color(rgb(BRIGHT_TEXT))
                     },
                 ))

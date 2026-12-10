@@ -14,7 +14,7 @@ use crate::kit::scale::Scale;
 use crate::kit::settings_words as words;
 use crate::kit::ui_kit::{self, HEADING_ROW};
 use crate::stores::settings_screen::{
-    PlaylistControl, SettingsRowKind, SettingsRowView, SettingsStore,
+    PlaylistControl, RowId, SettingsRowKind, SettingsRowView, SettingsStore,
 };
 use crate::theme::{
     BRIGHT_TEXT, FOCUSED_TEXT, GLASS_TOP_ALPHA, LIST_TEXT, RADIO_GREEN, RADIUS_CARD, RADIUS_PILL,
@@ -38,14 +38,18 @@ fn subtitle_engine_card(kit: Kit, touch: TouchHook) -> impl IntoElement {
         let _ = tick.get();
         crate::host::caption_snapshot().enabled
     };
-    let mode = move || {
+    let mode_label = move || {
         let _ = tick.get();
-        crate::host::caption_snapshot().mode
-    };
-    let mode_label = move || match mode() {
-        CaptionMode::Bilingual => tr("Bilingual"),
-        CaptionMode::ChineseOnly => tr("Chinese only"),
-        CaptionMode::OriginalOnly => tr("Original only"),
+        let snap = crate::host::caption_snapshot();
+        if snap.source_lang == "zh" {
+            tr("Single language")
+        } else {
+            match snap.mode {
+                CaptionMode::Bilingual => tr("Bilingual"),
+                CaptionMode::ChineseOnly => tr("Chinese only"),
+                CaptionMode::OriginalOnly => tr("Original only"),
+            }
+        }
     };
     let font_label = move || {
         let _ = tick.get();
@@ -82,19 +86,13 @@ fn subtitle_engine_card(kit: Kit, touch: TouchHook) -> impl IntoElement {
                 .flex_row()
                 .items_center()
                 .gap(px(10.0))
-                .child(
-                    view()
-                        .w(px(8.0))
-                        .h(px(8.0))
-                        .rounded(px(4.0))
-                        .bg(move || {
-                            if enabled() {
-                                rgb(RADIO_GREEN)
-                            } else {
-                                tint(WHITE, 0x44)
-                            }
-                        }),
-                )
+                .child(view().w(px(8.0)).h(px(8.0)).rounded(px(4.0)).bg(move || {
+                    if enabled() {
+                        rgb(RADIO_GREEN)
+                    } else {
+                        tint(WHITE, 0x44)
+                    }
+                }))
                 .child(
                     text(move || tr("Bilingual Subtitle Engine"))
                         .font_family(EDITORIAL_SANS)
@@ -184,11 +182,7 @@ fn subtitle_engine_card(kit: Kit, touch: TouchHook) -> impl IntoElement {
                                 .font_weight(FontWeight::BOLD)
                                 .text_size(px(12.0))
                                 .text_color(move || {
-                                    rgb(if enabled() {
-                                        FOCUSED_TEXT
-                                    } else {
-                                        BRIGHT_TEXT
-                                    })
+                                    rgb(if enabled() { FOCUSED_TEXT } else { BRIGHT_TEXT })
                                 }),
                         ),
                 )
@@ -413,6 +407,32 @@ fn screen(store: SettingsStore, kit: Kit, touch: TouchHook, size: Scale) -> impl
                                             .text_color(rgb(BRIGHT_TEXT)),
                                     ),
                             )
+                            .child(
+                                view()
+                                    .test_id("settings-quick-add-source")
+                                    .role(AccessibilityRole::Button)
+                                    .accessible(true)
+                                    .label(move || tr("Add playlist").to_owned())
+                                    .cursor(Cursor::Pointer)
+                                    .px(px(12.0))
+                                    .py(px(9.0))
+                                    .rounded(px(10.0))
+                                    .border(px(1.0))
+                                    .border_color(tint(ZAP_CYAN, 0x66))
+                                    .bg(tint(ZAP_CYAN, 0x20))
+                                    .hover(|s| s.border_color(tint(ZAP_CYAN, 0xCC)))
+                                    .on_press(move || {
+                                        touch.notify();
+                                        store.tap_row(RowId::Key("playlists.add"));
+                                    })
+                                    .child(
+                                        text(move || format!("+  {}", tr("Add playlist")))
+                                            .font_family(EDITORIAL_SANS)
+                                            .font_weight(FontWeight::BOLD)
+                                            .text_size(px(13.0))
+                                            .text_color(rgb(ZAP_CYAN)),
+                                    ),
+                            )
                             .child(view().flex_1().child(pages(store, kit, touch, size))),
                     )
                     // Right Full-Height Centered Content Workspace
@@ -452,10 +472,7 @@ fn screen(store: SettingsStore, kit: Kit, touch: TouchHook, size: Scale) -> impl
                                                 text(move || store.hint(kit.keys_shown()))
                                                     .font_family(EDITORIAL_SANS)
                                                     .text_size(px(12.0))
-                                                    .text_color(tint(
-                                                        WHITE,
-                                                        TEXT_SECONDARY_ALPHA,
-                                                    )),
+                                                    .text_color(tint(WHITE, TEXT_SECONDARY_ALPHA)),
                                             ),
                                     )
                                     .child(subtitle_engine_card(kit, touch))
@@ -466,9 +483,7 @@ fn screen(store: SettingsStore, kit: Kit, touch: TouchHook, size: Scale) -> impl
                                             .rounded(px(RADIUS_CARD))
                                             .border(px(1.0))
                                             .border_color(tint(WHITE, GLASS_TOP_ALPHA))
-                                            .bg(move || {
-                                                rgb(kit.with_theme(|t| t.background.panel))
-                                            })
+                                            .bg(move || rgb(kit.with_theme(|t| t.background.panel)))
                                             .p(px(10.0))
                                             .child(rows_list(store, kit, touch, rows, size)),
                                     )

@@ -259,12 +259,12 @@ fn ensure_daemon_started(guard: &mut EngineState) -> bool {
                                 }
                             }
                             "loading" => {
-                                if guard.enabled && !is_chinese_lang(&guard.stream_lang) {
+                                if guard.enabled {
                                     guard.status = CaptionStatus::Starting;
                                 }
                             }
                             "listening" => {
-                                if guard.enabled && !is_chinese_lang(&guard.stream_lang) {
+                                if guard.enabled {
                                     guard.sync_clock = SyncClock::Running {
                                         anchor: now,
                                         paused_accum_ms: 0,
@@ -274,7 +274,7 @@ fn ensure_daemon_started(guard: &mut EngineState) -> bool {
                                 }
                             }
                             "live" => {
-                                if !guard.enabled || is_chinese_lang(&guard.stream_lang) {
+                                if !guard.enabled {
                                     continue;
                                 }
                                 let start_ms =
@@ -289,12 +289,15 @@ fn ensure_daemon_started(guard: &mut EngineState) -> bool {
                                     .unwrap_or("")
                                     .trim()
                                     .to_owned();
-                                let target = val
-                                    .get("translatedText")
-                                    .and_then(|v| v.as_str())
-                                    .unwrap_or("")
-                                    .trim()
-                                    .to_owned();
+                                let target = if is_chinese_lang(&guard.stream_lang) {
+                                    String::new()
+                                } else {
+                                    val.get("translatedText")
+                                        .and_then(|v| v.as_str())
+                                        .unwrap_or("")
+                                        .trim()
+                                        .to_owned()
+                                };
                                 let detected_lang = val
                                     .get("detectedLang")
                                     .and_then(|v| v.as_str())
@@ -315,7 +318,7 @@ fn ensure_daemon_started(guard: &mut EngineState) -> bool {
                                 }
                             }
                             "error" => {
-                                if guard.enabled && !is_chinese_lang(&guard.stream_lang) {
+                                if guard.enabled {
                                     let detail = val
                                         .get("detail")
                                         .and_then(|v| v.as_str())
@@ -427,24 +430,22 @@ fn sync_worker_locked(guard: &mut EngineState) {
         return;
     }
 
+    // Chinese channels automatically run single-language Qwen3-ASR transcription
+    // (`translate: false`, no bilingual duplication), while foreign channels run full
+    // Qwen3-ASR + Chinese bilingual translation (`translate: true`).
     let cmd = serde_json::json!({
         "cmd": "switch",
         "gen": run_gen,
         "url": url,
         "source": source,
-        "asr": !chinese,
+        "asr": true,
+        "translate": !chinese,
     });
     if !send_daemon_json(guard, &cmd) && ensure_daemon_started(guard) {
         let _ = send_daemon_json(guard, &cmd);
     }
 
-    // Chinese channels play directly without bilingual captions while still streaming
-    // lightweight 24-band FFT levels for the radio stage visualizer.
-    guard.status = if chinese {
-        CaptionStatus::Off
-    } else {
-        CaptionStatus::Starting
-    };
+    guard.status = CaptionStatus::Starting;
 }
 
 pub(crate) fn set_stream_url(url: Option<String>, source_lang: Option<&str>) {
@@ -593,6 +594,7 @@ pub(crate) fn snapshot() -> CaptionSnapshot {
         prev_target,
         next_target,
         detected_lang,
+        source_lang: guard.stream_lang.clone(),
         audio_levels,
     }
 }

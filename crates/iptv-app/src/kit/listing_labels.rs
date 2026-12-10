@@ -16,6 +16,7 @@ pub(crate) fn detect_channel_language(group: &str, name: &str) -> &'static str {
         || low.contains("nhk")
         || low.contains("tokyo")
         || low.contains("j-wave")
+        || low.contains("gaki no tsukai")
         || name.contains("日本")
         || name.contains("日语")
         || name.contains("東京")
@@ -23,39 +24,7 @@ pub(crate) fn detect_channel_language(group: &str, name: &str) -> &'static str {
     {
         return "ja";
     }
-    // English broadcasters that carry Asian/European region glosses
-    if low.contains("bbc")
-        || low.contains("cna")
-        || low.contains("cgtn")
-        || low.contains("france 24 english")
-        || low.contains("trt world")
-        || low.contains("wion")
-        || low.contains("arirang")
-        || low.starts_with("rt ")
-        || low.contains("discovering china")
-        || low.contains("china travel")
-        || low.contains("close-up china")
-        || low.contains("cnn")
-        || low.contains("bloomberg")
-        || low.contains("sky news")
-        || low.contains("al jazeera")
-        || low.contains("english")
-        || name.contains("英语")
-        || name.contains("英文")
-    {
-        return "en";
-    }
-    // Korean
-    if low.contains("korea")
-        || low.contains("mbc")
-        || low.contains("kbs")
-        || low.contains("sbs")
-        || name.contains("韩国")
-        || name.contains("韩语")
-    {
-        return "ko";
-    }
-    // French
+    // French (check CGTN Français / France 24 Français before generic CGTN/English)
     if name.contains("Français")
         || low.contains("francais")
         || low.contains("france musique")
@@ -71,11 +40,13 @@ pub(crate) fn detect_channel_language(group: &str, name: &str) -> &'static str {
     {
         return "fr";
     }
-    // Spanish
+    // Spanish (check CGTN Español / France 24 Español before generic CGTN/English)
     if name.contains("Español")
         || low.contains("espanol")
         || name.contains("Televisión")
         || low.contains("canaria")
+        || low.contains("ahora tv")
+        || low.contains("a nove")
         || low.contains("rtve")
         || low.contains("telemundo")
         || name.contains("西语")
@@ -83,8 +54,47 @@ pub(crate) fn detect_channel_language(group: &str, name: &str) -> &'static str {
     {
         return "es";
     }
+    // English broadcasters that carry Asian/European region glosses
+    if low.contains("bbc")
+        || low.contains("cna")
+        || low.contains("cgtn")
+        || low.contains("france 24 english")
+        || low.contains("trt world")
+        || low.contains("wion")
+        || low.contains("arirang")
+        || low.starts_with("rt ")
+        || low.contains("brit asia")
+        || low.contains("6 wise")
+        || low.contains("abhp")
+        || low.contains("discovering china")
+        || low.contains("china travel")
+        || low.contains("close-up china")
+        || low.contains("cnn")
+        || low.contains("bloomberg")
+        || low.contains("sky news")
+        || low.contains("al jazeera")
+        || low.contains("english")
+        || name.contains("英语")
+        || name.contains("英文")
+        || name.contains("英国")
+        || name.contains("美国")
+    {
+        return "en";
+    }
+    // Korean
+    if low.contains("korea")
+        || low.contains("mbc")
+        || low.contains("kbs")
+        || low.contains("sbs")
+        || low.contains("lotte")
+        || name.contains("韩国")
+        || name.contains("韩语")
+    {
+        return "ko";
+    }
     // German
-    if low.contains("swiss")
+    if low.contains("3sat")
+        || low.contains("swiss")
         || low.contains("deutsch")
         || low.contains("bayern")
         || name.contains("德语")
@@ -93,7 +103,8 @@ pub(crate) fn detect_channel_language(group: &str, name: &str) -> &'static str {
         return "de";
     }
     // Italian
-    if low.contains("venice")
+    if low.starts_with("rai ")
+        || low.contains("venice")
         || low.contains("italia")
         || name.contains("意语")
         || name.contains("意大利")
@@ -205,6 +216,13 @@ mod tests {
         assert_eq!(detect_channel_language("电视 · 纪录片与旅行", "Chine Merveille 魅力中国 1080p"), "fr");
         assert_eq!(detect_channel_language("电视 · 国际新闻", "France 24 Español 1080p"), "es");
         assert_eq!(detect_channel_language("电视 · 国际新闻", "Televisión Canaria 西语 1080p"), "es");
+        assert_eq!(detect_channel_language("电视 · 欧洲频道", "CGTN Français 法语 1080p"), "fr");
+        assert_eq!(detect_channel_language("电视 · 欧洲频道", "CGTN Español 西语 1080p"), "es");
+        assert_eq!(detect_channel_language("电视 · 欧洲频道", "3sat (德国) HD"), "de");
+        assert_eq!(detect_channel_language("电视 · 欧洲频道", "Rai 1 (意大利) HD"), "it");
+        assert_eq!(detect_channel_language("电视 · 日韩频道", "Gaki no Tsukai 日本 HD"), "ja");
+        assert_eq!(detect_channel_language("电视 · 日韩频道", "Lotte OneTV 韩国 HD"), "ko");
+        assert_eq!(detect_channel_language("电视 · 欧美英语", "Brit Asia TV (英国) 1080p"), "en");
         assert_eq!(detect_channel_language("电台 · 爵士 (Jazz)", "Radio Swiss Jazz"), "de");
         assert_eq!(detect_channel_language("电台 · 古典 (Classical)", "Venice Classic Radio"), "it");
 

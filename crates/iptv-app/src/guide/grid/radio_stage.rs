@@ -29,7 +29,8 @@ const BAR_COUNT: usize = 24;
 
 fn mood_color(group: &str, name: &str) -> u32 {
     let hay = format!("{group} {name}").to_ascii_lowercase();
-    if group.contains("新闻") || hay.contains("news") || hay.contains("bbc") || hay.contains("npr") {
+    if group.contains("新闻") || hay.contains("news") || hay.contains("bbc") || hay.contains("npr")
+    {
         AMBIENT_NEWS
     } else if group.contains("爵士") || hay.contains("jazz") || hay.contains("blues") {
         AMBIENT_JAZZ
@@ -184,9 +185,17 @@ pub(super) fn stage(store: GuideStore, kit: Kit, touch: TouchHook) -> impl IntoE
     let active_ch = computed(move || {
         (store.hooks().guide_data)();
         (store.hooks().playing_channel)()
+            .filter(|ch| {
+                quick_stations.with(|stations| stations.iter().any(|(_, radio, _)| radio == ch))
+            })
             .or_else(|| quick_stations.with(|s| s.first().map(|(_, ch, _)| *ch)))
     });
-    let is_playing_any = move || (store.hooks().has_active_playback)();
+    let is_playing_any = move || {
+        (store.hooks().has_active_playback)()
+            && active_ch.get() == (store.hooks().playing_channel)()
+    };
+    let is_paused = move || (store.hooks().paused)();
+    let is_actively_sounding = move || is_playing_any() && !is_paused();
     let ch_name = move || {
         (store.hooks().guide_data)();
         active_ch
@@ -194,14 +203,24 @@ pub(super) fn stage(store: GuideStore, kit: Kit, touch: TouchHook) -> impl IntoE
             .map(|ch| (store.hooks().catalog)().channel_name(ch))
             .unwrap_or_else(|| tr("Zap Radio").to_owned())
     };
-    let ch_group = move || {
+    let ch_group_raw = move || {
         (store.hooks().guide_data)();
         active_ch
             .get()
             .and_then(|ch| (store.hooks().catalog)().channel_group_label(ch))
-            .map(|g| short_group_label(&crate::kit::listing_labels::group(g)))
-            .unwrap_or_else(|| tr("Zap Radio").to_owned())
+            .map(crate::kit::listing_labels::group)
+            .unwrap_or_default()
     };
+    let ch_group = move || {
+        let raw = ch_group_raw();
+        if raw.is_empty() {
+            tr("Zap Radio").to_owned()
+        } else {
+            short_group_label(&raw)
+        }
+    };
+    let ch_lang = move || crate::kit::listing_labels::detect_channel_language(&ch_group_raw(), &ch_name());
+    let is_chinese_station = move || ch_lang() == "zh";
     let has_logo = move || {
         (store.hooks().guide_data)();
         active_ch
@@ -218,10 +237,42 @@ pub(super) fn stage(store: GuideStore, kit: Kit, touch: TouchHook) -> impl IntoE
     };
     let ambient = move || mood_color(&ch_group(), &ch_name());
     let cap_on = move || snap.with(|s| s.enabled);
-    let cap_mode_label = move || match snap.with(|s| s.mode) {
-        CaptionMode::Bilingual => tr("Bilingual"),
-        CaptionMode::ChineseOnly => tr("Chinese only"),
-        CaptionMode::OriginalOnly => tr("Original only"),
+    let cap_mode_label = move || {
+        if is_chinese_station() {
+            tr("Single language")
+        } else {
+            match snap.with(|s| s.mode) {
+                CaptionMode::Bilingual => tr("Bilingual"),
+                CaptionMode::ChineseOnly => tr("Chinese only"),
+                CaptionMode::OriginalOnly => tr("Original only"),
+            }
+        }
+    };
+    let tune_station_at = move |row: usize, ch: usize| {
+        touch.notify();
+        (store.hooks().forgo_preview)();
+        let list_view = (store.hooks().list_view)();
+        let now = store.focus_now_untracked();
+        store.command(GuideCommand::Tap {
+            row,
+            minute: now,
+            view: list_view,
+        });
+        (store.hooks().tune_channel)(ch);
+    };
+    let step_station = move |delta: isize| {
+        let stations = quick_stations.get_untracked();
+        if stations.is_empty() {
+            return;
+        }
+        let cur = active_ch.get_untracked();
+        let cur_idx = cur
+            .and_then(|c| stations.iter().position(|(_, ch, _)| *ch == c))
+            .unwrap_or(0);
+        let len = stations.len() as isize;
+        let next_idx = (cur_idx as isize + delta).rem_euclid(len) as usize;
+        let (row, ch, _) = stations[next_idx];
+        tune_station_at(row, ch);
     };
 
     view()
@@ -322,7 +373,7 @@ pub(super) fn stage(store: GuideStore, kit: Kit, touch: TouchHook) -> impl IntoE
                                                 .w(px(5.0))
                                                 .h(move || {
                                                     let t = tick.get();
-                                                    let p = is_playing_any();
+                                                    let p = is_actively_sounding();
                                                     px(snap.with(|s| {
                                                         bar_height(&s.audio_levels, idx, t, p)
                                                     }))
@@ -331,7 +382,114 @@ pub(super) fn stage(store: GuideStore, kit: Kit, touch: TouchHook) -> impl IntoE
                                                 .bg(bar_color(idx))
                                         })),
                                 )
-                                // Clean Bilingual Captions Controls (Zero exposed technical sync knobs)
+                                // Primary Audio Playback Transport Controls (Prev / Play-Pause / Next)
+                                .child(
+                                    view()
+                                        .test_id("radio-stage-transport")
+                                        .flex_row()
+                                        .items_center()
+                                        .justify_center()
+                                        .gap(px(8.0))
+                                        .child(
+                                            view()
+                                                .role(AccessibilityRole::Button)
+                                                .accessible(true)
+                                                .label(move || tr("Previous station").to_owned())
+                                                .cursor(Cursor::Pointer)
+                                                .w(px(36.0))
+                                                .h(px(36.0))
+                                                .rounded(px(18.0))
+                                                .border(px(1.0))
+                                                .border_color(tint(WHITE, GLASS_TOP_ALPHA))
+                                                .bg(tint(WHITE, RESTING_ALPHA * 2))
+                                                .hover(|s| s.border_color(tint(WHITE, 0x52)))
+                                                .items_center()
+                                                .justify_center()
+                                                .on_press(move || step_station(-1))
+                                                .child(
+                                                    text("⏮")
+                                                        .font_family(EDITORIAL_SANS)
+                                                        .text_size(px(13.0))
+                                                        .text_color(rgb(BRIGHT_TEXT)),
+                                                ),
+                                        )
+                                        .child(
+                                            view()
+                                                .test_id("radio-stage-play-pause")
+                                                .role(AccessibilityRole::Button)
+                                                .accessible(true)
+                                                .label(move || {
+                                                    if is_actively_sounding() {
+                                                        tr("Pause").to_owned()
+                                                    } else {
+                                                        tr("Play").to_owned()
+                                                    }
+                                                })
+                                                .cursor(Cursor::Pointer)
+                                                .px(px(20.0))
+                                                .h(px(38.0))
+                                                .rounded(px(RADIUS_PILL))
+                                                .border(px(1.0))
+                                                .border_color(tint(WHITE, 0x22))
+                                                .bg(rgb(FOCUSED_CELL))
+                                                .hover(|s| s.bg(rgb(WHITE)))
+                                                .items_center()
+                                                .justify_center()
+                                                .on_press(move || {
+                                                    touch.notify();
+                                                    if is_playing_any() {
+                                                        (store.hooks().player_action)(
+                                                            iptv_presentation::play_bar::Control::PlayPause,
+                                                        );
+                                                    } else if let Some(ch) = active_ch.get_untracked() {
+                                                        let row = quick_stations
+                                                            .get_untracked()
+                                                            .iter()
+                                                            .find(|(_, c, _)| *c == ch)
+                                                            .map(|(r, _, _)| *r)
+                                                            .unwrap_or(0);
+                                                        tune_station_at(row, ch);
+                                                    }
+                                                })
+                                                .child(
+                                                    text(move || {
+                                                        if is_actively_sounding() {
+                                                            format!("⏸  {}", tr("Pause"))
+                                                        } else {
+                                                            format!("▶  {}", tr("Play"))
+                                                        }
+                                                    })
+                                                    .font_family(EDITORIAL_SANS)
+                                                    .font_weight(FontWeight::BOLD)
+                                                    .text_size(px(13.0))
+                                                    .text_color(rgb(FOCUSED_TEXT)),
+                                                ),
+                                        )
+                                        .child(
+                                            view()
+                                                .role(AccessibilityRole::Button)
+                                                .accessible(true)
+                                                .label(move || tr("Next station").to_owned())
+                                                .cursor(Cursor::Pointer)
+                                                .w(px(36.0))
+                                                .h(px(36.0))
+                                                .rounded(px(18.0))
+                                                .border(px(1.0))
+                                                .border_color(tint(WHITE, GLASS_TOP_ALPHA))
+                                                .bg(tint(WHITE, RESTING_ALPHA * 2))
+                                                .hover(|s| s.border_color(tint(WHITE, 0x52)))
+                                                .items_center()
+                                                .justify_center()
+                                                .on_press(move || step_station(1))
+                                                .child(
+                                                    text("⏭")
+                                                        .font_family(EDITORIAL_SANS)
+                                                        .text_size(px(13.0))
+                                                        .text_color(rgb(BRIGHT_TEXT)),
+                                                ),
+                                        ),
+                                )
+                                // Clean Live Captions Toggle + Auto Language Mode Pill
                                 .child(
                                     view()
                                         .flex_row()
@@ -387,7 +545,13 @@ pub(super) fn stage(store: GuideStore, kit: Kit, touch: TouchHook) -> impl IntoE
                                                 .role(AccessibilityRole::Button)
                                                 .accessible(true)
                                                 .label(move || cap_mode_label().to_owned())
-                                                .cursor(Cursor::Pointer)
+                                                .cursor(move || {
+                                                    if is_chinese_station() {
+                                                        Cursor::Default
+                                                    } else {
+                                                        Cursor::Pointer
+                                                    }
+                                                })
                                                 .px(px(10.0))
                                                 .py(px(6.5))
                                                 .rounded(px(RADIUS_PILL))
@@ -396,9 +560,11 @@ pub(super) fn stage(store: GuideStore, kit: Kit, touch: TouchHook) -> impl IntoE
                                                 .bg(tint(WHITE, RESTING_ALPHA * 2))
                                                 .hover(|s| s.border_color(tint(WHITE, 0x48)))
                                                 .on_press(move || {
-                                                    touch.notify();
-                                                    crate::host::cycle_caption_mode();
-                                                    snap.set(crate::host::caption_snapshot());
+                                                    if !is_chinese_station() {
+                                                        touch.notify();
+                                                        crate::host::cycle_caption_mode();
+                                                        snap.set(crate::host::caption_snapshot());
+                                                    }
                                                 })
                                                 .child(
                                                     text(cap_mode_label)
@@ -440,7 +606,10 @@ pub(super) fn stage(store: GuideStore, kit: Kit, touch: TouchHook) -> impl IntoE
                                 .child(when(
                                     move || {
                                         snap.with(|s| {
-                                            !s.source.is_empty()
+                                            s.source_lang != "zh"
+                                                && !s.source.is_empty()
+                                                && !s.target.is_empty()
+                                                && s.source != s.target
                                                 && !matches!(s.mode, CaptionMode::ChineseOnly)
                                         })
                                     },
@@ -455,7 +624,8 @@ pub(super) fn stage(store: GuideStore, kit: Kit, touch: TouchHook) -> impl IntoE
                                 .child(when(
                                     move || {
                                         snap.with(|s| {
-                                            matches!(s.mode, CaptionMode::Bilingual)
+                                            s.source_lang != "zh"
+                                                && matches!(s.mode, CaptionMode::Bilingual)
                                                 && !s.source.is_empty()
                                                 && !s.target.is_empty()
                                                 && s.source != s.target

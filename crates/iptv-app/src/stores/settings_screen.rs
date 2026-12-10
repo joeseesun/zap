@@ -10,10 +10,10 @@ use iptv_runtime::model::{GuideStatus, SaveError, SaveFailure, SourceId};
 use iptv_settings::schema::ValueType;
 use iptv_settings::{Section, Settings, Target, Value, keys};
 use nsh_core::prelude::*;
-pub(crate) use presentation_settings::screen::PlaylistControl;
+pub(crate) use presentation_settings::screen::{PlaylistControl, RowId};
 use presentation_settings::screen::{
     self as settings_screen, Ctx, Editor, Effect, Key, Offer, Page, Pane, Part, PlaylistRow, Row,
-    RowId, Screen, Status, grid,
+    Screen, Status, grid,
 };
 
 use crate::kit::i18n::{tr, trf};
@@ -78,11 +78,7 @@ pub(crate) const PAGES: &[Page] = &[
     },
     Page {
         key: "other",
-        parts: &[
-            Part::Section(Section::Search),
-            Part::Section(Section::Recordings),
-            Part::Section(Section::Vod),
-        ],
+        parts: &[Part::Section(Section::Search), Part::Section(Section::Vod)],
     },
     Page {
         key: "advanced",
@@ -600,6 +596,10 @@ impl SettingsStore {
     }
 
     pub(crate) fn tap_row(&self, id: RowId) {
+        if id == RowId::Key("playlists.add") {
+            self.run("playlists.add");
+            return;
+        }
         let typing = self.editing_text();
         let mut effect = Effect::None;
         let port = self.port();

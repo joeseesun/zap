@@ -1,7 +1,6 @@
-//! The guide's header: the preview at the top left (the video layer is laid
-//! out under it in guide mode, `panels::preview_rect`) and, to its right,
-//! the focused channel and its source, then the program's title, timing
-//! and description.
+//! The guide's player and program details. Desktop details follow the playing
+//! channel; the TV guide follows focus. The persistent video layer uses the
+//! same rectangle through `panels::preview_rect`.
 
 use crate::kit::i18n::{tr, trf};
 
@@ -11,12 +10,12 @@ use std::time::Duration;
 use nsh_core::prelude::*;
 
 use crate::guide::panels::{PREVIEW_MARGIN, PREVIEW_RADIUS};
+use crate::host::{CaptionMode, CaptionSnapshot};
 use crate::kit::facts::{Kit, TouchHook};
 use crate::kit::fonts::{EDITORIAL_SANS, HEADER_BODY, HEADER_TIMES, SANS};
 use crate::kit::layout::{COLUMN_GAP, DETAILS_GAP, MAX_TIMES_LINES, TIMES_GAP, TIMES_PROGRESS_W};
 use crate::kit::scale::Scale;
 use crate::stores::guide::GuideStore;
-use crate::host::{CaptionMode, CaptionSnapshot};
 use crate::theme::{
     BRIGHT_TEXT, FOCUSED_CELL, FOCUSED_TEXT, GLASS_BG_ALPHA, GLASS_TOP_ALPHA, RECORDING,
     RESTING_ALPHA, SURFACE_BORDER_ALPHA, TEXT_SECONDARY_ALPHA, TS_HERO, ZAP_GOLD,
@@ -116,6 +115,20 @@ fn preview(
     // rectangle in guide mode. A tap opens full screen.
     let idle = move || !(store.hooks().has_active_playback)();
     let focused = move || kit.keys_shown() && store.focus_pane() == Pane::Preview;
+    let controls = signal(true);
+    let generation = stored(0u64);
+    let show_controls = move || {
+        controls.set(true);
+        let next = generation.with(|g| {
+            *g += 1;
+            *g
+        });
+        let _task = set_timeout(Duration::from_secs(3), move || {
+            if generation.with(|g| *g == next) {
+                controls.set(false);
+            }
+        });
+    };
     view()
         .test_id("guide-preview")
         .role(AccessibilityRole::Button)
@@ -147,12 +160,19 @@ fn preview(
         })
         .items_center()
         .justify_center()
-        .on_press(move || {
+        .on_mouse_move(move |_: &MouseEvent| show_controls())
+        .on_press(move |event: &PressEvent| {
             touch.notify();
             if !idle() {
                 let hooks = store.hooks();
-                (hooks.enter_fullscreen)();
-                (hooks.show_playing_panel)();
+                if crate::kit::layout::desktop_browse() {
+                    (hooks.player_action)(iptv_presentation::play_bar::Control::PlayPause);
+                    show_controls();
+                }
+                if !crate::kit::layout::desktop_browse() || event.clicks == 2 {
+                    (hooks.enter_fullscreen)();
+                    (hooks.show_playing_panel)();
+                }
             }
         })
         .child(
@@ -172,55 +192,90 @@ fn preview(
                 .text_color(secondary()),
         )
         .child(when(
+            move || !idle(),
             move || {
-                !idle()
-                    && preview_caption
-                        .with(|s| !s.source.is_empty() || !s.target.is_empty())
+                crate::kit::captions::subtitle_text(
+                    preview_caption,
+                    move || (store.hooks().guide_header)().preview.1,
+                    move || {
+                        if controls.get() || (store.hooks().paused)() {
+                            64.0
+                        } else {
+                            20.0
+                        }
+                    },
+                )
             },
+        ))
+        .child(when(
+            move || !idle() && (controls.get() || (store.hooks().paused)()),
             move || {
+                use crate::kit::ui_kit::icons::{self, Icon};
+                use iptv_presentation::play_bar::Control;
                 view()
+                    .test_id("preview-controls")
                     .absolute()
-                    .left(px(8.0))
-                    .right(px(8.0))
-                    .bottom(px(8.0))
-                    .px(px(10.0))
-                    .py(px(6.0))
-                    .rounded(px(8.0))
-                    .bg(tint(0x0B0C10, 0xDC))
-                    .border(px(1.0))
-                    .border_color(tint(WHITE, SURFACE_BORDER_ALPHA))
+                    .left(px(14.0))
+                    .right(px(14.0))
+                    .bottom(px(10.0))
+                    .h(px(40.0))
+                    .flex_row()
                     .items_center()
-                    .pointer_events(PointerEvents::None)
-                    .child(
-                        text(move || {
-                            preview_caption.with(|s| match s.mode {
-                                CaptionMode::OriginalOnly => s.source.clone(),
-                                CaptionMode::ChineseOnly => {
-                                    if !s.target.is_empty() {
-                                        s.target.clone()
+                    .gap(px(6.0))
+                    .children(
+                        [
+                            Control::PlayPause,
+                            Control::Volume,
+                            Control::Tracks,
+                            Control::More,
+                            Control::Fullscreen,
+                        ]
+                        .map(move |control| {
+                            view()
+                                .role(AccessibilityRole::Button)
+                                .accessible(true)
+                                .label(move || match control {
+                                    Control::PlayPause if (store.hooks().paused)() => tr("Play"),
+                                    Control::PlayPause => tr("Pause"),
+                                    Control::Volume => tr("Volume"),
+                                    Control::Tracks => tr("Subtitles and tracks"),
+                                    Control::More => tr("More options"),
+                                    _ => tr("Full screen"),
+                                })
+                                .cursor(Cursor::Pointer)
+                                .w(px(36.0))
+                                .h(px(36.0))
+                                .rounded(px(7.0))
+                                .items_center()
+                                .justify_center()
+                                .bg(tint(0x000000, 0x99))
+                                .hover(|s| s.bg(tint(0xFFFFFF, 0x30)))
+                                .on_press(move || {
+                                    show_controls();
+                                    if control == Control::Fullscreen {
+                                        (store.hooks().enter_fullscreen)();
                                     } else {
-                                        s.source.clone()
+                                        (store.hooks().player_action)(control);
                                     }
-                                }
-                                CaptionMode::Bilingual => {
-                                    if !s.target.is_empty()
-                                        && !s.source.is_empty()
-                                        && s.source != s.target
-                                    {
-                                        format!("{}\n{}", s.source, s.target)
-                                    } else if !s.target.is_empty() {
-                                        s.target.clone()
-                                    } else {
-                                        s.source.clone()
-                                    }
-                                }
-                            })
-                        })
-                        .font_family(EDITORIAL_SANS)
-                        .font_weight(FontWeight::BOLD)
-                        .text_size(px(11.5))
-                        .text_color(rgb(BRIGHT_TEXT))
-                        .number_of_lines(2),
+                                })
+                                .child(
+                                    svg(move || {
+                                        icons::src(match control {
+                                            Control::PlayPause if (store.hooks().paused)() => {
+                                                Icon::Play
+                                            }
+                                            Control::PlayPause => Icon::Pause,
+                                            Control::Volume => Icon::Volume,
+                                            Control::Tracks => Icon::Subtitles,
+                                            Control::More => Icon::More,
+                                            _ => Icon::FullScreen,
+                                        })
+                                    })
+                                    .w(px(20.0))
+                                    .h(px(20.0))
+                                    .text_color(rgb(BRIGHT_TEXT)),
+                                )
+                        }),
                     )
             },
         ))
@@ -357,16 +412,14 @@ fn details(
             (hooks.open_menu)();
         }
     };
-    let desktop_editorial = !cfg!(feature = "test-support")
-        && crate::host::DESKTOP
-        && idiom() != nsh_core::platform::Idiom::Tv;
+    let desktop_editorial = crate::host::DESKTOP && idiom() != nsh_core::platform::Idiom::Tv;
     view()
         .test_id("guide-header-details")
         .flex_1()
         // A compact header gives it less room than its lines want: clip them
         // (the header grows for the channel, title and times).
         .overflow_hidden()
-        .justify_center()
+        .justify_start()
         .px(move || size.px(if desktop_editorial { 12.0 } else { 22.0 }))
         .py(move || size.px(if desktop_editorial { 8.0 } else { 16.0 }))
         .rounded(px(14.0))
@@ -557,19 +610,7 @@ fn details(
         ))
         .child(
             text(move || {
-                if let Some(desc) = description.get().filter(|d| !d.trim().is_empty()) {
-                    desc
-                } else if desktop_editorial {
-                    preview_caption.with(|s| {
-                        if !s.target.is_empty() {
-                            s.target.clone()
-                        } else {
-                            s.source.clone()
-                        }
-                    })
-                } else {
-                    String::new()
-                }
+                description.get().filter(|d| !d.trim().is_empty()).unwrap_or_default()
             })
             .number_of_lines(if desktop_editorial { 2 } else { BODY_LINES })
             .font_family(EDITORIAL_SANS)
@@ -578,16 +619,24 @@ fn details(
         )
         .child(when(
             move || {
-                !cfg!(feature = "test-support")
+                !crate::kit::layout::desktop_browse()
                     && crate::host::DESKTOP
                     && idiom() != nsh_core::platform::Idiom::Tv
             },
             move || {
                 let cap_on = move || preview_caption.with(|s| s.enabled);
-                let cap_mode_text = move || match preview_caption.with(|s| s.mode) {
-                    CaptionMode::Bilingual => tr("Bilingual"),
-                    CaptionMode::ChineseOnly => tr("Chinese only"),
-                    CaptionMode::OriginalOnly => tr("Original only"),
+                let cap_mode_text = move || {
+                    preview_caption.with(|s| {
+                        if s.source_lang == "zh" {
+                            tr("Single language")
+                        } else {
+                            match s.mode {
+                                CaptionMode::Bilingual => tr("Bilingual"),
+                                CaptionMode::ChineseOnly => tr("Chinese only"),
+                                CaptionMode::OriginalOnly => tr("Original only"),
+                            }
+                        }
+                    })
                 };
                 view()
                     .flex_row()
@@ -745,6 +794,12 @@ pub(crate) fn header(store: GuideStore, kit: Kit, touch: TouchHook) -> impl Into
         let version = (store.hooks().guide_data)();
         let view = (store.hooks().list_view)();
         let f = store.focus();
+        if crate::kit::layout::desktop_browse()
+            && let Some(ch) = (store.hooks().playing_channel)()
+        {
+            let catalog = (store.hooks().catalog)();
+            return Some((version, f.now, f.channel, ch, catalog.program_at(ch, f.now)));
+        }
         let p = f.program(&view);
         view.channel(f.channel)
             .map(|ch| (version, f.now, f.channel, ch, p))
@@ -757,11 +812,8 @@ pub(crate) fn header(store: GuideStore, kit: Kit, touch: TouchHook) -> impl Into
     let cleanup_alive = std::rc::Rc::clone(&alive);
     cleanup(move || cleanup_alive.set(false));
     let preview_caption = signal(crate::host::caption_snapshot());
-    if !cfg!(feature = "test-support") && crate::host::DESKTOP {
-        fn poll_preview(
-            alive: std::rc::Rc<std::cell::Cell<bool>>,
-            snap: Signal<CaptionSnapshot>,
-        ) {
+    if crate::host::DESKTOP {
+        fn poll_preview(alive: std::rc::Rc<std::cell::Cell<bool>>, snap: Signal<CaptionSnapshot>) {
             let _t = set_timeout(Duration::from_millis(300), move || {
                 if !alive.get() {
                     return;
@@ -778,6 +830,17 @@ pub(crate) fn header(store: GuideStore, kit: Kit, touch: TouchHook) -> impl Into
     let desktop_editorial = !cfg!(feature = "test-support")
         && crate::host::DESKTOP
         && idiom() != nsh_core::platform::Idiom::Tv;
+    if crate::kit::layout::desktop_browse() {
+        return view()
+            .test_id("guide-header")
+            .flex_1()
+            .min_w(px(0.0))
+            .p(px(24.0))
+            .gap(px(16.0))
+            .child(preview(store, kit, touch, size, preview_caption))
+            .child(details(store, kit, touch, program, size, preview_caption))
+            .into_element();
+    }
     view()
         .test_id("guide-header")
         .pt_safe_area()
@@ -825,6 +888,7 @@ pub(crate) fn header(store: GuideStore, kit: Kit, touch: TouchHook) -> impl Into
                     move || corner_back(store, kit, touch),
                 )),
         )
+        .into_element()
 }
 
 /// Whether the guide's ‹ shows: on pointer and touch devices, until the rail

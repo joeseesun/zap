@@ -114,6 +114,12 @@ fn sliders_icon_svg() -> nsh_core::element::ImageSrc {
     )
 }
 
+fn plus_circle_icon_svg() -> nsh_core::element::ImageSrc {
+    nsh_core::element::ImageSrc::svg_markup(
+        r##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="#38BDF8" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="8.5"/><line x1="12" y1="8.2" x2="12" y2="15.8"/><line x1="8.2" y1="12" x2="15.8" y2="12"/></svg>"##,
+    )
+}
+
 fn select_entry_if_present(store: GuideStore, wanted: usize) {
     let visible = (store.hooks().visible_entries)();
     for idx in 0..visible.len() {
@@ -278,6 +284,14 @@ pub(super) fn floating_dock(
                     tap_rail_item(RailItem::Search);
                 }
             },
+        ))
+        .child(nav_item(
+            touch,
+            plus_circle_icon_svg,
+            move || tr("Add source"),
+            || false,
+            ZAP_CYAN,
+            move || tap_rail_item(RailItem::Settings),
         ))
         .child(nav_item(
             touch,

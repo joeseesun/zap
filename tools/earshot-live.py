@@ -557,6 +557,7 @@ class StreamSession:
         url: str,
         source_lang: str,
         asr_enabled: bool,
+        translate_enabled: bool,
         target_lang: str,
         model: str,
         out_path: pathlib.Path,
@@ -571,6 +572,7 @@ class StreamSession:
         self.proc: subprocess.Popen | None = None
         self.threads: list[threading.Thread] = []
         self.gen = gen
+        self.translate_enabled = translate_enabled
         self._start(
             ffmpeg,
             url,
@@ -705,14 +707,19 @@ class StreamSession:
                     continue
                 if self.stop_event.is_set() or is_hallucination(text):
                     continue
-                # Never emit redundant Chinese-to-Chinese captions when target is Chinese.
-                if target_lang.lower().startswith("zh") and (
-                    lang == "zh" or cjk_ratio(text) >= 0.45
-                ):
-                    continue
-                translated = translate_text(text, prev_source, target_lang, cfg)
-                if self.stop_event.is_set():
-                    continue
+                # Chinese channels (or Chinese speech when target is Chinese) emit clean
+                # single-language transcription without redundant translation.
+                already_chinese = target_lang.lower().startswith("zh") and (
+                    not self.translate_enabled
+                    or lang == "zh"
+                    or cjk_ratio(text) >= 0.45
+                )
+                if already_chinese:
+                    translated = ""
+                else:
+                    translated = translate_text(text, prev_source, target_lang, cfg)
+                    if self.stop_event.is_set():
+                        continue
                 prev_source = text
                 emit_event(
                     out_path,
@@ -788,6 +795,7 @@ def run_daemon(args, ffmpeg: str, out_path: pathlib.Path, target_lang: str, mode
             url = str(cmd.get("url") or "").strip()
             src = str(cmd.get("source") or "auto").strip()
             asr_on = bool(cmd.get("asr", True))
+            translate_on = bool(cmd.get("translate", not src.lower().startswith("zh")))
             gen = int(cmd.get("gen") or 0)
             if url:
                 session = StreamSession(
@@ -795,6 +803,7 @@ def run_daemon(args, ffmpeg: str, out_path: pathlib.Path, target_lang: str, mode
                     url=url,
                     source_lang=src,
                     asr_enabled=asr_on,
+                    translate_enabled=translate_on,
                     target_lang=target_lang,
                     model=model,
                     out_path=out_path,
@@ -868,6 +877,7 @@ def main() -> int:
         url=args.url,
         source_lang=args.source,
         asr_enabled=True,
+        translate_enabled=not args.source.lower().startswith("zh"),
         target_lang=target_lang,
         model=model,
         out_path=out_path,
