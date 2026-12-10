@@ -24,7 +24,6 @@ pub(crate) use external_player::*;
 pub(crate) mod credential_key;
 #[cfg(all(target_os = "linux", not(feature = "test-support")))]
 pub(super) use credential_key::enable as enable_library_file_key;
-mod keep_awake;
 pub(crate) mod platform_data;
 mod process;
 #[cfg(target_os = "android")]
@@ -58,12 +57,6 @@ pub(crate) use clock::{offset_minutes, reload_time_zone};
 pub(crate) use platform_data::host_handle;
 pub(crate) use platform_data::{initialize, register_host_stop, resolve_data_dir};
 pub(crate) use process::{log_library_base, process_age};
-
-/// Whether a capture runs while the desktop could not be kept awake
-/// (`keep_awake.rs`).
-pub(crate) fn keep_awake_failed() -> bool {
-    keep_awake::failed()
-}
 
 /// The execution this host supplies has blocking workers
 /// (`Runtime::has_workers`).
@@ -118,13 +111,6 @@ pub(crate) fn ports(directory: PathBuf, _pairing_label: String) -> iptv_runtime:
     #[cfg(feature = "test-support")]
     if let Some(port) = TEST_NATIVE_CAST.get() {
         ports.native_cast = Some(port.clone());
-    }
-    ports.background_recordings = crate::host::BUILT.background_recordings();
-    ports.recording_schedule = recording_host::schedule;
-    #[cfg(target_os = "android")]
-    {
-        ports.recording_failed = recording_host::notify_failed;
-        ports.recording_standby = Some(recording_host::standby_blocks_recording);
     }
     ports.exclude_from_backup = platform_data::exclude_from_backup;
     ports.documents = crate::host::playlist_files::documents();
@@ -202,13 +188,10 @@ pub(crate) fn background(name: &str, work: impl FnOnce() + Send + 'static) -> st
 
 /// The host's recording notifications follow the interface language
 /// ([`language_changed`]).
-pub(crate) const NOTIFICATIONS_FOLLOW_LANGUAGE: bool = cfg!(target_os = "android");
+pub(crate) const NOTIFICATIONS_FOLLOW_LANGUAGE: bool = false;
 
 /// The interface language is now `tag`.
 pub(crate) fn language_changed(tag: &str) {
-    #[cfg(target_os = "android")]
-    recording_host::set_language(tag);
-    #[cfg(not(target_os = "android"))]
     let _ = tag;
 }
 
@@ -408,11 +391,6 @@ pub mod exports {
     /// Explicit synthetic-key injection for the headless test binary only.
     #[cfg(feature = "test-support")]
     pub use super::credential_key::install_test_key;
-    #[cfg(all(
-        feature = "test-support",
-        any(target_os = "linux", target_os = "macos", windows)
-    ))]
-    pub use super::keep_awake::held_for_test as recording_inhibitor_held_for_test;
     pub use super::platform_data::exit_background_recorder_launch;
     /// Use a fresh explicit synthetic profile without changing the process home.
     #[cfg(feature = "test-support")]
@@ -462,8 +440,8 @@ pub mod exports {
     }
 }
 
-pub(crate) fn set_caption_stream(url: Option<String>) {
-    captions::set_stream_url(url);
+pub(crate) fn set_caption_stream(url: Option<String>, source_lang: Option<&str>) {
+    captions::set_stream_url(url, source_lang);
 }
 
 pub(crate) fn toggle_captions() -> bool {
@@ -478,16 +456,16 @@ pub(crate) fn cycle_caption_font() -> u8 {
     captions::cycle_font_scale()
 }
 
+pub(crate) fn set_caption_position(position: u8) {
+    captions::set_position(position);
+}
+
 pub(crate) fn nudge_caption_sync(delta_ms: i64) -> i64 {
     captions::nudge_sync_offset(delta_ms)
 }
 
 pub(crate) fn set_caption_player_paused(paused: bool) {
     captions::set_player_paused(paused);
-}
-
-pub(crate) fn take_caption_pause_request() -> Option<bool> {
-    captions::take_pause_request()
 }
 
 pub(crate) fn caption_snapshot() -> crate::host::CaptionSnapshot {
@@ -513,7 +491,10 @@ pub(crate) fn open_caption_config() {
 pub(crate) fn sync_curated_pack(data_dir: &std::path::Path) {
     let curated_path = data_dir.join("zap-radio-curated.m3u");
     if curated_path.exists() {
-        let _ = std::fs::write(&curated_path, iptv_runtime::radio::render_curated_pack_m3u());
+        let _ = std::fs::write(
+            &curated_path,
+            iptv_runtime::radio::render_curated_pack_m3u(),
+        );
     }
 }
 

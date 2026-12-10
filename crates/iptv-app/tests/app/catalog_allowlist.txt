@@ -20,8 +20,6 @@ iptv-runtime/src/error.rs	RestartRequired
 iptv-runtime/src/error.rs	SchemaTooNew
 iptv-runtime/src/error.rs	CorruptDatabase
 iptv-runtime/src/error.rs	WorkerUnavailable
-iptv-runtime/src/error.rs	RecordingRequest
-iptv-runtime/src/error.rs	RecordingSpace
 iptv-runtime/src/error.rs	Storage
 iptv-runtime/src/error.rs	Sqlite
 iptv-runtime/src/error.rs	Migration
@@ -35,8 +33,6 @@ iptv-runtime/src/error.rs	store unavailable: {reason}
 iptv-runtime/src/error.rs	database schema version {found} is newer than this build supports ({supported})
 iptv-runtime/src/error.rs	database is corrupt
 iptv-runtime/src/error.rs	cannot start store worker
-iptv-runtime/src/error.rs	recording request refused
-iptv-runtime/src/error.rs	recording space refused
 iptv-runtime/src/error.rs	storage operation failed
 iptv-runtime/src/store_service/mod.rs	cannot start store worker
 iptv-runtime/src/native/execution.rs	network runtime initialization failed
@@ -158,38 +154,37 @@ iptv-runtime/src/recordings/shared.rs	worker prepared source
 iptv-runtime/src/recordings/shared.rs	worker refused source
 iptv-runtime/src/recordings/shared.rs	worker reply received
 # Markup: icons drawn as SVG.
+iptv-app/src/kit/ui_kit/icons.rs	<circle cx='12' cy='12' r='1'/><circle cx='19' cy='12' r='1'/><circle cx='5' cy='12' r='1'/>
+iptv-app/src/kit/ui_kit/icons.rs	<path d='M11 4.702a.7.7 0 0 0-1.203-.498L6.413 7.587A1.4 1.4 0 0 1 5.416 8H3a1 1 0 0 0-1 1v6a1 1 0 0 0 1 1h2.416a1.4 1.4 0 0 1 .997.413l3.383 3.384A.7.7 0 0 0 11 19.298z'/><path d='m16.5 14.5 5-5m-5 0 5 5'/>
+iptv-app/src/kit/ui_kit/icons.rs	<path d='M11 4.702a.705.705 0 0 0-1.203-.498L6.413 7.587A1.4 1.4 0 0 1 5.416 8H3a1 1 0 0 0-1 1v6a1 1 0 0 0 1 1h2.416a1.4 1.4 0 0 1 .997.413l3.383 3.384A.705.705 0 0 0 11 19.298z'/><path d='M16 9a5 5 0 0 1 0 6M19.364 18.364a9 9 0 0 0 0-12.728'/>
+iptv-app/src/kit/ui_kit/icons.rs	<path d='M5 5a2 2 0 0 1 3.008-1.728l11.997 6.998a2 2 0 0 1 .003 3.458l-12 7A2 2 0 0 1 5 19z'/>
+iptv-app/src/kit/ui_kit/icons.rs	<path d='M8 3H5a2 2 0 0 0-2 2v3M21 8V5a2 2 0 0 0-2-2h-3M3 16v3a2 2 0 0 0 2 2h3M16 21h3a2 2 0 0 0 2-2v-3'/>
+iptv-app/src/kit/ui_kit/icons.rs	<path d='M8 3v3a2 2 0 0 1-2 2H3M21 8h-3a2 2 0 0 1-2-2V3M3 16h3a2 2 0 0 1 2 2v3M16 21v-3a2 2 0 0 1 2-2h3'/>
+iptv-app/src/kit/ui_kit/icons.rs	<rect width='18' height='14' x='3' y='5' rx='2' ry='2'/><path d='M7 15h4m4 0h2M7 11h2m4 0h4'/>
+iptv-app/src/kit/ui_kit/icons.rs	<rect x='14' y='3' width='5' height='18' rx='1'/><rect x='5' y='3' width='5' height='18' rx='1'/>
 iptv-app/src/kit/content_image.rs	data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='1' height='1'/%3E
 iptv-app/src/kit/ui_kit/icons.rs	<circle cx='12' cy='12' r='9'/><path d='M12 11v6'/><circle fill='currentColor' stroke='none' cx='12' cy='7.5' r='1.3'/>
-iptv-app/src/kit/ui_kit/icons.rs	<circle fill='currentColor' stroke='none' cx='5' cy='12' r='2'/><circle fill='currentColor' stroke='none' cx='12' cy='12' r='2'/><circle fill='currentColor' stroke='none' cx='19' cy='12' r='2'/>
 iptv-app/src/kit/ui_kit/icons.rs	<path d='M12 3.5l2.6 5.4 5.9.8-4.3 4.1 1 5.8L12 16.8l-5.2 2.8 1-5.8-4.3-4.1 5.9-.8z'/>
 iptv-app/src/kit/ui_kit/icons.rs	<path d='M7 9V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2v7a2 2 0 0 1-2 2h-2'/><rect x='3' y='9' width='14' height='11' rx='2'/><path d='M3 13h14'/>
 iptv-app/src/kit/ui_kit/icons.rs	<path d='M3 4h18v5H3zM5 9v11h14V9m-9 5h4'/>
 iptv-app/src/kit/ui_kit/icons.rs	<path d='M3 7.5V6a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2v11a2 2 0 0 1-2 2h-4'/><path d='M3 11a9 9 0 0 1 9 9M3 15.5a4.5 4.5 0 0 1 4.5 4.5'/><circle cx='3' cy='20' r='1.25' fill='currentColor' stroke='none'/>
 iptv-app/src/kit/ui_kit/icons.rs	<path d='M7 17H5a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2h-2'/><path fill='currentColor' stroke-width='1' d='M12 14l5 6.5H7z'/>
-iptv-app/src/kit/ui_kit/icons.rs	<path d='M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5'/>
 iptv-app/src/kit/ui_kit/icons.rs	<path d='M6 6l12 12M18 6L6 18'/>
 iptv-app/src/kit/ui_kit/icons.rs	<path d='M8 6.5h13M8 12h13M8 17.5h13'/><circle fill='currentColor' stroke='none' cx='4' cy='6.5' r='1.3'/><circle fill='currentColor' stroke='none' cx='4' cy='12' r='1.3'/><circle fill='currentColor' stroke='none' cx='4' cy='17.5' r='1.3'/>
-iptv-app/src/kit/ui_kit/icons.rs	<path d='M9 4v5H4M20 9h-5V4M15 20v-5h5M4 15h5v5'/>
 iptv-app/src/kit/ui_kit/icons.rs	<path fill='currentColor' d='M12 3.5l2.6 5.4 5.9.8-4.3 4.1 1 5.8L12 16.8l-5.2 2.8 1-5.8-4.3-4.1 5.9-.8z'/>
 iptv-app/src/kit/ui_kit/icons.rs	<path fill='currentColor' stroke='none' d='M11.5 6v12L3 12zM21 6v12l-8.5-6z'/>
 iptv-app/src/kit/ui_kit/icons.rs	<path fill='currentColor' stroke='none' d='M12.5 6v12L21 12zM3 6v12l8.5-6z'/>
-iptv-app/src/kit/ui_kit/icons.rs	<path fill='currentColor' stroke='none' d='M3 9h4l5-4v14l-5-4H3z'/><path d='M15.5 8.5a5 5 0 0 1 0 7M18.5 5.5a9 9 0 0 1 0 13'/>
-iptv-app/src/kit/ui_kit/icons.rs	<path fill='currentColor' stroke='none' d='M3 9h4l5-4v14l-5-4H3z'/><path d='M16 9l6 6M22 9l-6 6'/>
-iptv-app/src/kit/ui_kit/icons.rs	<path fill='currentColor' stroke='none' d='M6 4.5h4v15H6zM14 4.5h4v15h-4z'/>
 iptv-app/src/kit/ui_kit/icons.rs	<path fill='currentColor' stroke='none' d='M6 6h2v12H6zM9.5 12L18 6v12z'/>
 iptv-app/src/kit/ui_kit/icons.rs	<path fill='currentColor' stroke='none' d='M6 6v12l8.5-6zM16 6h2v12h-2z'/>
-iptv-app/src/kit/ui_kit/icons.rs	<path fill='currentColor' stroke='none' d='M7 4.5v15L19.5 12z'/>
 iptv-app/src/kit/ui_kit/icons.rs	<rect x='2' y='4' width='20' height='16' rx='2'/><path d='M16 15L9 8M9 13V8h5'/>
 iptv-app/src/kit/ui_kit/icons.rs	<rect x='2' y='4' width='20' height='16' rx='2'/><path d='M5 12h3l2-4 3 8 2-4h4'/>
 iptv-app/src/kit/ui_kit/icons.rs	<rect x='2' y='4' width='20' height='16' rx='2'/><rect x='12' y='11' width='8' height='7' rx='1' fill='currentColor'/>
 iptv-app/src/kit/ui_kit/icons.rs	<rect x='2.5' y='5' width='19' height='14' rx='2'/><path d='M6 11V8.5h3M18 13v2.5h-3'/>
 iptv-app/src/kit/ui_kit/icons.rs	<rect x='3' y='4' width='18' height='16' rx='2'/><path d='M3 9h18M3 14.5h18M9 9v11M15 14.5V20'/>
 iptv-app/src/kit/ui_kit/icons.rs	<rect x='3' y='4' width='8' height='7' rx='1.5'/><rect x='13' y='4' width='8' height='7' rx='1.5'/><rect x='3' y='13' width='8' height='7' rx='1.5'/><rect x='13' y='13' width='8' height='7' rx='1.5'/>
-iptv-app/src/kit/ui_kit/icons.rs	<rect x='3' y='5' width='18' height='14' rx='2'/><path d='M7 12h3M12 12h5M7 15.5h7M16 15.5h1'/>
 iptv-app/src/kit/ui_kit/icons.rs	<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' width='24' height='24' fill='none' stroke='currentColor' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'>{}</svg>
 iptv-app/src/kit/ui_kit/icons.rs	<circle cx='10.5' cy='10.5' r='6'/><path d='M15 15l5.5 5.5'/>
 iptv-app/src/kit/ui_kit/icons.rs	<circle cx='12' cy='12' r='3.5'/><path d='M12 2v4M12 18v4M2 12h4M18 12h4M4.9 4.9l2.8 2.8M16.3 16.3l2.8 2.8M4.9 19.1l2.8-2.8M16.3 7.7l2.8-2.8'/>
-iptv-app/src/kit/ui_kit/icons.rs	<circle cx='12' cy='12' r='8'/><circle cx='12' cy='12' r='3' fill='currentColor'/>
 iptv-app/src/kit/ui_kit/icons.rs	<path d='M12 3a9 9 0 1 1-8.5 6'/><path d='M10 8.5v7l5.5-3.5z'/>
 iptv-app/src/kit/ui_kit/icons.rs	<rect x='3' y='9' width='18' height='12' rx='1.5'/><path d='M3 9l2-6h17l-2 6M7 3l4 6M14 3l4 6M3 14h18'/>
 iptv-app/src/kit/ui_kit/icons.rs	<rect x='3' y='5' width='18' height='12' rx='2'/><path d='M8 21h8'/>
@@ -357,7 +352,6 @@ iptv-runtime/src/inspection/probe.rs	probe integrity inspection stopped
 iptv-runtime/src/store_service/epg_repo.rs	guide repair commit is missing
 iptv-runtime/src/store_service/epg_repo.rs	guide repair was superseded
 
-iptv-app/src/kit/ui_kit/icons.rs	<circle cx='12' cy='12' r='6' fill='currentColor' stroke='none'/>
 
 # Retiring earlier versions' login and wake registrations: their identities.
 iptv-app/src/host/native/recording_host/startup.rs	\n$ErrorActionPreference = 'Stop'\ntry {\n    $scheduler = New-Object -ComObject 'Schedule.Service'\n    $scheduler.Connect()\n    $folder = $scheduler.GetFolder('\\')\n    try {\n        $folder.DeleteTask($env:PATINA_RECORDING_TASK, 0)\n    } catch {\n        $failure = $_.Exception\n        while ($null -ne $failure.InnerException) { $failure = $failure.InnerException }\n        if ($failure.HResult -ne -2147024894) { throw }\n    }\n    exit 0\n} catch { exit 1 }\n
@@ -365,12 +359,6 @@ iptv-app/src/host/native/recording_host/startup.rs	Library/LaunchAgents/com.hant
 iptv-app/src/host/native/recording_host/startup.rs	Patina Recorder
 iptv-app/src/host/native/recording_host/windows.rs	Zap
 # Sleep inhibitors while recording: D-Bus methods and the reasons the OS shows.
-iptv-app/src/host/native/keep_awake.rs	Close
-iptv-app/src/host/native/keep_awake.rs	Inhibit
-iptv-app/src/host/native/keep_awake.rs	Zap
-iptv-app/src/host/native/keep_awake.rs	Zap is recording a TV program
-iptv-app/src/host/native/keep_awake.rs	PreventUserIdleSystemSleep
-iptv-app/src/host/native/keep_awake.rs	Recording a TV program
 # VOD native reasons are replaced with shell-owned translated messages; headers are wire names.
 iptv-runtime/src/vod.rs	On-demand content unavailable; refresh the playlist and try again
 iptv-runtime/src/vod.rs	Playlist changed
@@ -387,12 +375,8 @@ iptv-app/src/shell/input/keys.rs	Numpad
 
 # Original SVG icon geometry.
 iptv-app/src/kit/ui_kit/icons.rs	<path d='M4 6h16M9 6V3h6v3M6 6l1 15h10l1-15M10 10v7M14 10v7'/>
-iptv-app/src/kit/ui_kit/icons.rs	<rect x='5' y='5' width='14' height='14' rx='1' fill='currentColor' stroke='none'/>
 
 # Original recording status drawings, not text.
-iptv-app/src/kit/ui_kit/icons.rs	<circle cx='12' cy='12' r='9'/><path d='M12 6v6l4 2'/>
-iptv-app/src/kit/ui_kit/icons.rs	<path d='M12 3L2 21h20zM12 9v5'/><circle cx='12' cy='17.5' r='1' fill='currentColor'/>
-iptv-app/src/kit/ui_kit/icons.rs	<path d='M4 12l5 5L20 6'/>
 iptv-app/src/kit/ui_kit/icons.rs	<path d='M4 6h16M4 12h11M4 18h6'/>
 # Execution and entropy port failures are diagnostics; operations report typed errors.
 iptv-runtime/src/execution.rs	OS can't spawn worker thread:
@@ -443,11 +427,10 @@ iptv-app/src/guide/grid/channel.rs	Documentary
 iptv-app/src/guide/grid/channel.rs	France
 iptv-app/src/guide/header.rs	<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 280" preserveAspectRatio="xMidYMid slice">\n  <defs>\n    <radialGradient id="hbg1" cx="18%" cy="42%" r="54%">\n      <stop offset="0%" stop-color="#0EA5E9" stop-opacity="0.18"/>\n      <stop offset="56%" stop-color="#2563EB" stop-opacity="0.06"/>\n      <stop offset="100%" stop-color="#07080B" stop-opacity="0"/>\n    </radialGradient>\n    <radialGradient id="hbg2" cx="84%" cy="22%" r="48%">\n      <stop offset="0%" stop-color="#38BDF8" stop-opacity="0.10"/>\n      <stop offset="100%" stop-color="#07080B" stop-opacity="0"/>\n    </radialGradient>\n    <linearGradient id="hfade" x1="0" y1="0" x2="0" y2="1">\n      <stop offset="0%" stop-color="#07080B" stop-opacity="0"/>\n      <stop offset="82%" stop-color="#07080B" stop-opacity="0.18"/>\n      <stop offset="100%" stop-color="#07080B" stop-opacity="0.96"/>\n    </linearGradient>\n  </defs>\n  <rect width="1200" height="280" fill="url(#hbg1)"/>\n  <rect width="1200" height="280" fill="url(#hbg2)"/>\n  <rect width="1200" height="280" fill="url(#hfade)"/>\n</svg>
 iptv-app/src/guide/header.rs	<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100" preserveAspectRatio="none">\n  <defs>\n    <linearGradient id="pvig" x1="0" y1="0" x2="0" y2="1">\n      <stop offset="0%" stop-color="#07080B" stop-opacity="0"/>\n      <stop offset="60%" stop-color="#07080B" stop-opacity="0.10"/>\n      <stop offset="100%" stop-color="#07080B" stop-opacity="0.82"/>\n    </linearGradient>\n  </defs>\n  <rect width="100" height="100" fill="url(#pvig)"/>\n</svg>
-iptv-app/src/playback/play_bar/captions.rs	<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100" preserveAspectRatio="none">\n  <defs>\n    <linearGradient id="vig" x1="0" y1="0" x2="0" y2="1">\n      <stop offset="0%" stop-color="#07080B" stop-opacity="0"/>\n      <stop offset="55%" stop-color="#07080B" stop-opacity="0.28"/>\n      <stop offset="100%" stop-color="#07080B" stop-opacity="0.68"/>\n    </linearGradient>\n  </defs>\n  <rect width="100" height="100" fill="url(#vig)"/>\n</svg>
 iptv-app/src/guide/grid/radio_stage.rs	<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 600" preserveAspectRatio="xMidYMid slice">\n  <defs>\n    <radialGradient id="aura" cx="22%" cy="42%" r="64%">\n      <stop offset="0%" stop-color="rgb({r},{g},{b})" stop-opacity="0.34"/>\n      <stop offset="52%" stop-color="rgb({r},{g},{b})" stop-opacity="0.11"/>\n      <stop offset="100%" stop-color="#07080B" stop-opacity="0.98"/>\n    </radialGradient>\n  </defs>\n  <rect width="1200" height="600" fill="#07080B"/>\n  <rect width="1200" height="600" fill="url(#aura)"/>\n</svg>
 iptv-app/src/guide/grid/radio_stage.rs	<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 220 220">\n  <defs>\n    <radialGradient id="disc" cx="50%" cy="50%" r="50%">\n      <stop offset="0%" stop-color="#1E212B"/>\n      <stop offset="55%" stop-color="#0E1016"/>\n      <stop offset="100%" stop-color="#090A0E"/>\n    </radialGradient>\n    <radialGradient id="rim" cx="50%" cy="50%" r="50%">\n      <stop offset="72%" stop-color="rgb({r},{g},{b})" stop-opacity="0"/>\n      <stop offset="94%" stop-color="rgb({r},{g},{b})" stop-opacity="0.36"/>\n      <stop offset="100%" stop-color="rgb({r},{g},{b})" stop-opacity="0.06"/>\n    </radialGradient>\n  </defs>\n  <circle cx="110" cy="110" r="106" fill="url(#rim)"/>\n  <circle cx="110" cy="110" r="98" fill="url(#disc)" stroke="#FFFFFF" stroke-opacity="0.12" stroke-width="1"/>\n  <circle cx="110" cy="110" r="86" fill="none" stroke="#FFFFFF" stroke-opacity="0.06" stroke-width="1"/>\n  <circle cx="110" cy="110" r="74" fill="none" stroke="#FFFFFF" stroke-opacity="0.06" stroke-width="1"/>\n  <circle cx="110" cy="110" r="62" fill="none" stroke="#FFFFFF" stroke-opacity="0.06" stroke-width="1"/>\n  <circle cx="110" cy="110" r="48" fill="rgb({r},{g},{b})" fill-opacity="0.82" stroke="#FFFFFF" stroke-opacity="0.22" stroke-width="1.2"/>\n</svg>
-iptv-app/src/host/native/captions.rs	Apple Silicon Whisper + Google
-iptv-app/src/host/native/captions.rs	LLM · {model}
+iptv-app/src/host/native/captions.rs	Qwen3-ASR 0.6B + Google
+iptv-app/src/host/native/captions.rs	Qwen3-ASR 0.6B + {model}
 iptv-app/src/library_ui/wizard_view.rs	<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 720" preserveAspectRatio="xMidYMid slice">\n  <defs>\n    <radialGradient id="wg1" cx="28%" cy="24%" r="58%">\n      <stop offset="0%" stop-color="#38BDF8" stop-opacity="0.22"/>\n      <stop offset="58%" stop-color="#2563EB" stop-opacity="0.10"/>\n      <stop offset="100%" stop-color="#07080B" stop-opacity="0"/>\n    </radialGradient>\n    <radialGradient id="wg2" cx="76%" cy="72%" r="54%">\n      <stop offset="0%" stop-color="#0EA5E9" stop-opacity="0.20"/>\n      <stop offset="100%" stop-color="#07080B" stop-opacity="0"/>\n    </radialGradient>\n  </defs>\n  <rect width="1200" height="720" fill="#07080B"/>\n  <rect width="1200" height="720" fill="url(#wg1)"/>\n  <rect width="1200" height="720" fill="url(#wg2)"/>\n</svg>
 iptv-app/src/guide/grid/cards.rs	<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="#EAEAEF" stroke-width="2" stroke-linecap="round"><rect x="3" y="4" width="18" height="16" rx="2.5"/><line x1="3" y1="10" x2="21" y2="10"/><line x1="9" y1="10" x2="9" y2="20"/></svg>
 iptv-app/src/guide/grid/cards.rs	<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="#EAEAEF" stroke-width="2" stroke-linejoin="round"><polygon points="12 3 14.9 8.9 21.4 9.8 16.7 14.4 17.8 20.9 12 17.8 6.2 20.9 7.3 14.4 2.6 9.8 9.1 8.9 12 3"/></svg>
@@ -467,7 +450,23 @@ iptv-app/src/guide/grid/cards.rs	Swiss
 iptv-app/src/guide/grid/cards.rs	Unwind
 iptv-app/src/guide/grid/cards.rs	Venice Classic
 iptv-app/src/guide/grid/cards.rs	World
-iptv-app/src/playback/play_bar/captions.rs	<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 720" preserveAspectRatio="xMidYMid slice">\n  <defs>\n    <radialGradient id="aud1" cx="50%" cy="38%" r="58%">\n      <stop offset="0%" stop-color="#0EA5E9" stop-opacity="0.28"/>\n      <stop offset="48%" stop-color="#2563EB" stop-opacity="0.12"/>\n      <stop offset="100%" stop-color="#07080B" stop-opacity="0.98"/>\n    </radialGradient>\n    <radialGradient id="aud2" cx="50%" cy="80%" r="44%">\n      <stop offset="0%" stop-color="#10B981" stop-opacity="0.16"/>\n      <stop offset="100%" stop-color="#07080B" stop-opacity="0"/>\n    </radialGradient>\n  </defs>\n  <rect width="1200" height="720" fill="#07080B"/>\n  <rect width="1200" height="720" fill="url(#aud1)"/>\n  <rect width="1200" height="720" fill="url(#aud2)"/>\n</svg>
+iptv-app/src/kit/captions.rs	<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 720" preserveAspectRatio="xMidYMid slice">\n  <defs>\n    <radialGradient id="aud1" cx="50%" cy="38%" r="58%">\n      <stop offset="0%" stop-color="#0EA5E9" stop-opacity="0.28"/>\n      <stop offset="48%" stop-color="#2563EB" stop-opacity="0.12"/>\n      <stop offset="100%" stop-color="#07080B" stop-opacity="0.98"/>\n    </radialGradient>\n    <radialGradient id="aud2" cx="50%" cy="80%" r="44%">\n      <stop offset="0%" stop-color="#10B981" stop-opacity="0.16"/>\n      <stop offset="100%" stop-color="#07080B" stop-opacity="0"/>\n    </radialGradient>\n  </defs>\n  <rect width="1200" height="720" fill="#07080B"/>\n  <rect width="1200" height="720" fill="url(#aud1)"/>\n  <rect width="1200" height="720" fill="url(#aud2)"/>\n</svg>
 iptv-app/src/guide/grid/cards.rs	<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="#EAEAEF" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/></svg>
 iptv-app/src/shell/startup_view.rs	<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 720" preserveAspectRatio="xMidYMid slice">\n  <defs>\n    <radialGradient id="sp1" cx="50%" cy="44%" r="44%">\n      <stop offset="0%" stop-color="#38BDF8" stop-opacity="0.24"/>\n      <stop offset="48%" stop-color="#2563EB" stop-opacity="0.10"/>\n      <stop offset="100%" stop-color="#07080B" stop-opacity="0"/>\n    </radialGradient>\n    <radialGradient id="sp2" cx="50%" cy="54%" r="62%">\n      <stop offset="0%" stop-color="#0EA5E9" stop-opacity="0.10"/>\n      <stop offset="100%" stop-color="#07080B" stop-opacity="0"/>\n    </radialGradient>\n  </defs>\n  <rect width="1200" height="720" fill="#07080B"/>\n  <rect width="1200" height="720" fill="url(#sp1)"/>\n  <rect width="1200" height="720" fill="url(#sp2)"/>\n</svg>
 iptv-app/src/shell/startup_view.rs	简体中文 · 繁體中文 · English · 日本語 · 한국어 · Français · Español
+# Channel language classifier matching tokens (never rendered directly).
+iptv-app/src/kit/listing_labels.rs	7 info
+iptv-app/src/kit/listing_labels.rs	Español
+iptv-app/src/kit/listing_labels.rs	Français
+iptv-app/src/kit/listing_labels.rs	Televisión
+iptv-app/src/kit/listing_labels.rs	al jazeera
+iptv-app/src/kit/listing_labels.rs	china travel
+iptv-app/src/kit/listing_labels.rs	chine merveille
+iptv-app/src/kit/listing_labels.rs	close-up china
+iptv-app/src/kit/listing_labels.rs	discovering china
+iptv-app/src/kit/listing_labels.rs	france 24 english
+iptv-app/src/kit/listing_labels.rs	france inter
+iptv-app/src/kit/listing_labels.rs	france musique
+iptv-app/src/kit/listing_labels.rs	sky news
+iptv-app/src/kit/listing_labels.rs	trt world
+iptv-app/src/kit/listing_labels.rs	tsf jazz

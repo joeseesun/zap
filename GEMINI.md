@@ -16,7 +16,7 @@ Bonjour 局域网同步服务: _zap-sync._udp。
 
 <directory>
 crates/iptv-core/ - 便携核心领域模型（节目单、播放、录制、家长控制、能力矩阵，wasm32 安全）
-crates/iptv-radio/ - 闪电直播 & 闪电电台便携引擎：24 个实测 4K/1080p/720p 视频直播源（融合 qiaomu-iptv 精选中文高清、国际新闻与纪录片）+ 32 个中文/全球精选电台、音视频严格分组（`电视 · ...` / `电台 · ...`）、本机口味排序与 `#EXTM3U` 一键合集导出（wasm32 安全）
+crates/iptv-radio/ - 闪电直播 & 闪电电台便携引擎：39 个实测 4K/1080p/720p 视频直播源（融合 Free-TV/IPTV、fanmingming/live、iptv-org 与 qiaomu-iptv 精选中文高清、英/日/韩/法/西国际新闻与纪录片）+ 32 个中文/全球精选电台（共 71 台，全量显式 `tvg-language` 语种标注）、音视频严格分组（`电视 · ...` / `电台 · ...`）、本机口味排序与 `#EXTM3U` 一键合集导出（wasm32 安全）
 crates/iptv-captions/ - Earshot 实时转写与双语字幕翻译便携引擎：Cohere Transcribe 2 ONNX Q4 与 Firefox Translations (Bergamot) 模型清单、16 kHz 静音/VAD 实时切片、14 语种自动识别、英语中转路由与双语滚动字幕状态机（wasm32 安全）
 crates/iptv-net/ - 安全 HTTP/HLS 中继与录制拉流适配器（PublicResolver 拦截 LAN/回环/元数据 SSRF，并兼容 Clash/Surge/Mihomo 域名 TUN Fake-IP 198.18.0.0/15）
 crates/iptv-providers/ - M3U/M3U8、Xtream Codes、Stalker 协议解析（sans-IO，wasm32 安全）
@@ -27,7 +27,7 @@ crates/iptv-runtime/ - 异步运行时、SQLCipher 存储调度、更新发现�
 crates/iptv-player-mpv/ - 桌面端 libmpv 渲染与画中画适配器（保留 patina-relay-guard-v1 校验）
 crates/iptv-cast/ - Chromecast 与 AirPlay 投屏中继
 crates/iptv-sync/ - 局域网设备同步与二维码配对（_zap-sync._udp）
-crates/iptv-app/ - NSH 多端主应用界面（Rockshot 风格三段式 GPU 启动动画 `shell/startup_view.rs` + Liquid Glass 品牌 Logo、YouTube × Netflix × 爱奇艺风格左侧清晰中文导航栏 + 顶部搜索栏 + 无边框 16:9 四类型影院海报墙 `guide/grid/cards.rs` + 无遮挡 Hero 影院舞台 `guide/header.rs`、电视视频与电台音频彻底分离浏览、24 段实时 CAVA FFT 音频电平动效与 4 行滚动双语转写舞台 `guide/grid/radio_stage.rs` + 全屏音频可视化舞台、完整独立全窗口设置页 `screens/settings_view/view.rs`、默认开启且零同步步骤暴露的静默 3s Lookahead 双语字幕）
+crates/iptv-app/ - NSH 多端主应用界面（Rockshot 风格三段式 GPU 启动动画 `shell/startup_view.rs` + Liquid Glass 品牌 Logo、YouTube × Netflix × 爱奇艺风格左侧清晰中文导航栏 + 顶部搜索栏 + 无边框 16:9 影院海报墙与右上角语种徽标 `guide/grid/cards.rs` + 无遮挡 Hero 影院舞台 `guide/header.rs`、电视视频与电台音频彻底分离浏览、24 段实时 CAVA FFT 音频电平动效与 4 行滚动双语转写舞台 `guide/grid/radio_stage.rs` + 全屏音频可视化舞台、完整独立全窗口设置页 `screens/settings_view/view.rs`、基于常驻热加载 `Qwen3-ASR-0.6B-8bit` 守护进程的实时双语字幕且中文频道自动跳过字幕）
 crates/iptv-web/ - WebAssembly 电视端入口
 crates/iptv-tui/ - 终端界面调试入口
 hosts/android/ - Android TV 与 Android 平板/手机宿主（applicationId: ai.qiaomu.zap）
@@ -35,7 +35,7 @@ hosts/tizen/ + hosts/tizen-nsh/ - Samsung Tizen TV 宿主
 art/icon/ - 闪电台矢量母版（glyph.svg / splash.svg / banner.svg），经 tools/make-icons.py 生成全平台图标
 docs/spec/ - 跨平台身份、能力对齐与电台/字幕架构契约（CROSS_PLATFORM.md）
 scripts/ - 本机构建与安装脚本（install_local.sh）
-tools/ - CI 校验、libmpv 锁定运行时拉取、多端打包脚本（package-macos.sh / make-icons.py）与桌面端实时字幕转写翻译伴生工具（earshot-live.py）
+tools/ - CI 校验、libmpv 锁定运行时拉取、多端打包脚本（package-macos.sh / make-icons.py）与桌面端常驻热加载 `Qwen3-ASR-0.6B-8bit` 实时双语字幕 & 24 段 FFT 频谱守护引擎（earshot-live.py）
 </directory>
 
 <config>

@@ -72,7 +72,7 @@ pub(super) fn is_radio_channel(group_raw: &str, name: &str) -> bool {
         || name.contains("Lofi")
 }
 
-fn search_icon_svg() -> nsh_core::element::ImageSrc {
+pub(super) fn search_icon_svg() -> nsh_core::element::ImageSrc {
     nsh_core::element::ImageSrc::svg_markup(
         r##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="#EAEAEF" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="7"/><path d="M20 20l-4.2-4.2"/></svg>"##,
     )
@@ -149,6 +149,7 @@ pub(super) fn floating_dock(
     kit: Kit,
     touch: TouchHook,
     browse_mode: Signal<BrowseMode>,
+    search_field: Option<ElementRef>,
 ) -> impl IntoElement {
     let tap_rail_item = move |wanted: RailItem| {
         let items = (store.hooks().rail_items)();
@@ -270,7 +271,13 @@ pub(super) fn floating_dock(
             move || tr("Search"),
             || false,
             ZAP_AZURE,
-            move || tap_rail_item(RailItem::Search),
+            move || {
+                if let Some(field) = search_field {
+                    field.focus();
+                } else {
+                    tap_rail_item(RailItem::Search);
+                }
+            },
         ))
         .child(nav_item(
             touch,
@@ -395,9 +402,7 @@ pub(super) fn top_bar(
         .gap(px(14.0))
         .px(px(PAD_PAGE))
         .py(px(12.0))
-        .bg(move || {
-            crate::guide::panels::grid_fill(store, kit.with_theme(|t| t.background.window))
-        })
+        .bg(move || crate::guide::panels::grid_fill(store, kit.with_theme(|t| t.background.window)))
         // YouTube-style Category Chips
         .child(
             scroll()
@@ -407,8 +412,11 @@ pub(super) fn top_bar(
                 .min_w(px(0.0))
                 .child(dynamic(move || {
                     let list = entries.get();
-                    view().flex_row().items_center().gap(px(8.0)).children(
-                        list.into_iter().map(move |(idx, entry, label)| {
+                    view()
+                        .flex_row()
+                        .items_center()
+                        .gap(px(8.0))
+                        .children(list.into_iter().map(move |(idx, entry, label)| {
                             let active = move || store.list_entry() == entry;
                             view()
                                 .role(AccessibilityRole::Tab)
@@ -430,10 +438,7 @@ pub(super) fn top_bar(
                                     if active() {
                                         rgb(FOCUSED_CELL)
                                     } else {
-                                        tint(
-                                            kit.with_theme(|t| t.background.panel),
-                                            GLASS_BG_ALPHA,
-                                        )
+                                        tint(kit.with_theme(|t| t.background.panel), GLASS_BG_ALPHA)
                                     }
                                 })
                                 .hover(|s| s.border_color(tint(WHITE, 0x44)))
@@ -448,15 +453,10 @@ pub(super) fn top_bar(
                                         .font_weight(FontWeight::BOLD)
                                         .text_size(px(12.5))
                                         .text_color(move || {
-                                            rgb(if active() {
-                                                FOCUSED_TEXT
-                                            } else {
-                                                BRIGHT_TEXT
-                                            })
+                                            rgb(if active() { FOCUSED_TEXT } else { BRIGHT_TEXT })
                                         }),
                                 )
-                        }),
-                    )
+                        }))
                 })),
         )
         // YouTube / iQIYI Pill Search Box + Cyan Digital Clock
@@ -578,13 +578,9 @@ pub(super) fn wall(store: GuideStore, kit: Kit, touch: TouchHook, size: Scale) -
                                     when(
                                         move || real_row().is_some(),
                                         move || {
-                                            channel_poster(
-                                                store,
-                                                kit,
-                                                touch,
-                                                size,
-                                                move || real_row().unwrap_or(0),
-                                            )
+                                            channel_poster(store, kit, touch, size, move || {
+                                                real_row().unwrap_or(0)
+                                            })
                                         },
                                     )
                                     .otherwise(|| view().flex_1())
@@ -648,6 +644,8 @@ fn channel_poster(
     };
     let is_4k = move || name().contains("4K");
     let is_audio = move || is_radio_channel(&group_raw(), &name());
+    let lang_code = move || crate::kit::listing_labels::detect_channel_language(&group_raw(), &name());
+    let lang_pill = move || crate::kit::listing_labels::language_badge(lang_code());
 
     // Borderless YouTube / Apple TV+ / iQIYI poster unit (clean 16:9 cover + open typography below)
     view()
@@ -736,6 +734,38 @@ fn channel_poster(
                             )
                     },
                 ))
+                // Top-right crisp language pill (中文 / EN / JA / KO / FR / ES / DE / IT)
+                .child(
+                    view()
+                        .absolute()
+                        .top(px(8.0))
+                        .right(px(8.0))
+                        .px(px(6.0))
+                        .py(px(2.0))
+                        .rounded(px(5.0))
+                        .border(px(1.0))
+                        .border_color(move || {
+                            if lang_code() == "zh" {
+                                tint(WHITE, 0x24)
+                            } else {
+                                tint(ZAP_CYAN, 0x4A)
+                            }
+                        })
+                        .bg(tint(0x07080B, 0xB8))
+                        .child(
+                            text(lang_pill)
+                                .font_family(EDITORIAL_SANS)
+                                .font_weight(FontWeight::BOLD)
+                                .text_size(px(9.5))
+                                .text_color(move || {
+                                    if lang_code() == "zh" {
+                                        tint(WHITE, 0xCC)
+                                    } else {
+                                        rgb(ZAP_CYAN)
+                                    }
+                                }),
+                        ),
+                )
                 // Bottom-right crisp YouTube-style quality / LIVE badge
                 .child(
                     view()
@@ -794,9 +824,7 @@ fn channel_poster(
                         .font_family(EDITORIAL_SANS)
                         .font_weight(FontWeight::BOLD)
                         .text_size(px(TS_CARD_NAME))
-                        .text_color(move || {
-                            rgb(if playing() { ZAP_CYAN } else { BRIGHT_TEXT })
-                        }),
+                        .text_color(move || rgb(if playing() { ZAP_CYAN } else { BRIGHT_TEXT })),
                 )
                 .child(
                     text(move || {
