@@ -46,7 +46,7 @@ jobs:
       PATINA_SMOKE_CODEGEN_UNITS: '16'
       PATINA_SMOKE_DEBUG_ASSERTIONS: 'true'
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - uses: ./.github/actions/setup
@@ -146,7 +146,7 @@ jobs:
       # The encoder's arguments are part of the cache identity.
       STREAMS_ARGS: --android-smoke
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       # The runner image fixes the FFmpeg build a miss installs; segments embed
@@ -202,7 +202,7 @@ jobs:
             target: android-tv
             profile: tv_1080p
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
