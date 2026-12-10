@@ -580,6 +580,20 @@ def vad_reader_loop(
         pass
 
 
+def _hls_buffered_ms(m3u8_text: str) -> int:
+    total = 0.0
+    for line in m3u8_text.splitlines():
+        s = line.strip()
+        if s.startswith("#EXTINF:"):
+            try:
+                val = float(s[8:].split(",", 1)[0].strip())
+                if val > 0.0:
+                    total += val
+            except Exception:
+                pass
+    return int(round(total * 1000.0))
+
+
 class StreamSession:
     """Manages one ffmpeg single-stream tee (optional local HLS + PCM) + VAD/ASR worker pair."""
 
@@ -702,8 +716,9 @@ class StreamSession:
         )
         self.proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
         assert self.proc.stdout is not None
-        # Keep up to 4 clauses in lookahead mode so early sentences at 0..4s are never dropped.
-        seg_queue: queue.Queue = queue.Queue(maxsize=4 if self.tee_enabled else 2)
+        # Keep up to 20 clauses in lookahead mode so upstream HLS initial bursts (6-15s)
+        # never drop early sentences before mpv reaches them.
+        seg_queue: queue.Queue = queue.Queue(maxsize=20 if self.tee_enabled else 2)
 
         def _on_first_audio() -> None:
             if not self.stop_event.is_set() and asr_enabled:
@@ -721,28 +736,31 @@ class StreamSession:
                 and not self.ready_emitted
                 and m3u8_path is not None
                 and not self.stop_event.is_set()
+                and os.path.exists(m3u8_path)
             ):
-                # Wait until at least 1 HLS segment is written AND >=3.2s of audio has entered
-                # the ASR lookahead pipeline (or >=4.2s wall time) before handing live.m3u8 to mpv.
-                if (stream_ms >= 3200 or (time.monotonic() - self.started_at) >= 4.2) and os.path.exists(
-                    m3u8_path
-                ):
-                    try:
-                        if ".ts" in pathlib.Path(m3u8_path).read_text(encoding="utf-8", errors="ignore"):
-                            self.ready_emitted = True
-                            payload = {
-                                "status": "ready",
-                                "gen": self.gen,
-                                "mediaPath": m3u8_path,
-                            }
-                            with _STDOUT_LOCK:
-                                print(json.dumps(payload, ensure_ascii=False), flush=True)
-                    except Exception:
-                        pass
+                # Wait until `live.m3u8` has enough completed HLS duration buffered ahead
+                # of mpv so VAD + ASR + translation finish BEFORE mpv reaches `startMs`.
+                target_head_ms = 5500 if self.translate_enabled else 4500
+                wall_cap = 7.5 if self.translate_enabled else 6.5
+                try:
+                    text = pathlib.Path(m3u8_path).read_text(encoding="utf-8", errors="ignore")
+                    if ".ts" in text and (
+                        _hls_buffered_ms(text) >= target_head_ms
+                        or (time.monotonic() - self.started_at) >= wall_cap
+                    ):
+                        self.ready_emitted = True
+                        payload = {
+                            "status": "ready",
+                            "gen": self.gen,
+                            "mediaPath": m3u8_path,
+                        }
+                        with _STDOUT_LOCK:
+                            print(json.dumps(payload, ensure_ascii=False), flush=True)
+                except Exception:
+                    pass
 
-        reader = threading.Thread(
-            target=vad_reader_loop,
-            args=(
+        def _reader_with_fallback() -> None:
+            vad_reader_loop(
                 self.proc.stdout,
                 seg_queue,
                 rms_threshold,
@@ -754,7 +772,14 @@ class StreamSession:
                 _on_levels,
                 _on_progress,
                 self.stop_event,
-            ),
+            )
+            if self.tee_enabled and not self.ready_emitted and not self.stop_event.is_set():
+                payload = {"status": "ready_failed", "gen": self.gen}
+                with _STDOUT_LOCK:
+                    print(json.dumps(payload, ensure_ascii=False), flush=True)
+
+        reader = threading.Thread(
+            target=_reader_with_fallback,
             daemon=True,
         )
         reader.start()

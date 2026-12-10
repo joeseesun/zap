@@ -726,7 +726,9 @@ impl Inner {
             }
             (None, None) => {}
             (Some(_), None) => fail(&self.state, &mut out, map::DECODER_INIT_FAILED, None),
-            (Some(url), Some(_)) if !map::playable(&url) => {
+            (Some(url), Some(_))
+                if !map::playable(&url) && !worker::is_local_sync_playlist(&url) =>
+            {
                 self.send(Cmd::Stop);
                 fail(&self.state, &mut out, map::UNSUPPORTED_SCHEME, None);
             }

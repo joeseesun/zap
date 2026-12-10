@@ -311,6 +311,10 @@ fn run(
         } else {
             -1.0
         };
+        let sync_poll = bridge.local_sync_dir.is_some() && bridge.current.is_some();
+        if sync_poll && (timeout < 0.0 || timeout > 0.2) {
+            timeout = 0.2;
+        }
         loop {
             // SAFETY: a live handle; the event is valid until the next wait,
             // and only this thread waits.
@@ -373,10 +377,30 @@ fn run(
                         sent |= tx.send(Note::TransportError(code)).is_ok();
                     }
                     if let Some(note) = bridge.event(mpv, ev).or_else(|| convert(mpv, ev)) {
+                        let restarted_sync =
+                            matches!(note, Note::Restarted { .. }) && bridge.local_sync_dir.is_some();
                         stats.note(&note);
                         sent |= tx.send(note).is_ok();
+                        if restarted_sync && let Some(pos) = mpv.get_f64(c"time-pos") {
+                            bridge.last_sync_pos = Some((pos, Instant::now()));
+                            sent |= tx.send(Note::Position(pos)).is_ok();
+                        }
                     }
                 }
+            }
+        }
+        if sync_poll
+            && bridge
+                .last_sync_pos
+                .is_none_or(|(_, at)| at.elapsed() >= Duration::from_millis(180))
+            && let Some(pos) = mpv.get_f64(c"time-pos")
+        {
+            let changed = bridge
+                .last_sync_pos
+                .is_none_or(|(prev, _)| (pos - prev).abs() >= 0.05);
+            if changed {
+                bridge.last_sync_pos = Some((pos, Instant::now()));
+                sent |= tx.send(Note::Position(pos)).is_ok();
             }
         }
         if sent {
@@ -456,6 +480,7 @@ fn execute(mpv: &Mpv, cmd: Cmd, bridge: &mut Bridge) -> Vec<Note> {
             }
             bridge.retire_transport();
             bridge.local_sync_dir = None;
+            bridge.last_sync_pos = None;
             let url = if url
                 .get(..7)
                 .is_some_and(|s| s.eq_ignore_ascii_case("http://"))
@@ -507,8 +532,10 @@ fn execute(mpv: &Mpv, cmd: Cmd, bridge: &mut Bridge) -> Vec<Note> {
                 local
             } else if let Some((dir, canonical_playlist)) = resolve_local_sync_playlist(&url) {
                 // Scoped local lookahead HLS tee owned by Zap's caption daemon:
-                // starts at segment 0 so libmpv plays the exact same bytes ~3.5s behind ASR.
+                // starts at segment 0 so libmpv plays the exact same bytes behind ASR.
                 bridge.local_sync_dir = Some(dir);
+                bridge.last_sync_pos = None;
+                mpv.set("demuxer-lavf-propagate-opts", "no");
                 mpv.set("stream-lavf-o", "");
                 mpv.set("demuxer-lavf-o", "live_start_index=0");
                 canonical_playlist
@@ -528,6 +555,8 @@ fn execute(mpv: &Mpv, cmd: Cmd, bridge: &mut Bridge) -> Vec<Note> {
             mpv.command(&["stop"]);
             bridge.retire_transport();
             bridge.local_sync_dir = None;
+            bridge.last_sync_pos = None;
+            bridge.last_sync_pos = None;
             bridge.load(String::new(), false, None);
             Vec::new()
         }
@@ -668,6 +697,8 @@ struct Bridge {
     transport: Option<iptv_net::playback::PlaybackRelay>,
     /// Scoped temporary directory (`zap-sync-*`) for Zap's single-stream lookahead HLS tee.
     local_sync_dir: Option<PathBuf>,
+    /// Last 5Hz `time-pos` emitted for a synced local HLS stream (for sub-200ms caption lip-sync).
+    last_sync_pos: Option<(f64, Instant)>,
     retired_prefixes: std::collections::VecDeque<String>,
     /// The request that produced current/spare, retained after Loading.
     load_request: Option<LoadId>,
@@ -741,6 +772,7 @@ impl Bridge {
             headers: Vec::new(),
             transport: None,
             local_sync_dir: None,
+            last_sync_pos: None,
             retired_prefixes: std::collections::VecDeque::new(),
             load_request: None,
             url: None,
@@ -935,6 +967,12 @@ fn convert(mpv: &Mpv, ev: &ffi::mpv_event) -> Option<Note> {
         }
         _ => None,
     }
+}
+
+/// Returns `true` only for a verified local lookahead HLS playlist (`zap-sync-*/live.m3u8`)
+/// inside the system temporary directory, owned by Zap's live caption tee.
+pub(super) fn is_local_sync_playlist(raw: &str) -> bool {
+    resolve_local_sync_playlist(raw).is_some()
 }
 
 fn resolve_local_sync_playlist(raw: &str) -> Option<(PathBuf, String)> {
@@ -1667,5 +1705,42 @@ mod tests {
             Some(Note::Log { warn: true, .. })
         ));
         assert!(convert(&mpv, &event(99, 0, std::ptr::null_mut())).is_none());
+    }
+
+    #[test]
+    fn local_sync_playlist_allowlist_is_scoped_to_temp_zap_sync_dir() {
+        let sync_dir = std::env::temp_dir().join(format!(
+            "zap-sync-test-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map_or(0, |d| d.as_nanos())
+        ));
+        std::fs::create_dir_all(&sync_dir).unwrap();
+        let playlist = sync_dir.join("live.m3u8");
+        let seg = sync_dir.join("seg_000000.ts");
+        std::fs::write(&playlist, "#EXTM3U\n#EXTINF:2.0,\nseg_000000.ts\n").unwrap();
+        std::fs::write(&seg, b"ts").unwrap();
+
+        let playlist_str = playlist.to_string_lossy().into_owned();
+        assert!(is_local_sync_playlist(&playlist_str));
+        assert!(is_local_sync_playlist(&format!("file://{playlist_str}")));
+        assert!(!is_local_sync_playlist("/etc/hosts"));
+        assert!(!is_local_sync_playlist("file:///etc/hosts"));
+        assert!(!is_local_sync_playlist(
+            &sync_dir.join("other.m3u8").to_string_lossy()
+        ));
+        assert!(!is_local_sync_playlist(
+            &sync_dir.join("../live.m3u8").to_string_lossy()
+        ));
+
+        let (canon_dir, canon_playlist) = resolve_local_sync_playlist(&playlist_str).unwrap();
+        let mut bridge = Bridge::new();
+        bridge.local_sync_dir = Some(canon_dir);
+        assert!(bridge.allows_local_sync(&canon_playlist));
+        assert!(bridge.allows_local_sync(&seg.to_string_lossy()));
+        assert!(!bridge.allows_local_sync("/etc/hosts"));
+
+        let _ = std::fs::remove_dir_all(&sync_dir);
     }
 }
