@@ -91,12 +91,8 @@ pub(super) async fn update(
         return;
     }
     let Some(image) = image else { return };
-    let recording = owner.wait_for_recording_background().await;
     if prompts.cancelled() {
         return;
-    }
-    if recording == iptv_runtime::model::RecordingBackground::Needed {
-        return prompts.notify(key("Finish recording before installing the update."));
     }
     let Some(parent) = image.path().parent() else {
         return;
@@ -128,10 +124,6 @@ pub(super) async fn update(
         owner.retain_appimage(asset, file);
         return;
     }
-    if owner.recording_background_needed() {
-        owner.retain_appimage(asset, file);
-        return prompts.notify(key("Finish recording before installing the update."));
-    }
     let confirm = prompts
         .ask(Prompt {
             title: key("Install update?"),
@@ -146,10 +138,6 @@ pub(super) async fn update(
     if confirm != Some("install") {
         owner.retain_appimage(asset, file);
         return;
-    }
-    if owner.recording_background_needed() {
-        owner.retain_appimage(asset, file);
-        return prompts.notify(key("Finish recording before installing the update."));
     }
     let commit = owner.begin_app_update_file_commit();
     let previous = owner.replace_appimage(image, file).await;

@@ -50,12 +50,8 @@ pub(super) fn try_cancel_current() -> bool {
 }
 
 pub(super) async fn update(owner: &Rc<Runtime>, prompts: &impl UpdatePrompts, version: String) {
-    let recording = owner.wait_for_recording_background().await;
     if prompts.cancelled() {
         return;
-    }
-    if recording == iptv_runtime::model::RecordingBackground::Needed {
-        return prompts.notify(key("Finish recording before installing the update."));
     }
     let Ok(version) = CString::new(version) else {
         return prompts.notify(key("The installer could not be verified or opened."));
@@ -87,16 +83,12 @@ pub(super) async fn update(owner: &Rc<Runtime>, prompts: &impl UpdatePrompts, ve
             0 | 4 => break 4,
             5 => break 5,
             8 => break 8,
-            3 if !owner.recording_background_needed() && owner.shutdown_recording_host() => {
-                if owner.recording_background_needed() {
-                    owner.start_recordings();
-                } else {
-                    host_stopped = true;
-                    prompts.flush_bookmarks();
-                    crate::host::diagnostics::flush();
-                    // SAFETY: the native generation fence accepts approval only for this live session.
-                    unsafe { patina_sparkle_allow_restart(session.0) };
-                }
+            3 if owner.shutdown_recording_host() => {
+                host_stopped = true;
+                prompts.flush_bookmarks();
+                crate::host::diagnostics::flush();
+                // SAFETY: the native generation fence accepts approval only for this live session.
+                unsafe { patina_sparkle_allow_restart(session.0) };
             }
             _ => {}
         }

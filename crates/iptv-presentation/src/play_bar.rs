@@ -32,7 +32,7 @@ pub enum Control {
     Forward,
     /// Next channel (Ch+).
     NextChannel,
-    Record,
+
     Favorite,
     Tracks,
     Details,

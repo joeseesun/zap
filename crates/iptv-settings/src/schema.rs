@@ -31,7 +31,7 @@ pub enum Section {
     Catchup,
     History,
     Search,
-    Recordings,
+
     Parental,
     Remote,
     Vod,
@@ -39,7 +39,7 @@ pub enum Section {
 }
 
 impl Section {
-    pub const ALL: [Section; 17] = [
+    pub const ALL: [Section; 16] = [
         Section::General,
         Section::Playlists,
         Section::Channels,
@@ -52,7 +52,6 @@ impl Section {
         Section::Catchup,
         Section::History,
         Section::Search,
-        Section::Recordings,
         Section::Parental,
         Section::Remote,
         Section::Vod,
@@ -75,7 +74,6 @@ impl Section {
             Section::Catchup => "catchup",
             Section::History => "history",
             Section::Search => "search",
-            Section::Recordings => "recordings",
             Section::Parental => "parental",
             Section::Remote => "remote",
             Section::Vod => "vod",
@@ -118,7 +116,6 @@ impl Section {
             Section::Catchup => &["source", "seeking", "steps"],
             Section::History => &["history", "recent"],
             Section::Search => &[],
-            Section::Recordings => &["recording", "reminders"],
             Section::Parental => &["scope", "unlock"],
             Section::Remote => &["timing", "mapping"],
             Section::Vod => &["catalog", "playback"],

@@ -85,9 +85,9 @@ mod import_state;
 mod lifecycle;
 mod organization;
 
+pub use guide_checks::GuideWork;
 pub use iptv_captions as captions;
 pub use iptv_radio as radio;
-pub use guide_checks::GuideWork;
 pub(crate) mod state;
 pub use events::{RuntimeEvent, ScheduleCause};
 
@@ -856,7 +856,7 @@ pub mod network;
 mod ports;
 mod publish;
 pub mod store_host;
-pub use ports::{Entropy, Ports, RecordingFailure};
+pub use ports::{Entropy, Ports};
 pub mod storage;
 mod threading;
 pub use threading::{MaybeSend, MaybeSync};

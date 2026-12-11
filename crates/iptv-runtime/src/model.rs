@@ -23,17 +23,6 @@ pub struct LastWatched {
     pub group: Option<String>,
 }
 
-/// Whether the recorder has jobs that require a quit or update decision.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum RecordingBackground {
-    /// The recorder has active jobs.
-    Needed,
-    /// There is no recorder running or it has no active jobs.
-    NotNeeded,
-    /// The recorder is still loading its jobs.
-    Unknown,
-}
-
 /// Supported SQLite catalog schema version, exposed for diagnostic headers.
 pub const STORE_SCHEMA_VERSION: u32 = iptv_store_sqlite::SCHEMA_VERSION;
 
@@ -51,8 +40,6 @@ pub struct StoreQueueStats {
     /// Queued reader requests skipped because their reply futures were dropped.
     pub skipped_reads: u64,
 }
-#[cfg(feature = "native")]
-pub(crate) use iptv_store_sqlite::RecordingCompletion;
 use std::any::Any;
 use std::sync::Arc;
 use std::time::Duration;

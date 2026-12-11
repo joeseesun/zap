@@ -445,6 +445,9 @@ pub(crate) fn bind(ui: nsh_core::prelude::Owner) -> InputScope {
             .collect::<Vec<_>>()
     });
     for (name, key) in KEYS.iter().copied().chain(digits) {
+        if crate::host::DESKTOP && name == "m" {
+            continue;
+        }
         if !long_press() || name.contains('+') {
             let nav = input.nav.clone();
             // A keyboard binding reports no phase: while a prompt has its
@@ -518,6 +521,15 @@ pub(crate) fn bind(ui: nsh_core::prelude::Owner) -> InputScope {
     // Desktop sound keys (remotes and tablets use the system volume). F11
     // (window full screen; Ctrl+Cmd+F on macOS) is the platform's.
     on_key("ctrl+m", move |_| crate::root::media::toggle_mute(ui));
+    if crate::host::DESKTOP {
+        on_key("m", move |_| crate::root::media::toggle_mute(ui));
+        on_key("c", move |_| {
+            crate::host::cycle_caption_mode();
+        });
+        on_key("mod+shift+=", move |_| {
+            crate::host::cycle_caption_font();
+        });
+    }
     on_key("ctrl+up", move |_| {
         crate::root::media::step_volume(ui, true)
     });

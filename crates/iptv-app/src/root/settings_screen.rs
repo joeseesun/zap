@@ -73,11 +73,15 @@ pub(crate) fn build_settings_store(
                 crate::wiring::navigation::open_playlist_options(ui, id);
             }
             SettingsPlaylistAction::Delete(id) => {
-                crate::root::playlists::open_only(
-                    ui,
-                    id,
-                    iptv_presentation::library::playlists::Only::Delete,
-                );
+                let (target, only) = if id.0 < 0 {
+                    (
+                        iptv_runtime::model::SourceId(-id.0),
+                        iptv_presentation::library::playlists::Only::Rename,
+                    )
+                } else {
+                    (id, iptv_presentation::library::playlists::Only::Delete)
+                };
+                crate::root::playlists::open_only(ui, target, only);
             }
             SettingsPlaylistAction::GuideSources(source) => {
                 crate::wiring::navigation::guide_sources(ui, source);

@@ -79,7 +79,6 @@ internal class SessionInstaller : Installer {
         val info = manager.getPackageInfo(context.packageName, 0)
         val installed = if (Build.VERSION.SDK_INT >= 28) info.longVersionCode else info.versionCode.toLong()
         return InstallStates.prepared(
-            recording = RecordingHost.updateMustWait(),
             installer = systemInstaller(manager) != null,
             permitted = manager.canRequestPackageInstalls(),
             length = length,

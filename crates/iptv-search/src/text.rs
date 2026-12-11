@@ -83,7 +83,7 @@ impl Query {
         let tokens = tokens(text);
         let infix = tokens
             .iter()
-            .map(|t| t.chars().count() >= MIN_INFIX)
+            .map(|t| t.chars().count() >= MIN_INFIX || t.chars().any(is_cjk))
             .collect();
         let joined = tokens.concat();
         Query {
@@ -156,6 +156,10 @@ impl Query {
     pub fn match_tokens<S: AsRef<str>>(&self, words: &[S]) -> Option<MatchQuality> {
         self.match_words(words.len(), |i| words[i].as_ref())
     }
+}
+
+fn is_cjk(c: char) -> bool {
+    matches!(c as u32, 0x3400..=0x9FFF | 0xF900..=0xFAFF | 0x20000..=0x323AF)
 }
 
 enum Joined {
@@ -241,6 +245,10 @@ mod tests {
         assert_eq!(q("alpha one two", "Alpha One"), None);
         assert_eq!(q("", "Alpha One"), None);
         assert_eq!(q("alpha", " - "), None);
+        assert_eq!(q("新闻", "星河新闻高清"), Some(Substring));
+        assert_eq!(q("旅", "山海旅行"), Some(Substring));
+        assert_eq!(q("新闻 高清", "星河新闻高清"), Some(Substring));
+        assert_eq!(q("新闻 体育", "星河新闻高清"), None);
     }
 
     #[test]

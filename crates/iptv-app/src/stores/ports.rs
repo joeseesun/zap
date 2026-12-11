@@ -42,11 +42,7 @@ pub(crate) enum StoreNotice {
     ListReloadFailed,
     ChannelBlockedByGroup,
     EnterGroupName,
-    ScheduledRecordingRemoved,
-    OnlyProgramOnNowCanRecord,
-    ChooseAvailableChannel,
-    RecordingStarted,
-    RecordingActionFailed,
+
     CastLocalBlocked,
     CastConnecting(String),
     CastCopiedFirewallCommand,

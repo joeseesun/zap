@@ -3,23 +3,24 @@
 // [POS]: shared live caption & audio-visualizer overlays for guide and fullscreen playback.
 // [PROTOCOL]: Update this header on change, then check ../../../../GEMINI.md
 
-use std::cell::Cell;
+use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 use std::time::Duration;
 
 use nsh_core::prelude::*;
 
-use crate::host::{CaptionMode, CaptionSnapshot, CaptionStatus};
+use crate::host::{AsrModelDownloadState, CaptionMode, CaptionSnapshot, CaptionStatus};
+use crate::kit::audio_shader::{
+    AudioUniforms, AudioVizMode, ambient_stage_shader, compile_radio_shader, step_audio_uniforms,
+};
 use crate::kit::fonts::EDITORIAL_SANS;
-use crate::kit::i18n::tr;
+use crate::kit::i18n::{tr, trf};
 use crate::theme::{
-    BRIGHT_TEXT, FOCUSED_CELL, FOCUSED_TEXT, GLASS_TOP_ALPHA, RADIO_GREEN, RECORDING, ZAP_AZURE,
-    ZAP_BLUE, ZAP_CYAN, ZAP_GOLD,
+    BRIGHT_TEXT, FOCUSED_CELL, FOCUSED_TEXT, RADIO_GREEN, RECORDING, ZAP_CYAN, ZAP_GOLD,
 };
 use crate::tint;
 
-const CAPTION_POLL: Duration = Duration::from_millis(85);
-const BAR_COUNT: usize = 24;
+const CAPTION_POLL: Duration = Duration::from_millis(65);
 
 /// Shared by the windowed preview and full-screen video; position is a percentage of picture height.
 /// `menu` controls the unified caption settings popover (toggled from the bottom play bar so no
@@ -544,7 +545,249 @@ pub(crate) fn subtitle_text(
                                         }),
                                     )),
                             )
-                            // Row 4: Reset Subtitle Position + Drag Hint
+                            // Row 4: Local Cohere 2 Nano Q8 Model Status / One-Click Download
+                            .child(
+                                view()
+                                    .test_id("caption-model-row")
+                                    .gap(px(6.0))
+                                    .child(
+                                        view()
+                                            .flex_row()
+                                            .items_center()
+                                            .justify_between()
+                                            .child(
+                                                text(move || tr("Local ASR model"))
+                                                    .font_family(EDITORIAL_SANS)
+                                                    .text_size(px(11.0))
+                                                    .text_color(tint(0xFFFFFF, 0x8C)),
+                                            )
+                                            .child(
+                                                text(move || {
+                                                    snap.with(|s| match &s.model_download {
+                                                        AsrModelDownloadState::Ready => {
+                                                            tr("Model ready").to_owned()
+                                                        }
+                                                        AsrModelDownloadState::Downloading {
+                                                            percent,
+                                                            ..
+                                                        } => format!("{percent}%"),
+                                                        AsrModelDownloadState::NotInstalled
+                                                        | AsrModelDownloadState::Failed(_) => {
+                                                            "Cohere 2 Nano Q8".to_owned()
+                                                        }
+                                                    })
+                                                })
+                                                .font_family(EDITORIAL_SANS)
+                                                .font_weight(FontWeight::SEMIBOLD)
+                                                .text_size(px(10.5))
+                                                .text_color(move || {
+                                                    snap.with(|s| match s.model_download {
+                                                        AsrModelDownloadState::Ready => {
+                                                            rgb(RADIO_GREEN)
+                                                        }
+                                                        AsrModelDownloadState::Downloading {
+                                                            ..
+                                                        } => rgb(ZAP_CYAN),
+                                                        AsrModelDownloadState::Failed(_) => {
+                                                            rgb(RECORDING)
+                                                        }
+                                                        AsrModelDownloadState::NotInstalled => {
+                                                            tint(0xFFFFFF, 0x72)
+                                                        }
+                                                    })
+                                                }),
+                                            ),
+                                    )
+                                    .child(when(
+                                        move || {
+                                            snap.with(|s| {
+                                                matches!(
+                                                    s.model_download,
+                                                    AsrModelDownloadState::NotInstalled
+                                                        | AsrModelDownloadState::Failed(_)
+                                                )
+                                            })
+                                        },
+                                        move || {
+                                            view()
+                                                .gap(px(5.0))
+                                                .child(when(
+                                                    move || {
+                                                        snap.with(|s| {
+                                                            matches!(
+                                                                s.model_download,
+                                                                AsrModelDownloadState::Failed(_)
+                                                            )
+                                                        })
+                                                    },
+                                                    move || {
+                                                        text(move || {
+                                                            snap.with(|s| match &s.model_download {
+                                                                AsrModelDownloadState::Failed(
+                                                                    err,
+                                                                ) => err.clone(),
+                                                                _ => String::new(),
+                                                            })
+                                                        })
+                                                        .font_family(EDITORIAL_SANS)
+                                                        .text_size(px(10.5))
+                                                        .text_color(rgb(RECORDING))
+                                                        .number_of_lines(2)
+                                                    },
+                                                ))
+                                                .child(
+                                                    view()
+                                                        .test_id("caption-model-download-btn")
+                                                        .role(AccessibilityRole::Button)
+                                                        .accessible(true)
+                                                        .label(move || {
+                                                            snap.with(|s| match s.model_download {
+                                                                AsrModelDownloadState::Failed(_) => {
+                                                                    tr("Retry download")
+                                                                }
+                                                                _ => tr(
+                                                                    "Download local model (503 MB)",
+                                                                ),
+                                                            })
+                                                        })
+                                                        .cursor(Cursor::Pointer)
+                                                        .py(px(7.5))
+                                                        .px(px(10.0))
+                                                        .rounded(px(8.0))
+                                                        .border(px(1.0))
+                                                        .border_color(tint(ZAP_CYAN, 0x66))
+                                                        .bg(tint(ZAP_CYAN, 0x1E))
+                                                        .hover(|s| {
+                                                            s.border_color(tint(ZAP_CYAN, 0xAA))
+                                                                .bg(tint(ZAP_CYAN, 0x2C))
+                                                        })
+                                                        .items_center()
+                                                        .justify_center()
+                                                        .on_press(move || {
+                                                            crate::host::start_asr_model_download();
+                                                            refresh();
+                                                        })
+                                                        .child(
+                                                            text(move || {
+                                                                snap.with(|s| match s.model_download
+                                                                {
+                                                                    AsrModelDownloadState::Failed(
+                                                                        _,
+                                                                    ) => tr("Retry download"),
+                                                                    _ => tr(
+                                                                        "Download local model (503 MB)",
+                                                                    ),
+                                                                })
+                                                            })
+                                                            .font_family(EDITORIAL_SANS)
+                                                            .font_weight(FontWeight::SEMIBOLD)
+                                                            .text_size(px(11.5))
+                                                            .text_color(rgb(BRIGHT_TEXT)),
+                                                        ),
+                                                )
+                                        },
+                                    ))
+                                    .child(when(
+                                        move || {
+                                            snap.with(|s| {
+                                                matches!(
+                                                    s.model_download,
+                                                    AsrModelDownloadState::Downloading { .. }
+                                                )
+                                            })
+                                        },
+                                        move || {
+                                            view()
+                                                .gap(px(6.0))
+                                                .p(px(8.0))
+                                                .rounded(px(8.0))
+                                                .border(px(1.0))
+                                                .border_color(tint(ZAP_CYAN, 0x44))
+                                                .bg(tint(0xFFFFFF, 0x08))
+                                                .child(
+                                                    view()
+                                                        .flex_row()
+                                                        .items_center()
+                                                        .justify_between()
+                                                        .gap(px(6.0))
+                                                        .child(
+                                                            text(move || {
+                                                                snap.with(|s| match s.model_download
+                                                                {
+                                                                    AsrModelDownloadState::Downloading {
+                                                                        downloaded_mb,
+                                                                        total_mb,
+                                                                        percent,
+                                                                    } => trf(
+                                                                        "Downloading model ({done}/{total} MB · {pct}%)",
+                                                                        &[
+                                                                            ("done", (&downloaded_mb.to_string()).into()),
+                                                                            ("total", (&total_mb.to_string()).into()),
+                                                                            ("pct", (&percent.to_string()).into()),
+                                                                        ],
+                                                                    ),
+                                                                    _ => String::new(),
+                                                                })
+                                                            })
+                                                            .font_family(EDITORIAL_SANS)
+                                                            .text_size(px(11.0))
+                                                            .text_color(rgb(BRIGHT_TEXT))
+                                                            .flex_1(),
+                                                        )
+                                                        .child(
+                                                            view()
+                                                                .role(AccessibilityRole::Button)
+                                                                .accessible(true)
+                                                                .label(move || tr("Cancel"))
+                                                                .cursor(Cursor::Pointer)
+                                                                .px(px(8.0))
+                                                                .py(px(3.0))
+                                                                .rounded(px(6.0))
+                                                                .border(px(1.0))
+                                                                .border_color(tint(0xFFFFFF, 0x22))
+                                                                .bg(tint(0xFFFFFF, 0x0C))
+                                                                .hover(|s| {
+                                                                    s.border_color(tint(
+                                                                        0xFFFFFF, 0x4C,
+                                                                    ))
+                                                                })
+                                                                .on_press(move || {
+                                                                    crate::host::cancel_asr_model_download();
+                                                                    refresh();
+                                                                })
+                                                                .child(
+                                                                    text(move || tr("Cancel"))
+                                                                        .font_family(EDITORIAL_SANS)
+                                                                        .text_size(px(10.5))
+                                                                        .text_color(tint(
+                                                                            0xFFFFFF, 0xCC,
+                                                                        )),
+                                                                ),
+                                                        ),
+                                                )
+                                                .child(
+                                                    view()
+                                                        .h(px(4.0))
+                                                        .rounded(px(2.0))
+                                                        .bg(tint(0xFFFFFF, 0x1A))
+                                                        .overflow_hidden()
+                                                        .child(
+                                                            view()
+                                                                .h(px(4.0))
+                                                                .w(move || {
+                                                                    let pct = snap.with(|s| match s.model_download {
+                                                                        AsrModelDownloadState::Downloading { percent, .. } => percent,
+                                                                        _ => 0,
+                                                                    });
+                                                                    percentage(f32::from(pct) / 100.0)
+                                                                })
+                                                                .bg(rgb(ZAP_CYAN)),
+                                                        ),
+                                                )
+                                        },
+                                    )),
+                            )
+                            // Row 5: Reset Subtitle Position + Drag Hint
                             .child(
                                 view()
                                     .gap(px(5.0))
@@ -585,32 +828,14 @@ pub(crate) fn subtitle_text(
                 ))
 }
 
-fn audio_stage_bg_svg() -> nsh_core::element::ImageSrc {
-    nsh_core::element::ImageSrc::svg_markup(
-        r##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 720" preserveAspectRatio="xMidYMid slice">
-  <defs>
-    <radialGradient id="aud1" cx="50%" cy="38%" r="58%">
-      <stop offset="0%" stop-color="#0EA5E9" stop-opacity="0.28"/>
-      <stop offset="48%" stop-color="#2563EB" stop-opacity="0.12"/>
-      <stop offset="100%" stop-color="#07080B" stop-opacity="0.98"/>
-    </radialGradient>
-    <radialGradient id="aud2" cx="50%" cy="80%" r="44%">
-      <stop offset="0%" stop-color="#10B981" stop-opacity="0.16"/>
-      <stop offset="100%" stop-color="#07080B" stop-opacity="0"/>
-    </radialGradient>
-  </defs>
-  <rect width="1200" height="720" fill="#07080B"/>
-  <rect width="1200" height="720" fill="url(#aud1)"/>
-  <rect width="1200" height="720" fill="url(#aud2)"/>
-</svg>"##,
-    )
-}
-
 fn schedule_poll(
     alive: Rc<Cell<bool>>,
     snap: Signal<CaptionSnapshot>,
+    audio: Signal<AudioUniforms>,
+    audio_buf: Rc<RefCell<AudioUniforms>>,
     tick: Signal<u64>,
     visible: Rc<dyn Fn() -> bool>,
+    audio_only: Rc<dyn Fn() -> bool>,
 ) {
     let _task = set_timeout(CAPTION_POLL, move || {
         if !alive.get() {
@@ -620,42 +845,29 @@ fn schedule_poll(
             return;
         }
         let next = crate::host::caption_snapshot();
+        let levels = next.audio_levels;
         if snap.with_untracked(|cur| *cur != next) {
             snap.set(next);
         }
-        tick.set(tick.get_untracked().wrapping_add(1));
-        schedule_poll(alive, snap, tick, visible);
+        let t = tick.get_untracked().wrapping_add(1);
+        tick.set(t);
+        if audio_only() {
+            let (changed, updated) = {
+                let mut st = audio_buf.borrow_mut();
+                let prev = *st;
+                step_audio_uniforms(&mut st, &levels, t, true);
+                (*st != prev, *st)
+            };
+            if changed {
+                audio.set(updated);
+            }
+        }
+        schedule_poll(alive, snap, audio, audio_buf, tick, visible, audio_only);
     });
 }
 
-fn bar_color(idx: usize) -> Rgba {
-    if idx < 8 {
-        rgb(ZAP_BLUE)
-    } else if idx < 16 {
-        rgb(ZAP_AZURE)
-    } else if idx < 21 {
-        rgb(ZAP_CYAN)
-    } else {
-        rgb(RADIO_GREEN)
-    }
-}
-
-fn bar_height_px(levels: &[u8; BAR_COUNT], idx: usize, tick: u64, max_h: f32) -> f32 {
-    let has_real = levels.iter().any(|&v| v > 2);
-    let pct = if has_real {
-        f32::from(levels[idx]) / 100.0
-    } else {
-        // Gentle breathing wave while stream audio warms up or if captions are toggled off.
-        let t = tick as f32 * 0.22;
-        let p = idx as f32 * 0.42;
-        let w = 0.22 + 0.16 * (t + p).sin().abs() + 0.12 * (t * 0.65 - p * 1.3).cos().abs();
-        w.clamp(0.10, 0.56)
-    };
-    (max_h * pct).clamp(6.0, max_h)
-}
-
 /// Cinema bilingual subtitle overlay (silent sync — never exposes countdown/buffering banners)
-/// plus Fullscreen Ambient Audio-Only 24-Band FFT Level Visualizer.
+/// plus Fullscreen Native Metal/WGPU WGSL Full-Stage Ambient Audio Visualizer.
 pub(crate) fn layer(
     visible: Rc<dyn Fn() -> bool>,
     audio_only: Rc<dyn Fn() -> bool>,
@@ -667,15 +879,35 @@ pub(crate) fn layer(
     cleanup(move || cleanup_alive.set(false));
 
     let snap = signal(CaptionSnapshot::default());
+    let audio = signal(AudioUniforms::default());
+    let audio_buf = Rc::new(RefCell::new(AudioUniforms::default()));
+    let dark_only = signal(false);
+    let viz_mode = signal(AudioVizMode::SilkAurora);
     let tick = signal(0u64);
+    let compiled_shader = if cfg!(feature = "test-support") {
+        None
+    } else {
+        compile_radio_shader()
+    };
+
     let effect_visible = Rc::clone(&visible);
+    let effect_audio = Rc::clone(&audio_only);
+    let effect_buf = Rc::clone(&audio_buf);
     effect(move || {
         if effect_visible() {
             let next = crate::host::caption_snapshot();
             if snap.with_untracked(|cur| *cur != next) {
                 snap.set(next);
             }
-            schedule_poll(Rc::clone(&alive), snap, tick, Rc::clone(&effect_visible));
+            schedule_poll(
+                Rc::clone(&alive),
+                snap,
+                audio,
+                Rc::clone(&effect_buf),
+                tick,
+                Rc::clone(&effect_visible),
+                Rc::clone(&effect_audio),
+            );
         }
     });
 
@@ -685,41 +917,50 @@ pub(crate) fn layer(
         .absolute()
         .inset_0()
         .pointer_events(PointerEvents::BoxNone)
-        // Fullscreen Audio-Only Ambient Visualizer Stage (24-Band CAVA FFT Level Bars)
+        // Fullscreen Audio-Only Native Metal GPU Ambient Visualizer Stage (0 DOM bar thrashing!)
         .child(when(
             move || !cfg!(feature = "test-support") && show_audio(),
             move || {
                 let station_title = Rc::clone(&station_title);
+                let title_for_hue = Rc::clone(&station_title);
+                let station_hue = stored(move || {
+                    let t = title_for_hue();
+                    let mut hash = 2166136261u32;
+                    for b in t.as_bytes() {
+                        hash ^= u32::from(*b);
+                        hash = hash.wrapping_mul(16777619);
+                    }
+                    const HUES: [u32; 6] = [
+                        0xD94808, 0xC81E1E, 0x2563EB, 0x0D9488, 0x7C3AED, 0xD97706,
+                    ];
+                    HUES[(hash as usize) % HUES.len()]
+                });
                 view()
                     .test_id("fullscreen-audio-visualizer")
                     .absolute()
                     .inset_0()
                     .pointer_events(PointerEvents::None)
+                    .bg(rgb(0x0B0A0D))
                     .items_center()
                     .justify_center()
-                    .child(svg(audio_stage_bg_svg()).absolute().inset_0())
+                    .child(ambient_stage_shader(
+                        compiled_shader.clone(),
+                        audio,
+                        viz_mode,
+                        dark_only,
+                        move || station_hue.with(|f| f()),
+                        [0.50, 0.42],
+                    ))
                     .child(
                         view()
                             .items_center()
-                            .gap(px(22.0))
-                            .pb(px(96.0))
+                            .gap(px(18.0))
+                            .pb(px(120.0))
                             .child(
-                                view()
-                                    .w(px(124.0))
-                                    .h(px(124.0))
-                                    .rounded(px(30.0))
-                                    .border(px(1.5))
-                                    .border_color(tint(ZAP_CYAN, 0x55))
-                                    .bg(tint(0x0B0F19, 0xCC))
-                                    .items_center()
-                                    .justify_center()
-                                    .child(
-                                        image(crate::kit::content_image::zap_logo_src())
-                                            .w(px(88.0))
-                                            .h(px(88.0))
-                                            .rounded(px(20.0))
-                                            .object_fit(ResizeMode::Contain),
-                                    ),
+                                image(move || crate::kit::content_image::zap_logo_src())
+                                    .w(px(92.0))
+                                    .h(px(92.0))
+                                    .object_fit(ResizeMode::Contain),
                             )
                             .child(
                                 text(move || {
@@ -732,35 +973,8 @@ pub(crate) fn layer(
                                 })
                                 .font_family(EDITORIAL_SANS)
                                 .font_weight(FontWeight::BOLD)
-                                .text_size(px(26.0))
+                                .text_size(px(28.0))
                                 .text_color(rgb(BRIGHT_TEXT)),
-                            )
-                            // 24-Band Real-Time CAVA FFT Audio Level Bars
-                            .child(
-                                view()
-                                    .h(px(92.0))
-                                    .flex_row()
-                                    .items_end()
-                                    .justify_center()
-                                    .gap(px(6.0))
-                                    .px(px(22.0))
-                                    .py(px(12.0))
-                                    .rounded(px(18.0))
-                                    .border(px(1.0))
-                                    .border_color(tint(0xFFFFFF, GLASS_TOP_ALPHA))
-                                    .bg(tint(0x0B0F19, 0xB8))
-                                    .children((0..BAR_COUNT).map(move |idx| {
-                                        view()
-                                            .w(px(8.0))
-                                            .h(move || {
-                                                let t = tick.get();
-                                                px(snap.with(|s| {
-                                                    bar_height_px(&s.audio_levels, idx, t, 68.0)
-                                                }))
-                                            })
-                                            .rounded(px(4.0))
-                                            .bg(bar_color(idx))
-                                    })),
                             ),
                     )
             },

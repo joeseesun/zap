@@ -123,9 +123,6 @@ pub(crate) fn watch_focused(ui: nsh_core::prelude::Owner) {
                 channel,
                 program_start: program.start,
             };
-            if selection == crate::guide::ProgramSelection::Upcoming {
-                crate::root::recordings::remember(ui, origin);
-            }
             crate::root::menu::open_description(ui, origin);
         }
     }
@@ -169,21 +166,23 @@ pub(crate) fn tune_with_grant(
         return;
     }
     crate::playback::external_player::cancel_pending(ui);
-    if !crate::playback::player::allow_guide_channel(channel) {
-        return;
-    }
-    if !matches!(
-        admit_and_reserve_for_play(ui, surface, channel, playback, grant, &group, can_wait),
-        PlayAdmission::Admitted
-    ) {
-        return;
-    }
-    if surface == 0 && playback == Playback::Live && crate::root::cast::change(ui, channel) {
-        return;
-    }
-    if surface != 0 {
-        crate::playback::player::start_secondary_admitted(ui, channel);
-        return;
+    if channel != usize::MAX {
+        if !crate::playback::player::allow_guide_channel(channel) {
+            return;
+        }
+        if !matches!(
+            admit_and_reserve_for_play(ui, surface, channel, playback, grant, &group, can_wait),
+            PlayAdmission::Admitted
+        ) {
+            return;
+        }
+        if surface == 0 && playback == Playback::Live && crate::root::cast::change(ui, channel) {
+            return;
+        }
+        if surface != 0 {
+            crate::playback::player::start_secondary_admitted(ui, channel);
+            return;
+        }
     }
     crate::playback::player::start_main_admitted(ui, channel, playback, group, || {
         crate::root::guide::command(ui, crate::root::guide::GuideCommand::ResetBrowsePlayback);
@@ -409,7 +408,7 @@ pub(crate) fn admit_and_reserve_for_play(
         }
         ViewingAdmission::CapacityFull => {
             crate::kit::toast::notify(crate::kit::i18n::tr(
-                "No provider connection available while recording; stop a recording or check Streams at once",
+                "No provider connection available; stop another stream or check Streams at once",
             ));
             PlayAdmission::Rejected
         }
@@ -506,12 +505,6 @@ pub(crate) fn enforce(ui: nsh_core::prelude::Owner) {
                 .is_some_and(|parent| !owner.parental_allowed(&Runtime::vod_target(parent))))
     {
         crate::playback::player::stop(ui);
-    }
-    if let Some((job, _)) = player.recorded.get_untracked() {
-        let target = Target::live(job.request.source, job.request.channel.as_str());
-        if !owner.parental_allowed(&target) {
-            crate::playback::player::stop(ui);
-        }
     }
     if let Some(early) = crate::playback::player::resume::source(ui)
         && !owner.parental_allowed(&Target::live(early.source_id, &early.key))

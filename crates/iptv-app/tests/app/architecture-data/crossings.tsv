@@ -80,7 +80,6 @@ chrome	player	playing	trigger
 chrome	player_windows	sessions	trigger
 chrome	shell	Overlay::StoreStartupFailure.accessibility_covered	callback
 chrome	shell	desktop::fullscreen	trigger
-chrome	shell	desktop::quit_confirm::choose	callback
 chrome	shell	exit_confirmation::enabled	trigger
 chrome	shell	overlays::top_overlay	trigger
 chrome	shell	startup_view::activate_action	callback
@@ -156,7 +155,6 @@ event::SourceChanged	playback	player::source_changed	method
 event::SourceReady	playback	player::source_ready	method
 event::StoreStartupFailed	shell	startup_view::store_failed	method
 event::StoreStartupRecovered	chrome	apply::ChromeCommand::SetStoreStartupFailure	enum-variant
-event::StoreStartupRecovered	recordings	on_startup_recovered	method
 event::StoreStartupRecovered	search	refresh_saved_history	method
 favorites_editor	guide	FavoritesEditorHooks::current_guide_list	callback
 favorites_editor	shared	with_favorites	callback
@@ -169,6 +167,7 @@ guide	chrome	apply::ChromeCommand::PointerInput	callback
 guide	chrome	mode	callback
 guide	chrome	mode_untracked	method
 guide	chrome	stats	callback
+guide	live_tune	tune_with_grant	callback
 guide	live_tune	watch_focused	callback
 guide	menu	empty_group_settings_available	callback
 guide	menu	open	callback
@@ -176,6 +175,7 @@ guide	menu	open_at	callback
 guide	menu	open_empty_group_settings	callback
 guide	menu	open_group_options	callback
 guide	menu	open_timeline_context	callback
+guide	navigation	add_playlist	callback
 guide	organization	draft_playlist	callback
 guide	organization	drag_callbacks	callback
 guide	organization	guide_order	callback
@@ -183,17 +183,17 @@ guide	organization	guide_order_keys	callback
 guide	organization	invalidate_changed_guide_order	callback
 guide	organization	read_screen	callback
 guide	panels	show_playing	callback
+guide	play_bar	activate	callback
 guide	playback	browse_playback::activity	callback
 guide	playback	browse_playback::dragged	callback
 guide	player	backdrop_clear	callback
 guide	player	can_return	callback
 guide	player	layout_rect	callback
+guide	player	paused	callback
 guide	player	playback	trigger
 guide	player	playing	callback
 guide	player	surface	method
 guide	player_windows	sessions	trigger
-guide	recordings	badge	callback
-guide	recordings	open	method
 guide	runtime	schedule	callback
 guide	search	open	method
 guide	settings	GuideHooks::font_factor	callback
@@ -299,13 +299,6 @@ menu	player	playing_untracked	return-value
 menu	player	surface	argument
 menu	player_windows	subscribe	trigger
 menu	playlists	open_only	callback
-menu	recordings	channel_menu_action	callback
-menu	recordings	details_can_record	callback
-menu	recordings	perform_channel_action	enum-variant
-menu	recordings	read_screen	trigger
-menu	recordings	record_details	enum-variant
-menu	recordings	record_origin	enum-variant
-menu	recordings	remember	enum-variant
 menu	runtime	invalidate_shifted_context::after	argument
 menu	runtime	invalidate_shifted_context::before	argument
 menu	search	open	callback
@@ -391,7 +384,6 @@ panels	playback	PanelsHooks::retry_playback	callback
 panels	playback	PanelsHooks::takes_swipes	callback
 panels	playback	PanelsHooks::touch_zap_apply	callback
 panels	playback	Player::channel_before_guide	closure-body
-panels	playback	Player::recorded	callback
 panels	playback	Player::vod	callback
 panels	playback	Stream::format	closure-body
 panels	playback	Stream::health	closure-body
@@ -418,7 +410,6 @@ panels	player	playback	callback
 panels	player	playing	callback
 panels	player	seek_target	callback
 panels	player	surface	effect
-panels	recordings	recording_control	callback
 panels	runtime	schedule	callback
 panels	shared	PanelsHooks::channel_name	callback
 panels	shared	epoch	argument
@@ -476,7 +467,6 @@ play_bar	playback	PlayBarHooks::play_again	callback
 play_bar	playback	PlayBarHooks::seek_timeline	callback
 play_bar	playback	PlayBarHooks::show_timeline	callback
 play_bar	playback	PlayBarHooks::shows	callback
-play_bar	playback	Player::recorded	closure-body
 play_bar	playback	Stream::format	callback
 play_bar	playback	Stream::size	callback
 play_bar	playback	activate::target_window	argument
@@ -493,7 +483,6 @@ play_bar	playback	seek::to	callback
 play_bar	player	paused	callback
 play_bar	player	playback	callback
 play_bar	player	playing	callback
-play_bar	recordings	recording_control	callback
 play_bar	runtime	schedule	callback
 play_bar	shared	PlayBarHooks::channel_name	callback
 play_bar	shared	epoch	argument
@@ -586,6 +575,7 @@ playback	live_tune	admit_and_reserve_for_play	workflow
 playback	live_tune	admitted	workflow
 playback	live_tune	live_target	workflow
 playback	live_tune	tune_with_grant	workflow
+playback	media	step_volume	method
 playback	menu	close	method
 playback	menu	close_silent	method
 playback	menu	offer_external_player_reset	method
@@ -702,8 +692,6 @@ playback	player_windows	on_surface_untracked	method
 playback	player_windows	session_count	method
 playback	player_windows	sessions	method
 playback	player_windows	sessions_untracked	method
-playback	recordings	current	method
-playback	recordings	open	method
 playback	runtime	schedule	method
 playback	search	close	method
 playback	search	open	method
@@ -750,7 +738,6 @@ player	media	delay_ms	closure-body
 player	media	is_local_muted	closure-body
 player	media	volume_level	closure-body
 player	navigation	picture_identity	closure-body
-player	playback	Player::recorded	argument
 player	playback	Player::vod	argument
 player	playback	PlayerHooks::on_native_event	callback
 player	playback	PlayerHooks::source_prop	callback
@@ -817,24 +804,6 @@ rate_match	playback	multiview::session	effect
 rate_match	playback	pip::fills_app	effect
 rate_match	shared	epoch	argument
 rate_match	shell	overlays::top_overlay	effect
-recordings	chrome	apply::ChromeCommand::ApplyMode	closure-body
-recordings	chrome	mode_untracked	callback
-recordings	chrome	touched	argument
-recordings	guide	RecordingsHooks::now_minute	callback
-recordings	guide	focus.cursor	closure-body
-recordings	guide	lists::focused_channel	closure-body
-recordings	menu	close_description	callback
-recordings	parental	request_if	callback
-recordings	play_bar	tapped	closure-body
-recordings	playback	Player::recorded	callback
-recordings	playback	Stream::resume_ms	closure-body
-recordings	playback	on_demand::flush	callback
-recordings	playback	player::play_recording	closure-body
-recordings	playback	player_keys::stop_playback	callback
-recordings	player	playback	closure-body
-recordings	player	playing	closure-body
-recordings	player	surface	closure-body
-recordings	shell	Overlay::Recordings.accessibility_covered	argument
 remote_editor	chrome	touched	argument
 remote_editor	shared	settings_version	trigger
 remote_editor	shell	Overlay::RemoteEditor.accessibility_covered	argument
@@ -930,7 +899,6 @@ shell	chrome	apply::ChromeCommand::RecordKeyStat	enum-variant
 shell	chrome	apply::ChromeCommand::SetExitDeadline	enum-variant
 shell	chrome	apply::ChromeCommand::SetInput	enum-variant
 shell	chrome	apply::ChromeCommand::SetLastPress	enum-variant
-shell	chrome	apply::ChromeCommand::SetQuitConfirm	enum-variant
 shell	chrome	apply::ChromeCommand::SetStoreStartupFailure	enum-variant
 shell	chrome	back_guard_armed	method
 shell	chrome	back_guard_armed_reactive	trigger
@@ -945,8 +913,6 @@ shell	chrome	is_alive	method
 shell	chrome	keys_shown	method
 shell	chrome	mode	method
 shell	chrome	mode_untracked	method
-shell	chrome	quit_confirm	method
-shell	chrome	quit_confirm_untracked	method
 shell	chrome	store_failure_layer	method
 shell	chrome	store_failure_scroll	method
 shell	chrome	store_startup_failure	method
@@ -1120,7 +1086,6 @@ shell	play_bar	shows	workflow
 shell	play_bar	tapped	method
 shell	play_bar	used	method
 shell	playback	Player::cancel_resume	fact
-shell	playback	Player::recorded	fact
 shell	playback	Player::startup_channel	fact
 shell	playback	Player::vod	fact
 shell	playback	browse_playback::activity	method
@@ -1146,6 +1111,7 @@ shell	playback	pip::ui_shown	method
 shell	playback	player::bind	method
 shell	playback	player::play	method
 shell	playback	player::play_vod	method
+shell	playback	player::toggle_pause	method
 shell	playback	player::watch_time::bind	method
 shell	playback	player::watch_time::flush	method
 shell	playback	player_keys::apply	method
@@ -1187,12 +1153,6 @@ shell	rate_match	bind	workflow
 shell	rate_match	key	method
 shell	rate_match	layer	method
 shell	rate_match	prompt_open	method
-shell	recordings	back	method
-shell	recordings	current	method
-shell	recordings	hooks	workflow
-shell	recordings	is_open	method
-shell	recordings	key	method
-shell	recordings	open	method
 shell	remote_editor	back	method
 shell	remote_editor	capture	method
 shell	remote_editor	capturing	method
@@ -1261,7 +1221,7 @@ updates	shell	UpdatesHooks::no_other_overlay_open	callback
 updates	shell	desktop::close_after_shutdown	callback
 updates	shell	overlays::top_overlay	callback
 vod	chrome	touched	argument
-vod	guide	lists::live_only	return-value
+vod	guide	lists::live_only	closure-body
 vod	live_tune	enforce	callback
 vod	parental	block	closure-body
 vod	parental	request_if	closure-body
@@ -1272,7 +1232,6 @@ vod	playback	on_demand::flush	closure-body
 vod	playback	player::play_vod	closure-body
 vod	playback	player_keys::stopped	callback
 vod	playlists	open_on_demand	callback
-vod	recordings	open	callback
 vod	shared	VodHooks::source_vods	callback
 vod	shared	library_version	closure-body
 vod	shell	Overlay::Vod.accessibility_covered	argument
@@ -1315,8 +1274,6 @@ wiring	player_windows	command::WindowCommand::Listen	enum-variant
 wiring	player_windows	command::WindowCommand::ListenToMain	enum-variant
 wiring	player_windows	is_surface_sounding	method
 wiring	player_windows	on_surface_untracked	method
-wiring	recordings	bind	method
-wiring	recordings	library_offered	method
 wiring	runtime	schedule	method
 wiring	search	load_saved_history	method
 wiring	shared	apply::SharedCommand::BumpSettings	enum-variant

@@ -1,12 +1,7 @@
-//! Bounded MPEG-TS recorder. All media requests pass through the playback relay,
-//! including manifest children: the recorder cannot bypass its header/DNS policy.
-use crate::playback::{PlaybackPolicy, PlaybackRelay};
+//! Bounded MPEG-TS live ingest. Manifest children share the playback relay's policy.
+use crate::playback::PlaybackRelay;
 use std::collections::VecDeque;
-use std::io::{Seek, SeekFrom, Write};
-use std::{future::Future, path::Path, time::Duration};
-
-mod writer;
-pub use writer::CaptureFile;
+use std::{future::Future, time::Duration};
 
 const STALL_TOLERANCE: Duration = Duration::from_secs(30);
 /// Minimum sustained throughput relative to real time before live ingest
@@ -142,153 +137,6 @@ impl Failure {
             Self::Gap => "The stream skipped media segments; the recording is incomplete",
         }
     }
-}
-
-/// Convenience capture. For cancelable recording/finalization use [`CaptureFile`]
-/// outside the canceled future and await its finish acknowledgement.
-pub async fn capture(
-    url: &str,
-    headers: &[(String, String)],
-    policy: PlaybackPolicy,
-    path: &Path,
-    max_bytes: u64,
-) -> Result<(), Failure> {
-    capture_inner(
-        url,
-        headers,
-        policy,
-        path,
-        max_bytes,
-        false,
-        &mut CaptureState::default(),
-    )
-    .await
-}
-
-/// Resume a private TS spool after a connection/process interruption. Only whole
-/// transport packets are retained. The caller must mark the resulting gap.
-pub async fn capture_resume(
-    url: &str,
-    headers: &[(String, String)],
-    policy: PlaybackPolicy,
-    path: &Path,
-    max_bytes: u64,
-) -> Result<(), Failure> {
-    capture_resume_with_state(
-        url,
-        headers,
-        policy,
-        path,
-        max_bytes,
-        &mut CaptureState::default(),
-    )
-    .await
-}
-
-/// Reuse `state` for every retry within one recording. A cold process has no
-/// sequence proof and must still mark recovered media as interrupted.
-pub async fn capture_resume_with_state(
-    url: &str,
-    headers: &[(String, String)],
-    policy: PlaybackPolicy,
-    path: &Path,
-    max_bytes: u64,
-    state: &mut CaptureState,
-) -> Result<(), Failure> {
-    capture_inner(url, headers, policy, path, max_bytes, true, state).await
-}
-async fn capture_inner(
-    url: &str,
-    headers: &[(String, String)],
-    policy: PlaybackPolicy,
-    path: &Path,
-    max_bytes: u64,
-    resume: bool,
-    state: &mut CaptureState,
-) -> Result<(), Failure> {
-    let relay =
-        PlaybackRelay::start_with_policy(url, headers, policy).map_err(|_| Failure::Network)?;
-    let client = client()?;
-    let mut writer = CaptureFile::open(path, max_bytes, resume).await?;
-    let result = receive(&client, &relay, &mut writer, state).await;
-    writer.finish().await?;
-    result
-}
-
-/// Capture shares the incoming owner; no request, header update or provider
-/// connection is created when attaching or detaching this consumer.
-pub async fn capture_shared(
-    input: &crate::live::LiveInput,
-    path: &Path,
-    max_bytes: u64,
-) -> Result<(), Failure> {
-    let mut writer = CaptureFile::open(path, max_bytes, true).await?;
-    let result = writer.capture_shared(input).await;
-    writer.finish().await?;
-    result
-}
-
-impl CaptureFile {
-    /// Receive into this spool; dropping this future stops input, not accepted writes.
-    pub async fn capture_stream(
-        &mut self,
-        url: &str,
-        headers: &[(String, String)],
-        policy: PlaybackPolicy,
-        state: &mut CaptureState,
-    ) -> Result<(), Failure> {
-        let relay =
-            PlaybackRelay::start_with_policy(url, headers, policy).map_err(|_| Failure::Network)?;
-        receive(&client()?, &relay, self, state).await
-    }
-
-    /// Attach to shared ingest without creating another provider connection.
-    pub async fn capture_shared(&mut self, input: &crate::live::LiveInput) -> Result<(), Failure> {
-        let mut reader = input.subscribe();
-        loop {
-            let bytes = reader.next().await?;
-            self.write(&bytes).await?;
-        }
-    }
-}
-
-/// Opens retained private media without following symlinks/reparse points.
-/// Used on file workers for finalization verification, never on an async executor.
-pub fn open_retained(path: &Path) -> std::io::Result<std::fs::File> {
-    crate::file::open_private_regular(path, crate::file::PrivateAccess::Read).map(|(file, _)| file)
-}
-
-fn writer(path: &Path, max_bytes: u64, resume: bool) -> Result<Writer, Failure> {
-    use crate::file::{PrivateAccess, open_private_regular};
-    if max_bytes == 0 {
-        return Err(Failure::Limit);
-    }
-    let opened = if resume {
-        match open_private_regular(path, PrivateAccess::Resume) {
-            Ok(opened) => Ok(opened),
-            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
-                open_private_regular(path, PrivateAccess::Create)
-            }
-            Err(error) => Err(error),
-        }
-    } else {
-        open_private_regular(path, PrivateAccess::Create)
-    };
-    let (mut file, metadata) = opened.map_err(|_| Failure::Storage)?;
-    // Metadata belongs to the opened descriptor, never an earlier pathname.
-    let bytes = metadata.len() / 188 * 188;
-    if bytes >= max_bytes {
-        return Err(Failure::Limit);
-    }
-    file.set_len(bytes).map_err(|_| Failure::Storage)?;
-    // Windows append-only handles cannot truncate torn packets. One claimed
-    // capture owns this spool, so a writable handle plus seek is portable.
-    file.seek(SeekFrom::End(0)).map_err(|_| Failure::Storage)?;
-    Ok(Writer {
-        file,
-        bytes,
-        max_bytes,
-    })
 }
 
 /// The largest HLS segment accepted.
@@ -901,22 +749,6 @@ async fn get(
     }
     Ok(response)
 }
-struct Writer {
-    file: std::fs::File,
-    bytes: u64,
-    max_bytes: u64,
-}
-impl Writer {
-    fn write_blocking(&mut self, bytes: &[u8]) -> Result<(), Failure> {
-        if self.bytes.saturating_add(bytes.len() as u64) > self.max_bytes {
-            return Err(Failure::Limit);
-        }
-        self.file.write_all(bytes).map_err(|_| Failure::Storage)?;
-        self.bytes += bytes.len() as u64;
-        Ok(())
-    }
-}
-
 struct Playlist {
     variant: Option<String>,
     segments: Vec<(u64, String, Option<Duration>)>,
@@ -1822,26 +1654,5 @@ mod tests {
                 Err(Failure::Unsupported)
             ));
         }
-    }
-}
-
-#[cfg(test)]
-mod private_spool_regressions {
-    use super::*;
-
-    #[test]
-    fn resume_alignment_and_limits_use_the_opened_recording_length() {
-        let mut random = [0_u8; 16];
-        getrandom::fill(&mut random).unwrap();
-        let path = std::env::temp_dir().join(format!("patina-spool-metadata-{random:x?}"));
-        std::fs::write(&path, vec![0x47; 188 * 2 + 7]).unwrap();
-        let resumed = writer(&path, 188 * 3, true).unwrap();
-        assert_eq!(resumed.bytes, 188 * 2);
-        assert_eq!(resumed.file.metadata().unwrap().len(), 188 * 2);
-        drop(resumed);
-        // Refusing a full recording must leave its bytes untouched.
-        assert!(matches!(writer(&path, 188 * 2, true), Err(Failure::Limit)));
-        assert_eq!(std::fs::metadata(&path).unwrap().len(), 188 * 2);
-        std::fs::remove_file(path).unwrap();
     }
 }

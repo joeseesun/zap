@@ -11,8 +11,6 @@ struct FakeDevice {
     commits: Cell<bool>,
     settings: Cell<bool>,
     tv: bool,
-    /// The commit finds a recording started meanwhile.
-    recording_at_commit: Cell<bool>,
     /// What each check was told: is the APK already staged in a kept session?
     staged: RefCell<Vec<bool>>,
     kept: RefCell<Option<FakeSession>>,
@@ -81,11 +79,7 @@ impl Device for FakeDevice {
         Box::pin(async move { session })
     }
 
-    fn commit(&self, mut session: FakeSession) -> Commit<FakeSession> {
-        if self.recording_at_commit.get() {
-            self.log.lock().unwrap().push("commit deferred");
-            return Commit::Recording(session);
-        }
+    fn commit(&self, mut session: FakeSession) -> Commit {
         session.committed = self.commits.get();
         self.log.lock().unwrap().push(if session.committed {
             "commit"
@@ -283,37 +277,14 @@ fn a_kept_session_goes_back_when_the_attempt_stops_before_using_it() {
     let screen = FakeScreen::new(&[]);
     screen.closed.set(true);
     run(&device, &screen, true);
-    // Asked again, and a recording has started meanwhile.
+    // Asked again, and the system installer is no longer available.
     device
         .prepared
-        .replace([Prepared::Recording].into_iter().collect());
-    let screen = FakeScreen::new(&[]);
+        .replace([Prepared::NoInstaller].into_iter().collect());
+    let screen = FakeScreen::new(&[Answer::Dismissed]);
     run(&device, &screen, true);
     assert_eq!(device.log(), ["begin", "keep", "keep"]);
     assert!(device.kept.borrow().is_some(), "still kept, not abandoned");
-}
-
-#[test]
-fn a_recording_that_starts_at_the_commit_keeps_the_verified_session() {
-    let device = FakeDevice::new(&[Prepared::Ready]);
-    device.recording_at_commit.set(true);
-    let screen = FakeScreen::new(&[]);
-    run(&device, &screen, true);
-    assert_eq!(device.log(), ["begin", "commit deferred", "keep"]);
-    assert_eq!(screen.notices().last(), Some(&RECORDING));
-    assert!(
-        screen.dialogs.borrow().is_empty(),
-        "not reported as a failure"
-    );
-}
-
-#[test]
-fn a_recording_that_starts_during_the_download_keeps_the_session_uncommitted() {
-    let device = FakeDevice::new(&[Prepared::Ready, Prepared::Recording]);
-    let screen = FakeScreen::new(&[]);
-    run(&device, &screen, true);
-    assert_eq!(device.log(), ["begin", "keep"]);
-    assert_eq!(screen.notices().last(), Some(&RECORDING));
 }
 
 #[test]
@@ -408,20 +379,15 @@ fn too_little_space_says_how_much_and_try_again_rechecks() {
 }
 
 #[test]
-fn recording_or_an_installed_version_end_with_a_notice_and_no_session() {
-    for (prepared, notice) in [
-        (Prepared::Recording, RECORDING),
-        (
-            Prepared::NotNewer,
-            "This version of Zap is already installed.",
-        ),
-    ] {
-        let device = FakeDevice::new(&[prepared]);
-        let screen = FakeScreen::new(&[]);
-        run(&device, &screen, true);
-        assert_eq!(screen.notices(), [notice]);
-        assert!(device.log().is_empty());
-    }
+fn an_installed_version_ends_with_a_notice_and_no_session() {
+    let device = FakeDevice::new(&[Prepared::NotNewer]);
+    let screen = FakeScreen::new(&[]);
+    run(&device, &screen, true);
+    assert_eq!(
+        screen.notices(),
+        ["This version of Zap is already installed."]
+    );
+    assert!(device.log().is_empty());
 }
 
 #[test]
@@ -485,7 +451,6 @@ fn state_codes_match_the_kotlin_constants() {
     // hosts/android/.../InstallStates.kt
     for (code, prepared) in [
         (0, Prepared::Ready),
-        (1, Prepared::Recording),
         (2, Prepared::NoInstaller),
         (3, Prepared::NeedsPermission),
         (4, Prepared::NoSpace),

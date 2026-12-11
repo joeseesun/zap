@@ -15,7 +15,6 @@ pub(crate) trait RemoteEditorPort {
     fn saved_bindings(&self) -> Vec<KeyBinding>;
     fn save_bindings(&self, bindings: Vec<KeyBinding>);
     fn resolve_effective(&self, context: Context, key: RemoteKey, press: Press) -> Option<Action>;
-    fn record_offered(&self) -> bool;
     fn keys_now(&self) -> Keys;
     fn long_press(&self) -> bool;
     fn holds(&self, key: RemoteKey) -> bool;
@@ -212,7 +211,6 @@ impl RemoteEditorStore {
         }
         let port = self.port();
         let keys = editable(port.keys_now());
-        let record = port.record_offered();
         self.editor.update(|s| {
             if let Some(s) = s {
                 match s.focus {
@@ -231,11 +229,7 @@ impl RemoteEditorStore {
                         };
                     }
                     Field::Action => {
-                        let actions: Vec<Action> = s
-                            .actions()
-                            .into_iter()
-                            .filter(|&action| record || action != Action::Record)
-                            .collect();
+                        let actions: Vec<Action> = s.actions().into_iter().collect();
                         s.action = cycle(s.action, &actions, by);
                     }
                     _ => {}
@@ -401,10 +395,6 @@ mod tests {
             _press: Press,
         ) -> Option<Action> {
             Some(Action::Select)
-        }
-
-        fn record_offered(&self) -> bool {
-            false
         }
 
         fn keys_now(&self) -> Keys {

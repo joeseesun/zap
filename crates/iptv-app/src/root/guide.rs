@@ -16,7 +16,13 @@ use crate::stores::window::WindowSet;
 fn hooks(owner: Owner) -> GuideHooks {
     GuideHooks {
         rail_items: Rc::new(move || crate::guide::lists::rail(owner)),
-        tap_rail: Rc::new(move |index| crate::guide::lists::tap_rail(owner, index)),
+        tap_rail: Rc::new(move |index| {
+            if index == usize::MAX {
+                crate::wiring::navigation::add_playlist(owner);
+            } else {
+                crate::guide::lists::tap_rail(owner, index);
+            }
+        }),
         guide_header: Rc::new(guide_header_now),
         surface_bg: Rc::new(move |color| crate::root::chrome::surface(owner, color)),
         overlay_alpha_setting: Rc::new(move || {
@@ -45,6 +51,10 @@ fn hooks(owner: Owner) -> GuideHooks {
                 ),
             );
         }),
+        player_action: Rc::new(move |control| {
+            crate::root::play_bar::activate(owner, control, None)
+        }),
+        paused: Rc::new(move || crate::root::player::paused(owner)),
         show_playing_panel: Rc::new(move || crate::root::panels::show_playing(owner)),
         now_ms: Rc::new(move || crate::root::shared::now_ms(owner)),
         guide_data: Rc::new(move || crate::root::shared::guide_data(owner)),
@@ -75,11 +85,18 @@ fn hooks(owner: Owner) -> GuideHooks {
         }),
         font_factor: Rc::new(crate::wiring::settings::font_factor),
         playing_channel: Rc::new(move || crate::root::player::playing(owner)),
-        recording_badge: Rc::new(move |ch, p| crate::root::recordings::badge(owner, ch, p)),
         in_archive: Rc::new(crate::in_archive),
         forgo_preview: Rc::new(move || crate::guide::lists::forgo_preview(owner)),
         settle_list: Rc::new(move || crate::guide::lists::settle(owner)),
         watch_focused: Rc::new(move || crate::root::live_tune::watch_focused(owner)),
+        tune_channel: Rc::new(move |channel| {
+            crate::root::live_tune::tune(
+                owner,
+                channel,
+                crate::Playback::Live,
+                crate::playback::player::TuneGroup::Current,
+            );
+        }),
         open_timeline_context: Rc::new(move || {
             crate::wiring::navigation::open_timeline_context(owner)
         }),
@@ -163,6 +180,10 @@ pub(crate) fn header_now() -> (f32, f32, f32) {
 /// The rectangle the video layer occupies in guide mode (x, y, width,
 /// height): the preview, below the status bar.
 pub(crate) fn preview_rect() -> (f32, f32, f32, f32) {
+    if crate::kit::layout::desktop_browse() {
+        let viewport = crate::kit::viewport::size();
+        return crate::kit::layout::desktop_preview(viewport.width.0, viewport.height.0);
+    }
     let top = safe_area().top.0;
     let (_, w, h) = header_now();
     (

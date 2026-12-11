@@ -146,9 +146,7 @@ pub(crate) fn hooks() -> MenuHooks {
         live_target: Rc::new(|_| None),
         shown_source: Rc::new(|| None),
         is_favorite: Rc::new(|_| false),
-        recording_channel_action: Rc::new(|_| None),
-        recording_details_can_record: Rc::new(|_, _| false),
-        recording_action: Rc::new(|_| false),
+
         parental_block: Rc::new(|_| {}),
         parental_manage: Rc::new(|| {}),
         settings_guarded: Rc::new(|run| run()),

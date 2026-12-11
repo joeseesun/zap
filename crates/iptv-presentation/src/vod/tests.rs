@@ -1723,15 +1723,10 @@ fn the_rail_leaves_out_destinations_that_can_never_show_anything() {
     let mut s = Screen::default();
     assert_eq!(
         s.destinations(),
-        [
-            Destination::Live,
-            Destination::Movies,
-            Destination::Shows,
-            Destination::Recordings
-        ]
+        [Destination::Live, Destination::Movies, Destination::Shows,]
     );
-    // Every enabled playlist is M3U, and the host never records.
-    s.set_navigation(false, false);
+    // Every enabled playlist is M3U.
+    s.set_navigation(false);
     s.begin(Kind::Movie);
     assert_eq!(s.destinations(), [Destination::Live], "kept across begin");
     s.browse_horizontal(-1);
@@ -1740,16 +1735,16 @@ fn the_rail_leaves_out_destinations_that_can_never_show_anything() {
     s.browse_vertical(1);
     assert_eq!(s.destination, Destination::Live);
     // An Xtream playlist arrives: Movies and Shows come back.
-    s.set_navigation(true, false);
+    s.set_navigation(true);
     s.browse_vertical(1);
     assert_eq!(s.destination, Destination::Movies);
     s.browse_vertical(5);
     assert_eq!(s.destination, Destination::Shows, "no Recordings");
     // And go again with the remote on them.
-    s.set_navigation(false, true);
+    s.set_navigation(false);
     assert_eq!(s.destination, Destination::Live);
     s.browse_vertical(1);
-    assert_eq!(s.destination, Destination::Recordings);
+    assert_eq!(s.destination, Destination::Live);
 }
 
 #[test]

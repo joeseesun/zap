@@ -20,6 +20,9 @@ pub(crate) fn apply(ui: nsh_core::prelude::Owner, event: RuntimeEvent) -> bool {
             group,
             name,
         } => {
+            if !cfg!(feature = "test-support") && crate::kit::layout::desktop_browse() {
+                return presents_screen;
+            }
             if let Some(player) = crate::root::player::try_player(ui)
                 && crate::root::player::playing_untracked(ui).is_none()
                 && player.request_resume()
@@ -133,7 +136,6 @@ pub(crate) fn apply(ui: nsh_core::prelude::Owner, event: RuntimeEvent) -> bool {
         RuntimeEvent::ClosePlaylists => crate::root::playlists::close(ui),
         RuntimeEvent::FirstRun => crate::root::wizard::open_first_run(ui),
         RuntimeEvent::StoreStartupRecovered => crate::wiring::tasks::spawn_in_app(async move {
-            crate::root::recordings::on_startup_recovered(ui);
             // A failed initial read left recent searches unloaded. Reload
             // before unblocking input so a new search cannot overwrite them.
             crate::root::search::refresh_saved_history(ui).await;
@@ -174,15 +176,6 @@ fn schedule_changed(
         let kept = crate::guide::lists::keep_in(ui, previous.clone());
         crate::playback::player::stop_archive_after_clock_edit(ui, &*previous, &*current);
         crate::root::menu::invalidate_shifted_context(ui, previous.clone(), current.clone());
-        crate::root::recordings::invalidate_context(ui, |channel| {
-            previous
-                .channel_key(channel)
-                .and_then(|key| current.find_channel(&key))
-                .is_some_and(|next| {
-                    crate::playback::player::guide_offset(&*previous, channel)
-                        != crate::playback::player::guide_offset(&*current, next)
-                })
-        });
         if let ScheduleCause::Catalog { has_vod, any_vod } = cause {
             crate::guide::clock::mark_shown();
             if !crate::root::shared::library_catalog_shown_untracked(ui) {

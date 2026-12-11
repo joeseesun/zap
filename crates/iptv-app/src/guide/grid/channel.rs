@@ -50,7 +50,9 @@ pub(super) fn monogram_color(name: &str) -> u32 {
 /// Genre-aware cinema poster art SVG for 16:9 editorial thumbnails (Chinese Crimson-Gold,
 /// Global News Midnight Globe, Documentary Emerald Horizon, Studio Acoustic Waves).
 pub(super) fn signal_cover_svg(group: &str, name: &str) -> nsh_core::element::ImageSrc {
-    let (c1, c2, motif) = if group.contains("中文") || name.contains("卫视") || name.contains("CCTV")
+    let (c1, c2, motif) = if group.contains("中文")
+        || name.contains("卫视")
+        || name.contains("CCTV")
     {
         (
             "#DC2626",
@@ -320,7 +322,13 @@ pub(super) fn cell(
                 .test_id("guide-channel-logo")
                 .w(move || px(if show_logo() { size.whole(LOGO_W) } else { 0.0 }))
                 .h(move || px(size.whole(CELL_H)))
-                .p(move || size.px(if show_logo() && has_logo() { LOGO_PAD } else { 0.0 }))
+                .p(move || {
+                    size.px(if show_logo() && has_logo() {
+                        LOGO_PAD
+                    } else {
+                        0.0
+                    })
+                })
                 .rounded(move || size.px(CELL_RADIUS))
                 .border(move || px(if show_logo() { 1.0 } else { 0.0 }))
                 .border_color(crate::tint(0xFFFFFF, crate::theme::SURFACE_BORDER_ALPHA))

@@ -43,7 +43,7 @@ pub(crate) enum PlayBarCommand {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum BackDestination {
     Multiview,
-    Recordings,
+
     Movies,
     Shows,
     Guide,
@@ -77,7 +77,7 @@ pub(crate) struct PlayBarHooks {
     pub(crate) cast_is_remote: Rc<dyn Fn() -> bool>,
     pub(crate) chooser_is_more: Rc<dyn Fn() -> bool>,
     pub(crate) chooser_is_cast: Rc<dyn Fn() -> bool>,
-    pub(crate) recording_active: Rc<dyn Fn() -> bool>,
+
     pub(crate) multiview_disabled_reason: Rc<dyn Fn() -> Option<Reason>>,
     pub(crate) is_muted: Rc<dyn Fn() -> bool>,
     pub(crate) volume_level: Rc<dyn Fn() -> u8>,
@@ -300,7 +300,7 @@ mod tests {
             cast_is_remote: Rc::new(|| false),
             chooser_is_more: Rc::new(|| false),
             chooser_is_cast: Rc::new(|| false),
-            recording_active: Rc::new(|| false),
+
             multiview_disabled_reason: Rc::new(|| None),
             is_muted: Rc::new(|| false),
             volume_level: Rc::new(|| 0),

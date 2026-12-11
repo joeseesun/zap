@@ -192,9 +192,7 @@ fn yes_opens(version: &str) -> String {
 
 fn release_download_url(version: &str) -> String {
     let suffix = release_suffix();
-    format!(
-        "https://github.com/joeseesun/zap/releases/download/v{version}/Zap-{version}-{suffix}"
-    )
+    format!("https://github.com/joeseesun/zap/releases/download/v{version}/Zap-{version}-{suffix}")
 }
 
 pub(super) fn release(version: &str, assets: bool) -> String {
@@ -399,9 +397,7 @@ fn android_store_report_releases_startup_check_without_offering_a_direct_apk() {
     step(app.wait_until(
         "store update opens release notes instead of direct APK",
         Duration::from_secs(5),
-        |screen| {
-            screen.opened_urls() == ["https://github.com/joeseesun/zap/releases/tag/v9.8.7"]
-        },
+        |screen| screen.opened_urls() == ["https://github.com/joeseesun/zap/releases/tag/v9.8.7"],
     ));
     assert_eq!(api.requests(), 1);
     about(app);
@@ -656,9 +652,9 @@ fn default_launch_notice_yes_triggers_update_and_about_hides_frequency_picker() 
     api.serve(200, release("9.8.7", true));
     let mut fixture = personalization::launch(home, Settings::new(), false, |_| {}, |_| {});
     let app = &mut fixture.app;
-    step(app.wait_for(
-        "id:app-update-notice >> text:A new version of Zap is available. Update now?",
-    ));
+    step(
+        app.wait_for("id:app-update-notice >> text:A new version of Zap is available. Update now?"),
+    );
     let focused = nsh_core::Color((iptv_app::theme::FOCUSED_TEXT << 8) | 0xff);
     // Physical left/right and up/down must route through the notice's input
     // context between Yes and No.
@@ -1127,9 +1123,9 @@ fn legacy_weekly_setting_with_recent_check_still_checks_on_launch_and_prompts() 
         |_| {},
     );
     let app = &mut fixture.app;
-    step(app.wait_for(
-        "id:app-update-notice >> text:A new version of Zap is available. Update now?",
-    ));
+    step(
+        app.wait_for("id:app-update-notice >> text:A new version of Zap is available. Update now?"),
+    );
     assert_eq!(
         api.requests(),
         1,
@@ -1575,7 +1571,8 @@ fn serve_signed_9_8_7(releases: &Releases) {
 #[cfg(target_os = "linux")]
 #[test]
 fn copying_a_verified_linux_install_command_leaves_the_download_action_open() {
-    const URL: &str = "https://github.com/joeseesun/zap/releases/download/v9.8.7/Zap-9.8.7-linux-x86_64.deb";
+    const URL: &str =
+        "https://github.com/joeseesun/zap/releases/download/v9.8.7/Zap-9.8.7-linux-x86_64.deb";
     const INSTRUCTIONS: &str = "id:app-update-panel >> role:button[Installation instructions]";
     const FALLBACK: &str = "id:app-update-prompt >> text:Release notes and downloads";
     let Some(home) = isolated!() else { return };

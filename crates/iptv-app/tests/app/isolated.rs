@@ -81,19 +81,16 @@ impl Drop for Home {
         if !diag.stopped && std::thread::panicking() {
             eprintln!(
                 "native recording host did not stop while the scenario was unwinding \
-                 (canceled_generation={}, completed_generation={}, phase={}, active_captures={})",
-                diag.canceled_generation,
-                diag.completed_generation,
-                diag.phase,
-                diag.active_captures
+                 (canceled_generation={}, completed_generation={}, phase={})",
+                diag.canceled_generation, diag.completed_generation, diag.phase
             );
             return;
         }
         assert!(
             diag.stopped,
             "native recording host did not stop before isolated scenario exit \
-             (canceled_generation={}, completed_generation={}, phase={}, active_captures={})",
-            diag.canceled_generation, diag.completed_generation, diag.phase, diag.active_captures
+             (canceled_generation={}, completed_generation={}, phase={})",
+            diag.canceled_generation, diag.completed_generation, diag.phase
         );
     }
 }

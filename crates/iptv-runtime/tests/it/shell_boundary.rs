@@ -18,8 +18,6 @@ const SHELL_MAY_NAME: &[&str] = &[
     "Runtime",
     "RuntimeEvent",
     "ScheduleCause",
-    // Incomplete-capture reason passed to the Android recording host.
-    "RecordingFailure",
     // Acknowledged worker gate, only named by synthetic test-support helpers.
     "TestGate",
     // Backup progress, errors and the operation in progress.
@@ -42,6 +40,8 @@ const SHELL_MAY_NAME: &[&str] = &[
     // Typed parental errors, on-demand identities, and native recorder lifecycle
     // entrypoints. OS startup can precede a UI Runtime; all other work is owned.
     "parental",
+    // Generated curated radio playlists at native startup.
+    "radio",
     "recordings",
     // Private-directory protection, before any owner exists.
     "storage",

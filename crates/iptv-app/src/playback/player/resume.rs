@@ -58,10 +58,10 @@ pub async fn early(ui: Owner, stored: &StoredSource, combined: Option<LastWatche
     let Some(player) = crate::root::player::try_player(ui) else {
         return false;
     };
-    if !crate::wiring::settings::flag(iptv_settings::keys::RESUME_LAST_CHANNEL)
+    if (!cfg!(feature = "test-support") && crate::kit::layout::desktop_browse())
+        || !crate::wiring::settings::flag(iptv_settings::keys::RESUME_LAST_CHANNEL)
         || crate::root::wizard::is_open_untracked(ui)
         || crate::root::player::playing_untracked(ui).is_some()
-        || player.recorded.with_untracked(Option::is_some)
         || player.vod.with_untracked(Option::is_some)
         || !player.wants_resume()
     {
@@ -101,7 +101,6 @@ pub async fn early(ui: Owner, stored: &StoredSource, combined: Option<LastWatche
         || runtime.browser_generation() != generation
         || crate::root::wizard::is_open_untracked(ui)
         || crate::root::player::playing_untracked(ui).is_some()
-        || player.recorded.with_untracked(Option::is_some)
         || player.vod.with_untracked(Option::is_some)
         || !player.wants_resume()
     {

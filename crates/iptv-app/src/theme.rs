@@ -98,13 +98,15 @@ pub const RECORDING: u32 = 0xE50914;
 /// Active radio ON AIR emerald.
 pub const RADIO_GREEN: u32 = 0x1DB954;
 /// Signature Zap electric lightning gold.
-pub const ZAP_GOLD: u32 = 0xFACC15;
-/// Zap Liquid Glass electric cyan (logo glow, clock, audio spectrum peaks).
-pub const ZAP_CYAN: u32 = 0x38BDF8;
-/// Zap Liquid Glass azure primary (OwnTV floating dock active button, live accents).
-pub const ZAP_AZURE: u32 = 0x0EA5E9;
-/// Zap Liquid Glass deep cobalt (spectrum gradient base).
-pub const ZAP_BLUE: u32 = 0x2563EB;
+pub const ZAP_GOLD: u32 = 0xFBBF24;
+/// Zap Ember Studio primary brand orange (harmonized with the 3D Ember Bolt icon).
+pub const ZAP_CYAN: u32 = 0xFF832B;
+/// Zap Ember Studio vibrant tangerine (active accents & live highlights).
+pub const ZAP_AZURE: u32 = 0xFF6B14;
+/// Zap Ember Studio deep molten orange (spectrum gradient base).
+pub const ZAP_BLUE: u32 = 0xD94808;
+/// Zap Crimson Origami alternate icon & brand accent.
+pub const ZAP_CRIMSON: u32 = 0xFF564A;
 
 /// Radio-Glass floating surface alphas (84% deep obsidian + 11% crisp top highlight).
 pub const GLASS_BG_ALPHA: u8 = 0xD6;
@@ -174,8 +176,8 @@ pub const FOCUSED_TEXT: u32 = 0x0B0C10;
 /// Titles of the focused row and channel names: pure crisp cinema white.
 pub const BRIGHT_TEXT: u32 = 0xFFFFFF;
 /// Names in the lists (groups, channels, results, menu items) on the
-/// window and panel colors.
-pub const LIST_TEXT: u32 = 0xF1F3F7;
+/// window and panel colors — warm editorial ivory to avoid pure-white halation.
+pub const LIST_TEXT: u32 = 0xF3F1EE;
 /// Error text on dark surfaces and its ink counterpart on white focus.
 pub const ERROR: u32 = 0xFCA5A5;
 pub const ERROR_FOCUSED: u32 = 0x991B1B;
@@ -285,6 +287,83 @@ pub(crate) fn theme_of(s: &Settings) -> Theme {
             .find(|b| palette_key(b.name) == background)
             .copied()
             .unwrap_or(fallback.background),
+    }
+}
+
+/// Desktop semantic color tokens supporting both Cinema Dark and Editorial Light modes
+/// (while fullscreen video playback always stays Cinema Dark).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct DesktopPalette {
+    pub(crate) light: bool,
+    pub(crate) window: u32,
+    pub(crate) panel: u32,
+    pub(crate) sidebar: u32,
+    pub(crate) card: u32,
+    pub(crate) input_bg: u32,
+    pub(crate) text_primary: u32,
+    pub(crate) text_secondary: u32,
+    pub(crate) border_rgb: u32,
+    pub(crate) border_alpha: u8,
+    pub(crate) hover_rgb: u32,
+    pub(crate) hover_alpha: u8,
+    pub(crate) resting_rgb: u32,
+    pub(crate) resting_alpha: u8,
+    pub(crate) accent_cyan: u32,
+    pub(crate) accent_gold: u32,
+    pub(crate) accent_green: u32,
+    pub(crate) focused_bg: u32,
+    pub(crate) focused_text: u32,
+}
+
+impl Theme {
+    pub(crate) fn desktop_palette(self, light: bool) -> DesktopPalette {
+        let crimson = crate::kit::layout::app_icon_crimson();
+        if light {
+            // Vercel Geist Light: pure architectural white & crisp neutral grays.
+            DesktopPalette {
+                light: true,
+                window: 0xFAFAFA,
+                panel: 0xFFFFFF,
+                sidebar: 0xF5F5F5,
+                card: 0xFFFFFF,
+                input_bg: 0xF2F2F2,
+                text_primary: 0x171717,
+                text_secondary: 0x666666,
+                border_rgb: 0x000000,
+                border_alpha: 0x14,
+                hover_rgb: 0x000000,
+                hover_alpha: 0x0A,
+                resting_rgb: 0x000000,
+                resting_alpha: 0x08,
+                accent_cyan: if crimson { 0xD92D20 } else { 0xD44D00 },
+                accent_gold: 0xB45309,
+                accent_green: 0x15803D,
+                focused_bg: 0x171717,
+                focused_text: 0xFFFFFF,
+            }
+        } else {
+            DesktopPalette {
+                light: false,
+                window: 0x0B0A0D,
+                panel: 0x131217,
+                sidebar: 0x100F13,
+                card: 0x1A181F,
+                input_bg: 0x1D1B23,
+                text_primary: LIST_TEXT,
+                text_secondary: 0x9C97A1,
+                border_rgb: WHITE,
+                border_alpha: 0x0F,
+                hover_rgb: WHITE,
+                hover_alpha: 0x12,
+                resting_rgb: WHITE,
+                resting_alpha: 0x0C,
+                accent_cyan: if crimson { ZAP_CRIMSON } else { ZAP_CYAN },
+                accent_gold: ZAP_GOLD,
+                accent_green: RADIO_GREEN,
+                focused_bg: 0xF5F2EE,
+                focused_text: 0x0F0D10,
+            }
+        }
     }
 }
 
@@ -439,5 +518,18 @@ mod tests {
         assert_eq!(overlay_alpha(&s), 255);
         s.set("appearance.ui_transparency", Value::Int(80)).unwrap();
         assert_eq!(overlay_alpha(&s), 51);
+    }
+
+    #[test]
+    fn desktop_light_palette_meets_wcag_contrast() {
+        let p = Theme::default().desktop_palette(true);
+        assert!(contrast(p.text_primary, p.window) >= 10.0);
+        assert!(contrast(p.text_primary, p.panel) >= 12.0);
+        assert!(contrast(p.text_secondary, p.panel) >= 4.5);
+        assert!(contrast(p.text_secondary, p.sidebar) >= 4.5);
+        assert!(contrast(p.accent_cyan, p.panel) >= 4.0);
+        assert!(contrast(p.accent_gold, p.panel) >= 4.5);
+        assert!(contrast(p.accent_green, p.panel) >= 4.5);
+        assert!(contrast(p.focused_text, p.focused_bg) >= 12.0);
     }
 }

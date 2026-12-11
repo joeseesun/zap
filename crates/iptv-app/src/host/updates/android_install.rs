@@ -13,7 +13,6 @@ use iptv_runtime::app_updates::UpdateSink;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum Prepared {
     Ready,
-    Recording,
     NoInstaller,
     NeedsPermission,
     NoSpace,
@@ -24,7 +23,6 @@ impl Prepared {
     pub(super) fn from_code(code: i32) -> Self {
         match code {
             0 => Self::Ready,
-            1 => Self::Recording,
             3 => Self::NeedsPermission,
             4 => Self::NoSpace,
             5 => Self::NotNewer,
@@ -64,11 +62,9 @@ impl Outcome {
 }
 
 /// What became of a commit (`UpdateHost.commit`).
-pub(super) enum Commit<S> {
+pub(super) enum Commit {
     /// Android has it: its confirmation follows.
     Committed,
-    /// A recording started meanwhile: the verified session comes back.
-    Recording(S),
     /// Android could not take it; the session was abandoned.
     Failed,
 }
@@ -83,7 +79,7 @@ pub(super) trait Device {
     /// whole length before it returns.
     fn begin(&self, length: u64) -> Boxed<'_, Option<Self::Session>>;
     /// Hands the verified session to Android.
-    fn commit(&self, session: Self::Session) -> Commit<Self::Session>;
+    fn commit(&self, session: Self::Session) -> Commit;
     fn open_settings(&self) -> bool;
     fn is_tv(&self) -> bool;
     fn outcome(&self) -> Outcome;
@@ -136,8 +132,6 @@ pub(super) trait Screen {
     fn is_open(&self) -> bool;
 }
 
-const RECORDING: &str = key("Finish recording before installing the update.");
-
 fn retry_or_close(title: &'static str, body: impl Into<Text>) -> Dialog {
     Dialog {
         title,
@@ -151,9 +145,7 @@ fn unsupported(url: &str) -> Dialog {
     Dialog {
         title: key("Can't install updates here"),
         body: Text(
-            key(
-                "This device can't install updates inside Zap. On a phone or computer, open {url}",
-            ),
+            key("This device can't install updates inside Zap. On a phone or computer, open {url}"),
             vec![("url", url.to_owned())],
         ),
         actions: Vec::new(),
@@ -267,10 +259,6 @@ where
         }
         match device.prepare(length, code, staged) {
             Prepared::Ready => break,
-            Prepared::Recording => {
-                screen.notify(RECORDING);
-                return false;
-            }
             Prepared::NotNewer => {
                 screen.notify(key("This version of Zap is already installed."));
                 return false;
@@ -340,19 +328,8 @@ where
         device.retain(session);
         return false;
     }
-    if device.prepare(length, code, true) == Prepared::Recording {
-        device.retain(session);
-        screen.notify(RECORDING);
-        return false;
-    }
     match device.commit(session) {
         Commit::Committed => {}
-        // A recording started at the last moment: kept, as above.
-        Commit::Recording(session) => {
-            device.retain(session);
-            screen.notify(RECORDING);
-            return false;
-        }
         Commit::Failed => {
             let dialog = failed(key("Android could not open the installer. Try again."));
             return screen.ask(dialog, None).await == Answer::Action("retry");

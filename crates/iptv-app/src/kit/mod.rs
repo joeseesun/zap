@@ -1,7 +1,9 @@
 //! Shared UI building blocks: localization, typography, scaling, layout,
 //! view mode, artwork loading, toasts, list rows, overlays, and input helpers.
 
+pub(crate) mod audio_shader;
 pub(crate) mod backup_words;
+pub(crate) mod captions;
 pub(crate) mod clock;
 pub(crate) mod content_image;
 pub(crate) mod facts;

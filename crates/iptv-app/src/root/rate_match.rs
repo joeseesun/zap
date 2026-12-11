@@ -71,7 +71,6 @@ fn source(owner: Owner) -> Option<Source> {
     }
     let live = stream.live.get()
         && crate::root::player::playback(owner) == Playback::Live
-        && player.recorded.with(Option::is_none)
         && player.vod.with(Option::is_none);
     let token = stream.token.get();
     Some(Source {

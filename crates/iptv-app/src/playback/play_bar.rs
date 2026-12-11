@@ -5,7 +5,6 @@
 //! while a screen reader runs (`iptv_presentation::play_bar`). A TV opens the
 //! same bar with OK or Menu and traverses its controls with the D-pad.
 
-mod captions;
 mod info;
 mod progress;
 
@@ -133,7 +132,6 @@ pub(crate) fn control_label(control: Control) -> &'static str {
         Control::PlayPause => crate::kit::i18n::key("Play or pause"),
         Control::Forward => crate::kit::i18n::key("Fast-forward"),
         Control::NextChannel => crate::kit::i18n::key("Next channel"),
-        Control::Record => crate::kit::i18n::key("Record"),
         Control::Favorite => crate::kit::i18n::key("Favorite"),
         Control::Tracks => crate::kit::i18n::key("Subtitles and tracks"),
         Control::Details => crate::kit::i18n::key("Program details"),
@@ -166,7 +164,6 @@ fn control_id(control: Control) -> &'static str {
         Control::PlayPause => "play-bar-play-pause",
         Control::Forward => "play-bar-forward",
         Control::NextChannel => "play-bar-next-channel",
-        Control::Record => "play-bar-record",
         Control::Favorite => "play-bar-favorite",
         Control::Tracks => "play-bar-tracks",
         Control::Details => "play-bar-details",
@@ -222,14 +219,13 @@ pub fn layer(
             .map(|ch| channel_name_hook(ch))
             .unwrap_or_default()
     });
-    let caption_bottom: std::rc::Rc<dyn Fn() -> f32> = std::rc::Rc::new(move || {
-        store.size().map_or(36.0, |s| s.height.0 + 18.0)
-    });
+    let caption_bottom: std::rc::Rc<dyn Fn() -> f32> =
+        std::rc::Rc::new(move || store.size().map_or(36.0, |s| s.height.0 + 18.0));
     view()
         .absolute()
         .inset_0()
         .pointer_events(PointerEvents::BoxNone)
-        .child(captions::layer(
+        .child(crate::kit::captions::layer(
             caption_visible,
             audio_only,
             station_title,
@@ -267,12 +263,13 @@ fn back(
     let back_destination = hooks.back_destination.clone();
     let hide_panels = hooks.hide_panels.clone();
     let side = target();
+    let mac_inset = crate::host::MACOS && !cfg!(feature = "test-support");
     view()
         .absolute()
         .left(px(0.0))
         .top(px(0.0))
-        .pl_safe_area_plus(px(20.0))
-        .pt_safe_area_plus(px(16.0))
+        .pl_safe_area_plus(px(if mac_inset { 86.0 } else { 20.0 }))
+        .pt_safe_area_plus(px(if mac_inset { 10.0 } else { 16.0 }))
         // Only the button takes presses: around it they reach the video.
         .pointer_events(PointerEvents::BoxNone)
         .child(
@@ -282,7 +279,6 @@ fn back(
                 move || kit.with_theme(|t| tint(t.background.panel, PANEL_ALPHA)),
                 move || match back_destination() {
                     BackDestination::Multiview => tr("Multiview"),
-                    BackDestination::Recordings => tr("Recordings"),
                     BackDestination::Movies => tr("Movies"),
                     BackDestination::Shows => tr("Shows"),
                     BackDestination::Guide => tr("Guide"),
@@ -290,6 +286,15 @@ fn back(
                 move || {
                     touch.notify();
                     log::info!("iptv play bar: back");
+                    if crate::host::DESKTOP {
+                        let window = nsh_core::element::desktop::current_window();
+                        if window
+                            .state()
+                            .is_some_and(|s| s.mode == nsh_core::desktop::WindowMode::FullScreen)
+                        {
+                            window.set_mode(nsh_core::desktop::WindowMode::Normal);
+                        }
+                    }
                     hide_panels();
                     store.hide();
                     back_action();
@@ -418,8 +423,6 @@ fn button(store: PlayBarStore, kit: Kit, touch: TouchHook, control: Control, siz
     let cast_paused_intent = hooks.cast_paused_intent.clone();
     let chooser_is_more = hooks.chooser_is_more.clone();
     let cast_paused = hooks.cast_paused.clone();
-    let recording_active_state = hooks.recording_active.clone();
-    let recording_active_color = hooks.recording_active.clone();
     let control_label_hook = hooks.control_label.clone();
     let multiview_disabled_reason = hooks.multiview_disabled_reason.clone();
     let touch_zap_touched = hooks.touch_zap_touched.clone();
@@ -452,11 +455,6 @@ fn button(store: PlayBarStore, kit: Kit, touch: TouchHook, control: Control, siz
                     Checked::False
                 } else {
                     Checked::True
-                }),
-                Control::Record => Some(if recording_active_state() {
-                    Checked::True
-                } else {
-                    Checked::False
                 }),
                 _ => None,
             },
@@ -508,9 +506,7 @@ fn button(store: PlayBarStore, kit: Kit, touch: TouchHook, control: Control, siz
                 .size(px(size * 0.55))
                 .text_color(move || {
                     tint(
-                        if control == Control::Record && recording_active_color() {
-                            crate::theme::RECORDING
-                        } else if destination_active(store, control) {
+                        if destination_active(store, control) {
                             kit.with_theme(|t| t.accent.light)
                         } else {
                             WHITE
@@ -617,6 +613,14 @@ fn group(
                     if c == Control::Volume {
                         return volume(store);
                     }
+                    if c == Control::Tracks {
+                        return view()
+                            .flex_row()
+                            .items_center()
+                            .gap(px(6.0))
+                            .child(button(store, kit, touch, c, target()))
+                            .child(info::live_captions_controls());
+                    }
                     button(store, kit, touch, c, target())
                 },
             )
@@ -648,7 +652,6 @@ fn icon(
         Control::Pip => Icon::PictureInPicture,
         Control::NewWindow => Icon::NewWindow,
         Control::Multiview => Icon::Multiview,
-        Control::Record => Icon::Record,
         Control::More => Icon::More,
         Control::Tracks => Icon::Subtitles,
         Control::Details => Icon::Info,

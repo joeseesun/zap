@@ -3,8 +3,6 @@
 // Store adapters retain their original error until the runtime classifies it.
 pub(crate) use iptv_store_sqlite::StoreError as AdapterError;
 
-use iptv_core::recording::{RequestRefusal, SpaceRefusal};
-
 #[derive(Debug)]
 #[non_exhaustive]
 enum ErrorKind {
@@ -13,16 +11,10 @@ enum ErrorKind {
     Unavailable(&'static str),
     KeyUnavailable(&'static str),
     RestartRequired(&'static str),
-    SchemaTooNew {
-        found: u32,
-        supported: u32,
-    },
+    SchemaTooNew { found: u32, supported: u32 },
     CorruptDatabase(iptv_store_sqlite::StoreError),
     WorkerUnavailable,
-    #[cfg(feature = "native")]
-    RecordingRequest(RequestRefusal),
-    #[cfg(feature = "native")]
-    RecordingSpace(SpaceRefusal),
+
     Storage(iptv_store_sqlite::StoreError),
 }
 
@@ -55,34 +47,6 @@ impl Error {
     /// The provider has no remaining viewing capacity.
     pub fn provider_capacity(&self) -> bool {
         matches!(self.0, ErrorKind::ProviderCapacity)
-    }
-
-    /// The typed reason a recording request was refused.
-    pub fn recording_request_refusal(&self) -> Option<RequestRefusal> {
-        #[cfg(feature = "native")]
-        match self.0 {
-            ErrorKind::RecordingRequest(refusal) => Some(refusal),
-            _ => None,
-        }
-        #[cfg(not(feature = "native"))]
-        {
-            let _ = self;
-            None
-        }
-    }
-
-    /// The typed reason available space refused a recording request.
-    pub fn recording_space_refusal(&self) -> Option<SpaceRefusal> {
-        #[cfg(feature = "native")]
-        match self.0 {
-            ErrorKind::RecordingSpace(refusal) => Some(refusal),
-            _ => None,
-        }
-        #[cfg(not(feature = "native"))]
-        {
-            let _ = self;
-            None
-        }
     }
 
     /// The database and supported schema versions, if the file is too new.
@@ -159,16 +123,6 @@ impl Error {
         }
     }
 
-    #[cfg(feature = "native")]
-    pub(crate) fn from_recording_request_refusal(refusal: RequestRefusal) -> Self {
-        Self(ErrorKind::RecordingRequest(refusal))
-    }
-
-    #[cfg(feature = "native")]
-    pub(crate) fn from_recording_space_refusal(refusal: SpaceRefusal) -> Self {
-        Self(ErrorKind::RecordingSpace(refusal))
-    }
-
     pub(crate) fn into_store_error(self) -> iptv_store_sqlite::StoreError {
         match self.0 {
             ErrorKind::Storage(error) => error,
@@ -191,14 +145,6 @@ impl Error {
             ErrorKind::CorruptDatabase(error) => error,
             ErrorKind::WorkerUnavailable => {
                 iptv_store_sqlite::StoreError::Unavailable("cannot start store worker")
-            }
-            #[cfg(feature = "native")]
-            ErrorKind::RecordingRequest(_) => {
-                iptv_store_sqlite::StoreError::Unavailable("recording request refused")
-            }
-            #[cfg(feature = "native")]
-            ErrorKind::RecordingSpace(_) => {
-                iptv_store_sqlite::StoreError::Unavailable("recording space refused")
             }
         }
     }
@@ -223,14 +169,6 @@ impl std::fmt::Debug for Error {
                 .finish(),
             ErrorKind::CorruptDatabase(_) => f.write_str("CorruptDatabase"),
             ErrorKind::WorkerUnavailable => f.write_str("WorkerUnavailable"),
-            #[cfg(feature = "native")]
-            ErrorKind::RecordingRequest(refusal) => {
-                f.debug_tuple("RecordingRequest").field(refusal).finish()
-            }
-            #[cfg(feature = "native")]
-            ErrorKind::RecordingSpace(refusal) => {
-                f.debug_tuple("RecordingSpace").field(refusal).finish()
-            }
             ErrorKind::Storage(error) => f.write_str(match error {
                 iptv_store_sqlite::StoreError::Sqlite(_) => "Sqlite",
                 iptv_store_sqlite::StoreError::Migration { .. } => "Migration",
@@ -257,10 +195,6 @@ impl std::fmt::Display for Error {
             ),
             ErrorKind::CorruptDatabase(_) => f.write_str("database is corrupt"),
             ErrorKind::WorkerUnavailable => f.write_str("cannot start store worker"),
-            #[cfg(feature = "native")]
-            ErrorKind::RecordingRequest(_) => f.write_str("recording request refused"),
-            #[cfg(feature = "native")]
-            ErrorKind::RecordingSpace(_) => f.write_str("recording space refused"),
             ErrorKind::Storage(_) => f.write_str("storage operation failed"),
         }
     }

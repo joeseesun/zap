@@ -5,7 +5,6 @@ menu	MenuHooks::guide_context	3	guide	list_rc.is_empty
 menu	MenuHooks::guide_context	4	guide	lists::focused_channel
 menu	MenuHooks::playback_context	0	chrome	mode_untracked
 menu	MenuHooks::playback_context	1	player	playing_untracked
-vod	VodHooks::navigation_offered	0	guide	lists::live_only
 wizard	WizardHooks::restore_availability	0	backup	picks_files
 wizard	WizardHooks::restore_availability	0	live_tune	enforce
 wizard	WizardHooks::restore_availability	0	parental	request

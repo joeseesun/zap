@@ -45,6 +45,15 @@ pub const PREVIEW_RADIUS: f32 = 14.0;
 /// The header geometry for `text_factor` in the current viewport (reactive).
 pub(crate) fn guide_header_for(text_factor: f32) -> GuideHeader {
     let w = crate::kit::viewport::size();
+    if crate::kit::layout::desktop_browse() {
+        let (_, _, width, height) =
+            crate::kit::layout::desktop_preview(w.width.0, w.height.0 - safe_area().top.0);
+        return GuideHeader {
+            height: height + 48.0,
+            preview: (width, height),
+            stack_gap: 16.0,
+        };
+    }
     GuideHeader::of(w.width.0, w.height.0, crate::kit::scale::now(), text_factor)
 }
 
@@ -62,7 +71,13 @@ pub(crate) fn guide_header_for(text_factor: f32) -> GuideHeader {
 /// the rail's strip only where the video is not.
 pub(crate) fn backdrop(store: GuideStore, kit: Kit) -> impl IntoElement {
     let panel = move || rgb(kit.with_theme(|t| t.background.panel));
-    let window_color = move || rgb(kit.with_theme(|t| t.background.window));
+    let window_color = move || {
+        if crate::kit::layout::desktop_browse() {
+            rgb(kit.with_theme(|t| t.desktop_palette(crate::kit::layout::light_mode()).window))
+        } else {
+            rgb(kit.with_theme(|t| t.background.window))
+        }
+    };
     let clear = move || (store.hooks().backdrop_clear)();
     let video_under_page = store.hooks().video_under_page;
     let mut backdrop = view()

@@ -329,16 +329,9 @@ fn the_rail_skips_items_without_a_screen() {
         assert_eq!(s.ok(), Outcome::Open(item));
     }
     assert_eq!(s.mv(Move::Down), Outcome::Moved);
-    assert_eq!(
-        s.focus.rail,
-        RailItem::Recordings,
-        "Recordings has its own screen"
-    );
-    assert_eq!(s.ok(), Outcome::Open(RailItem::Recordings));
-    s.mv(Move::Down);
     assert_eq!(s.focus.rail, RailItem::Settings);
     assert_eq!(s.mv(Move::Down), Outcome::None, "Settings is last");
-    for _ in 0..4 {
+    for _ in 0..3 {
         s.mv(Move::Up);
     }
     assert_eq!(s.focus.rail, RailItem::Tv);
@@ -363,15 +356,10 @@ fn rail_items_keep_movies_and_shows_reachable_across_playlists() {
         any: true,
         live_only: false,
     };
-    assert_eq!(
-        rail_items(none),
-        [Search, Tv, Movies, Shows, Recordings, Settings]
-    );
+    assert_eq!(rail_items(none), [Search, Tv, Movies, Shows, Settings]);
     assert_eq!(
         rail_items(both),
-        [
-            Search, Tv, Movies, Shows, Continue, Recent, Recordings, Settings
-        ]
+        [Search, Tv, Movies, Shows, Continue, Recent, Settings]
     );
     // A live-only playlist on screen while another enabled playlist has
     // films: both the discovery shelves and catalogs stay reachable.
@@ -381,9 +369,7 @@ fn rail_items_keep_movies_and_shows_reachable_across_playlists() {
             any: true,
             live_only: false,
         }),
-        [
-            Search, Tv, Movies, Shows, Continue, Recent, Recordings, Settings
-        ]
+        [Search, Tv, Movies, Shows, Continue, Recent, Settings]
     );
     // Every enabled playlist is M3U: no catalog can fill, so Movies and
     // Shows leave the rail (`live_only` is false before the first playlist
@@ -393,7 +379,7 @@ fn rail_items_keep_movies_and_shows_reachable_across_playlists() {
             live_only: true,
             ..none
         }),
-        [Search, Tv, Recordings, Settings]
+        [Search, Tv, Settings]
     );
     use iptv_providers::model::SourceKind::{M3u, Stalker, Xtream};
     assert!(!live_only([]), "before the first playlist");
@@ -404,7 +390,7 @@ fn rail_items_keep_movies_and_shows_reachable_across_playlists() {
     );
     assert!(!live_only([(M3u, true), (Xtream, true)]));
     assert!(!live_only([(Stalker, true)]));
-    assert!(Settings.at_bottom() && !Recordings.at_bottom() && !Search.at_bottom());
+    assert!(Settings.at_bottom() && !Search.at_bottom());
     assert!(!Continue.at_bottom());
     let mut f = Focus::at(0);
     let items = rail_items(both);
@@ -622,8 +608,8 @@ fn the_groups_back_button_opens_the_rail_as_back_does() {
 }
 
 #[test]
-fn dynamic_shelves_preserve_recordings_and_settings_action_identity() {
-    for item in [RailItem::Recordings, RailItem::Settings] {
+fn dynamic_shelves_preserve_settings_action_identity() {
+    for item in [RailItem::Settings] {
         let mut screen = Screen::new();
         screen.focus.pane = Pane::Rail;
         screen.focus.rail = item;
@@ -651,7 +637,7 @@ fn dynamic_shelves_preserve_recordings_and_settings_action_identity() {
         }
         if item == RailItem::Settings {
             assert_eq!(screen.mv(Move::Up), Outcome::Moved);
-            assert_eq!(screen.focus.rail, RailItem::Recordings);
+            assert_eq!(screen.focus.rail, RailItem::Shows);
             assert_eq!(screen.mv(Move::Down), Outcome::Moved);
             assert_eq!(screen.focus.rail, RailItem::Settings);
         }

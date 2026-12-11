@@ -13,9 +13,7 @@ pub use models::{
     AsrModelId, AsrModelSpec, CaptionSettings, FIREFOX_MT_REGISTRY_URL, ModelFile, MtDirectionPlan,
     MtModelEntry, MtRegistry, translation_route,
 };
-pub use overlay::{
-    AsrEngine, CaptionCue, CaptionDisplayMode, LiveCaptionState, TranslatorEngine,
-};
+pub use overlay::{AsrEngine, CaptionCue, CaptionDisplayMode, LiveCaptionState, TranslatorEngine};
 pub use translate::{
     Sentence, TimedWord, TranscriptSegment, TranslationCache, guess_language, is_unspaced_text,
     split_sentences,

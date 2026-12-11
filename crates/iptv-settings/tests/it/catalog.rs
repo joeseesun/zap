@@ -368,30 +368,6 @@ fn documented() -> Vec<(&'static str, ValueType, Scope, &'static str)> {
             "",
         ),
         ("search.stay_on_search", boolean(false), GL, ""),
-        // Recordings and reminders.
-        ("recordings.folder", text(Path, 1024, ""), GL, ""),
-        (
-            "recordings.format",
-            choice(&c::RECORDING_FORMAT, "ts"),
-            GL,
-            "",
-        ),
-        ("recordings.lead_padding", mins(0, 60, 1, 1), GL, ""),
-        ("recordings.trail_padding", mins(0, 120, 1, 5), GL, ""),
-        ("recordings.reminder_lead", mins(0, 60, 1, 5), GL, ""),
-        (
-            "recordings.reminder_action",
-            choice(&c::REMINDER_ACTION, "ask"),
-            GL,
-            "",
-        ),
-        (
-            "recordings.reminder_popup_timeout",
-            secs(5, 120, 5, 30),
-            GL,
-            "",
-        ),
-        ("recordings.reminder_wake", boolean(false), GL, ""),
         // Parental control.
         ("parental.live_enabled", boolean(false), GL, ""),
         ("parental.vod_enabled", boolean(false), GL, ""),
@@ -483,10 +459,6 @@ const CONDITIONS: &[(&str, &str)] = &[
     (
         "playback.afr_50_60_only",
         "Enabled if playback.afr IsTrue; Enabled if playback.afr_refresh_rate IsTrue",
-    ),
-    (
-        "recordings.reminder_popup_timeout",
-        "Visible if recordings.reminder_action EnumIn([\"ask\", \"notify_only\"])",
     ),
     (
         "parental.require_pin_for",
@@ -657,7 +629,6 @@ fn durations_are_stored_in_milliseconds_whatever_their_unit() {
         other => panic!("{key}: {other:?}"),
     };
     assert_eq!(ms("player.info_panel_timeout"), 4_000);
-    assert_eq!(ms("recordings.trail_padding"), 5 * 60_000);
     assert_eq!(ms("playlists.update_interval"), 24 * 3_600_000);
     assert_eq!(ms("epg.keep_past"), 7 * 86_400_000);
     let offset = catalog::setting("epg.time_offset").unwrap();

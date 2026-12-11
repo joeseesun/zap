@@ -122,6 +122,9 @@ pub(crate) fn start_main_admitted(
     let Some(player) = crate::root::player::try_player(owner) else {
         return;
     };
+    if channel != usize::MAX {
+        crate::host::clear_discover_preview();
+    }
     crate::playback::interruption::viewer_acted(owner);
     #[cfg(test)]
     observe(owner, StartPhase::ViewerActed);
@@ -141,7 +144,10 @@ pub(crate) fn start_main_admitted(
     #[cfg(test)]
     observe(owner, StartPhase::BrowseReset);
     command(owner, PlayerCommand::SetPlayback(playback));
-    command(owner, PlayerCommand::SetPlaying(Some(channel)));
+    command(
+        owner,
+        PlayerCommand::SetPlaying((channel != usize::MAX).then_some(channel)),
+    );
     command(owner, PlayerCommand::SetPaused(false));
     #[cfg(test)]
     observe(owner, StartPhase::ChannelPublished);
@@ -515,6 +521,22 @@ fn start(ui: &nsh_core::prelude::Owner, channel: usize, group: TuneGroup) {
     let main = player.main();
     main.health.update(|h| session = h.start(live, now));
     player.manual_tune();
+    if channel == usize::MAX {
+        main.key.set(None);
+        if let Some(entry) = crate::host::take_discover_preview() {
+            let mut source = PlaySource::new(entry.stream_url);
+            if !entry.user_agent.trim().is_empty() {
+                source
+                    .headers
+                    .push(("User-Agent".to_owned(), entry.user_agent));
+            }
+            if !entry.referrer.trim().is_empty() {
+                source.headers.push(("Referer".to_owned(), entry.referrer));
+            }
+            load(ui, 0, session, source);
+        }
+        return;
+    }
     let key = crate::wiring::runtime_owner::schedule().channel_key(channel);
     main.key.set(key.clone());
     if live && let Some(key) = key {
@@ -798,6 +820,7 @@ pub fn play_vod(
     if crate::root::cast::local_blocked(ui) {
         return;
     }
+    crate::host::clear_discover_preview();
     crate::playback::interruption::viewer_acted(ui);
     crate::playback::seek::cancel(ui);
     crate::playback::on_demand::flush(ui, native_player, false);
@@ -1356,15 +1379,34 @@ fn load_authorized(
     }
 
     let sched = crate::wiring::runtime_owner::schedule();
-    let caption_lang = if surface == 0 {
-        target(ui, surface).map(|(channel, _)| {
-            let name = sched.channel_name(channel);
-            let group = sched
-                .channel_group_label(channel)
-                .map(crate::kit::listing_labels::group)
-                .unwrap_or_default();
-            crate::kit::listing_labels::detect_channel_language(&group, &name)
-        })
+    let caption_lang: Option<&'static str> = if surface == 0 {
+        target(ui, surface)
+            .map(|(channel, _)| {
+                let name = sched.channel_name(channel);
+                let group = sched
+                    .channel_group_label(channel)
+                    .map(crate::kit::listing_labels::group)
+                    .unwrap_or_default();
+                crate::kit::listing_labels::detect_channel_language(&group, &name)
+            })
+            .or_else(|| {
+                crate::host::active_discover_preview().map(|entry| {
+                    match entry.language.trim().to_ascii_lowercase().as_str() {
+                        "zh" => "zh",
+                        "en" => "en",
+                        "ja" => "ja",
+                        "ko" => "ko",
+                        "fr" => "fr",
+                        "de" => "de",
+                        "es" => "es",
+                        "it" => "it",
+                        "ru" => "ru",
+                        "pt" => "pt",
+                        "ar" => "ar",
+                        _ => "auto",
+                    }
+                })
+            })
     } else {
         None
     };
@@ -1373,7 +1415,8 @@ fn load_authorized(
         .viewing_owner
         .with(|slot| *slot.borrow_mut() = Some(Rc::clone(&owner)));
     owner.apply_user_agent(&mut source.headers);
-    source.allow_https_downgrade = owner.allows_https_downgrade();
+    source.allow_https_downgrade =
+        owner.allows_https_downgrade() || crate::host::active_discover_preview().is_some();
     // Callers set a resume request immediately after load(). Preparation may
     // finish later, so clear the previous session before that request is set.
     stream.resume_ms.set(None);
@@ -1870,6 +1913,7 @@ pub(crate) fn row_dropped(ui: nsh_core::prelude::Owner, schedule: &dyn Schedule)
 pub fn source_ready(ui: nsh_core::prelude::Owner, refresh: bool) {
     let player = crate::root::player::player(ui);
     if !refresh
+        || (!cfg!(feature = "test-support") && crate::kit::layout::desktop_browse())
         || !crate::wiring::settings::flag(iptv_settings::keys::RESUME_LAST_CHANNEL)
         || !player.wants_resume()
         || player.vod.with_untracked(Option::is_some)

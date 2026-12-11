@@ -21,30 +21,85 @@ use crate::stores::wizard::{WizardScreen, WizardStore};
 use crate::theme::{
     BRIGHT_TEXT, FOCUSED_CELL, FOCUSED_TEXT, GLASS_BG_ALPHA, GLASS_TOP_ALPHA, LIST_TEXT,
     RADIO_GREEN, RADIUS, RADIUS_PILL, RESTING_ALPHA, SURFACE_BORDER_ALPHA, TEXT_SECONDARY_ALPHA,
+    ZAP_CYAN,
 };
 use crate::tint;
 
 const WHITE: u32 = 0xFFFFFF;
 
 fn welcome_ambient_svg() -> nsh_core::element::ImageSrc {
-    nsh_core::element::ImageSrc::svg_markup(
+    let (c1, c2, c3) = if crate::host::app_icon_crimson() {
+        ("#E53528", "#991B1B", "#FF564A")
+    } else {
+        ("#FF832B", "#D94808", "#FBBF24")
+    };
+    let markup = format!(
         r##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 720" preserveAspectRatio="xMidYMid slice">
   <defs>
     <radialGradient id="wg1" cx="28%" cy="24%" r="58%">
-      <stop offset="0%" stop-color="#38BDF8" stop-opacity="0.22"/>
-      <stop offset="58%" stop-color="#2563EB" stop-opacity="0.10"/>
-      <stop offset="100%" stop-color="#07080B" stop-opacity="0"/>
+      <stop offset="0%" stop-color="{c1}" stop-opacity="0.22"/>
+      <stop offset="58%" stop-color="{c2}" stop-opacity="0.10"/>
+      <stop offset="100%" stop-color="#0B0A0D" stop-opacity="0"/>
     </radialGradient>
     <radialGradient id="wg2" cx="76%" cy="72%" r="54%">
-      <stop offset="0%" stop-color="#0EA5E9" stop-opacity="0.20"/>
-      <stop offset="100%" stop-color="#07080B" stop-opacity="0"/>
+      <stop offset="0%" stop-color="{c3}" stop-opacity="0.14"/>
+      <stop offset="100%" stop-color="#0B0A0D" stop-opacity="0"/>
     </radialGradient>
   </defs>
-  <rect width="1200" height="720" fill="#07080B"/>
+  <rect width="1200" height="720" fill="#0B0A0D"/>
   <rect width="1200" height="720" fill="url(#wg1)"/>
   <rect width="1200" height="720" fill="url(#wg2)"/>
-</svg>"##,
+</svg>"##
+    );
+    nsh_core::element::ImageSrc::svg_markup(&markup)
+}
+
+fn onboarding_tv_svg() -> nsh_core::element::ImageSrc {
+    nsh_core::element::ImageSrc::svg_markup(
+        r##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="#F59E0B" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="18" height="12" rx="2.5"/><path d="M8 21h8M12 17v4"/></svg>"##,
     )
+}
+
+fn onboarding_cc_svg() -> nsh_core::element::ImageSrc {
+    nsh_core::element::ImageSrc::svg_markup(
+        r##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="#38BDF8" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2.5" y="4.5" width="19" height="15" rx="2.5"/><path d="M7 13h4M13 13h4M7 16h6"/></svg>"##,
+    )
+}
+
+fn onboarding_source_svg() -> nsh_core::element::ImageSrc {
+    nsh_core::element::ImageSrc::svg_markup(
+        r##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="#22C55E" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12M7 10l5 5 5-5"/><path d="M4 19h16"/></svg>"##,
+    )
+}
+
+fn onboarding_check_svg() -> nsh_core::element::ImageSrc {
+    nsh_core::element::ImageSrc::svg_markup(
+        r##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" fill="none" stroke="#0B0A0D" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M3.2 8.4 6.4 11.4 12.8 4.8"/></svg>"##,
+    )
+}
+
+fn onboarding_feature_chip(
+    icon: fn() -> nsh_core::element::ImageSrc,
+    label: impl Fn() -> &'static str + Copy + 'static,
+) -> View {
+    view()
+        .flex_row()
+        .items_center()
+        .gap(px(6.0))
+        .px(px(11.0))
+        .py(px(6.0))
+        .rounded(px(RADIUS_PILL))
+        .border(px(1.0))
+        .border_color(tint(WHITE, 0x1A))
+        .bg(tint(WHITE, 0x0A))
+        .child(image(icon).w(px(13.5)).h(px(13.5)).flex_shrink_0())
+        .child(
+            text(label)
+                .font_family(EDITORIAL_SANS)
+                .font_weight(FontWeight::MEDIUM)
+                .text_size(px(12.0))
+                .text_color(tint(WHITE, 0xCC)),
+        )
 }
 
 pub(crate) fn layer(
@@ -215,6 +270,13 @@ fn empty(store: WizardStore, kit: Kit, touch: TouchHook) -> View {
         && crate::host::DESKTOP
         && idiom() != nsh_core::platform::Idiom::Tv
     {
+        let show_model_opt = !crate::host::is_asr_model_ready();
+        let predownload_asr = signal(show_model_opt);
+        let maybe_schedule_model = move || {
+            if predownload_asr.get_untracked() && !crate::host::is_asr_model_ready() {
+                crate::host::schedule_onboarding_asr_model_download();
+            }
+        };
         return view()
             .test_id("wizard-welcome")
             .flex_1()
@@ -229,12 +291,12 @@ fn empty(store: WizardStore, kit: Kit, touch: TouchHook) -> View {
             )
             .child(
                 view()
-                    .w(px(640.0))
+                    .w(px(660.0))
                     .max_w(percentage(0.90))
                     .items_center()
-                    .gap(px(18.0))
-                    .px(px(28.0))
-                    .py(px(36.0))
+                    .gap(px(16.0))
+                    .px(px(30.0))
+                    .py(px(34.0))
                     .rounded(px(20.0))
                     .border(px(1.0))
                     .border_color(tint(WHITE, GLASS_TOP_ALPHA))
@@ -250,13 +312,13 @@ fn empty(store: WizardStore, kit: Kit, touch: TouchHook) -> View {
                         text(move || tr("Global live TV & radio, understood in Chinese"))
                             .font_family(EDITORIAL_SANS)
                             .font_weight(FontWeight::BOLD)
-                            .text_size(px(30.0))
+                            .text_size(px(29.0))
                             .text_center()
                             .text_color(rgb(BRIGHT_TEXT)),
                     )
                     .child(
                         text(move || {
-                            tr("Instant Chinese & global live radio across 6 mood channels. No setup needed.")
+                            tr("100+ curated HD live TV & global radio stations, plus free offline bilingual captions.")
                         })
                         .font_family(EDITORIAL_SANS)
                         .text_size(px(14.5))
@@ -269,8 +331,128 @@ fn empty(store: WizardStore, kit: Kit, touch: TouchHook) -> View {
                             .flex_wrap()
                             .items_center()
                             .justify_center()
+                            .gap(px(8.0))
+                            .pt(px(2.0))
+                            .child(onboarding_feature_chip(onboarding_tv_svg, move || {
+                                tr("Curated TV & Radio")
+                            }))
+                            .child(onboarding_feature_chip(onboarding_cc_svg, move || {
+                                tr("Offline AI Captions")
+                            }))
+                            .child(onboarding_feature_chip(onboarding_source_svg, move || {
+                                tr("M3U, Xtream & Sync")
+                            })),
+                    )
+                    .child(when(
+                        move || show_model_opt,
+                        move || {
+                            let checked = move || predownload_asr.get();
+                            view()
+                                .test_id("wizard-welcome-asr-toggle")
+                                .role(AccessibilityRole::Switch)
+                                .accessible(true)
+                                .label(move || {
+                                    tr("Pre-download offline caption model in background").to_owned()
+                                })
+                                .accessibility_state(move || AccessibilityState {
+                                    checked: Some(if checked() {
+                                        nsh_core::Checked::True
+                                    } else {
+                                        nsh_core::Checked::False
+                                    }),
+                                    ..Default::default()
+                                })
+                                .cursor(Cursor::Pointer)
+                                .w_full()
+                                .max_w(px(520.0))
+                                .flex_row()
+                                .items_center()
+                                .gap(px(12.0))
+                                .px(px(14.0))
+                                .py(px(11.0))
+                                .rounded(px(12.0))
+                                .border(px(1.0))
+                                .border_color(move || {
+                                    if checked() {
+                                        tint(ZAP_CYAN, 0x58)
+                                    } else {
+                                        tint(WHITE, 0x1E)
+                                    }
+                                })
+                                .bg(move || {
+                                    if checked() {
+                                        tint(ZAP_CYAN, 0x14)
+                                    } else {
+                                        tint(WHITE, 0x07)
+                                    }
+                                })
+                                .hover(|s| s.border_color(tint(ZAP_CYAN, 0x88)))
+                                .on_press(move || {
+                                    touch.notify();
+                                    predownload_asr.set(!predownload_asr.get_untracked());
+                                })
+                                .child(
+                                    view()
+                                        .w(px(18.0))
+                                        .h(px(18.0))
+                                        .rounded(px(5.0))
+                                        .border(px(1.2))
+                                        .border_color(move || {
+                                            if checked() {
+                                                rgb(ZAP_CYAN)
+                                            } else {
+                                                tint(WHITE, 0x4C)
+                                            }
+                                        })
+                                        .bg(move || {
+                                            if checked() {
+                                                rgb(ZAP_CYAN)
+                                            } else {
+                                                rgba(0)
+                                            }
+                                        })
+                                        .items_center()
+                                        .justify_center()
+                                        .flex_shrink_0()
+                                        .child(when(checked, move || {
+                                            image(onboarding_check_svg)
+                                                .w(px(12.0))
+                                                .h(px(12.0))
+                                        })),
+                                )
+                                .child(
+                                    view()
+                                        .flex_1()
+                                        .min_w(px(0.0))
+                                        .gap(px(2.0))
+                                        .child(
+                                            text(move || {
+                                                tr("Pre-download offline caption model in background")
+                                            })
+                                            .font_family(EDITORIAL_SANS)
+                                            .font_weight(FontWeight::SEMIBOLD)
+                                            .text_size(px(13.0))
+                                            .text_color(rgb(BRIGHT_TEXT)),
+                                        )
+                                        .child(
+                                            text(move || {
+                                                tr("Cohere 2 Nano (503 MB) · 14 languages · Does not delay playback")
+                                            })
+                                            .font_family(EDITORIAL_SANS)
+                                            .text_size(px(11.5))
+                                            .text_color(tint(WHITE, TEXT_SECONDARY_ALPHA)),
+                                        ),
+                                )
+                        },
+                    ))
+                    .child(
+                        view()
+                            .flex_row()
+                            .flex_wrap()
+                            .items_center()
+                            .justify_center()
                             .gap(px(12.0))
-                            .pt(px(8.0))
+                            .pt(px(4.0))
                             .child(when(can_radio, move || {
                                 view()
                                     .test_id("wizard-welcome-radio")
@@ -287,6 +469,7 @@ fn empty(store: WizardStore, kit: Kit, touch: TouchHook) -> View {
                                     .hover(|s| s.bg(rgb(WHITE)))
                                     .on_press(move || {
                                         touch.notify();
+                                        maybe_schedule_model();
                                         store.start_zap_radio();
                                     })
                                     .child(
@@ -313,6 +496,7 @@ fn empty(store: WizardStore, kit: Kit, touch: TouchHook) -> View {
                                     .hover(|s| s.border_color(tint(WHITE, 0x48)))
                                     .on_press(move || {
                                         touch.notify();
+                                        maybe_schedule_model();
                                         store.send(WizardEvent::Tap(Target::AddPlaylist));
                                     })
                                     .child(
@@ -330,7 +514,7 @@ fn empty(store: WizardStore, kit: Kit, touch: TouchHook) -> View {
                             .items_center()
                             .justify_center()
                             .gap(px(16.0))
-                            .pt(px(4.0))
+                            .pt(px(2.0))
                             .child(when(can_sync, move || {
                                 view()
                                     .test_id("wizard-welcome-sync")
@@ -346,6 +530,7 @@ fn empty(store: WizardStore, kit: Kit, touch: TouchHook) -> View {
                                     .hover(|s| s.border_color(tint(WHITE, GLASS_TOP_ALPHA)))
                                     .on_press(move || {
                                         touch.notify();
+                                        maybe_schedule_model();
                                         store.send(WizardEvent::Tap(Target::SyncDevice));
                                     })
                                     .child(

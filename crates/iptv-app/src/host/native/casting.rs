@@ -389,12 +389,11 @@ impl Port for Sender {
             if receiver.protocol == NetworkProtocol::AirPlay {
                 self.airplay.validate()?;
             }
-            let relay_port =
-                configured_relay_port(
-                    std::env::var_os("ZAP_CAST_RELAY_PORT")
-                        .or_else(|| std::env::var_os("PATINA_CAST_RELAY_PORT"))
-                        .as_deref(),
-                );
+            let relay_port = configured_relay_port(
+                std::env::var_os("ZAP_CAST_RELAY_PORT")
+                    .or_else(|| std::env::var_os("PATINA_CAST_RELAY_PORT"))
+                    .as_deref(),
+            );
             #[cfg(feature = "test-support")]
             let relay_port = if self.loopback.is_some() {
                 Ok(0)

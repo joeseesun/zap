@@ -186,11 +186,11 @@ pub(crate) struct VodHooks {
     pub(crate) where_watched: Rc<dyn Fn(&Key) -> Watched>,
     pub(crate) play_vod: Rc<dyn Fn(Playing, PlaySource, bool)>,
     pub(crate) stop_playback: Rc<dyn Fn()>,
-    pub(crate) open_recordings: Rc<dyn Fn()>,
+
     pub(crate) open_add_playlist: Rc<dyn Fn()>,
     pub(crate) open_playlist_on_demand: Rc<dyn Fn(SourceId)>,
     pub(crate) source_vods: Rc<dyn Fn(Kind) -> Vec<SourceVod>>,
-    pub(crate) navigation_offered: Rc<dyn Fn() -> (bool, bool)>,
+    pub(crate) navigation_offered: Rc<dyn Fn() -> bool>,
 }
 
 impl Default for VodHooks {
@@ -210,11 +210,11 @@ impl Default for VodHooks {
             where_watched: Rc::new(|_| Watched::Elsewhere),
             play_vod: Rc::new(|_, _, _| {}),
             stop_playback: Rc::new(|| {}),
-            open_recordings: Rc::new(|| {}),
+
             open_add_playlist: Rc::new(|| {}),
             open_playlist_on_demand: Rc::new(|_| {}),
             source_vods: Rc::new(|_| Vec::new()),
-            navigation_offered: Rc::new(|| (true, false)),
+            navigation_offered: Rc::new(|| true),
         }
     }
 }
@@ -594,9 +594,8 @@ impl VodStore {
         let nav_offered = Rc::clone(&deps.hooks.navigation_offered);
         let offered = computed(move || nav_offered());
         effect(move || {
-            let (catalogs, recordings) = offered.get();
-            self.screen
-                .update(|s| s.set_navigation(catalogs, recordings));
+            let catalogs = offered.get();
+            self.screen.update(|s| s.set_navigation(catalogs));
         });
 
         // 3. Debounced focused-card preview fetch (only while browser is open without details).
@@ -794,7 +793,7 @@ impl VodStore {
     }
 
     pub(crate) fn activate_navigation(self) {
-        let Some(deps) = self.deps() else {
+        let Some(_deps) = self.deps() else {
             return;
         };
         match self.screen.with_untracked(|s| s.destination) {
@@ -813,10 +812,6 @@ impl VodStore {
                 } else {
                     self.open(kind);
                 }
-            }
-            Destination::Recordings => {
-                self.close();
-                (deps.hooks.open_recordings)();
             }
         }
     }

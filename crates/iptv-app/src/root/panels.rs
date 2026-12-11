@@ -69,15 +69,7 @@ pub(crate) fn build_panels_store(epoch: Instant) -> PanelsStore {
                 crate::root::player::try_player(owner).is_some_and(|p| p.vod.with(Option::is_some))
             }),
             vod_title: Rc::new(move || crate::playback::on_demand::vod_title(owner)),
-            recorded_info: Rc::new(move || {
-                crate::root::player::try_player(owner).and_then(|p| {
-                    p.recorded.with(|r| {
-                        r.as_ref()
-                            .map(|(j, _)| (j.request.title.clone(), j.request.channel_name.clone()))
-                    })
-                })
-            }),
-            recording_active: Rc::new(move || crate::root::recordings::recording_active(owner)),
+
             stream_format: Rc::new(move || {
                 crate::root::player::try_player(owner).map_or_else(StreamFormat::default, |p| {
                     let main = p.main();
@@ -156,13 +148,6 @@ pub(crate) fn bind_offered(owner: Owner) {
         let shown: Vec<Control> = CONTROLS
             .into_iter()
             .filter(|&control| match control {
-                Control::Record => {
-                    main && (crate::wiring::capabilities::record_now().offered()
-                        || crate::root::recordings::recording_active(owner))
-                }
-                Control::Recordings => {
-                    main && crate::wiring::capabilities::recordings_library(owner)
-                }
                 Control::Search => main,
                 Control::Multiview => {
                     main && crate::playback::multiview::offer_on(owner, device).shown()
@@ -187,19 +172,6 @@ pub(crate) fn enabled(owner: Owner, control: Control) -> bool {
     };
     match control {
         Control::Multiview => crate::playback::multiview::availability(owner).available(),
-        Control::Record => {
-            crate::root::player::surface(owner) == Some(0)
-                && crate::root::player::playback(owner) == crate::Playback::Live
-                && !crate::root::recordings::is_busy_or_starting(owner)
-                && (crate::root::recordings::recording_active(owner)
-                    || (crate::wiring::capabilities::record_now().offered()
-                        && crate::root::player::playing(owner)
-                            .is_some_and(|ch| crate::root::recordings::available(owner, ch))))
-        }
-        Control::Recordings => {
-            crate::root::player::surface(owner) == Some(0)
-                && crate::wiring::capabilities::recordings_library(owner)
-        }
         Control::Search => crate::root::player::surface(owner) == Some(0),
         Control::ChannelList | Control::Favorite | Control::Scaling | Control::SleepTimer => true,
         Control::VideoTracks => choice(Track::Video),

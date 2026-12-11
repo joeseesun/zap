@@ -11,33 +11,12 @@ type KeyBroker = dyn Fn(&Path) -> Result<DatabaseKey, StoreError> + Send + Sync;
 /// Fills a buffer with random bytes from the platform's secure source.
 pub type Entropy = fn(&mut [u8]) -> io::Result<()>;
 
-/// Why the recording host should post an incomplete-capture alert.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum RecordingFailure {
-    /// The capture failed or ended with incomplete media.
-    Unexpected,
-    /// The TV was already in standby when the capture worker took the job.
-    TvStandby,
-}
-
 #[derive(Clone)]
 pub struct Ports {
     pub cast: Option<Arc<dyn crate::cast::port::Port>>,
     pub native_cast: Option<Arc<dyn crate::cast::port::NativePort>>,
     pub directory: PathBuf,
-    /// Native host keeps recording independently of UI engine ownership.
-    pub background_recordings: bool,
-    /// Whether a capture is running or due, so the host keeps running for
-    /// it (Android's foreground service and its watchdog alarm, a desktop's
-    /// idle-sleep hold) or lets go. Runs on a native worker; returns once
-    /// the host has applied it.
-    pub recording_schedule: fn(bool),
-    /// An active capture failed or ended with incomplete media. The host
-    /// may notify a viewer in the background. No recording metadata crosses.
-    pub recording_failed: fn(RecordingFailure),
-    /// Read whether TV standby currently prevents a capture from opening
-    /// or resuming. Runs on a native blocking worker.
-    pub recording_standby: Option<fn() -> bool>,
+
     pub database_key: Arc<KeyBroker>,
     pub exclude_from_backup: fn(&Path) -> io::Result<()>,
     pub startup_mark: fn(&'static str, String),
@@ -77,10 +56,7 @@ impl Ports {
             cast: None,
             native_cast: None,
             directory,
-            background_recordings: false,
-            recording_schedule: |_| {},
-            recording_failed: |_| {},
-            recording_standby: None,
+
             database_key: Arc::new(database_key),
             exclude_from_backup: |_| Ok(()),
             startup_mark: |_, _| {},

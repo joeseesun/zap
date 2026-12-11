@@ -58,16 +58,6 @@ pub(crate) struct DescriptionView {
     pub(crate) title: String,
     pub(crate) subtitle: String,
     pub(crate) body: String,
-    pub(crate) can_record: bool,
-}
-
-/// Recording queries/commands used by [`MenuStore`].
-#[derive(Clone, Copy, Debug)]
-pub(crate) enum MenuRecordingAction {
-    Remember(Origin),
-    RecordOrigin(Origin),
-    RecordDetails(Origin),
-    PerformChannel(Origin, MenuItem),
 }
 
 /// Organization commands used by [`MenuStore`].
@@ -176,9 +166,6 @@ pub(crate) struct MenuHooks {
     pub(crate) live_target: Rc<dyn Fn(usize) -> Option<ParentalTarget>>,
     pub(crate) shown_source: Rc<dyn Fn() -> Option<SourceId>>,
     pub(crate) is_favorite: Rc<dyn Fn(usize) -> bool>,
-    pub(crate) recording_channel_action: Rc<dyn Fn(Origin) -> Option<MenuItem>>,
-    pub(crate) recording_details_can_record: Rc<dyn Fn(Origin, i32) -> bool>,
-    pub(crate) recording_action: Rc<dyn Fn(MenuRecordingAction) -> bool>,
     pub(crate) parental_block: Rc<dyn Fn(ParentalTarget)>,
     pub(crate) parental_manage: Rc<dyn Fn()>,
     pub(crate) settings_guarded: GuardedAction,
@@ -217,7 +204,6 @@ fn implemented(item: MenuItem, surface: usize) -> bool {
     matches!(
         item,
         MenuItem::Search
-            | MenuItem::Record
             | MenuItem::Settings
             | MenuItem::Description
             | MenuItem::BlockChannel
@@ -251,10 +237,6 @@ fn label(item: MenuItem, favorite: bool, blocked: bool) -> &'static str {
         Settings => tr("Settings"),
         StartFromBeginning => tr("Play from the beginning"),
         WatchInNewWindow => tr("Watch in new window"),
-        Record => tr("Record"),
-        RecordNow => tr("Record now"),
-        CancelRecording => tr("Cancel recording"),
-        StopRecording => tr("Stop recording"),
         Description => tr("Details"),
         ToggleFavorite if favorite => tr("Remove from favorites"),
         ToggleFavorite => tr("Add to favorites"),
@@ -558,20 +540,11 @@ impl MenuStore {
         let scope = list
             .resolve(&*port.schedule())
             .and_then(|_| self.channel_scope(list));
-        let recording = (hooks.recording_channel_action)(origin).map(|action| {
-            if action == MenuItem::RecordNow {
-                MenuItem::Record
-            } else {
-                action
-            }
-        });
         let mut rows = program_menu(
             program,
             schedule.catchup_days(channel),
             now,
-            recording,
             |item| match item {
-                MenuItem::Record | MenuItem::StopRecording | MenuItem::CancelRecording => true,
                 MenuItem::ManageHidden | MenuItem::ManageBlocked => scope.is_some(),
                 MenuItem::ReorderChannels => self.can_reorder_channels(list, scope.as_ref()),
                 MenuItem::GroupOptions => scope.is_some() || self.all_favorites(list),
@@ -620,21 +593,15 @@ impl MenuStore {
         let scope = list
             .resolve(&*port.schedule())
             .and_then(|_| self.channel_scope(list));
-        let mut rows = channel_menu(
-            current
-                .then(|| (hooks.recording_channel_action)(origin))
-                .flatten(),
-            new_window,
-            |item| {
-                if item == MenuItem::ReorderChannels {
-                    self.can_reorder_channels(list, scope.as_ref())
-                } else {
-                    scope
-                        .as_ref()
-                        .is_some_and(|(_, kind)| *kind != Kind::Favorites)
-                }
-            },
-        );
+        let mut rows = channel_menu(new_window, |item| {
+            if item == MenuItem::ReorderChannels {
+                self.can_reorder_channels(list, scope.as_ref())
+            } else {
+                scope
+                    .as_ref()
+                    .is_some_and(|(_, kind)| *kind != Kind::Favorites)
+            }
+        });
         leave_out_main_window_only(&mut rows, self.surface);
         if !current {
             for row in &mut rows {
@@ -761,7 +728,6 @@ impl MenuStore {
             program_start: program.start,
         };
         let rows = self.program_rows(origin, program, &list);
-        (self.hooks().recording_action)(MenuRecordingAction::Remember(origin));
         let target = Target::Program {
             channel: key,
             start: program.start,
@@ -1158,12 +1124,6 @@ impl MenuStore {
     }
 
     pub(crate) fn key_description(&self, action: Action) {
-        if matches!(action, Action::Select | Action::Record)
-            && let Some(origin) = self.description.get_untracked()
-        {
-            (self.hooks().recording_action)(MenuRecordingAction::RecordDetails(origin));
-            return;
-        }
         match action {
             Action::MoveUp => self
                 .description_scroll
@@ -1198,12 +1158,6 @@ impl MenuStore {
             Action::Back => self.back(),
             Action::ShowMenu => self.close(),
             _ => {}
-        }
-    }
-
-    pub(crate) fn record_description(&self) {
-        if let Some(origin) = self.description.get_untracked() {
-            (self.hooks().recording_action)(MenuRecordingAction::RecordDetails(origin));
         }
     }
 
@@ -1269,11 +1223,7 @@ impl MenuStore {
                             row,
                             Row::Heading(Heading::Program)
                                 | Row::Action {
-                                    item: MenuItem::StartFromBeginning
-                                        | MenuItem::Record
-                                        | MenuItem::StopRecording
-                                        | MenuItem::CancelRecording
-                                        | MenuItem::Description,
+                                    item: MenuItem::StartFromBeginning | MenuItem::Description,
                                     ..
                                 }
                         )
@@ -1320,7 +1270,6 @@ impl MenuStore {
             } else {
                 Vec::new()
             };
-            let schedule = port.schedule();
             let channel = self.menu_channel(&menu.target);
             let rows = menu
                 .rows
@@ -1360,24 +1309,7 @@ impl MenuStore {
                             };
                             (t, None)
                         };
-                        let subtitle = if let Target::Channel { program, .. } = menu.target
-                            && matches!(
-                                item,
-                                MenuItem::RecordNow
-                                    | MenuItem::CancelRecording
-                                    | MenuItem::StopRecording
-                            )
-                            && let Some(ch) = channel
-                        {
-                            format!(
-                                "{} · {}–{}",
-                                port.listing_text(&*schedule, ch, program),
-                                (hooks.clock_text)(program.start),
-                                (hooks.clock_text)(program.end),
-                            )
-                        } else {
-                            String::new()
-                        };
+                        let subtitle = String::new();
                         let wraps = matches!(
                             item,
                             MenuItem::SortGroups
@@ -1415,8 +1347,6 @@ impl MenuStore {
         let hooks = self.hooks();
         let schedule = port.schedule();
         let program = origin_program(&*schedule, origin);
-        let (now, _, _, _, _) = (hooks.guide_context)();
-        let can_record = self.surface == 0 && (hooks.recording_details_can_record)(origin, now);
         Some(DescriptionView {
             title: port.listing_text(&*schedule, origin.channel, program),
             subtitle: format!(
@@ -1427,7 +1357,6 @@ impl MenuStore {
             ),
             body: (hooks.program_description)(&*schedule, origin.channel, program)
                 .unwrap_or_default(),
-            can_record,
         })
     }
 
@@ -1593,27 +1522,6 @@ impl MenuStore {
             });
             return;
         }
-        if let Target::Channel {
-            program, offset, ..
-        } = target
-            && matches!(
-                item,
-                MenuItem::RecordNow | MenuItem::CancelRecording | MenuItem::StopRecording
-            )
-        {
-            let Some(origin) = self.program_origin(&target) else {
-                return;
-            };
-            let schedule = port.schedule();
-            if (hooks.guide_offset)(&*schedule, origin.channel) != offset
-                || origin_program(&*schedule, origin) != program
-                || !(hooks.recording_action)(MenuRecordingAction::PerformChannel(origin, item))
-            {
-                self.open_channel_at(origin.channel, program.start, list, playing_context);
-                return;
-            }
-            return;
-        }
         match item {
             MenuItem::ChannelActions => {
                 if let Some(origin) = self.program_origin(&target) {
@@ -1693,24 +1601,9 @@ impl MenuStore {
                     });
                 }
             }
-            MenuItem::Record
-            | MenuItem::StopRecording
-            | MenuItem::CancelRecording
-            | MenuItem::Description
-            | MenuItem::StartFromBeginning => {
+            MenuItem::Description | MenuItem::StartFromBeginning => {
                 if let Some(origin) = self.program_origin(&target) {
                     match item {
-                        MenuItem::Record => {
-                            (hooks.recording_action)(MenuRecordingAction::RecordOrigin(origin));
-                        }
-                        MenuItem::StopRecording | MenuItem::CancelRecording => {
-                            let program = origin_program(&*port.schedule(), origin);
-                            if program.start == origin.program_start {
-                                (hooks.recording_action)(MenuRecordingAction::PerformChannel(
-                                    origin, item,
-                                ));
-                            }
-                        }
                         MenuItem::Description => self.description.set(Some(origin)),
                         MenuItem::StartFromBeginning => {
                             let schedule = port.schedule();

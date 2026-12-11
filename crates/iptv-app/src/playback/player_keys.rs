@@ -82,12 +82,32 @@ pub(crate) fn apply(
     repeat: bool,
 ) -> bool {
     let fullscreen = crate::root::chrome::mode(ui) == ViewMode::Fullscreen;
+    if nsh_core::prelude::idiom() == nsh_core::platform::Idiom::Desktop
+        && fullscreen
+        && !crate::root::play_bar::captures(ui)
+        && !crate::root::panels::captures_input(ui)
+        && matches!(
+            action,
+            Action::ChannelUp | Action::ChannelDown | Action::ShowChannels | Action::LastChannel
+        )
+    {
+        match key {
+            RemoteKey::Up | RemoteKey::Down => {
+                crate::root::media::step_volume(ui, key == RemoteKey::Up);
+                return true;
+            }
+            RemoteKey::Left | RemoteKey::Right => {
+                crate::playback::seek::step(ui, if key == RemoteKey::Left { -5 } else { 5 });
+                return true;
+            }
+            _ => {}
+        }
+    }
     let buttons = fullscreen && crate::root::panels::captures_input(ui);
     let seek = |step: i32| {
         crate::playback::seek::key(ui, step, repeat);
     };
     match action {
-        Action::Record => crate::root::recordings::current(ui),
         Action::MoveLeft if buttons => {
             crate::root::panels::command(ui, crate::root::panels::PanelCommand::MoveFocus(-1))
         }
@@ -304,8 +324,6 @@ pub fn press_control(ui: nsh_core::prelude::Owner, control: Control) {
         return;
     }
     match control {
-        Control::Recordings => crate::root::recordings::open(ui),
-        Control::Record => crate::root::recordings::current(ui),
         Control::Search => crate::root::search::open(ui),
         Control::Multiview => crate::playback::multiview::open(ui),
         Control::ChannelList => crate::root::channels_list::open(ui, ListMode::Overlay),

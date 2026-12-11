@@ -194,38 +194,6 @@ async fn hls_segments_have_one_ingestor_for_both_consumers_and_auth_stays_upstre
     until(|| fixture.active.load(Ordering::SeqCst) == 0).await;
 }
 #[tokio::test]
-async fn stopping_capture_does_not_change_playback_or_reopen_upstream() {
-    let fixture = Fixture::start(false).await;
-    let playback = start(&fixture).await;
-    let mut reader = playback.subscribe();
-    let path = std::env::temp_dir().join(format!(
-        "patina-generated-shared-{}.ts",
-        playback.url().split('/').nth(3).unwrap()
-    ));
-    let input = playback.clone();
-    let output = path.clone();
-    let capture =
-        tokio::spawn(async move { recording::capture_shared(&input, &output, 1024 * 1024).await });
-    until(|| std::fs::metadata(&path).is_ok_and(|m| m.len() >= 188)).await;
-    capture.abort();
-    let _ = capture.await;
-    let bytes = std::fs::read(&path).unwrap();
-    assert_eq!(bytes.len() % 188, 0);
-    assert!(
-        bytes
-            .as_chunks::<188>()
-            .0
-            .iter()
-            .all(|packet| packet[0] == 0x47)
-    );
-    for _ in 0..3 {
-        reader.next().await.unwrap();
-    }
-    assert_eq!(fixture.requests.load(Ordering::SeqCst), 1);
-    assert!(playback.is_running());
-    std::fs::remove_file(path).unwrap();
-}
-#[tokio::test]
 async fn bounded_lag_is_explicit_and_does_not_block_other_readers() {
     let shared = Arc::new(Shared {
         buffer: Mutex::default(),

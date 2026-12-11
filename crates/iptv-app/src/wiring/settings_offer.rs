@@ -271,11 +271,6 @@ pub fn offer(device: Device, key: &str) -> Offer {
     {
         return Offer::Hidden;
     }
-    // Recording needs blocking workers. Backup and restore check their
-    // own worker and document-picker support (`backup::offered`).
-    if !crate::host::HAS_WORKERS && key.starts_with("recordings.") {
-        return Offer::Hidden;
-    }
     if matches!(key, "playlists.share_library" | "playlists.import_library")
         && !crate::host::HAS_WORKERS
     {

@@ -449,6 +449,22 @@ pub(crate) async fn prepare_synced_caption_stream(
     None
 }
 
+pub(crate) fn ui_mode() -> crate::host::UiMode {
+    crate::host::UiMode::Tv
+}
+
+pub(crate) fn set_ui_mode(_mode: crate::host::UiMode) -> crate::host::UiMode {
+    crate::host::UiMode::Tv
+}
+
+pub(crate) fn light_mode() -> bool {
+    false
+}
+
+pub(crate) fn set_light_mode(_light: bool) -> bool {
+    false
+}
+
 pub(crate) fn toggle_captions() -> bool {
     false
 }
@@ -492,6 +508,123 @@ pub(crate) fn caption_backend_summary() -> String {
 }
 
 pub(crate) fn open_caption_config() {}
+
+pub(crate) fn start_asr_model_download() {}
+
+pub(crate) fn schedule_onboarding_asr_model_download() {}
+
+pub(crate) fn is_asr_model_ready() -> bool {
+    true
+}
+
+pub(crate) fn is_asr_model_download_active() -> bool {
+    false
+}
+
+pub(crate) fn cancel_asr_model_download() {}
+
+pub(crate) fn load_ai_model_config() -> crate::host::AiModelConfig {
+    crate::host::AiModelConfig::default()
+}
+
+pub(crate) fn save_ai_model_config(_cfg: crate::host::AiModelConfig) -> Result<(), String> {
+    Ok(())
+}
+
+pub(crate) fn start_llm_connection_test(_cfg: crate::host::AiModelConfig) {}
+
+pub(crate) fn start_fetch_provider_models(
+    _provider_id: String,
+    _endpoint: String,
+    _api_key: String,
+) {
+}
+
+pub(crate) fn provider_models_snapshot(_provider_id: &str) -> crate::host::ModelListState {
+    crate::host::ModelListState::Idle
+}
+
+pub(crate) fn preview_tts_voice(_cfg: crate::host::AiModelConfig) {}
+
+pub(crate) fn open_external_url(_url: &str) {}
+
+pub(crate) fn health_probe_snapshot() -> crate::host::HealthProbeSnapshot {
+    crate::host::HealthProbeSnapshot::default()
+}
+
+pub(crate) fn refresh_community_health() {}
+
+pub(crate) fn telemetry_enabled() -> bool {
+    false
+}
+
+pub(crate) fn set_telemetry_enabled(_enabled: bool) -> bool {
+    false
+}
+
+pub(crate) fn discover_cache_hours() -> u32 {
+    24
+}
+
+pub(crate) fn set_discover_cache_hours(hours: u32) -> u32 {
+    hours.clamp(1, 168)
+}
+
+pub(crate) fn app_icon_crimson() -> bool {
+    false
+}
+
+pub(crate) fn set_app_icon_crimson(_crimson: bool) -> bool {
+    false
+}
+
+pub(crate) fn rank_discover_for_you(
+    entries: Vec<crate::host::DiscoverEntry>,
+    _preferred_lang: &str,
+) -> Vec<crate::host::DiscoverEntry> {
+    entries
+}
+
+pub(crate) fn start_health_probe(_urls: Vec<String>) {}
+
+pub(crate) fn cancel_health_probe() {}
+
+pub(crate) fn discover_catalog_snapshot(source: &str) -> crate::host::DiscoverCatalogSnapshot {
+    crate::host::DiscoverCatalogSnapshot {
+        source: source.to_owned(),
+        ..Default::default()
+    }
+}
+
+pub(crate) fn load_discover_catalog(_source: &'static str, _force_refresh: bool) {}
+
+pub(crate) fn toggle_discover_subscribe(_entry: crate::host::DiscoverEntry) -> usize {
+    0
+}
+
+pub(crate) fn subscribe_discover_batch(_entries: Vec<crate::host::DiscoverEntry>) -> usize {
+    0
+}
+
+pub(crate) fn stage_discover_subscriptions_for_import() -> bool {
+    false
+}
+
+pub(crate) fn take_ready_discover_pack() -> Option<(String, String)> {
+    None
+}
+
+pub(crate) fn stage_discover_preview(_entry: crate::host::DiscoverEntry) {}
+
+pub(crate) fn take_discover_preview() -> Option<crate::host::DiscoverEntry> {
+    None
+}
+
+pub(crate) fn active_discover_preview() -> Option<crate::host::DiscoverEntry> {
+    None
+}
+
+pub(crate) fn clear_discover_preview() {}
 
 pub(crate) fn sync_curated_pack(_data_dir: &std::path::Path) {}
 

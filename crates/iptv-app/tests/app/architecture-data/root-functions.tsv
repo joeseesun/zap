@@ -75,8 +75,6 @@ root/chrome.rs	kit	builder-or-workflow	-
 root/chrome.rs	mode	entry-point	-
 root/chrome.rs	mode_untracked	entry-point	-
 root/chrome.rs	pointer_down	feature-operation	-
-root/chrome.rs	quit_confirm	entry-point	The top-overlay scan asks QuitConfirm for both windows. Its key route is also Owner-based.
-root/chrome.rs	quit_confirm_untracked	entry-point	The top-overlay scan asks QuitConfirm for both windows. Its key route is also Owner-based.
 root/chrome.rs	stats	entry-point	Both windows install guide hooks; guide and layout evaluation use the originating Owner.
 root/chrome.rs	store_failure_scroll	entry-point	Store-failure key routing is a lifecycle path and can run without a complete ready window.
 root/chrome.rs	store_startup_failure	entry-point	Startup recovery paints UI only when failure state exists; the state is unavailable before ready and after close.
@@ -347,25 +345,6 @@ root/rate_match.rs	build_rate_match_store	builder-or-workflow	-
 root/rate_match.rs	key	entry-point	-
 root/rate_match.rs	pacing	forwarder	-
 root/rate_match.rs	prompt_open	entry-point	-
-root/recordings.rs	available	entry-point	Both windows build panels; an absent or closed window needs its original answer.
-root/recordings.rs	badge	entry-point	Both windows install guide hooks; guide and layout evaluation use the originating Owner.
-root/recordings.rs	bind	feature-operation	-
-root/recordings.rs	channel_menu_action	entry-point	Both MenuStores build this hook and secondary windows have no recorder UI/store.
-root/recordings.rs	current	entry-point	-
-root/recordings.rs	details_can_record	entry-point	Both windows bind menu effects and hooks with their own Owner. The production entry must handle an absent or closed store.
-root/recordings.rs	hooks	builder-or-workflow	-
-root/recordings.rs	invalidate_context	feature-operation	-
-root/recordings.rs	is_busy_or_starting	entry-point	Both windows build panels; an absent or closed window needs its original answer.
-root/recordings.rs	library_offered	feature-operation	-
-root/recordings.rs	on_startup_recovered	feature-operation	-
-root/recordings.rs	open	entry-point	-
-root/recordings.rs	perform_channel_action	entry-point	Both windows bind menu effects and hooks with their own Owner. The production entry must handle an absent or closed store.
-root/recordings.rs	record_details	entry-point	Both windows bind menu effects and hooks with their own Owner. The production entry must handle an absent or closed store.
-root/recordings.rs	record_origin	entry-point	Both windows bind menu effects and hooks with their own Owner. The production entry must handle an absent or closed store.
-root/recordings.rs	recording_active	entry-point	Both windows build and bind the play bar, and closed windows can deliver late events.
-root/recordings.rs	remember	entry-point	Both windows build and bind the play bar, and closed windows can deliver late events.
-root/recordings.rs	subscribe	entry-point	Both windows bind menu effects and hooks with their own Owner. The production entry must handle an absent or closed store.
-root/recordings.rs	toggle_current	entry-point	Both windows build and bind the play bar, and closed windows can deliver late events.
 root/remote_editor.rs	build_remote_editor_store	builder-or-workflow	-
 root/remote_editor.rs	open	entry-point	Settings::run may resume from a delayed PIN callback before calling open.
 root/search.rs	apply	entry-point	-

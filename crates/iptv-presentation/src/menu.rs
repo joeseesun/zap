@@ -21,10 +21,6 @@ pub enum MenuItem {
     // Program.
     StartFromBeginning,
     WatchInNewWindow,
-    Record,
-    RecordNow,
-    CancelRecording,
-    StopRecording,
     Description,
     // Channel.
     ToggleFavorite,
@@ -200,7 +196,7 @@ impl Menu {
                         enabled: true,
                     },
                     Some(before),
-                ) => item == before || (recording_action(item) && recording_action(before)),
+                ) => item == before,
                 _ => false,
             })
             .or_else(|| {
@@ -249,23 +245,16 @@ impl Menu {
     }
 }
 
-fn recording_action(item: MenuItem) -> bool {
-    use MenuItem::*;
-    matches!(item, Record | RecordNow | CancelRecording | StopRecording)
-}
-
 /// The program actions that apply, in order (`now`: guide minutes;
 /// `catchup_days`: the channel's archive window, 0 = none).
 pub fn program_actions(program: Program, catchup_days: u8, now: i32) -> Vec<MenuItem> {
     use MenuItem::*;
     let in_archive = program.can_replay(now, catchup_days);
     let mut items = match program.airing(now) {
-        Airing::Live if in_archive => vec![StartFromBeginning, Record],
-        Airing::Live => vec![Record],
+        Airing::Live if in_archive => vec![StartFromBeginning],
+        Airing::Live => vec![],
         Airing::Ended if in_archive => vec![StartFromBeginning],
         Airing::Ended => vec![],
-        // Only a program on now can be recorded: `Record` starts recording
-        // it now. A future program has no recording action.
         Airing::Upcoming => vec![],
     };
     items.push(Description);
@@ -297,19 +286,14 @@ const GROUP_ACTIONS: [MenuItem; 10] = [
 
 const CHANNEL_ORDER_ACTIONS: [MenuItem; 2] = [MenuItem::ReorderChannels, MenuItem::SortChannels];
 
-/// The channel's fixed actions, with optional recording and desktop playback.
-pub fn channel_menu(
-    recording: Option<MenuItem>,
-    new_window: Option<bool>,
-    can_order: impl Fn(MenuItem) -> bool,
-) -> Vec<Row> {
+/// The channel's fixed actions, with optional desktop playback.
+pub fn channel_menu(new_window: Option<bool>, can_order: impl Fn(MenuItem) -> bool) -> Vec<Row> {
     use MenuItem::*;
     let action = |item| Row::Action {
         item,
         enabled: true,
     };
     let mut rows = vec![action(ToggleFavorite)];
-    rows.extend(recording.map(action));
     if let Some(enabled) = new_window {
         rows.push(Row::Action {
             item: WatchInNewWindow,
@@ -397,13 +381,11 @@ fn standalone(
         .collect()
 }
 
-/// The guide's full context menu for a program. `recording` is the current
-/// recording action, and `enabled` says which actions the app can perform.
+/// The guide's full context menu for a program.
 pub fn program_menu(
     program: Program,
     catchup_days: u8,
     now: i32,
-    recording: Option<MenuItem>,
     enabled: impl Fn(MenuItem) -> bool,
 ) -> Vec<Row> {
     use MenuItem::*;
@@ -419,9 +401,6 @@ pub fn program_menu(
     rows.extend(
         program_actions(program, catchup_days, now)
             .into_iter()
-            .filter(|item| !matches!(item, Record | Description))
-            .chain(recording)
-            .chain([Description])
             .map(action),
     );
     rows.push(Row::Heading(Heading::Channel));
@@ -451,7 +430,7 @@ mod tests {
 
     #[test]
     fn standalone_menus_focus_the_first_applicable_action() {
-        let rows = channel_menu(Some(RecordNow), Some(false), |item| item == ReorderChannels);
+        let rows = channel_menu(Some(false), |item| item == ReorderChannels);
         let mut menu = Menu::new(
             rows,
             Target::Channel {
@@ -475,8 +454,6 @@ mod tests {
             ],
         );
         assert_eq!(menu.focused(), Some(ToggleFavorite));
-        menu.move_focus(1);
-        assert_eq!(menu.focused(), Some(RecordNow));
         menu.move_focus(1);
         assert_eq!(
             menu.focused(),
@@ -502,7 +479,7 @@ mod tests {
 
     #[test]
     fn channel_order_controls_end_the_timeline_menu() {
-        let rows = program_menu(LIVE, 0, 0, Some(Record), |_| true);
+        let rows = program_menu(LIVE, 0, 0, |_| true);
         assert_eq!(
             rows[rows.len() - 2..],
             [ReorderChannels, SortChannels].map(|item| Row::Action {
@@ -516,9 +493,9 @@ mod tests {
     fn program_actions_follow_the_observed_matrix() {
         assert_eq!(
             program_actions(LIVE, 3, 0),
-            [StartFromBeginning, Record, Description]
+            [StartFromBeginning, Description]
         );
-        assert_eq!(program_actions(LIVE, 0, 0), [Record, Description]);
+        assert_eq!(program_actions(LIVE, 0, 0), [Description]);
         assert_eq!(
             program_actions(ENDED, 3, 0),
             [StartFromBeginning, Description]
@@ -532,7 +509,7 @@ mod tests {
         let p = Program { start: 30, end: 60 };
         assert_eq!(program_actions(p, 3, 0), [Description], "upcoming");
         assert_eq!(program_actions(p, 3, 45)[0], StartFromBeginning);
-        assert!(program_actions(p, 0, 45).contains(&Record));
+        assert_eq!(program_actions(p, 0, 45), [Description]);
         assert_eq!(
             program_actions(p, 0, 90),
             [Description],
@@ -550,29 +527,8 @@ mod tests {
     }
 
     #[test]
-    fn focus_follows_a_recording_action_then_skips_non_actions_if_it_leaves() {
-        let make_rows = |recording| program_menu(LIVE, 3, 0, recording, |_| true);
-        let mut menu = Menu::new(
-            make_rows(Some(Record)),
-            Target::Program {
-                channel: "channel-a".into(),
-                start: LIVE.start,
-            },
-            ListId::All,
-        );
-        for _ in 0..3 {
-            menu.move_focus(1);
-        }
-        assert_eq!(menu.focused(), Some(Record));
-        menu.replace_rows(make_rows(Some(StopRecording)));
-        assert_eq!(menu.focused(), Some(StopRecording));
-        menu.replace_rows(make_rows(None));
-        assert_eq!(menu.focused(), Some(Description));
-    }
-
-    #[test]
     fn sections_come_in_order_and_headings_never_take_focus() {
-        let rows = program_menu(LIVE, 3, 0, Some(Record), |_| true);
+        let rows = program_menu(LIVE, 3, 0, |_| true);
         let headings: Vec<usize> = rows
             .iter()
             .enumerate()
@@ -610,7 +566,7 @@ mod tests {
     fn focus_skips_disabled_actions_and_stops_at_the_ends() {
         let only = |i| matches!(i, Description | ToggleFavorite);
         let mut m = Menu::new(
-            program_menu(FUTURE, 0, 0, None, only),
+            program_menu(FUTURE, 0, 0, only),
             Target::Program {
                 channel: "channel-a".into(),
                 start: 60,

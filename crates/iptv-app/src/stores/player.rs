@@ -33,7 +33,6 @@ pub(crate) struct PlaybackFacts {
     stream_key: Signal<Option<String>>,
     main_key: Signal<Option<String>>,
     vod: Signal<Option<(iptv_core::vod::Playing, PlaySource)>>,
-    recorded: Signal<Option<(iptv_core::recording::Job, PlaySource)>>,
 }
 
 impl PlaybackFacts {
@@ -79,7 +78,7 @@ impl PlaybackFacts {
     }
 
     pub(crate) fn is_on_demand(self) -> bool {
-        self.recorded.with(Option::is_some) || self.vod.with(Option::is_some)
+        self.vod.with(Option::is_some)
     }
 
     pub(crate) fn has_active_playback(self) -> bool {
@@ -138,7 +137,7 @@ pub(crate) struct PlayerStore {
     stream_key: Signal<Option<String>>,
     main_key: Signal<Option<String>>,
     vod: Signal<Option<(iptv_core::vod::Playing, PlaySource)>>,
-    recorded: Signal<Option<(iptv_core::recording::Job, PlaySource)>>,
+
     hooks: Stored<PlayerHooks>,
 }
 
@@ -149,7 +148,6 @@ impl PlayerStore {
         stream_key: Signal<Option<String>>,
         main_key: Signal<Option<String>>,
         vod: Signal<Option<(iptv_core::vod::Playing, PlaySource)>>,
-        recorded: Signal<Option<(iptv_core::recording::Job, PlaySource)>>,
         hooks: PlayerHooks,
     ) -> Self {
         Self {
@@ -165,7 +163,7 @@ impl PlayerStore {
             stream_key,
             main_key,
             vod,
-            recorded,
+
             hooks: stored(hooks),
         }
     }
@@ -187,7 +185,6 @@ impl PlayerStore {
             stream_key: self.stream_key,
             main_key: self.main_key,
             vod: self.vod,
-            recorded: self.recorded,
         }
     }
 

@@ -63,11 +63,6 @@ fn navigation(store: VodStore, kit: Kit, touch: TouchHook, size: Scale) -> View 
                 (Destination::Live, RailItem::Tv, tr("Live TV")),
                 (Destination::Movies, RailItem::Movies, tr("Movies")),
                 (Destination::Shows, RailItem::Shows, tr("Shows")),
-                (
-                    Destination::Recordings,
-                    RailItem::Recordings,
-                    tr("Recordings"),
-                ),
             ]
             .into_iter()
             .map(move |(destination, item, label)| {

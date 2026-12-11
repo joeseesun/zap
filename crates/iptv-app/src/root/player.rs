@@ -124,6 +124,8 @@ pub(crate) fn set_surface_channel(owner: Owner, surface: usize, channel: Option<
 pub(crate) fn can_return(owner: Owner) -> bool {
     facts(owner).is_some_and(|facts| facts.has_active_playback())
         || crate::root::cast::store(owner).is_some_and(|cast| cast.interrupted())
+        || (try_player(owner).is_some_and(|p| p.main().source.with(Option::is_some))
+            && crate::host::active_discover_preview().is_some())
 }
 
 pub(crate) fn facts(owner: Owner) -> Option<PlaybackFacts> {
@@ -238,6 +240,8 @@ impl VideoCoord {
             playing(self.0).is_some()
                 || crate::playback::player::resume::playing(self.0)
                 || p.vod.with(Option::is_some)
+                || (p.main().source.with(Option::is_some)
+                    && crate::host::active_discover_preview().is_some())
         } else {
             p.stream(surface).channel.get().is_some()
         }

@@ -1,5 +1,9 @@
 //! Pure view module for the settings screen (`SettingsStore`).
 
+mod about_card;
+mod ai_models_card;
+mod desktop;
+mod desktop_cards;
 mod editors;
 mod view;
 

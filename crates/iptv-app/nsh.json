@@ -15,7 +15,7 @@
   },
   "rust": ".",
   "root": "App",
-  "features": [],
+  "features": ["shader"],
   "window": {
     "defaultSize": {
       "width": 1280,

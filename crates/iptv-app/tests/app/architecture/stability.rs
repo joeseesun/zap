@@ -477,8 +477,6 @@ const SYSTEM_CLOCK_HEADLESS_START_FILES: &[&str] = &[
     "personalization_overlay.rs",
     "pointer.rs",
     "recorder_startup.rs",
-    "recordings.rs",
-    "recordings_transport.rs",
     "screens_look.rs",
     "search_history.rs",
     "stalker_cancel.rs",
@@ -535,7 +533,7 @@ fn system_clock_headless_start_files_only_shrink() {
 /// Shrink-only cap on `thread::sleep` calls across `tests/app/` (excluding
 /// harness internals `isolated.rs` and `support.rs`). Prefer deterministic
 /// waits (`wait_outside`, `wait_for*`, manual-clock `run_for`) or latches.
-const TEST_THREAD_SLEEP_LIMIT: usize = 21;
+const TEST_THREAD_SLEEP_LIMIT: usize = 18;
 
 fn count_thread_sleeps(source: &str) -> usize {
     let tokens = rust_tokens(source);

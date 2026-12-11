@@ -6,7 +6,6 @@ use super::{Action, Move, Pane, RemoteKey, ViewMode};
 pub(super) fn apply(ui: Owner, key: RemoteKey, action: Action) {
     let mv = |m: Move| crate::guide::lists::navigate(ui, m);
     match action {
-        Action::Record => crate::root::recordings::current(ui),
         Action::ShowMenu if crate::root::guide::focus_pane(ui) == Pane::Groups => {
             let entry = crate::root::guide::focus_untracked(ui).group;
             let combined =

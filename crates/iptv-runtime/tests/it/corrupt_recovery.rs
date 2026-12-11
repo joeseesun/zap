@@ -908,7 +908,7 @@ fn crash_between_rename_and_reopen_preserves_library_and_recovers_sidecars() {
             "older pending backup must survive locked-key failure before commit"
         );
         let reopened_three = runtime_with_ports(ports_with_key(&root_three, KEY_A));
-        let _ = block_on(reopened_three.announce_retired_recordings()).unwrap();
+        block_on(reopened_three.parental_refresh()).unwrap();
         assert!(!reopened_three.restore_is_pending());
         assert!(!backup::sibling(&root_three, "restore-prior").exists());
         // Simulate a leftover `.restore-prior` after commit (crash right before deleting it):
@@ -1194,7 +1194,7 @@ fn failed_restore_rollback_keeps_three_recovered_copies_and_second_owner_closes_
     // `recover_corrupt_start_fresh` from a second `owner_b` sharing `root`.
     let db_path = seed_multipage_encrypted_store(&root, KEY_A, "Shared Root Initial");
     let owner_a = runtime_with_ports(ports.clone());
-    let _ = block_on(owner_a.announce_retired_recordings()).unwrap();
+    block_on(owner_a.parental_refresh()).unwrap();
     corrupt_pages_after_header(&db_path);
     let owner_b = runtime_with_ports(ports.clone());
     let moved_slot = block_on(owner_b.recover_corrupt_start_fresh()).unwrap();

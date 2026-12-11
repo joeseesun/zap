@@ -151,9 +151,9 @@ impl Device for AndroidDevice<'_> {
         })
     }
 
-    fn commit(&self, mut session: Session) -> Commit<Session> {
+    fn commit(&self, mut session: Session) -> Commit {
         let id = session.id;
-        // `InstallStates.COMMITTED` / `COMMIT_RECORDING` / `COMMIT_FAILED`.
+        // `InstallStates.COMMITTED` / `COMMIT_FAILED`.
         match with_host(|env, class| {
             env.call_static_method(class, "commit", "(I)I", &[JValue::Int(id)])?
                 .i()
@@ -162,7 +162,6 @@ impl Device for AndroidDevice<'_> {
                 session.committed = true;
                 Commit::Committed
             }
-            Some(2) => Commit::Recording(session),
             // Dropped uncommitted: abandoned.
             _ => Commit::Failed,
         }

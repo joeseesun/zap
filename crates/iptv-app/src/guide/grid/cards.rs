@@ -3,9 +3,15 @@
 // [POS]: YouTube x Netflix x iQIYI desktop/tablet browse surface inside `crates/iptv-app/src/guide/grid`.
 // [PROTOCOL]: Update this header on change, then check ../../../../GEMINI.md
 
+use std::cell::Cell;
+use std::rc::Rc;
+use std::time::Duration;
+
 use iptv_presentation::browse::RailItem;
 use iptv_presentation::lists::{ALL, FAVORITES, RECENT};
 use nsh_core::prelude::*;
+
+use crate::host::AsrModelDownloadState;
 
 use crate::kit::facts::{Kit, TouchHook};
 use crate::kit::fonts::EDITORIAL_SANS;
@@ -73,51 +79,124 @@ pub(super) fn is_radio_channel(group_raw: &str, name: &str) -> bool {
 }
 
 pub(super) fn search_icon_svg() -> nsh_core::element::ImageSrc {
-    nsh_core::element::ImageSrc::svg_markup(
-        r##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="#EAEAEF" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="7"/><path d="M20 20l-4.2-4.2"/></svg>"##,
-    )
+    let stroke = if crate::host::light_mode() {
+        "#475569"
+    } else {
+        "#EAEAEF"
+    };
+    let markup = format!(
+        r##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="{stroke}" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="7"/><path d="M20 20l-4.2-4.2"/></svg>"##
+    );
+    nsh_core::element::ImageSrc::svg_markup(&markup)
 }
 
-fn tv_icon_svg() -> nsh_core::element::ImageSrc {
-    nsh_core::element::ImageSrc::svg_markup(
-        r##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="#FFFFFF" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="18" height="12" rx="2.5"/><path d="M8 21h8M12 17v4"/></svg>"##,
-    )
+fn nav_stroke(light: bool, active: bool) -> &'static str {
+    if light {
+        if active { "#171717" } else { "#666666" }
+    } else if active {
+        "#FAFAFA"
+    } else {
+        "#A1A1AA"
+    }
 }
 
-fn radio_wave_icon_svg() -> nsh_core::element::ImageSrc {
-    nsh_core::element::ImageSrc::svg_markup(
-        r##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="#FFFFFF" stroke-width="2" stroke-linecap="round"><path d="M4.9 19.1C1 15.2 1 8.8 4.9 4.9M19.1 4.9c3.9 3.9 3.9 10.3 0 14.2M8.4 15.6c-2-2-2-5.2 0-7.2M15.6 8.4c2 2 2 5.2 0 7.2"/><circle cx="12" cy="12" r="1.8" fill="#FFFFFF"/></svg>"##,
-    )
+/// Bespoke geometric vector SVG brand wordmark (`Zap`) — architectural Swiss/Vercel letterforms
+/// with razor-sharp diagonal cut echoing the icon's lightning/origami motif. Zero system font reliance.
+fn zap_wordmark_svg(light: bool) -> nsh_core::element::ImageSrc {
+    let ink = if light { "#111111" } else { "#F5F5F7" };
+    let dot = if crate::kit::layout::app_icon_crimson() {
+        if light { "#C81E1E" } else { "#E53528" }
+    } else if light {
+        "#D44D00"
+    } else {
+        "#FF832B"
+    };
+    let m = format!(
+        r##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 24" fill="none">
+  <path d="M2 5.2 H15.8 L15.8 7.5 L6.1 17.6 H16.2 V20.2 H1.8 V17.9 L11.5 7.8 H2 Z" fill="{ink}"/>
+  <path fill-rule="evenodd" clip-rule="evenodd" d="M27.6 9.4 C24.3 9.4 21.8 11.7 21.8 15.0 C21.8 18.2 24.2 20.5 27.4 20.5 C29.3 20.5 30.8 19.6 31.6 18.4 V20.2 H34.4 V9.7 H31.6 V11.5 C30.8 10.3 29.4 9.4 27.6 9.4 Z M28.1 12.0 C30.0 12.0 31.5 13.3 31.5 15.0 C31.5 16.7 30.0 18.0 28.1 18.0 C26.2 18.0 24.7 16.7 24.7 15.0 C24.7 13.3 26.2 12.0 28.1 12.0 Z" fill="{ink}"/>
+  <path fill-rule="evenodd" clip-rule="evenodd" d="M38.8 9.7 H41.6 V11.5 C42.4 10.3 43.9 9.4 45.8 9.4 C49.1 9.4 51.5 11.7 51.5 15.0 C51.5 18.2 49.1 20.5 45.8 20.5 C44.0 20.5 42.5 19.7 41.7 18.5 V23.6 H38.8 Z M45.2 12.0 C43.3 12.0 41.8 13.3 41.8 15.0 C41.8 16.7 43.3 18.0 45.2 18.0 C47.1 18.0 48.6 16.7 48.6 15.0 C48.6 13.3 47.1 12.0 45.2 12.0 Z" fill="{ink}"/>
+  <circle cx="56.5" cy="18.2" r="2.2" fill="{dot}"/>
+</svg>"##
+    );
+    nsh_core::element::ImageSrc::svg_markup(&m)
 }
 
-fn schedule_icon_svg() -> nsh_core::element::ImageSrc {
-    nsh_core::element::ImageSrc::svg_markup(
-        r##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="#EAEAEF" stroke-width="2" stroke-linecap="round"><rect x="3" y="4" width="18" height="16" rx="2.5"/><line x1="3" y1="10" x2="21" y2="10"/><line x1="9" y1="10" x2="9" y2="20"/></svg>"##,
-    )
+fn tv_icon_svg(light: bool, active: bool) -> nsh_core::element::ImageSrc {
+    let s = nav_stroke(light, active);
+    let m = format!(
+        r##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="{s}" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="18" height="12" rx="2.5"/><path d="M8 21h8M12 17v4"/></svg>"##
+    );
+    nsh_core::element::ImageSrc::svg_markup(&m)
 }
 
-fn star_icon_svg() -> nsh_core::element::ImageSrc {
-    nsh_core::element::ImageSrc::svg_markup(
-        r##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="#EAEAEF" stroke-width="2" stroke-linejoin="round"><polygon points="12 3 14.9 8.9 21.4 9.8 16.7 14.4 17.8 20.9 12 17.8 6.2 20.9 7.3 14.4 2.6 9.8 9.1 8.9 12 3"/></svg>"##,
-    )
+fn radio_wave_icon_svg(light: bool, active: bool) -> nsh_core::element::ImageSrc {
+    let s = nav_stroke(light, active);
+    let m = format!(
+        r##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="{s}" stroke-width="2" stroke-linecap="round"><path d="M4.9 19.1C1 15.2 1 8.8 4.9 4.9M19.1 4.9c3.9 3.9 3.9 10.3 0 14.2M8.4 15.6c-2-2-2-5.2 0-7.2M15.6 8.4c2 2 2 5.2 0 7.2"/><circle cx="12" cy="12" r="1.8" fill="{s}"/></svg>"##
+    );
+    nsh_core::element::ImageSrc::svg_markup(&m)
 }
 
-fn clock_icon_svg() -> nsh_core::element::ImageSrc {
-    nsh_core::element::ImageSrc::svg_markup(
-        r##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="#EAEAEF" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/></svg>"##,
-    )
+fn compass_icon_svg(light: bool, active: bool) -> nsh_core::element::ImageSrc {
+    let s = nav_stroke(light, active);
+    let m = format!(
+        r##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="{s}" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><polygon points="16.24 7.76 14.12 14.12 7.76 16.24 9.88 9.88 16.24 7.76"/></svg>"##
+    );
+    nsh_core::element::ImageSrc::svg_markup(&m)
 }
 
-fn sliders_icon_svg() -> nsh_core::element::ImageSrc {
-    nsh_core::element::ImageSrc::svg_markup(
-        r##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="#EAEAEF" stroke-width="2" stroke-linecap="round"><line x1="4" y1="7" x2="20" y2="7"/><circle cx="9" cy="7" r="2.2" fill="#07080B"/><line x1="4" y1="17" x2="20" y2="17"/><circle cx="15" cy="17" r="2.2" fill="#07080B"/></svg>"##,
-    )
+fn star_icon_svg(light: bool, active: bool) -> nsh_core::element::ImageSrc {
+    let s = nav_stroke(light, active);
+    let m = format!(
+        r##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="{s}" stroke-width="2" stroke-linejoin="round"><polygon points="12 3 14.9 8.9 21.4 9.8 16.7 14.4 17.8 20.9 12 17.8 6.2 20.9 7.3 14.4 2.6 9.8 9.1 8.9 12 3"/></svg>"##
+    );
+    nsh_core::element::ImageSrc::svg_markup(&m)
 }
 
-fn plus_circle_icon_svg() -> nsh_core::element::ImageSrc {
-    nsh_core::element::ImageSrc::svg_markup(
-        r##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="#38BDF8" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="8.5"/><line x1="12" y1="8.2" x2="12" y2="15.8"/><line x1="8.2" y1="12" x2="15.8" y2="12"/></svg>"##,
-    )
+fn clock_icon_svg(light: bool, active: bool) -> nsh_core::element::ImageSrc {
+    let s = nav_stroke(light, active);
+    let m = format!(
+        r##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="{s}" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/></svg>"##
+    );
+    nsh_core::element::ImageSrc::svg_markup(&m)
+}
+
+fn sliders_icon_svg(light: bool, active: bool) -> nsh_core::element::ImageSrc {
+    let s = nav_stroke(light, active);
+    let fill = if light { "#E9EEF5" } else { "#07080B" };
+    let m = format!(
+        r##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="{s}" stroke-width="2" stroke-linecap="round"><line x1="4" y1="7" x2="20" y2="7"/><circle cx="9" cy="7" r="2.2" fill="{fill}"/><line x1="4" y1="17" x2="20" y2="17"/><circle cx="15" cy="17" r="2.2" fill="{fill}"/></svg>"##
+    );
+    nsh_core::element::ImageSrc::svg_markup(&m)
+}
+
+fn theme_toggle_icon_svg(light: bool) -> nsh_core::element::ImageSrc {
+    if light {
+        // Moon icon -> switch to Dark
+        nsh_core::element::ImageSrc::svg_markup(
+            r##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="#334155" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/></svg>"##,
+        )
+    } else {
+        // Sun icon -> switch to Light
+        nsh_core::element::ImageSrc::svg_markup(
+            r##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="#EAEAEF" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/></svg>"##,
+        )
+    }
+}
+
+fn plus_circle_icon_svg(light: bool) -> nsh_core::element::ImageSrc {
+    let crimson = crate::kit::layout::app_icon_crimson();
+    let s = match (light, crimson) {
+        (true, true) => "#C81E1E",
+        (true, false) => "#D44D00",
+        (false, true) => "#FF564A",
+        (false, false) => "#FF832B",
+    };
+    let m = format!(
+        r##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="{s}" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="8.5"/><line x1="12" y1="8.2" x2="12" y2="15.8"/><line x1="8.2" y1="12" x2="15.8" y2="12"/></svg>"##
+    );
+    nsh_core::element::ImageSrc::svg_markup(&m)
 }
 
 fn select_entry_if_present(store: GuideStore, wanted: usize) {
@@ -148,14 +227,213 @@ fn select_first_matching_group(store: GuideStore, want_radio: bool) {
     select_entry_if_present(store, ALL);
 }
 
-/// YouTube x iQIYI slim labeled left navigation sidebar (icon + unmistakable Chinese label,
-/// zero guessing, zero hover jitter, Liquid Glass Zap Logo header).
+/// Subtle, zero-jitter sidebar capsule shown only while the background Cohere ASR
+/// model pre-download is running (or briefly for 4.5s once it completes).
+fn asr_download_capsule(
+    kit: Kit,
+    touch: TouchHook,
+    light_mode: Signal<bool>,
+) -> impl IntoElement {
+    if cfg!(feature = "test-support") {
+        return view().into_element();
+    }
+    let dl_state = signal(crate::host::caption_snapshot().model_download);
+    let just_ready = signal(false);
+    let alive = Rc::new(Cell::new(true));
+    let cleanup_alive = Rc::clone(&alive);
+    cleanup(move || cleanup_alive.set(false));
+
+    fn poll_asr(
+        alive: Rc<Cell<bool>>,
+        dl_state: Signal<AsrModelDownloadState>,
+        just_ready: Signal<bool>,
+    ) {
+        let _task = set_timeout(Duration::from_millis(750), move || {
+            if !alive.get() {
+                return;
+            }
+            let was_downloading = dl_state.with_untracked(|s| {
+                matches!(s, AsrModelDownloadState::Downloading { .. })
+            });
+            let next = crate::host::caption_snapshot().model_download;
+            let now_ready = matches!(next, AsrModelDownloadState::Ready);
+            if dl_state.with_untracked(|cur| *cur != next) {
+                dl_state.set(next);
+            }
+            if was_downloading && now_ready {
+                just_ready.set(true);
+                let hide_alive = Rc::clone(&alive);
+                let _hide = set_timeout(Duration::from_millis(4500), move || {
+                    if hide_alive.get() {
+                        just_ready.set(false);
+                    }
+                });
+                return;
+            }
+            if crate::host::is_asr_model_download_active() {
+                poll_asr(alive, dl_state, just_ready);
+            }
+        });
+    }
+
+    if crate::host::is_asr_model_download_active() {
+        poll_asr(Rc::clone(&alive), dl_state, just_ready);
+    }
+
+    let pal = move || kit.with_theme(|t| t.desktop_palette(light_mode.get()));
+
+    view()
+        .child(when(
+            move || {
+                dl_state.with(|s| matches!(s, AsrModelDownloadState::Downloading { .. }))
+            },
+            move || {
+                view()
+                    .test_id("sidebar-asr-download-capsule")
+                    .px(px(10.0))
+                    .py(px(8.0))
+                    .mb(px(4.0))
+                    .rounded(px(9.0))
+                    .border(px(1.0))
+                    .border_color(move || {
+                        let p = pal();
+                        tint(p.accent_cyan, if p.light { 0x38 } else { 0x40 })
+                    })
+                    .bg(move || {
+                        let p = pal();
+                        tint(p.accent_cyan, if p.light { 0x10 } else { 0x14 })
+                    })
+                    .gap(px(6.0))
+                    .child(
+                        view()
+                            .flex_row()
+                            .items_center()
+                            .gap(px(6.0))
+                            .child(
+                                text(move || tr("Caption model"))
+                                    .flex_1()
+                                    .min_w(px(0.0))
+                                    .number_of_lines(1)
+                                    .text_overflow(nsh_core::EllipsizeMode::Tail)
+                                    .font_family(EDITORIAL_SANS)
+                                    .font_weight(FontWeight::MEDIUM)
+                                    .text_size(px(11.0))
+                                    .text_color(move || rgb(pal().text_primary)),
+                            )
+                            .child(
+                                text(move || {
+                                    dl_state.with(|s| match s {
+                                        AsrModelDownloadState::Downloading { percent, .. } => {
+                                            format!("{percent}%")
+                                        }
+                                        _ => String::new(),
+                                    })
+                                })
+                                .font_family(EDITORIAL_SANS)
+                                .font_weight(FontWeight::SEMIBOLD)
+                                .text_size(px(10.5))
+                                .text_color(move || rgb(pal().accent_cyan)),
+                            )
+                            .child(
+                                view()
+                                    .test_id("sidebar-asr-download-cancel")
+                                    .role(AccessibilityRole::Button)
+                                    .accessible(true)
+                                    .label(move || tr("Cancel").to_owned())
+                                    .cursor(Cursor::Pointer)
+                                    .w(px(18.0))
+                                    .h(px(18.0))
+                                    .rounded(px(5.0))
+                                    .items_center()
+                                    .justify_center()
+                                    .hover(|s| s.bg(tint(WHITE, 0x18)))
+                                    .on_press(move || {
+                                        touch.notify();
+                                        crate::host::cancel_asr_model_download();
+                                        dl_state.set(AsrModelDownloadState::NotInstalled);
+                                    })
+                                    .child(
+                                        text("×")
+                                            .font_family(EDITORIAL_SANS)
+                                            .font_weight(FontWeight::BOLD)
+                                            .text_size(px(12.0))
+                                            .text_color(move || rgb(pal().text_secondary)),
+                                    ),
+                            ),
+                    )
+                    .child(
+                        view()
+                            .h(px(3.0))
+                            .rounded(px(2.0))
+                            .bg(move || {
+                                let p = pal();
+                                tint(p.border_rgb, if p.light { 0x36 } else { 0x26 })
+                            })
+                            .overflow_hidden()
+                            .child(
+                                view()
+                                    .h(px(3.0))
+                                    .w(move || {
+                                        let pct = dl_state.with(|s| match s {
+                                            AsrModelDownloadState::Downloading {
+                                                percent, ..
+                                            } => *percent,
+                                            _ => 0,
+                                        });
+                                        percentage(f32::from(pct) / 100.0)
+                                    })
+                                    .bg(move || rgb(pal().accent_cyan)),
+                            ),
+                    )
+            },
+        ))
+        .child(when(
+            move || just_ready.get(),
+            move || {
+                view()
+                    .test_id("sidebar-asr-ready-capsule")
+                    .px(px(10.0))
+                    .py(px(7.0))
+                    .mb(px(4.0))
+                    .rounded(px(9.0))
+                    .border(px(1.0))
+                    .border_color(tint(RADIO_GREEN, 0x48))
+                    .bg(tint(RADIO_GREEN, 0x16))
+                    .flex_row()
+                    .items_center()
+                    .gap(px(6.0))
+                    .child(
+                        view()
+                            .w(px(6.0))
+                            .h(px(6.0))
+                            .rounded(px(3.0))
+                            .bg(rgb(RADIO_GREEN)),
+                    )
+                    .child(
+                        text(move || tr("Offline captions ready"))
+                            .flex_1()
+                            .min_w(px(0.0))
+                            .number_of_lines(1)
+                            .text_overflow(nsh_core::EllipsizeMode::Tail)
+                            .font_family(EDITORIAL_SANS)
+                            .font_weight(FontWeight::MEDIUM)
+                            .text_size(px(11.0))
+                            .text_color(move || rgb(pal().text_primary)),
+                    )
+            },
+        ))
+        .into_element()
+}
+
+/// Redesigned 3+2 macOS desktop navigation sidebar (Primary: TV / Radio / Discover;
+/// Personal: Favorites / Recents; Footer: Settings + Light/Dark Toggle + Quick Add).
+/// Extends behind the macOS traffic-light titlebar seamlessly with internal safe-area inset.
 pub(super) fn floating_dock(
     store: GuideStore,
     kit: Kit,
     touch: TouchHook,
     browse_mode: Signal<BrowseMode>,
-    search_field: Option<ElementRef>,
+    light_mode: Signal<bool>,
 ) -> impl IntoElement {
     let tap_rail_item = move |wanted: RailItem| {
         let items = (store.hooks().rail_items)();
@@ -163,24 +441,57 @@ pub(super) fn floating_dock(
             (store.hooks().tap_rail)(idx);
         }
     };
+    let pal = move || kit.with_theme(|t| t.desktop_palette(light_mode.get()));
+    let sidebar_backdrop = if crate::host::MACOS && !cfg!(feature = "test-support") {
+        let mut bd = nsh_core::MacOsBackdrop::default();
+        bd.material = nsh_core::MacOsBackdropMaterial::Sidebar;
+        bd.blending = nsh_core::MacOsBackdropBlending::WithinWindow;
+        bd.state = nsh_core::MacOsBackdropState::FollowsWindowActiveState;
+        Some(bd)
+    } else {
+        None
+    };
     view()
         .test_id("zap-floating-dock")
-        .w(px(156.0))
+        .w(px(164.0))
         .flex_shrink_0()
+        .macos_backdrop(sidebar_backdrop)
         .border_r(px(1.0))
-        .border_color(tint(WHITE, 0x10))
-        .bg(move || tint(kit.with_theme(|t| t.background.panel), 0x7A))
+        .border_color(move || {
+            let p = pal();
+            tint(p.border_rgb, p.border_alpha)
+        })
+        .bg(move || {
+            let p = pal();
+            if p.light {
+                tint(p.sidebar, 0xEA)
+            } else {
+                tint(p.sidebar, 0xE6)
+            }
+        })
         .px(px(12.0))
-        .py(px(14.0))
-        .gap(px(4.0))
-        // Brand Identity Row
+        .pb(px(10.0))
+        .gap(px(2.5))
+        // Seamless macOS traffic-light drag space (compact so bottom tools never clip)
+        .child(
+            view()
+                .h(px(if crate::host::MACOS && !cfg!(feature = "test-support") {
+                    34.0
+                } else {
+                    10.0
+                }))
+                .window_drag(true),
+        )
+        // Brand Identity Row (sits gracefully directly below macOS traffic lights)
         .child(
             view()
                 .flex_row()
                 .items_center()
                 .gap(px(9.0))
                 .px(px(8.0))
-                .pb(px(10.0))
+                .pt(px(2.0))
+                .pb(px(8.0))
+                .window_drag(true)
                 .cursor(Cursor::Pointer)
                 .on_press(move || {
                     touch.notify();
@@ -188,27 +499,27 @@ pub(super) fn floating_dock(
                     select_entry_if_present(store, ALL);
                 })
                 .child(
-                    image(crate::kit::content_image::zap_logo_src())
-                        .w(px(28.0))
-                        .h(px(28.0))
-                        .rounded(px(7.0))
+                    image(move || crate::kit::content_image::zap_logo_src())
+                        .w(px(26.0))
+                        .h(px(26.0))
                         .object_fit(ResizeMode::Contain),
                 )
                 .child(
-                    text(APP_NAME)
-                        .font_family(EDITORIAL_SANS)
-                        .font_weight(FontWeight::BOLD)
-                        .text_size(px(15.5))
-                        .text_color(rgb(BRIGHT_TEXT)),
+                    svg(move || zap_wordmark_svg(light_mode.get()))
+                        .w(px(50.0))
+                        .h(px(19.0)),
                 ),
         )
-        // Primary Navigation
+        // Primary Content Domains (3): Live TV · Zap Radio · Discover
         .child(nav_item(
             touch,
+            light_mode,
+            kit,
             tv_icon_svg,
             move || tr("Live TV"),
             move || {
-                browse_mode.get() == BrowseMode::LiveTv
+                (browse_mode.get() == BrowseMode::LiveTv
+                    || browse_mode.get() == BrowseMode::Schedule)
                     && store.list_entry() != FAVORITES
                     && store.list_entry() != RECENT
             },
@@ -225,6 +536,8 @@ pub(super) fn floating_dock(
         ))
         .child(nav_item(
             touch,
+            light_mode,
+            kit,
             radio_wave_icon_svg,
             move || tr("Zap Radio"),
             move || browse_mode.get() == BrowseMode::RadioStage,
@@ -241,9 +554,34 @@ pub(super) fn floating_dock(
         ))
         .child(nav_item(
             touch,
+            light_mode,
+            kit,
+            compass_icon_svg,
+            move || tr("Discover"),
+            move || browse_mode.get() == BrowseMode::Discover,
+            ZAP_CYAN,
+            move || browse_mode.set(BrowseMode::Discover),
+        ))
+        // Subtle divider separating Primary Domains from Personal Library (2)
+        .child(
+            view()
+                .h(px(1.0))
+                .mx(px(8.0))
+                .my(px(6.0))
+                .bg(move || {
+                    let p = pal();
+                    tint(p.border_rgb, p.border_alpha)
+                }),
+        )
+        .child(nav_item(
+            touch,
+            light_mode,
+            kit,
             star_icon_svg,
             move || tr("Favorites"),
-            move || store.list_entry() == FAVORITES,
+            move || {
+                browse_mode.get() != BrowseMode::Discover && store.list_entry() == FAVORITES
+            },
             ZAP_AZURE,
             move || {
                 browse_mode.set(BrowseMode::LiveTv);
@@ -252,97 +590,151 @@ pub(super) fn floating_dock(
         ))
         .child(nav_item(
             touch,
+            light_mode,
+            kit,
             clock_icon_svg,
             move || tr("Recently watched"),
-            move || store.list_entry() == RECENT,
+            move || browse_mode.get() != BrowseMode::Discover && store.list_entry() == RECENT,
             ZAP_AZURE,
             move || {
                 browse_mode.set(BrowseMode::LiveTv);
                 select_entry_if_present(store, RECENT);
             },
         ))
-        .child(nav_item(
-            touch,
-            schedule_icon_svg,
-            move || tr("Schedule"),
-            move || browse_mode.get() == BrowseMode::Schedule,
-            ZAP_AZURE,
-            move || browse_mode.set(BrowseMode::Schedule),
-        ))
         .child(view().flex_1())
-        .child(view().h(px(1.0)).my(px(6.0)).bg(tint(WHITE, 0x12)))
-        .child(nav_item(
-            touch,
-            search_icon_svg,
-            move || tr("Search"),
-            || false,
-            ZAP_AZURE,
-            move || {
-                if let Some(field) = search_field {
-                    field.focus();
-                } else {
-                    tap_rail_item(RailItem::Search);
-                }
-            },
-        ))
-        .child(nav_item(
-            touch,
-            plus_circle_icon_svg,
-            move || tr("Add source"),
-            || false,
-            ZAP_CYAN,
-            move || tap_rail_item(RailItem::Settings),
-        ))
-        .child(nav_item(
-            touch,
-            sliders_icon_svg,
-            move || tr("Settings"),
-            || false,
-            ZAP_AZURE,
-            move || tap_rail_item(RailItem::Settings),
-        ))
+        .child(asr_download_capsule(kit, touch, light_mode))
+        .child(view().h(px(1.0)).my(px(6.0)).bg(move || {
+            let p = pal();
+            tint(p.border_rgb, p.border_alpha)
+        }))
+        // Minimalist Footer Row: Settings + Theme Toggle (playlist import lives quietly inside the playlist dropdown & Settings)
+        .child(
+            view()
+                .flex_row()
+                .items_center()
+                .gap(px(4.0))
+                .child(
+                    view()
+                        .role(AccessibilityRole::Tab)
+                        .accessible(true)
+                        .label(move || tr("Settings").to_owned())
+                        .cursor(Cursor::Pointer)
+                        .flex_1()
+                        .min_w(px(0.0))
+                        .h(px(34.0))
+                        .px(px(10.0))
+                        .rounded(px(9.0))
+                        .flex_row()
+                        .items_center()
+                        .gap(px(10.0))
+                        .bg(tint(WHITE, 0x00))
+                        .hover(|s| s.bg(tint(0x888888, 0x16)))
+                        .on_press(move || {
+                            touch.notify();
+                            tap_rail_item(RailItem::Settings);
+                        })
+                        .child(
+                            svg(move || sliders_icon_svg(light_mode.get(), false))
+                                .w(px(15.5))
+                                .h(px(15.5))
+                                .flex_shrink_0(),
+                        )
+                        .child(
+                            text(move || tr("Settings"))
+                                .flex_1()
+                                .min_w(px(0.0))
+                                .number_of_lines(1)
+                                .text_overflow(nsh_core::EllipsizeMode::Tail)
+                                .font_family(EDITORIAL_SANS)
+                                .font_weight(FontWeight::MEDIUM)
+                                .text_size(px(13.0))
+                                .text_color(move || rgb(pal().text_secondary)),
+                        ),
+                )
+                .child(
+                    view()
+                        .test_id("sidebar-theme-toggle")
+                        .role(AccessibilityRole::Button)
+                                .accessible(true)
+                                .label(move || {
+                                    if light_mode.get() {
+                                        tr("Dark mode").to_owned()
+                                    } else {
+                                        tr("Light mode").to_owned()
+                                    }
+                                })
+                                .cursor(Cursor::Pointer)
+                                .w(px(32.0))
+                                .h(px(32.0))
+                                .flex_shrink_0()
+                                .rounded(px(8.0))
+                                .bg(tint(WHITE, 0x00))
+                                .hover(|s| s.bg(tint(WHITE, 0x12)))
+                                .items_center()
+                                .justify_center()
+                                .on_press(move || {
+                                    touch.notify();
+                                    let next = crate::kit::layout::set_light_mode(
+                                        !light_mode.get_untracked(),
+                                    );
+                                    light_mode.set(next);
+                                })
+                        .child(
+                            svg(move || theme_toggle_icon_svg(light_mode.get()))
+                                .w(px(15.0))
+                                .h(px(15.0)),
+                        ),
+                ),
+        )
 }
 
+#[allow(clippy::too_many_arguments)]
 fn nav_item(
     touch: TouchHook,
-    icon: fn() -> nsh_core::element::ImageSrc,
+    light_mode: Signal<bool>,
+    kit: Kit,
+    icon: fn(bool, bool) -> nsh_core::element::ImageSrc,
     label: impl Fn() -> &'static str + Copy + 'static,
     active: impl Fn() -> bool + Copy + 'static,
     accent: u32,
     on_press: impl Fn() + 'static,
 ) -> impl IntoElement {
+    let pal = move || kit.with_theme(|t| t.desktop_palette(light_mode.get()));
     view()
         .role(AccessibilityRole::Tab)
         .accessible(true)
         .label(move || label().to_owned())
         .cursor(Cursor::Pointer)
-        .h(px(38.0))
+        .h(px(33.0))
         .px(px(10.0))
-        .rounded(px(10.0))
+        .rounded(px(9.0))
         .flex_row()
         .items_center()
         .gap(px(10.0))
-        .border(px(1.0))
-        .border_color(move || {
-            if active() {
-                tint(accent, 0x48)
-            } else {
-                tint(WHITE, 0x00)
-            }
-        })
         .bg(move || {
+            let p = pal();
+            let _ = accent;
             if active() {
-                tint(accent, 0x26)
+                if p.light {
+                    tint(0x000000, 0x10)
+                } else {
+                    tint(0xFFFFFF, 0x16)
+                }
             } else {
                 tint(WHITE, 0x00)
             }
         })
-        .hover(|s| s.bg(tint(WHITE, 0x10)))
+        .hover(|s| s.bg(tint(0x888888, 0x14)))
         .on_press(move || {
             touch.notify();
             on_press();
         })
-        .child(svg(icon()).w(px(16.0)).h(px(16.0)).flex_shrink_0())
+        .child(
+            svg(move || icon(light_mode.get(), active()))
+                .w(px(15.5))
+                .h(px(15.5))
+                .flex_shrink_0(),
+        )
         .child(
             text(label)
                 .flex_1()
@@ -350,13 +742,14 @@ fn nav_item(
                 .number_of_lines(1)
                 .text_overflow(nsh_core::EllipsizeMode::Tail)
                 .font_family(EDITORIAL_SANS)
-                .font_weight(FontWeight::BOLD)
+                .font_weight(FontWeight::MEDIUM)
                 .text_size(px(13.0))
                 .text_color(move || {
+                    let p = pal();
                     if active() {
-                        rgb(BRIGHT_TEXT)
+                        rgb(p.text_primary)
                     } else {
-                        tint(WHITE, TEXT_SECONDARY_ALPHA)
+                        rgb(p.text_secondary)
                     }
                 }),
         )
@@ -390,7 +783,7 @@ pub(super) fn top_bar(
                             return None;
                         }
                     }
-                    BrowseMode::Schedule => {}
+                    BrowseMode::Discover | BrowseMode::Schedule => {}
                 }
                 let display = if entry == ALL && mode == BrowseMode::LiveTv {
                     tr("All channels").to_owned()

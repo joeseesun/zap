@@ -19,11 +19,13 @@ This project stands on the shoulders of the following open-source projects and p
 - **License**: GNU General Public License v3.0 or later (`GPL-3.0-or-later`, compatible with `AGPL-3.0-only` under GPLv3/AGPLv3 §13)
 - **Usage**: `crates/iptv-radio` ports Qiaomu Radio's 7 scene/mood channels, Radio Browser + `radio.qiaomu.ai` directory protocol, broadcaster-owned Chinese & Global curated cold-start station list, and local `TasteProfile` ranking algorithm into portable Rust.
 
-## 3. Earshot, Cohere Transcribe & Firefox Translations (Bergamot)
+## 3. Earshot, Cohere Transcribe, transcribe.cpp & Firefox Translations (Bergamot)
 
 - **Earshot Repository**: <https://github.com/rjwittams/earshot> · <https://huggingface.co/spaces/rjwittams/earshot>
 - **License**: Apache License 2.0 (`Apache-2.0`, compatible with `AGPL-3.0-only`)
-- **Usage**: `crates/iptv-captions` adapts Earshot's on-device live speech-to-text & incremental translation pipeline design (16 kHz silence/VAD live windowing, sentence boundary splitting, 14-language automatic detection, English-pivot Bergamot translation routing, and HuggingFace model registry manifests for `rjwittams/cohere-transcribe-2-nano-onnx-q4` and `rjwittams/firefox-translations-models`).
+- **Usage**: `crates/iptv-captions` adapts Earshot's on-device live speech-to-text & incremental translation pipeline design (16 kHz silence/VAD live windowing, sentence boundary splitting, 14-language automatic detection, English-pivot Bergamot translation routing, and HuggingFace model registry manifests).
+- **Cohere Transcribe 2.0 Nano**: <https://huggingface.co/CohereLabs/cohere-transcribe-2.0-nano> (GGUF quantizations at <https://huggingface.co/handy-computer/cohere-transcribe-2.0-nano-gguf>), licensed under `Apache-2.0`. Downloaded on-demand into the user data directory rather than checked into source control.
+- **transcribe.cpp & ggml**: <https://github.com/handy-computer/transcribe.cpp>, licensed under the `MIT` License (compatible with `AGPL-3.0-only`). Prebuilt native runtime (`libtranscribe` + `libggml*`) is dynamically loaded by Zap's pure-Rust caption engine and bundled with its full license notices (`notices/transcribe-cpp/`).
 - **Mozilla Firefox Translations / Bergamot**: Models published by Mozilla under MPL-2.0 / Creative Commons terms; downloaded on-demand by users at runtime rather than bundled in source control.
 
 ## 4. Native Shell (NSH)
@@ -37,3 +39,45 @@ This project stands on the shoulders of the following open-source projects and p
 - **libmpv / FFmpeg**: Pinned LGPL-only desktop/iOS runtime fetched via `tools/mpv-runtime-unix` and `tools/mpv-runtime`, carrying full per-component notices and source references inside every packaged artifact (`notices/mpv-runtime/`).
 - **SQLCipher / SQLite**: Embedded encrypted database engine (`crates/iptv-store-sqlite`, `crates/iptv-sqlcipher-init`).
 - **Fonts**: Bundled OFL fonts documented in `crates/iptv-app/fonts/OFL.txt`.
+
+## 6. Lucide player icons
+
+The primary playback controls use paths from <https://github.com/lucide-icons/lucide>.
+
+ISC License
+
+Copyright (c) 2026 Lucide Icons and Contributors
+
+Permission to use, copy, modify, and/or distribute this software for any
+purpose with or without fee is hereby granted, provided that the above
+copyright notice and this permission notice appear in all copies.
+
+THE SOFTWARE IS PROVIDED "AS IS" AND THE AUTHOR DISCLAIMS ALL WARRANTIES
+WITH REGARD TO THIS SOFTWARE INCLUDING ALL IMPLIED WARRANTIES OF
+MERCHANTABILITY AND FITNESS. IN NO EVENT SHALL THE AUTHOR BE LIABLE FOR
+ANY SPECIAL, DIRECT, INDIRECT, OR CONSEQUENTIAL DAMAGES OR ANY DAMAGES
+WHATSOEVER RESULTING FROM LOSS OF USE, DATA OR PROFITS, WHETHER IN AN
+ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING OUT OF
+OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
+
+Maximize and minimize derive from Feather, under the MIT License.
+
+Copyright (c) 2013-present Cole Bemis
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.

@@ -26,31 +26,38 @@ const SPLASH_MIN_WIDTH: f32 = 450.0 / 1920.0;
 const SPLASH_TV_WIDTH: f32 = 270.0 / 960.0;
 
 fn splash_aura_svg() -> nsh_core::element::ImageSrc {
-    nsh_core::element::ImageSrc::svg_markup(
+    let (c1, c2, c3) = if crate::host::app_icon_crimson() {
+        ("#E53528", "#991B1B", "#FF564A")
+    } else {
+        ("#FF832B", "#EA4A06", "#FBBF24")
+    };
+    let markup = format!(
         r##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 720" preserveAspectRatio="xMidYMid slice">
   <defs>
     <radialGradient id="sp1" cx="50%" cy="44%" r="44%">
-      <stop offset="0%" stop-color="#38BDF8" stop-opacity="0.24"/>
-      <stop offset="48%" stop-color="#2563EB" stop-opacity="0.10"/>
-      <stop offset="100%" stop-color="#07080B" stop-opacity="0"/>
+      <stop offset="0%" stop-color="{c1}" stop-opacity="0.24"/>
+      <stop offset="48%" stop-color="{c2}" stop-opacity="0.10"/>
+      <stop offset="100%" stop-color="#0B0A0D" stop-opacity="0"/>
     </radialGradient>
     <radialGradient id="sp2" cx="50%" cy="54%" r="62%">
-      <stop offset="0%" stop-color="#0EA5E9" stop-opacity="0.10"/>
-      <stop offset="100%" stop-color="#07080B" stop-opacity="0"/>
+      <stop offset="0%" stop-color="{c3}" stop-opacity="0.09"/>
+      <stop offset="100%" stop-color="#0B0A0D" stop-opacity="0"/>
     </radialGradient>
   </defs>
-  <rect width="1200" height="720" fill="#07080B"/>
+  <rect width="1200" height="720" fill="#0B0A0D"/>
   <rect width="1200" height="720" fill="url(#sp1)"/>
   <rect width="1200" height="720" fill="url(#sp2)"/>
-</svg>"##,
-    )
+</svg>"##
+    );
+    nsh_core::element::ImageSrc::svg_markup(&markup)
 }
 
-/// Rockshot-inspired 3-phase animated launch splash:
-/// Phase 1: Liquid Glass Zap Logo glides in centered over obsidian cyan aura.
-/// Phase 2: Logo rises gently while brand title, tagline & language strip fade in.
-/// Phase 3: Smooth fade-out into the live cinema interface (instant under `test-support`).
-pub(crate) fn splash() -> impl nsh_core::prelude::IntoElement {
+/// Startup splash:
+/// - `first_run_intro == true`: Rockshot-inspired 3-phase animated launch reveal
+///   (aura + logo scale-in -> gentle lift with title/tagline & language strip -> fade-out).
+/// - `first_run_intro == false`: instant static logo veil for fast daily launches (no forced hold).
+/// - `test-support`: original SVG wordmark for deterministic snapshot tests.
+pub(crate) fn splash(first_run_intro: bool) -> impl nsh_core::prelude::IntoElement {
     use iptv_core::capabilities::FormFactor;
     use nsh_core::platform::Idiom;
     use nsh_core::prelude::*;
@@ -90,11 +97,35 @@ pub(crate) fn splash() -> impl nsh_core::prelude::IntoElement {
             .into_element();
     }
 
+    if !first_run_intro {
+        let bg_color = if crate::host::light_mode() {
+            rgb(0xF7F6F3)
+        } else {
+            rgb(0x0B0A0D)
+        };
+        return view()
+            .test_id("startup-splash")
+            .absolute()
+            .inset_0()
+            .items_center()
+            .justify_center()
+            .bg(bg_color)
+            .child(
+                image(crate::kit::content_image::zap_logo_128_src())
+                    .accessible(true)
+                    .label(APP_NAME)
+                    .w(px(84.0))
+                    .h(px(84.0))
+                    .object_fit(ResizeMode::Contain),
+            )
+            .into_element();
+    }
+
     // 0 = idle, 1 = logo visible, 2 = logo lifted + title/tagline visible, 3 = fading out
     let phase = signal(0u8);
-    let _t1 = set_timeout(Duration::from_millis(70), move || phase.set(1));
+    let _t1 = set_timeout(Duration::from_millis(60), move || phase.set(1));
     let _t2 = set_timeout(Duration::from_millis(340), move || phase.set(2));
-    let _t3 = set_timeout(Duration::from_millis(940), move || phase.set(3));
+    let _t3 = set_timeout(Duration::from_millis(980), move || phase.set(3));
 
     view()
         .test_id("startup-splash")
@@ -102,7 +133,7 @@ pub(crate) fn splash() -> impl nsh_core::prelude::IntoElement {
         .inset_0()
         .items_center()
         .justify_center()
-        .bg(rgb(0x07080B))
+        .bg(rgb(0x0B0A0D))
         .transition_opacity()
         .duration(280.0)
         .opacity(move || if phase.get() >= 3 { 0.0_f32 } else { 1.0_f32 })
@@ -121,25 +152,20 @@ pub(crate) fn splash() -> impl nsh_core::prelude::IntoElement {
                 .translate_y(move || px(if phase.get() >= 2 { -18.0 } else { 0.0 }))
                 .child(
                     view()
-                        .w(px(114.0))
-                        .h(px(114.0))
-                        .rounded(px(28.0))
-                        .border(px(1.5))
-                        .border_color(crate::tint(crate::theme::ZAP_CYAN, 0x48))
-                        .bg(crate::tint(0x0E1525, 0xA8))
+                        .w(px(108.0))
+                        .h(px(108.0))
                         .items_center()
                         .justify_center()
                         .transition_all()
                         .duration(420.0)
-                        .scale(move || if phase.get() >= 1 { 1.0_f32 } else { 0.72_f32 })
+                        .scale(move || if phase.get() >= 1 { 1.0_f32 } else { 0.76_f32 })
                         .opacity(move || if phase.get() >= 1 { 1.0_f32 } else { 0.0_f32 })
                         .child(
                             image(crate::kit::content_image::zap_logo_128_src())
                                 .accessible(true)
                                 .label(APP_NAME)
-                                .w(px(96.0))
-                                .h(px(96.0))
-                                .rounded(px(22.0))
+                                .w(px(104.0))
+                                .h(px(104.0))
                                 .object_fit(ResizeMode::Contain),
                         ),
                 )
@@ -156,7 +182,7 @@ pub(crate) fn splash() -> impl nsh_core::prelude::IntoElement {
                                 .font_family(crate::kit::fonts::EDITORIAL_SANS)
                                 .font_weight(FontWeight::BOLD)
                                 .text_size(px(28.0))
-                                .text_color(rgb(crate::theme::BRIGHT_TEXT)),
+                                .text_color(rgb(crate::theme::LIST_TEXT)),
                         )
                         .child(
                             text(move || {

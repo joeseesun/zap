@@ -1079,13 +1079,14 @@ fn an_older_backup_with_schedules_restores_and_keeps_this_devices_recordings() {
     assert!(store.retired_recording_schedules().unwrap().is_empty());
     // The backup's catalog is the one in use.
     assert_ne!(store.sources().unwrap()[0].name, "Generated");
-    // Removed recording keys stay readable; nothing acts on them.
+    // Older backups migrate without retaining removed recording preferences.
     let (restored, report) =
         Settings::from_json(&fs::read_to_string(root.join("settings.json")).unwrap()).unwrap();
     assert!(report.unknown.is_empty() && report.rejected.is_empty());
-    assert_eq!(
-        restored.get("recordings.trail_padding").unwrap(),
-        iptv_settings::Value::Duration(600_000)
+    assert!(
+        restored.to_json()["global"]
+            .get("recordings.trail_padding")
+            .is_none()
     );
 }
 

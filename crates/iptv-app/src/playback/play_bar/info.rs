@@ -14,8 +14,7 @@ use crate::kit::fonts::{
 use crate::kit::i18n::tr;
 use crate::stores::play_bar::PlayBarStore;
 use crate::theme::{
-    BRIGHT_TEXT, FOCUSED_TEXT, RADIUS, RESTING_ALPHA, SURFACE_BORDER_ALPHA, TEXT_SECONDARY_ALPHA,
-    ZAP_GOLD,
+    BRIGHT_TEXT, RESTING_ALPHA, SURFACE_BORDER_ALPHA, TEXT_SECONDARY_ALPHA, ZAP_CRIMSON, ZAP_CYAN,
 };
 use crate::{Playback, tint};
 
@@ -90,8 +89,14 @@ pub(super) fn header(store: PlayBarStore) -> impl IntoElement {
         next.with(Option::is_some) && crate::kit::viewport::size().width.0 >= NEXT_MIN_WIDTH
     };
     let on_demand_title_a = hooks.on_demand_title.clone();
+    let on_demand_title_a2 = hooks.on_demand_title.clone();
     let has_title = move || {
         on_demand_title_a()
+            .or_else(|| program.with(|p| p.as_ref().map(|p| p.title.clone())))
+            .is_some_and(|title| !title.trim().is_empty())
+    };
+    let has_title_body = move || {
+        on_demand_title_a2()
             .or_else(|| program.with(|p| p.as_ref().map(|p| p.title.clone())))
             .is_some_and(|title| !title.trim().is_empty())
     };
@@ -109,34 +114,8 @@ pub(super) fn header(store: PlayBarStore) -> impl IntoElement {
     } else {
         OSD_COMPACT_DETAIL
     };
-    let caption_tick = signal(0u64);
-    let caption_on = move || {
-        let _ = caption_tick.get();
-        crate::host::caption_snapshot().enabled
-    };
-    let caption_mode_label = move || {
-        let _ = caption_tick.get();
-        let snap = crate::host::caption_snapshot();
-        if snap.source_lang == "zh" {
-            tr("Single language")
-        } else {
-            match snap.mode {
-                CaptionMode::Bilingual => tr("Bilingual"),
-                CaptionMode::ChineseOnly => tr("Chinese only"),
-                CaptionMode::OriginalOnly => tr("Original only"),
-            }
-        }
-    };
-    let caption_font_label = move || {
-        let _ = caption_tick.get();
-        match crate::host::caption_snapshot().font_scale {
-            0 => "A-",
-            2 => "A+",
-            _ => "A",
-        }
-    };
-    let show_caption_controls =
-        move || !cfg!(feature = "test-support") && crate::host::DESKTOP && idiom() != Idiom::Tv;
+    let on_demand_active_a = on_demand_active.clone();
+    let playing_channel_a = playing_channel.clone();
     let secondary = tint(WHITE, TEXT_SECONDARY_ALPHA);
     view()
         .flex_row()
@@ -182,27 +161,39 @@ pub(super) fn header(store: PlayBarStore) -> impl IntoElement {
                             .text_color(secondary)
                     },
                 ))
-                .child(
-                    text(move || {
-                        on_demand_title_b()
-                            .or_else(|| program.with(|p| p.as_ref().map(|p| p.title.clone())))
-                            .filter(|title| !title.trim().is_empty())
-                            .or_else(|| {
-                                (!on_demand_active() && program.with(Option::is_none))
-                                    .then(|| playing_channel().map(|ch| channel_name(ch)))
-                                    .flatten()
-                            })
-                            .unwrap_or_default()
-                    })
-                    .test_id("bar-title")
-                    .flex_shrink(1.0)
-                    .min_w(px(0.0))
-                    .number_of_lines(1)
-                    .font_family(EDITORIAL_SANS)
-                    .text_size(px(title_size))
-                    .font_weight(FontWeight::BOLD)
-                    .text_color(rgb(WHITE)),
-                )
+                .child(when(
+                    move || {
+                        has_title_body()
+                            || (!on_demand_active_a()
+                                && program.with(Option::is_none)
+                                && playing_channel_a().is_some())
+                    },
+                    move || {
+                        let on_demand_title_b = on_demand_title_b.clone();
+                        let on_demand_active = on_demand_active.clone();
+                        let playing_channel = playing_channel.clone();
+                        let channel_name = channel_name.clone();
+                        text(move || {
+                            on_demand_title_b()
+                                .or_else(|| program.with(|p| p.as_ref().map(|p| p.title.clone())))
+                                .filter(|title| !title.trim().is_empty())
+                                .or_else(|| {
+                                    (!on_demand_active() && program.with(Option::is_none))
+                                        .then(|| playing_channel().map(|ch| channel_name(ch)))
+                                        .flatten()
+                                })
+                                .unwrap_or_default()
+                        })
+                        .test_id("bar-title")
+                        .flex_shrink(1.0)
+                        .min_w(px(0.0))
+                        .number_of_lines(1)
+                        .font_family(EDITORIAL_SANS)
+                        .text_size(px(title_size))
+                        .font_weight(FontWeight::BOLD)
+                        .text_color(rgb(WHITE))
+                    },
+                ))
                 .child(when(
                     move || program.with(Option::is_some),
                     move || {
@@ -248,108 +239,6 @@ pub(super) fn header(store: PlayBarStore) -> impl IntoElement {
                     },
                 )),
         )
-        .child(when(show_caption_controls, move || {
-            view()
-                .flex_row()
-                .items_center()
-                .flex_shrink_0()
-                .gap(px(6.0))
-                .child(
-                    view()
-                        .test_id("play-bar-bilingual-captions")
-                        .role(AccessibilityRole::Button)
-                        .accessible(true)
-                        .label(move || tr("Bilingual captions").to_owned())
-                        .cursor(Cursor::Pointer)
-                        .px(px(10.0))
-                        .py(px(3.0))
-                        .rounded(px(999.0))
-                        .border(px(1.0))
-                        .border_color(move || {
-                            if caption_on() {
-                                tint(ZAP_GOLD, 0xCC)
-                            } else {
-                                tint(WHITE, SURFACE_BORDER_ALPHA)
-                            }
-                        })
-                        .bg(move || {
-                            if caption_on() {
-                                rgb(ZAP_GOLD)
-                            } else {
-                                tint(WHITE, RESTING_ALPHA * 2)
-                            }
-                        })
-                        .hover(|s| s.border_color(tint(WHITE, 0x48)))
-                        .on_press(move || {
-                            crate::host::toggle_captions();
-                            caption_tick.set(caption_tick.get_untracked().wrapping_add(1));
-                        })
-                        .child(
-                            text(move || tr("Bilingual captions"))
-                                .font_family(EDITORIAL_SANS)
-                                .font_weight(FontWeight::BOLD)
-                                .text_size(px(11.5))
-                                .text_color(move || {
-                                    rgb(if caption_on() { FOCUSED_TEXT } else { WHITE })
-                                }),
-                        ),
-                )
-                .child(when(caption_on, move || {
-                    view()
-                        .flex_row()
-                        .items_center()
-                        .gap(px(4.0))
-                        .child(
-                            view()
-                                .role(AccessibilityRole::Button)
-                                .accessible(true)
-                                .label(move || caption_mode_label().to_owned())
-                                .cursor(Cursor::Pointer)
-                                .px(px(8.0))
-                                .py(px(3.0))
-                                .rounded(px(999.0))
-                                .border(px(1.0))
-                                .border_color(tint(WHITE, SURFACE_BORDER_ALPHA))
-                                .bg(tint(WHITE, RESTING_ALPHA * 2))
-                                .hover(|s| s.border_color(tint(WHITE, 0x48)))
-                                .on_press(move || {
-                                    crate::host::cycle_caption_mode();
-                                    caption_tick.set(caption_tick.get_untracked().wrapping_add(1));
-                                })
-                                .child(
-                                    text(caption_mode_label)
-                                        .font_family(EDITORIAL_SANS)
-                                        .text_size(px(11.0))
-                                        .text_color(rgb(WHITE)),
-                                ),
-                        )
-                        .child(
-                            view()
-                                .role(AccessibilityRole::Button)
-                                .accessible(true)
-                                .label(caption_font_label)
-                                .cursor(Cursor::Pointer)
-                                .px(px(7.0))
-                                .py(px(3.0))
-                                .rounded(px(999.0))
-                                .border(px(1.0))
-                                .border_color(tint(WHITE, SURFACE_BORDER_ALPHA))
-                                .bg(tint(WHITE, RESTING_ALPHA * 2))
-                                .hover(|s| s.border_color(tint(WHITE, 0x48)))
-                                .on_press(move || {
-                                    crate::host::cycle_caption_font();
-                                    caption_tick.set(caption_tick.get_untracked().wrapping_add(1));
-                                })
-                                .child(
-                                    text(caption_font_label)
-                                        .font_family(EDITORIAL_SANS)
-                                        .font_weight(FontWeight::BOLD)
-                                        .text_size(px(11.0))
-                                        .text_color(rgb(WHITE)),
-                                ),
-                        )
-                }))
-        }))
         .child(when(show_next, move || {
             text(move || {
                 next.with(|p| {
@@ -376,13 +265,182 @@ fn badge(
     label: impl Fn() -> String + 'static,
     bg: impl Fn() -> Rgba + 'static,
 ) -> impl IntoElement {
-    text(label)
+    view()
         .flex_shrink_0()
-        .px(px(5.0))
-        .py(px(1.0))
-        .rounded(px(RADIUS))
-        .text_size(px(OSD_BADGE))
-        .font_weight(FontWeight::BOLD)
-        .text_color(rgb(WHITE))
+        .px(px(6.5))
+        .py(px(2.0))
+        .rounded(px(5.0))
         .bg(bg)
+        .items_center()
+        .justify_center()
+        .child(
+            text(label)
+                .font_family(EDITORIAL_SANS)
+                .text_size(px(OSD_BADGE))
+                .font_weight(FontWeight::BOLD)
+                .text_color(rgb(WHITE)),
+        )
+}
+
+/// Live AI subtitle toggle & inline mode/size chips positioned directly to the right of the CC icon.
+pub(super) fn live_captions_controls() -> impl IntoElement {
+    let caption_tick = signal(0u64);
+    let caption_on = move || {
+        let _ = caption_tick.get();
+        crate::host::caption_snapshot().enabled
+    };
+    let caption_mode_label = move || {
+        let _ = caption_tick.get();
+        let snap = crate::host::caption_snapshot();
+        if snap.source_lang == "zh" {
+            tr("Single language")
+        } else {
+            match snap.mode {
+                CaptionMode::Bilingual => tr("Bilingual"),
+                CaptionMode::ChineseOnly => tr("Chinese only"),
+                CaptionMode::OriginalOnly => tr("Original only"),
+            }
+        }
+    };
+    let caption_font_label = move || {
+        let _ = caption_tick.get();
+        match crate::host::caption_snapshot().font_scale {
+            0 => "A-",
+            2 => "A+",
+            _ => "A",
+        }
+    };
+    let show_caption_controls =
+        move || !cfg!(feature = "test-support") && crate::host::DESKTOP && idiom() != Idiom::Tv;
+
+    when(show_caption_controls, move || {
+        view()
+            .flex_row()
+            .items_center()
+            .flex_shrink_0()
+            .gap(px(5.0))
+            .child(
+                view()
+                    .test_id("play-bar-bilingual-captions")
+                    .role(AccessibilityRole::Button)
+                    .accessible(true)
+                    .label(move || tr("Bilingual captions").to_owned())
+                    .cursor(Cursor::Pointer)
+                    .h(px(28.0))
+                    .px(px(10.0))
+                    .rounded(px(999.0))
+                    .flex_row()
+                    .items_center()
+                    .gap(px(5.5))
+                    .border(px(1.0))
+                    .border_color(move || {
+                        if caption_on() {
+                            tint(WHITE, 0x00)
+                        } else {
+                            tint(WHITE, SURFACE_BORDER_ALPHA)
+                        }
+                    })
+                    .bg(move || {
+                        if caption_on() {
+                            rgb(if crate::kit::layout::app_icon_crimson() {
+                                ZAP_CRIMSON
+                            } else {
+                                ZAP_CYAN
+                            })
+                        } else {
+                            tint(WHITE, RESTING_ALPHA * 2)
+                        }
+                    })
+                    .hover(|s| s.opacity(0.88))
+                    .on_press(move || {
+                        crate::host::toggle_captions();
+                        caption_tick.set(caption_tick.get_untracked().wrapping_add(1));
+                    })
+                    .child(
+                        view()
+                            .w(px(6.0))
+                            .h(px(6.0))
+                            .rounded(px(3.0))
+                            .bg(move || {
+                                if caption_on() {
+                                    rgb(WHITE)
+                                } else {
+                                    tint(WHITE, 0x66)
+                                }
+                            }),
+                    )
+                    .child(
+                        text(move || tr("Bilingual captions"))
+                            .font_family(EDITORIAL_SANS)
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .text_size(px(11.5))
+                            .text_color(move || {
+                                if caption_on() {
+                                    rgb(WHITE)
+                                } else {
+                                    tint(WHITE, 0xCC)
+                                }
+                            }),
+                    ),
+            )
+            .child(when(caption_on, move || {
+                view()
+                    .flex_row()
+                    .items_center()
+                    .gap(px(4.0))
+                    .child(
+                        view()
+                            .role(AccessibilityRole::Button)
+                            .accessible(true)
+                            .label(move || caption_mode_label().to_owned())
+                            .cursor(Cursor::Pointer)
+                            .h(px(26.0))
+                            .px(px(8.0))
+                            .rounded(px(999.0))
+                            .border(px(1.0))
+                            .border_color(tint(WHITE, SURFACE_BORDER_ALPHA))
+                            .bg(tint(WHITE, RESTING_ALPHA * 2))
+                            .hover(|s| s.border_color(tint(WHITE, 0x48)))
+                            .items_center()
+                            .justify_center()
+                            .on_press(move || {
+                                crate::host::cycle_caption_mode();
+                                caption_tick.set(caption_tick.get_untracked().wrapping_add(1));
+                            })
+                            .child(
+                                text(caption_mode_label)
+                                    .font_family(EDITORIAL_SANS)
+                                    .text_size(px(11.0))
+                                    .text_color(rgb(WHITE)),
+                            ),
+                    )
+                    .child(
+                        view()
+                            .role(AccessibilityRole::Button)
+                            .accessible(true)
+                            .label(caption_font_label)
+                            .cursor(Cursor::Pointer)
+                            .h(px(26.0))
+                            .px(px(7.0))
+                            .rounded(px(999.0))
+                            .border(px(1.0))
+                            .border_color(tint(WHITE, SURFACE_BORDER_ALPHA))
+                            .bg(tint(WHITE, RESTING_ALPHA * 2))
+                            .hover(|s| s.border_color(tint(WHITE, 0x48)))
+                            .items_center()
+                            .justify_center()
+                            .on_press(move || {
+                                crate::host::cycle_caption_font();
+                                caption_tick.set(caption_tick.get_untracked().wrapping_add(1));
+                            })
+                            .child(
+                                text(caption_font_label)
+                                    .font_family(EDITORIAL_SANS)
+                                    .font_weight(FontWeight::BOLD)
+                                    .text_size(px(11.0))
+                                    .text_color(rgb(WHITE)),
+                            ),
+                    )
+            }))
+    })
 }

@@ -140,11 +140,9 @@ pub(super) fn cell(
         // Equal program minutes on new data still re-read the title.
         (store.hooks().guide_data)();
         match (channel.get(), program()) {
-            (Some(ch), Some(p)) => format!(
-                "{}{}",
-                (store.hooks().recording_badge)(ch, p),
+            (Some(ch), Some(p)) => {
                 crate::kit::listing_labels::listing((store.hooks().catalog)().listing(ch, p))
-            ),
+            }
             _ => String::new(),
         }
     };
@@ -153,16 +151,15 @@ pub(super) fn cell(
         match (channel.get(), program()) {
             (Some(ch), Some(p)) => {
                 let catalog = (store.hooks().catalog)();
-                let badge = (store.hooks().recording_badge)(ch, p);
                 match catalog.listing(ch, p) {
                     Some(Listing::Gap) => {
                         if p.airing(now.get()) == Airing::Live {
-                            format!("{badge}● {}", catalog.channel_name(ch))
+                            format!("● {}", catalog.channel_name(ch))
                         } else {
-                            badge.to_owned()
+                            String::new()
                         }
                     }
-                    other => format!("{badge}{}", crate::kit::listing_labels::listing(other)),
+                    other => crate::kit::listing_labels::listing(other),
                 }
             }
             _ => String::new(),

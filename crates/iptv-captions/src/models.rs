@@ -1,6 +1,6 @@
 // [INPUT]: depends on `serde` and `serde_json`.
-// [OUTPUT]: exports Earshot ASR model descriptors (`CohereTranscribe2NanoQ4`, `CohereTranscribe2Q4`), Firefox Translations / Bergamot registry parsing, pivot routing via English, and `CaptionSettings`.
-// [POS]: model & configuration contract of `iptv-captions`, matching `rjwittams/earshot` (`js/mt.js` and `cohere-transcribe-2-*-onnx-q4`).
+// [OUTPUT]: exports ASR model descriptors (`CohereTranscribe2NanoGgufQ8`, `CohereTranscribe2NanoQ4`, `CohereTranscribe2Q4`), Firefox Translations / Bergamot registry parsing, pivot routing via English, and `CaptionSettings`.
+// [POS]: model & configuration contract of `iptv-captions`, supporting native `transcribe.cpp` GGUF (`handy-computer/cohere-transcribe-2.0-nano-gguf`) and web Earshot ONNX Q4 descriptors.
 // [PROTOCOL]: Update this header on change, then check GEMINI.md
 
 use std::collections::BTreeMap;
@@ -11,12 +11,14 @@ use serde::{Deserialize, Serialize};
 pub const FIREFOX_MT_REGISTRY_URL: &str =
     "https://huggingface.co/rjwittams/firefox-translations-models/resolve/main/models.json";
 
-/// Supported local Earshot ONNX Q4 ASR models.
+/// Supported local ASR models (native `transcribe.cpp` GGUF and web Earshot ONNX Q4).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum AsrModelId {
-    /// Cohere Transcribe 2.0 Nano ONNX Q4 (~290 MB total, fast live streaming on laptop/tablet GPU or CPU).
+    /// Cohere Transcribe 2.0 Nano GGUF Q8_0 (528 MB single file; 49x realtime on Apple Silicon Metal, 28x CPU via `transcribe.cpp`).
     #[default]
+    CohereTranscribe2NanoGgufQ8,
+    /// Cohere Transcribe 2.0 Nano ONNX Q4 (~290 MB total, web/WASM fallback).
     CohereTranscribe2NanoQ4,
     /// Cohere Transcribe 2.0 full ONNX Q4 (higher accuracy, heavier footprint).
     CohereTranscribe2Q4,
@@ -47,10 +49,16 @@ pub struct AsrModelSpec {
 }
 
 impl AsrModelId {
-    /// Returns the static Earshot HuggingFace specification for this model.
+    /// Returns the static HuggingFace specification for this model.
     #[must_use]
     pub const fn spec(self) -> AsrModelSpec {
         match self {
+            Self::CohereTranscribe2NanoGgufQ8 => AsrModelSpec {
+                id: self,
+                repo_id: "handy-computer/cohere-transcribe-2.0-nano-gguf",
+                display_name: "Cohere Transcribe 2 Nano (GGUF Q8_0)",
+                files: &["cohere-transcribe-2.0-nano-Q8_0.gguf"],
+            },
             Self::CohereTranscribe2NanoQ4 => AsrModelSpec {
                 id: self,
                 repo_id: "rjwittams/cohere-transcribe-2-nano-onnx-q4",
@@ -90,7 +98,10 @@ impl AsrModelId {
             .iter()
             .map(|file| ModelFile {
                 path: (*file).to_owned(),
-                url: format!("https://huggingface.co/{}/resolve/main/{file}", spec.repo_id),
+                url: format!(
+                    "https://huggingface.co/{}/resolve/main/{file}",
+                    spec.repo_id
+                ),
                 bytes: 0,
             })
             .collect()
@@ -120,7 +131,7 @@ impl Default for CaptionSettings {
             source_language: "auto".to_owned(),
             target_language: "zh".to_owned(),
             bilingual: true,
-            asr_model: AsrModelId::CohereTranscribe2NanoQ4,
+            asr_model: AsrModelId::CohereTranscribe2NanoGgufQ8,
         }
     }
 }
@@ -223,7 +234,9 @@ impl MtRegistry {
                     let entries: Vec<MtModelEntry> = items
                         .iter()
                         .filter(|item| item.is_object())
-                        .filter_map(|item| serde_json::from_value::<MtModelEntry>(item.clone()).ok())
+                        .filter_map(|item| {
+                            serde_json::from_value::<MtModelEntry>(item.clone()).ok()
+                        })
                         .collect();
                     if !entries.is_empty() {
                         models.insert(pair.clone(), entries);
@@ -307,8 +320,13 @@ mod tests {
         let plan = reg.plan("ja", "zh").expect("two-hop plan");
         assert_eq!(plan.len(), 2);
         assert_eq!(plan[0].total_bytes, 200);
-        assert!(plan[0].files[0].url.ends_with("models/ja-en/release.bin.gz"));
+        assert!(
+            plan[0].files[0]
+                .url
+                .ends_with("models/ja-en/release.bin.gz")
+        );
         assert_eq!(plan[1].total_bytes, 300);
+        assert_eq!(AsrModelId::CohereTranscribe2NanoGgufQ8.download_urls().len(), 1);
         assert_eq!(AsrModelId::CohereTranscribe2NanoQ4.download_urls().len(), 7);
     }
 }

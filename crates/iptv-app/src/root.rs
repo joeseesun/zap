@@ -27,7 +27,6 @@ pub(crate) mod player;
 pub(crate) mod player_windows;
 pub(crate) mod playlists;
 pub(crate) mod rate_match;
-pub(crate) mod recordings;
 pub(crate) mod remote_editor;
 pub(crate) mod search;
 pub(crate) mod settings_screen;

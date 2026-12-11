@@ -6,9 +6,8 @@
 //! full screen" and do nothing.
 
 use crate::kit::i18n::tr;
-use iptv_runtime::model::RecordingBackground;
 use nsh_core::desktop::{CloseReason, MenuRole, WindowMode};
-use nsh_core::prelude::{Owner, Stored, effect, px, stored, timer, untracked};
+use nsh_core::prelude::{Owner, Stored, effect, px, stored, untracked};
 
 use std::{
     cell::{Cell, RefCell},
@@ -18,8 +17,6 @@ use std::{
 use nsh_core::element::desktop::{MenuItem, WindowRef, current_window, set_application_menu};
 
 mod display_bounds;
-pub(crate) mod quit_confirm;
-pub(crate) mod quit_confirm_view;
 /// The desktop backends, where the app owns the window and the sound:
 /// Linux, macOS and Windows.
 pub const DESKTOP: bool = crate::host::DESKTOP;
@@ -28,26 +25,13 @@ thread_local! {
     static WINDOW: RefCell<Option<WindowRef>> = const { RefCell::new(None) };
     /// Where the mouse last was (window points).
     static POINTER: Cell<Option<(f32, f32)>> = const { Cell::new(None) };
-    /// Stop and quit is closing the recordings (`stop_recordings_and_quit`):
+    /// Quit is closing the shared live inputs:
     /// a close or Quit meanwhile neither asks again nor starts it twice.
     static QUITTING: Cell<bool> = const { Cell::new(false) };
     /// Closing the main window hid it (#475): set by its hiding, cleared
     /// once it shows again. A minimized window, or one macOS's Hide hid
     /// (Cmd+H), is not hidden by closing.
     static HIDDEN_BY_CLOSE: Cell<bool> = const { Cell::new(false) };
-}
-
-/// Whether closing the main window during a capture keeps recording with
-/// the window hidden (macOS, with its Dock icon) rather than asking
-/// whether to stop recording and quit (Windows, Linux). The headless
-/// scenarios keep the macOS behavior on every desktop unless
-/// `IPTV_TEST_CLOSE_ASKS` is set, which asks on every desktop
-/// (`desktop_workflows.rs`).
-fn close_keeps_recording() -> bool {
-    if cfg!(feature = "test-support") {
-        return std::env::var_os("IPTV_TEST_CLOSE_ASKS").is_none();
-    }
-    crate::host::MACOS
 }
 
 /// Keeps the app's window; call while the app renders.
@@ -59,6 +43,13 @@ pub fn bind(ui: nsh_core::prelude::Owner) {
     }
     let mut attributes = nsh_core::desktop::WindowAttributes::default();
     attributes.close_on_press = Some(false);
+    if crate::host::MACOS && !cfg!(feature = "test-support") {
+        let mut title_bar = nsh_core::desktop::TitleBarOptions::default();
+        title_bar.style = nsh_core::desktop::TitleBarStyle::Hidden;
+        title_bar.height = Some(px(44.0));
+        title_bar.controls_offset = Some(nsh_core::geometry::point(px(14.0), px(14.0)));
+        attributes.title_bar = Some(title_bar);
+    }
     window.set(attributes);
     let close = DesktopClose {
         ui,
@@ -143,6 +134,13 @@ struct DesktopClose {
 }
 
 impl DesktopClose {
+    fn request(self, intent: CloseIntent) {
+        if QUITTING.with(Cell::get) || (intent == CloseIntent::LastHiddenWindow && !main_hidden()) {
+            return;
+        }
+        self.quit_immediately();
+    }
+
     fn cancel_last_window(self) {
         self.pending.with(|request| {
             if request
@@ -152,88 +150,6 @@ impl DesktopClose {
                 *request = None;
             }
         });
-    }
-
-    fn request(self, intent: CloseIntent) {
-        let Self { ui, pending } = self;
-        if QUITTING.with(Cell::get)
-            || pending.with(|request| {
-                request.as_deref().is_some_and(|current| {
-                    intent != CloseIntent::Quit || *current == CloseIntent::Quit
-                })
-            })
-        {
-            return;
-        }
-        pending.with(|request| *request = None);
-        if ui
-            .run(crate::stores::window::WindowSet::lookup)
-            .main(|main| main.chrome.has_store_startup_failure())
-            .unwrap_or(false)
-        {
-            self.quit_immediately();
-            return;
-        }
-        let runtime = crate::wiring::runtime_owner::runtime();
-        let status = runtime.recording_background();
-        if status != RecordingBackground::Unknown {
-            self.finish(intent, status, &runtime);
-            return;
-        }
-
-        let ticket = Rc::new(intent);
-        pending.with(|request| *request = Some(Rc::clone(&ticket)));
-        crate::wiring::tasks::spawn_in_app(async move {
-            let status = runtime.wait_for_recording_background().await;
-            if !ui.is_live()
-                || !pending.with(|request| {
-                    let current = request
-                        .as_ref()
-                        .is_some_and(|current| Rc::ptr_eq(current, &ticket));
-                    if current {
-                        *request = None;
-                    }
-                    current
-                })
-                || QUITTING.with(Cell::get)
-                || (intent != CloseIntent::Quit
-                    && untracked(|| crate::playback::player_windows::any_open(ui)))
-                || (intent == CloseIntent::LastHiddenWindow && !main_hidden())
-            {
-                return;
-            }
-            ui.run(|| self.finish(intent, status, &runtime));
-        });
-    }
-
-    fn finish(
-        self,
-        intent: CloseIntent,
-        status: RecordingBackground,
-        runtime: &iptv_runtime::Runtime,
-    ) {
-        let ui = self.ui;
-        if status == RecordingBackground::Unknown
-            && runtime.request_recording_host_shutdown_if_idle()
-        {
-            self.exit_immediately();
-            return;
-        }
-        if status == RecordingBackground::NotNeeded
-            && let Some(stopped) = runtime.shutdown_recording_host_if_idle()
-        {
-            quit(ui, stopped);
-            return;
-        }
-        if intent == CloseIntent::Quit {
-            // The question shows in the main window: out of compact first.
-            crate::playback::pip::exit(ui, iptv_presentation::pip_window::Exit::BackToApp);
-            quit_confirm::open(ui);
-        } else if close_keeps_recording() {
-            self.hide_main();
-        } else {
-            quit_confirm::open(ui);
-        }
     }
 
     fn quit_immediately(self) {
@@ -275,42 +191,6 @@ pub(crate) fn show_main() {
         }
         window.show();
         window.focus();
-    });
-}
-
-/// Stop and quit (`quit_confirm`): ends each running capture as the
-/// viewer's Stop does, keeping what was recorded, waits briefly for them
-/// to close their files, then quits.
-pub(crate) fn stop_recordings_and_quit(ui: nsh_core::prelude::Owner) {
-    if QUITTING.with(|quitting| quitting.replace(true)) {
-        return;
-    }
-    let owner = crate::wiring::runtime_owner::runtime();
-    crate::wiring::tasks::spawn_in_app(async move {
-        // Every job still to record: with scheduling retired (#273), each
-        // is a Record now, running or waiting for a connection.
-        let running: Vec<_> = owner
-            .recording_snapshot()
-            .into_iter()
-            .filter(|job| job.status.active())
-            .map(|job| job.id)
-            .collect();
-        for id in running {
-            if owner.stop_recording(id).await.is_err() {
-                log::warn!("iptv recordings: a recording did not stop before quitting");
-            }
-        }
-        // A stopped capture finishes its file before the recorder shuts
-        // down, or it would be kept to resume at the next start.
-        for _ in 0..50 {
-            if !owner.recording_background_needed() {
-                break;
-            }
-            timer(std::time::Duration::from_millis(200)).await;
-        }
-        quit(ui, owner.shutdown_recording_host());
-        // Still here (the recorder had not closed): the viewer may try again.
-        QUITTING.with(|quitting| quitting.set(false));
     });
 }
 
@@ -581,17 +461,6 @@ const POINTER_EVERY_MS: u64 = 250;
 
 thread_local! {
     static LAST_MOVE: Cell<Option<u64>> = const { Cell::new(None) };
-}
-
-/// Allows quit after the recorder closes its connections.
-fn quit(owner: nsh_core::prelude::Owner, stopped: bool) {
-    if stopped {
-        close_after_shutdown(owner);
-    } else {
-        crate::kit::toast::notify(tr(
-            "The recording host is still closing; try quitting again",
-        ));
-    }
 }
 
 pub(crate) fn close_after_shutdown(owner: nsh_core::prelude::Owner) {

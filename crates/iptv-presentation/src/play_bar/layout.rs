@@ -45,7 +45,7 @@ pub const TRANSPORT: &[Control] = &[
     Control::NextChannel,
 ];
 /// The playing program, opening the trailing cluster.
-pub const PROGRAM: &[Control] = &[Control::Favorite, Control::Details, Control::Record];
+pub const PROGRAM: &[Control] = &[Control::Favorite, Control::Details];
 /// Ways to watch, at the trailing edge, then the overflow.
 pub const VIEW: &[Control] = &[
     Control::Multiview,
@@ -91,7 +91,6 @@ impl Input {
                 Listen,
                 Channels,
                 Details,
-                Record,
                 Multiview,
                 Tracks,
                 Pip,
@@ -127,7 +126,6 @@ impl Input {
                 Volume,
                 Details,
                 Tracks,
-                Record,
                 Picture,
                 // Rarely used, and Ctrl+N or Cmd+N opens one too.
                 NewWindow,
@@ -150,7 +148,6 @@ impl Input {
                 Mute,
                 Tracks,
                 Picture,
-                Record,
                 // A touch device offers none of these today.
                 Volume,
                 Fullscreen,
@@ -276,16 +273,9 @@ fn in_bar_order(mut controls: Vec<Control>) -> Vec<Control> {
     controls
 }
 
-/// What `input` keeps longest now ([`Input::priority`]): Record now
-/// last where it is secondary (Android's phones and tablets), and Cast
-/// and AirPlay right after Play/pause while a cast session runs, which
-/// they control.
-pub fn ranking(input: Input, record_secondary: bool, casting: bool) -> Vec<Control> {
+/// Keep cast controls beside Play/pause while a cast session runs.
+pub fn ranking(input: Input, casting: bool) -> Vec<Control> {
     let mut ranked = input.priority().to_vec();
-    if record_secondary {
-        ranked.retain(|c| *c != Control::Record);
-        ranked.push(Control::Record);
-    }
     if casting {
         ranked.retain(|c| !matches!(c, Control::Cast | Control::AirPlay));
         let at = ranked
@@ -467,8 +457,7 @@ mod tests {
     fn every_device_aligns_three_clusters_around_a_centered_transport() {
         // A TV's live bar (1080p, 960 points).
         let tv = [
-            Mute, Picture, Tracks, Channels, Guide, PlayPause, Favorite, Details, Record,
-            Multiview, Pip,
+            Mute, Picture, Tracks, Channels, Guide, PlayPause, Favorite, Details, Multiview, Pip,
         ];
         assert_clusters(TV, &tv, Input::Dpad, 892.0);
         // An Android tablet on its side, and an iPad, whose way to cast
@@ -484,7 +473,6 @@ mod tests {
             NextChannel,
             Favorite,
             Details,
-            Record,
             Multiview,
             Pip,
             Cast,
@@ -514,7 +502,6 @@ mod tests {
             NextChannel,
             Favorite,
             Details,
-            Record,
             Multiview,
             NewWindow,
             Pip,
@@ -558,7 +545,7 @@ mod tests {
     fn a_tv_shows_its_whole_row_ordered_by_function() {
         // A 1080p TV (960 points, 48-point buttons): no More.
         let offered = [
-            Mute, Picture, Channels, Guide, PlayPause, Favorite, Details, Record, Multiview, Pip,
+            Mute, Picture, Channels, Guide, PlayPause, Favorite, Details, Multiview, Pip,
         ];
         let got = arrange(&offered, Input::Dpad.priority(), TV, 892.0);
         assert_eq!(got.row, offered.to_vec());
@@ -567,7 +554,7 @@ mod tests {
 
     #[test]
     fn a_phone_on_its_side_shows_every_control_it_has_room_for() {
-        // 792 points across: Cast, Multiview and Record show directly.
+        // 792 points across: Cast and Multiview show directly.
         let offered = [
             Mute,
             Picture,
@@ -578,7 +565,6 @@ mod tests {
             NextChannel,
             Favorite,
             Details,
-            Record,
             Multiview,
             Pip,
             Cast,
@@ -586,11 +572,11 @@ mod tests {
         let got = arrange(&offered, Input::Touch.priority(), TOUCH, 748.0);
         assert_eq!(got.row, offered.to_vec());
         assert!(got.more.is_empty());
-        assert_eq!(TOUCH.row(&got.row), 612.0);
+        assert_eq!(TOUCH.row(&got.row), 566.0);
     }
 
     #[test]
-    fn a_short_touch_row_gives_up_record_and_display_before_ways_to_watch() {
+    fn a_short_touch_row_gives_up_display_before_ways_to_watch() {
         let offered = [
             Mute,
             Picture,
@@ -602,18 +588,17 @@ mod tests {
             NextChannel,
             Favorite,
             Details,
-            Record,
             Multiview,
             Pip,
             Cast,
         ];
-        let got = arrange(&offered, Input::Touch.priority(), TOUCH, 652.0);
-        assert_eq!(got.more, vec![Picture, Record]);
+        let got = arrange(&offered, Input::Touch.priority(), TOUCH, 600.0);
+        assert_eq!(got.more, vec![Picture, Tracks]);
         assert_eq!(*got.row.last().unwrap(), More);
         for kept in [Cast, Multiview, Pip, PreviousChannel, NextChannel] {
             assert!(got.row.contains(&kept), "{kept:?}");
         }
-        assert!(TOUCH.row(&got.row) <= 652.0);
+        assert!(TOUCH.row(&got.row) <= 600.0);
     }
 
     #[test]
@@ -658,7 +643,6 @@ mod tests {
             NextChannel,
             Favorite,
             Details,
-            Record,
             Multiview,
             Pip,
             Cast,
@@ -677,27 +661,14 @@ mod tests {
         ] {
             assert!(narrow.row.contains(&kept), "{kept:?}");
         }
-        assert_eq!(narrow.more, vec![Picture, Details, Record]);
+        assert_eq!(narrow.more, vec![Picture, Details]);
         assert!(DESKTOP.row(&narrow.row) <= 572.0);
-    }
-
-    #[test]
-    fn secondary_record_goes_under_more_before_lower_ranked_controls() {
-        // A TV's remote ranks Record above Multiview, Display and Mute; as
-        // secondary, Record goes under More before them.
-        let offered = [Mute, Picture, Guide, PlayPause, Favorite, Record, Multiview];
-        let room = TV.row(&offered) - 1.0;
-        let plain = arrange(&offered, &ranking(Input::Dpad, false, false), TV, room);
-        assert!(plain.row.contains(&Record), "{plain:?}");
-        let secondary = arrange(&offered, &ranking(Input::Dpad, true, false), TV, room);
-        assert!(secondary.more.contains(&Record), "{secondary:?}");
-        assert!(secondary.row.contains(&Multiview), "{secondary:?}");
     }
 
     #[test]
     fn a_cast_session_keeps_cast_beside_play() {
         for input in [Input::Dpad, Input::Pointer, Input::Touch] {
-            let ranked = ranking(input, false, true);
+            let ranked = ranking(input, true);
             assert_eq!(&ranked[..2], &[PlayPause, Cast], "{input:?}");
             assert_eq!(ranked.len(), input.priority().len());
         }
@@ -711,7 +682,7 @@ mod tests {
             Cast,
         ];
         let room = TOUCH.row(&[PlayPause, Cast, More]);
-        let got = arrange(&offered, &ranking(Input::Touch, false, true), TOUCH, room);
+        let got = arrange(&offered, &ranking(Input::Touch, true), TOUCH, room);
         assert_eq!(got.row, vec![PlayPause, Cast, More]);
     }
 
@@ -729,7 +700,7 @@ mod tests {
             assert!(DESKTOP.row(&narrow.row) <= room, "{room}: {narrow:?}");
         }
         // A cast session keeps both destinations beside Play/pause.
-        let ranked = ranking(Input::Pointer, false, true);
+        let ranked = ranking(Input::Pointer, true);
         assert_eq!(&ranked[..3], &[PlayPause, Cast, AirPlay]);
         let room = DESKTOP.row(&[PlayPause, AirPlay, Cast, More]);
         let got = arrange(&offered, &ranked, DESKTOP, room);
@@ -787,7 +758,7 @@ mod tests {
             assert!(ipad.row(&tight.row) <= room, "{room}: {tight:?}");
         }
         // While AirPlay plays it stays beside Play/pause.
-        let ranked = ranking(Input::Touch, false, true);
+        let ranked = ranking(Input::Touch, true);
         assert_eq!(&ranked[..3], &[PlayPause, Cast, AirPlay]);
         let room = TOUCH.row(&[PlayPause, AirPlay, More]);
         let got = arrange(&offered, &ranked, TOUCH, room);
@@ -820,7 +791,6 @@ mod tests {
             NextChannel,
             Favorite,
             Details,
-            Record,
             Multiview,
             Pip,
             Cast,
@@ -846,13 +816,13 @@ mod tests {
         ];
         // An iPad mini, an iPad (10th generation) and an iPad Air or Pro
         // upright; an Android tablet upright (800 dp).
-        for (offered, width, record_secondary) in [
-            (&ipad[..], 744.0, false),
-            (&ipad[..], 820.0, false),
-            (&ipad[..], 834.0, false),
-            (&android[..], 800.0, true),
+        for (offered, width) in [
+            (&ipad[..], 744.0),
+            (&ipad[..], 820.0),
+            (&ipad[..], 834.0),
+            (&android[..], 800.0),
         ] {
-            let ranked = ranking(Input::Touch, record_secondary, false);
+            let ranked = ranking(Input::Touch, false);
             let got = arrange(offered, &ranked, TABLET, room(width));
             for kept in [Multiview, Pip, PlayPause, Guide, Favorite] {
                 assert!(got.row.contains(&kept), "{width}: {kept:?} in {got:?}");

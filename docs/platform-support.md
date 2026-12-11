@@ -1,8 +1,8 @@
 # Feature availability
 
 A host offers an operation only where it can complete it reliably. What it
-cannot offer is left out rather than drawn as a placeholder, and withdrawing an
-operation keeps the viewer's recorded media and stored settings reachable.
+cannot offer is left out rather than drawn as a placeholder. Removing recording
+does not delete the viewer's previously recorded files or stored settings.
 
 The portable [capability model](../crates/iptv-core/src/capabilities.rs) separates
 host facilities from live player reports. The
@@ -13,10 +13,10 @@ native services report what the operating system actually accepted.
 
 | Host profile | Player surfaces | Recorder can outlive UI |
 | --- | --- | --- |
-| Android TV/tablet | 2 | Yes |
-| Linux | 4 | Yes |
-| macOS | 4 | Yes |
-| Windows preview | 4 | Yes |
+| Android TV/tablet | 2 | No |
+| Linux | 4 | No |
+| macOS | 4 | No |
+| Windows preview | 4 | No |
 | iPad | 4 | No |
 | Unknown | 1 | No |
 
@@ -108,8 +108,7 @@ it counts as a tablet with neither input. A tablet keeps its scale in split
 screen, even when compact layout rules apply. The settings, control strip,
 play bar and its More list, guide menus, rail and multiview read the current
 signals. Focus stays with its action as rows change and moves to a nearby
-available action when the focused row leaves. An active recording keeps its
-Stop action. The Keyboard or Remote
+available action when the focused row leaves. The Keyboard or Remote
 settings, and guide autoplay with its delay, follow the form factor and the
 connected input ([remote keys](interaction.md#remote-keys)); a settings page without rows
 leaves the list while the screen stays open, and the page shown, or the one in
@@ -207,7 +206,7 @@ already playing full screen; elsewhere a stream past the limit is not added:
 a warning says how many streams are allowed and points to **Streams at once**
 in Settings. The limit is that setting (**Automatic**: the provider's reported
 allowance, else two; or a number from 1 to 20), counted as playback admits
-streams, with recordings, player windows and a cast included. A phone's network change applies at once, and an unknown network report
+streams, with player windows and a cast included. A phone's network change applies at once, and an unknown network report
 leaves the other limits in effect. When the window or the device stops offering multiview during a
 session (a tablet's window going to split screen, a phone turned upright), the
 session collapses to the tile being heard, which plays on full screen. When that
@@ -222,83 +221,13 @@ separate check at native admission, and a refused stream shows that it is past
 **Streams at once** without retrying; a feature being available grants no
 permission to play content.
 
-## Record now and the Recordings library
+## Recording is removed
 
-Scheduled and repeating recording is retired on every host: reliability varies
-with device and power settings, and a failure is discovered only after the
-program has ended. Patina registers no wakes, login items or alarms for it,
-removes the registrations earlier versions made, and keeps recorded media.
-Scheduling may return only as an explicit recorder mode on a mains-powered
-desktop or Android TV box that passes runtime checks (exact alarms, no Low
-Power Standby restriction, unrestricted battery use), holds a sleep assertion,
-shows that it is running and reports every job's result.
-
-Record now is offered only where the viewer stays with the capture and the
-host can keep it running (#275;
-[`record_now`, `recordings_library`](../crates/iptv-presentation/src/capabilities.rs),
-[shell gates](../crates/iptv-app/src/wiring/capabilities.rs)):
-
-| Host | Record now | Recordings library |
-| --- | --- | --- |
-| Android TV | Play bar, control strip, program menu and details, Record key | Always |
-| Desktop | Same as Android TV; the computer is kept from idle sleep during capture | Always |
-| Android phone and tablet | Play bar (the first control it moves under More), control strip, program menu, Record key; not the details' button | Once a read of the library finds recordings (media or carried-over jobs) |
-| iPad | Nowhere | Once a read of the library finds recordings |
-| Tizen (bridge and NSH host) | Nowhere | Never |
-
-Every entry point reads the same gate: the play bar, the control strip, the
-program menu and details, the Record key (its default binding is removed where
-Record now is absent, and the remote editor does not offer it), and Recordings
-in the rail and the on-demand browser's navigation. A recording already running
-or carried over can still be stopped or canceled from the program menu.
-
-Before a capture starts the runtime checks the library's 32 GiB budget and the
-free space for the requested length at 8 Mbit/s
-([`check_space`](../crates/iptv-core/src/recording.rs)), then a free provider
-connection; a refusal says why. As it starts, the viewer is told what will stop
-it ([`record_now_notices`](../crates/iptv-presentation/src/capabilities.rs),
-[`capture_limits.rs`](../crates/iptv-app/src/screens/capture_limits.rs)):
-
-| Host | Signal | Told at start | When it happens |
-| --- | --- | --- | --- |
-| Android TV | Low Power Standby on and Patina not exempt (`PowerManager`, API 33 and 34) | Turning the TV off stops the recording | The screen turning off ends the capture as a partial recording with the reason, and a notification says so |
-| Android phone and tablet | `ConnectivityManager.isActiveNetworkMetered` | A metered network can use several GB an hour | — |
-| Android phone and tablet, Android 15 and later | The data-sync service's six hours a day | Android stops background recording after six hours | `onTimeout` ends the capture as partial, notifies, and stops the service |
-| Desktop | The idle-sleep inhibitor (IOKit assertion, logind or portal inhibitor, `SetThreadExecutionState`) could not be taken | Keep the computer awake | — |
-
-The iPad has no metered-network signal here; it does not record, so nothing is
-checked. Android TV uses the `mediaPlayback` foreground-service type for
-recording. Phones and tablets use `dataSync` to download media into a local
-file. Play Console declarations cover each type used by the release.
-[Android foreground-service types](https://developer.android.com/develop/background-work/services/fgs/service-types#media)
-· [Play Console foreground-service declarations](https://support.google.com/googleplay/android-developer/answer/13392821).
-
-When you start a recording, Android can ask for notification permission.
-Recording can continue if the viewer declines. With notifications
-enabled, an unexpected background interruption posts a local alert after
-the library saves the outcome. Recordings keeps the reason and any playable
-partial media.
-
-While a capture runs on Android, its foreground service is sticky: if
-Android kills the process, it restarts the service, which resumes the capture
-from what was written. A TV already off under Low Power Standby finalizes
-retained media and gives the standby reason without reopening the stream.
-Before Android 12 a 120-second exact watchdog alarm
-also restarts it. Patina does not ask for exact alarms, and from Android 12 an
-inexact alarm may neither come on time nor start a foreground service from
-the background, so none is armed there. Nothing restarts a capture after a
-reboot or a force stop.
-
-The recorder tells the host whether a capture is running or due
-(`Ports::recording_schedule`). On macOS a capture continues after the main
-window closes while the process and computer stay running; Windows and Linux
-ask before closing ([desktop closing](interaction.md#closing)). See
-[architecture](architecture.md) and
-[platform installation details](../README.md) for the supported distributions.
-
-Validation combines portable profile/decision tests, native startup/restart
-tests, headless control scenarios and native host smoke checks. Real-device
-and emulator evidence must remain distinguishable.
+Zap has no recording controls, library, scheduler or media-file writer. Startup
+only retires wake and login registrations from earlier versions. Existing
+recorded files and legacy database rows remain on disk without new jobs being
+started or recovered. Live playback, provider connection limits and cast relays
+continue to use the shared live-ingest path.
 
 The panel timeout rows are Advanced settings on TV and hidden elsewhere.
 On phones, tablets and desktops their stored values are ignored, both at

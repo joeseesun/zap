@@ -21,6 +21,8 @@ use crate::stores::guide::{GuideCommand, GuideStore};
 mod cards;
 mod cell;
 mod channel;
+mod desktop;
+mod discover;
 use cell::RowFocus;
 pub(crate) mod keys;
 mod pan;
@@ -32,6 +34,7 @@ mod wheel;
 pub(super) enum BrowseMode {
     LiveTv,
     RadioStage,
+    Discover,
     Schedule,
 }
 
@@ -190,7 +193,9 @@ pub(crate) fn guide(
                         .on_scroll(move |event: &ScrollEvent| drag.scrolled(*event))
                         // Scrolling the channels never tunes: a preview
                         // waiting to start stops (`browse_playback`).
-                        .on_scroll_drag_start(move |_: &Point<Points>| (store.hooks().browse_dragged)())
+                        .on_scroll_drag_start(move |_: &Point<Points>| {
+                            (store.hooks().browse_dragged)()
+                        })
                         .on_viewable_items_change(move |v: &ViewableItems| {
                             if !(store.hooks().guide_order_open)() {
                                 store.command(GuideCommand::SetVisibleRows(v.viewable));
@@ -245,109 +250,83 @@ pub(crate) fn guide(
                 .unwrap_or_default()
         })
     };
-    let missing_banner = when(
-        move || missing.with(Option::is_some),
-        move || {
-            view()
-                .test_id("missing-favorites-banner")
-                .flex_row()
-                .items_center()
-                .gap(move || size.px(12.0))
-                .px(move || size.px(16.0))
-                .py(move || size.px(6.0))
-                .child(crate::kit::ui_kit::caption(size, missing_text).flex_1())
-                // On a TV with a remote, the Favorites group menu has these.
-                .child(when(
-                    move || kit.back_controls(),
-                    move || {
-                        view()
-                            .flex_row()
-                            .gap(move || size.px(12.0))
-                            .child(
-                                crate::kit::ui_kit::button_kit(
-                                    kit,
-                                    touch,
-                                    size,
-                                    move || tr("Review"),
-                                    || false,
-                                    move || (store.hooks().missing_favorites_confirm_removal)(),
-                                )
-                                .test_id("missing-favorites-review"),
-                            )
-                            .child(
-                                crate::kit::ui_kit::button_kit(
-                                    kit,
-                                    touch,
-                                    size,
-                                    "×",
-                                    || false,
-                                    move || (store.hooks().missing_favorites_dismiss)(),
-                                )
-                                .label(move || tr("Dismiss"))
-                                .test_id("missing-favorites-dismiss"),
-                            )
-                    },
-                ))
-        },
-    );
-    let is_tui_mode = store.hooks().is_tui_mode;
-    let use_desktop_browse = !is_tui_mode
-        && !cfg!(feature = "test-support")
-        && idiom() != nsh_core::platform::Idiom::Tv;
-    let browse_mode = signal(BrowseMode::LiveTv);
-    if use_desktop_browse {
-        view()
-            .flex_1()
-            .flex_row()
-            .bg(move || (store.hooks().surface_bg)(kit.with_theme(|t| t.background.window)))
-            .child(cards::floating_dock(store, kit, touch, browse_mode))
-            .child(
+    let make_missing_banner = move || {
+        when(
+            move || missing.with(Option::is_some),
+            move || {
                 view()
-                    .flex_1()
-                    .min_w(px(0.0))
-                    .child(cards::top_bar(store, kit, touch, browse_mode))
-                    .child(missing_banner)
-                    .child(
-                        when(
-                            move || browse_mode.get() == BrowseMode::LiveTv,
-                            move || {
-                                view()
-                                    .flex_1()
-                                    .child(cards::wall(store, kit, touch, size))
-                                    .child(empty_state(store, kit, touch, size))
-                            },
-                        )
-                        .otherwise(move || {
-                            when(
-                                move || browse_mode.get() == BrowseMode::RadioStage,
-                                move || radio_stage::stage(store, kit, touch),
-                            )
-                            .otherwise(move || {
-                                view()
-                                    .flex_1()
-                                    .child(ruler::ruler(store, kit, size, column, pan, now_x, width))
-                                    .child(wheel::trackball(pan, make_list_body()).flex_1())
-                            })
-                        }),
-                    ),
-            )
-            .into_element()
-    } else {
+                    .test_id("missing-favorites-banner")
+                    .flex_row()
+                    .items_center()
+                    .gap(move || size.px(12.0))
+                    .px(move || size.px(16.0))
+                    .py(move || size.px(6.0))
+                    .child(crate::kit::ui_kit::caption(size, missing_text).flex_1())
+                    // On a TV with a remote, the Favorites group menu has these.
+                    .child(when(
+                        move || kit.back_controls(),
+                        move || {
+                            view()
+                                .flex_row()
+                                .gap(move || size.px(12.0))
+                                .child(
+                                    crate::kit::ui_kit::button_kit(
+                                        kit,
+                                        touch,
+                                        size,
+                                        move || tr("Review"),
+                                        || false,
+                                        move || (store.hooks().missing_favorites_confirm_removal)(),
+                                    )
+                                    .test_id("missing-favorites-review"),
+                                )
+                                .child(
+                                    crate::kit::ui_kit::button_kit(
+                                        kit,
+                                        touch,
+                                        size,
+                                        "×",
+                                        || false,
+                                        move || (store.hooks().missing_favorites_dismiss)(),
+                                    )
+                                    .label(move || tr("Dismiss"))
+                                    .test_id("missing-favorites-dismiss"),
+                                )
+                        },
+                    ))
+            },
+        )
+    };
+    let is_tui_mode = store.hooks().is_tui_mode;
+    let browse_mode = signal(BrowseMode::LiveTv);
+    let make_tv_grid = move || {
         view()
             .flex_1()
             .bg(move || (store.hooks().surface_bg)(kit.with_theme(|t| t.background.window)))
             .child(ruler::ruler(store, kit, size, column, pan, now_x, width))
-            .child(missing_banner)
+            .child(make_missing_banner())
             .child(if is_tui_mode {
                 // `nsh-platform-tui` does not implement `StickyCells`, which
                 // `wheel::trackball` relies on to pin the grid inside its
                 // 20,000 pt horizontal scroll buffer.
                 make_list_body().into_element()
             } else {
-                wheel::trackball(pan, make_list_body()).flex_1().into_element()
+                wheel::trackball(pan, make_list_body())
+                    .flex_1()
+                    .into_element()
             })
             .into_element()
-    }
+    };
+    when(crate::kit::layout::desktop_browse, move || {
+        desktop::browse(store, kit, touch, browse_mode, move || {
+            view()
+                .flex_1()
+                .child(ruler::ruler(store, kit, size, column, pan, now_x, width))
+                .child(wheel::trackball(pan, make_list_body()).flex_1())
+        })
+    })
+    .otherwise(make_tv_grid)
+    .into_element()
 }
 
 /// Over an empty list: what it would hold and how to fill it.

@@ -7,7 +7,7 @@ use nsh_core::prelude::*;
 use crate::kit::facts::{InputFacts, Kit, SettingsFacts, ThemeFacts};
 use crate::kit::overlay::Overlay;
 use crate::kit::ui_kit;
-use crate::shell::{desktop, startup_view};
+use crate::shell::startup_view;
 pub(crate) use crate::stores::chrome::{ChromeCommand, ChromeHooks, ChromeStore};
 use crate::stores::window::WindowSet;
 use crate::theme::Theme;
@@ -17,7 +17,6 @@ use crate::{Input, Stats, ViewMode};
 
 pub(crate) fn build_chrome_store(owner: Owner, settings: SettingsFacts) -> ChromeStore {
     let hooks = ChromeHooks {
-        quit_confirm_choose: Rc::new(move |choice| desktop::quit_confirm::choose(owner, choice)),
         recovery_activate: Rc::new(move |action| startup_view::activate_action(owner, action)),
         recovery_cancel_fresh: Rc::new(move || startup_view::cancel_fresh(owner)),
         recovery_confirm_fresh: Rc::new(move || startup_view::confirm_fresh(owner)),
@@ -81,14 +80,6 @@ pub(crate) fn performance_untracked(owner: Owner) -> Option<performance_probe::P
 #[cfg(feature = "test-support")]
 pub(crate) fn record_performance_render(owner: Owner, token: u64) -> bool {
     store(owner).is_some_and(|s| s.record_performance_render(token))
-}
-
-pub(crate) fn quit_confirm(owner: Owner) -> Option<desktop::quit_confirm::Choice> {
-    store(owner).and_then(|s| s.quit_confirm())
-}
-
-pub(crate) fn quit_confirm_untracked(owner: Owner) -> Option<desktop::quit_confirm::Choice> {
-    store(owner).and_then(|s| s.quit_confirm_untracked())
 }
 
 pub(crate) fn store_startup_failure(owner: Owner) -> Option<startup_view::StoreFailure> {

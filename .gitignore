@@ -12,3 +12,6 @@ hosts/android/local.properties
 *.cdx.json
 hosts/android/.kotlin/
 /.envrc
+
+# Cloudflare Wrangler local cache
+.wrangler/

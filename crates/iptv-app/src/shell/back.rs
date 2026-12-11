@@ -164,7 +164,6 @@ pub(crate) fn go_back(ui: nsh_core::prelude::Owner) -> bool {
                 .main(|main| main.favorites_editor)
                 .is_some_and(|store| store.is_open());
         match (mode, crate::root::guide::focus_pane(ui), panels || menu) {
-            _ if top == Some(Overlay::QuitConfirm) => desktop::quit_confirm::back(ui),
             _ if top == Some(Overlay::Leave) => {
                 crate::root::chooser::close(ui);
                 true
@@ -207,10 +206,6 @@ pub(crate) fn go_back(ui: nsh_core::prelude::Owner) -> bool {
             _ if top == Some(Overlay::Vod) => ui
                 .run(crate::stores::window::WindowSet::lookup)
                 .main(|main| main.vod)
-                .is_some_and(|store| store.back()),
-            _ if top == Some(Overlay::Recordings) => ui
-                .run(crate::stores::window::WindowSet::lookup)
-                .main(|main| main.recordings)
                 .is_some_and(|store| store.back()),
             _ if top == Some(Overlay::GuideSources) => ui
                 .run(crate::stores::window::WindowSet::lookup)
@@ -297,10 +292,6 @@ pub(crate) fn go_back(ui: nsh_core::prelude::Owner) -> bool {
             // next Back leaves the video for where it was chosen.
             _ if crate::root::player::surface(ui) == Some(0) && desktop::fullscreen() => {
                 desktop::set_fullscreen(false);
-                true
-            }
-            (ViewMode::Fullscreen, _, false) if player.recorded.with(Option::is_some) => {
-                crate::root::recordings::open(ui);
                 true
             }
             // A movie or an episode: back to its details (#147).

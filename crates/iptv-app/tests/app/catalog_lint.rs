@@ -143,11 +143,8 @@ const MESSAGE_FILES: &[&str] = &[
     "iptv-runtime/src/backup.rs",
     "iptv-runtime/src/backup/instance.rs",
     "iptv-runtime/src/recordings.rs",
-    "iptv-runtime/src/recordings/completion.rs",
     "iptv-runtime/src/recordings/host.rs",
-    "iptv-runtime/src/recordings/rules.rs",
     "iptv-presentation/src/recording.rs",
-    "iptv-app/src/stores/recordings.rs",
 ];
 
 /// The same for single calls of a file: the backup errors the view makes
@@ -183,13 +180,6 @@ const CARRIED_MESSAGES: &[(&str, &str)] = &[
     ("iptv-app/src/stores/settings_screen.rs", "c"),
     // Core parental entry and native errors are checked MESSAGE_FILES.
     ("iptv-app/src/screens/parental_view.rs", "message"),
-    // Record now's start notices: key-marked in presentation capabilities.rs.
-    ("iptv-app/src/wiring/capture_limits.rs", "notice"),
-    // Recording keys originate in the checked recording MESSAGE_FILES. Transport
-    // failure keys are additionally enumerated by the recording transport test.
-    ("iptv-app/src/screens/recordings_view.rs", "status_label"),
-    ("iptv-app/src/screens/recordings_view.rs", "message"),
-    ("iptv-app/src/shell/ports/recordings.rs", "message"),
     ("iptv-app/src/shell/startup_recovery_view.rs", "reason"),
     // What `tr` and `trf` hand to the presentation is what they were given.
     ("iptv-app/src/kit/i18n.rs", "source"),
@@ -2175,10 +2165,7 @@ fn the_verdicts_tell_messages_from_text_and_from_the_rest() {
         message: false,
     };
     let view = "iptv-app/src/some_view.rs";
-    for (file, argument) in [
-        ("iptv-runtime/src/recordings.rs", 1),
-        ("iptv-runtime/src/recordings/completion.rs", 2),
-    ] {
+    for (file, argument) in [("iptv-runtime/src/recordings.rs", 1)] {
         assert_eq!(
             verdict(
                 file,
@@ -2304,10 +2291,6 @@ fn the_verdicts_tell_messages_from_text_and_from_the_rest() {
 fn extracted_runtime_messages_and_shell_failures_remain_checked() {
     let sources = read_sources();
     for (file, message) in [
-        (
-            "iptv-runtime/src/recordings/completion.rs",
-            "Recording storage unavailable; retained media needs recovery",
-        ),
         (
             "iptv-app/src/library_ui/custom_groups.rs",
             "The list could not be reloaded. Reopen it and try again.",

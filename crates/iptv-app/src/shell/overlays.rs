@@ -18,7 +18,6 @@ impl Overlay {
     /// Whether it is open (a tracked read, like each screen's `is_open`).
     pub(crate) fn is_open(self, owner: Owner) -> bool {
         match self {
-            Overlay::QuitConfirm => crate::shell::desktop::quit_confirm::is_open(owner),
             Overlay::Leave => crate::root::chooser::is_open(owner, true),
             Overlay::KeepPictureMode => crate::root::rate_match::prompt_open(owner),
             Overlay::StoreStartupFailure => crate::root::chrome::has_store_startup_failure(owner),
@@ -42,10 +41,6 @@ impl Overlay {
             Overlay::Vod => owner
                 .run(crate::stores::window::WindowSet::lookup)
                 .main(|main| main.vod)
-                .is_some_and(|store| store.is_open()),
-            Overlay::Recordings => owner
-                .run(WindowSet::lookup)
-                .main(|main| main.recordings)
                 .is_some_and(|store| store.is_open()),
             Overlay::GuideRepair => owner
                 .run(WindowSet::lookup)

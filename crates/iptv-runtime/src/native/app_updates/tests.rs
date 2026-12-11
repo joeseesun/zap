@@ -336,8 +336,7 @@ fn beta_versions_precede_stable_and_are_rejected_on_stable_channel() {
     let mut beta_manifest = release();
     beta_manifest["version"] = json!("9.9.0-beta.1");
     beta_manifest["tag"] = json!("v9.9.0-beta.1");
-    beta_manifest["notes"] =
-        json!("https://github.com/joeseesun/zap/releases/tag/v9.9.0-beta.1");
+    beta_manifest["notes"] = json!("https://github.com/joeseesun/zap/releases/tag/v9.9.0-beta.1");
     beta_manifest["packages"][0]["url"] = json!(
         "https://github.com/joeseesun/zap/releases/download/v9.9.0-beta.1/Zap-9.9.0-beta.1-android-tablet-tv.apk"
     );

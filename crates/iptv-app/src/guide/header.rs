@@ -18,7 +18,7 @@ use crate::kit::scale::Scale;
 use crate::stores::guide::GuideStore;
 use crate::theme::{
     BRIGHT_TEXT, FOCUSED_CELL, FOCUSED_TEXT, GLASS_BG_ALPHA, GLASS_TOP_ALPHA, RECORDING,
-    RESTING_ALPHA, SURFACE_BORDER_ALPHA, TEXT_SECONDARY_ALPHA, TS_HERO, ZAP_CYAN, ZAP_GOLD,
+    RESTING_ALPHA, SURFACE_BORDER_ALPHA, TEXT_SECONDARY_ALPHA, TS_HERO, ZAP_CRIMSON, ZAP_CYAN,
 };
 use crate::{ViewMode, clock, tint};
 use iptv_core::guide::{Airing, Listing, Program};
@@ -68,18 +68,18 @@ fn hero_ambient_svg() -> nsh_core::element::ImageSrc {
         r##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 280" preserveAspectRatio="xMidYMid slice">
   <defs>
     <radialGradient id="hbg1" cx="18%" cy="42%" r="54%">
-      <stop offset="0%" stop-color="#0EA5E9" stop-opacity="0.18"/>
-      <stop offset="56%" stop-color="#2563EB" stop-opacity="0.06"/>
-      <stop offset="100%" stop-color="#07080B" stop-opacity="0"/>
+      <stop offset="0%" stop-color="#FF832B" stop-opacity="0.18"/>
+      <stop offset="56%" stop-color="#D94808" stop-opacity="0.06"/>
+      <stop offset="100%" stop-color="#0B0A0D" stop-opacity="0"/>
     </radialGradient>
     <radialGradient id="hbg2" cx="84%" cy="22%" r="48%">
-      <stop offset="0%" stop-color="#38BDF8" stop-opacity="0.10"/>
-      <stop offset="100%" stop-color="#07080B" stop-opacity="0"/>
+      <stop offset="0%" stop-color="#FBBF24" stop-opacity="0.10"/>
+      <stop offset="100%" stop-color="#0B0A0D" stop-opacity="0"/>
     </radialGradient>
     <linearGradient id="hfade" x1="0" y1="0" x2="0" y2="1">
-      <stop offset="0%" stop-color="#07080B" stop-opacity="0"/>
-      <stop offset="82%" stop-color="#07080B" stop-opacity="0.18"/>
-      <stop offset="100%" stop-color="#07080B" stop-opacity="0.96"/>
+      <stop offset="0%" stop-color="#0B0A0D" stop-opacity="0"/>
+      <stop offset="82%" stop-color="#0B0A0D" stop-opacity="0.18"/>
+      <stop offset="100%" stop-color="#0B0A0D" stop-opacity="0.96"/>
     </linearGradient>
   </defs>
   <rect width="1200" height="280" fill="url(#hbg1)"/>
@@ -166,13 +166,21 @@ fn preview(
             touch.notify();
             if !idle() {
                 let hooks = store.hooks();
-                if crate::kit::layout::desktop_browse() {
-                    (hooks.player_action)(iptv_presentation::play_bar::Control::PlayPause);
-                    show_controls();
-                }
                 if !crate::kit::layout::desktop_browse() || event.clicks == 2 {
                     (hooks.enter_fullscreen)();
                     (hooks.show_playing_panel)();
+                    if crate::host::DESKTOP {
+                        let window = nsh_core::element::desktop::current_window();
+                        let already_full = window
+                            .state()
+                            .is_some_and(|s| s.mode == nsh_core::desktop::WindowMode::FullScreen);
+                        if !already_full {
+                            window.set_mode(nsh_core::desktop::WindowMode::FullScreen);
+                        }
+                    }
+                } else if crate::kit::layout::desktop_browse() {
+                    (hooks.player_action)(iptv_presentation::play_bar::Control::PlayPause);
+                    show_controls();
                 }
             }
         })
@@ -269,6 +277,18 @@ fn preview(
                                         caption_menu.set(false);
                                         if control == Control::Fullscreen {
                                             (store.hooks().enter_fullscreen)();
+                                            if crate::host::DESKTOP {
+                                                let window =
+                                                    nsh_core::element::desktop::current_window();
+                                                let already_full = window.state().is_some_and(|s| {
+                                                    s.mode == nsh_core::desktop::WindowMode::FullScreen
+                                                });
+                                                if !already_full {
+                                                    window.set_mode(
+                                                        nsh_core::desktop::WindowMode::FullScreen,
+                                                    );
+                                                }
+                                            }
                                         } else {
                                             (store.hooks().player_action)(control);
                                         }
@@ -390,7 +410,10 @@ fn details(
     program: Memo<Focused>,
     size: Scale,
     preview_caption: Signal<CaptionSnapshot>,
+    light_mode: Option<Signal<bool>>,
 ) -> impl IntoElement {
+    let is_light = move || light_mode.is_some_and(|s| s.get());
+    let pal = move || kit.with_theme(|t| t.desktop_palette(is_light()));
     let settled = settled(store, program);
     // Read once per focused program (a stored guide reads it from disk).
     let description = computed(move || {
@@ -459,6 +482,7 @@ fn details(
             view()
                 .flex_row()
                 .items_center()
+                .pr(px(if desktop_editorial { 172.0 } else { 0.0 }))
                 .gap(move || size.px(10.0))
                 .child(when(live, move || {
                     view()
@@ -475,18 +499,42 @@ fn details(
                         )
                 }))
                 .child(
-                    text(move || labels.with(|labels| labels.0.clone()))
-                        .test_id("guide-header-channel")
-                        .flex_1()
-                        .min_w(px(0.0))
-                        .number_of_lines(1)
-                        .font_family(SANS)
-                        .font_weight(FontWeight::BOLD)
-                        .text_size(move || size.text_px(HEADER_TIMES))
-                        .text_color(tint(WHITE, TEXT_SECONDARY_ALPHA)),
+                    text(move || {
+                        labels.with(|labels| {
+                            if desktop_editorial && !labels.1.is_empty() {
+                                let short = labels
+                                    .1
+                                    .rsplit(" · ")
+                                    .next()
+                                    .unwrap_or(&labels.1)
+                                    .trim();
+                                if short.is_empty() || short == labels.0 {
+                                    labels.0.clone()
+                                } else {
+                                    format!("{}  ·  {short}", labels.0)
+                                }
+                            } else {
+                                labels.0.clone()
+                            }
+                        })
+                    })
+                    .test_id("guide-header-channel")
+                    .flex_1()
+                    .min_w(px(0.0))
+                    .number_of_lines(1)
+                    .font_family(SANS)
+                    .font_weight(FontWeight::BOLD)
+                    .text_size(move || size.text_px(HEADER_TIMES))
+                    .text_color(move || {
+                        if is_light() {
+                            rgb(pal().text_secondary)
+                        } else {
+                            tint(WHITE, TEXT_SECONDARY_ALPHA)
+                        }
+                    }),
                 )
                 .child(when(
-                    move || labels.with(|labels| !labels.1.is_empty()),
+                    move || !desktop_editorial && labels.with(|labels| !labels.1.is_empty()),
                     move || {
                         view()
                             .px(px(10.0))
@@ -506,13 +554,16 @@ fn details(
                             )
                     },
                 ))
-                .child(
-                    text(move || if favorite() { "★" } else { "" })
-                        .test_id("guide-header-favorite")
-                        .flex_shrink_0()
-                        .text_size(move || size.text_px(HEADER_TIMES))
-                        .text_color(move || rgb(kit.with_theme(|t| t.accent.light))),
-                ),
+                .child(when(
+                    move || !desktop_editorial,
+                    move || {
+                        text(move || if favorite() { "★" } else { "" })
+                            .test_id("guide-header-favorite")
+                            .flex_shrink_0()
+                            .text_size(move || size.text_px(HEADER_TIMES))
+                            .text_color(move || rgb(kit.with_theme(|t| t.accent.light)))
+                    },
+                )),
         )
         .child(
             view()
@@ -553,7 +604,7 @@ fn details(
                     .text_size(move || {
                         size.text_px(if desktop_editorial { 31.0 } else { TS_HERO })
                     })
-                    .text_color(rgb(WHITE))
+                    .text_color(move || rgb(pal().text_primary))
                 })),
         )
         .child(when(
@@ -581,7 +632,7 @@ fn details(
                             .number_of_lines(MAX_TIMES_LINES)
                             .font_family(SANS)
                             .text_size(move || size.text_px(HEADER_TIMES))
-                            .text_color(rgb(BRIGHT_TEXT)),
+                            .text_color(move || rgb(pal().text_primary)),
                     )
                     .child(
                         view()
@@ -594,7 +645,13 @@ fn details(
                             })
                             .h(move || size.px(PROGRESS_H))
                             .rounded(move || size.px(PROGRESS_H / 2.0))
-                            .bg(tint(WHITE, RESTING_ALPHA * 3))
+                            .bg(move || {
+                                if is_light() {
+                                    tint(0x000000, 0x16)
+                                } else {
+                                    tint(WHITE, RESTING_ALPHA * 3)
+                                }
+                            })
                             .child(
                                 view()
                                     .h_full()
@@ -614,7 +671,7 @@ fn details(
                                             0.0
                                         })
                                     })
-                                    .bg(move || rgb(kit.with_theme(|t| t.accent.light))),
+                                    .bg(move || rgb(pal().accent_cyan)),
                             ),
                     )
                     .child(
@@ -626,7 +683,13 @@ fn details(
                         .number_of_lines(MAX_TIMES_LINES)
                         .font_family(SANS)
                         .text_size(move || size.text_px(HEADER_TIMES))
-                        .text_color(secondary()),
+                        .text_color(move || {
+                            if is_light() {
+                                rgb(pal().text_secondary)
+                            } else {
+                                secondary()
+                            }
+                        }),
                     )
             },
         ))
@@ -637,7 +700,13 @@ fn details(
             .number_of_lines(if desktop_editorial { 2 } else { BODY_LINES })
             .font_family(EDITORIAL_SANS)
             .text_size(move || size.text_px(if desktop_editorial { 14.5 } else { HEADER_BODY }))
-            .text_color(secondary()),
+            .text_color(move || {
+                if is_light() {
+                    rgb(pal().text_secondary)
+                } else {
+                    secondary()
+                }
+            }),
         )
         .child(when(
             move || {
@@ -706,22 +775,18 @@ fn details(
                             .px(px(14.0))
                             .py(px(8.0))
                             .rounded(px(999.0))
-                            .border(px(1.0))
-                            .border_color(move || {
-                                if cap_on() {
-                                    tint(ZAP_GOLD, 0xCC)
-                                } else {
-                                    tint(WHITE, SURFACE_BORDER_ALPHA)
-                                }
-                            })
                             .bg(move || {
                                 if cap_on() {
-                                    rgb(ZAP_GOLD)
+                                    rgb(if crate::kit::layout::app_icon_crimson() {
+                                        ZAP_CRIMSON
+                                    } else {
+                                        ZAP_CYAN
+                                    })
                                 } else {
                                     tint(WHITE, RESTING_ALPHA)
                                 }
                             })
-                            .hover(|s| s.border_color(tint(WHITE, 0x48)))
+                            .hover(|s| s.opacity(0.88))
                             .on_press(move || {
                                 touch.notify();
                                 crate::host::toggle_captions();
@@ -732,13 +797,7 @@ fn details(
                                     .font_family(EDITORIAL_SANS)
                                     .font_weight(FontWeight::BOLD)
                                     .text_size(px(13.0))
-                                    .text_color(move || {
-                                        rgb(if cap_on() {
-                                            FOCUSED_TEXT
-                                        } else {
-                                            BRIGHT_TEXT
-                                        })
-                                    }),
+                                    .text_color(rgb(BRIGHT_TEXT)),
                             ),
                     )
                     .child(when(cap_on, move || {
@@ -810,7 +869,51 @@ fn overlay_wanted(debug_build: bool, env: Option<&str>) -> bool {
     debug_build || env.is_some_and(|v| !v.is_empty() && v != "0")
 }
 
+/// Pixel-aligned live video/audio viewport shared by Discover preview stage (reuses the exact
+/// `desktop_preview` rectangle, hover controls, double-click fullscreen, and live bilingual subtitles).
+pub(crate) fn preview_stage(store: GuideStore, kit: Kit, touch: TouchHook) -> impl IntoElement {
+    let size = Scale::new();
+    let alive = std::rc::Rc::new(std::cell::Cell::new(true));
+    let cleanup_alive = std::rc::Rc::clone(&alive);
+    cleanup(move || cleanup_alive.set(false));
+    let preview_caption = signal(crate::host::caption_snapshot());
+    if crate::host::DESKTOP {
+        fn poll_preview(alive: std::rc::Rc<std::cell::Cell<bool>>, snap: Signal<CaptionSnapshot>) {
+            let _t = set_timeout(Duration::from_millis(300), move || {
+                if !alive.get() {
+                    return;
+                }
+                let next = crate::host::caption_snapshot();
+                if snap.with_untracked(|cur| *cur != next) {
+                    snap.set(next);
+                }
+                poll_preview(alive, snap);
+            });
+        }
+        poll_preview(std::rc::Rc::clone(&alive), preview_caption);
+    }
+    preview(store, kit, touch, size, preview_caption)
+}
+
 pub(crate) fn header(store: GuideStore, kit: Kit, touch: TouchHook) -> impl IntoElement {
+    header_with_theme(store, kit, touch, None)
+}
+
+pub(crate) fn desktop_header(
+    store: GuideStore,
+    kit: Kit,
+    touch: TouchHook,
+    light_mode: Signal<bool>,
+) -> impl IntoElement {
+    header_with_theme(store, kit, touch, Some(light_mode))
+}
+
+fn header_with_theme(
+    store: GuideStore,
+    kit: Kit,
+    touch: TouchHook,
+    light_mode: Option<Signal<bool>>,
+) -> impl IntoElement {
     let size = Scale::new();
     let program = computed(move || {
         let version = (store.hooks().guide_data)();
@@ -849,78 +952,88 @@ pub(crate) fn header(store: GuideStore, kit: Kit, touch: TouchHook) -> impl Into
         }
         poll_preview(std::rc::Rc::clone(&alive), preview_caption);
     }
-    let desktop_editorial = !cfg!(feature = "test-support")
-        && crate::host::DESKTOP
-        && idiom() != nsh_core::platform::Idiom::Tv;
-    if crate::kit::layout::desktop_browse() {
-        return view()
+    when(crate::kit::layout::desktop_browse, move || {
+        view()
             .test_id("guide-header")
             .flex_1()
             .min_w(px(0.0))
             .p(px(24.0))
             .gap(px(16.0))
             .child(preview(store, kit, touch, size, preview_caption))
-            .child(details(store, kit, touch, program, size, preview_caption))
-            .into_element();
-    }
-    view()
-        .test_id("guide-header")
-        .pt_safe_area()
-        .accessibility_elements_hidden(move || (store.hooks().guide_order_open)())
-        .pointer_events(move || (store.hooks().guide_chrome_pointer_events)())
-        .border_b(px(if desktop_editorial { 0.0 } else { 1.0 }))
-        .border_color(tint(WHITE, SURFACE_BORDER_ALPHA))
-        .bg(move || (store.hooks().surface_bg)(kit.with_theme(|t| t.background.window)))
-        .child(when(
-            move || desktop_editorial,
-            move || {
-                svg(hero_ambient_svg())
-                    .absolute()
-                    .inset_0()
-                    .pointer_events(PointerEvents::None)
-            },
-        ))
-        .child(
-            view()
-                .h(move || px((store.hooks().guide_header)().height))
-                .p(px(PREVIEW_MARGIN))
-                .child(
-                    when(stacked, move || {
-                        view()
-                            .flex_1()
-                            .min_h(px(0.0))
-                            .gap(move || px((store.hooks().guide_header)().stack_gap))
-                            .child(preview(store, kit, touch, size, preview_caption))
-                            .child(details(store, kit, touch, program, size, preview_caption))
-                    })
-                    .otherwise(move || {
-                        view()
-                            .flex_1()
-                            .min_h(px(0.0))
-                            .flex_row()
-                            .gap(move || size.px(COLUMN_GAP))
-                            .child(preview(store, kit, touch, size, preview_caption))
-                            .child(details(store, kit, touch, program, size, preview_caption))
-                    }),
-                )
-                .children(key_stats(store))
-                .child(preview_ring(store, kit))
-                .child(when(
-                    move || corner_back_shown(store, kit),
-                    move || corner_back(store, kit, touch),
-                )),
-        )
-        .into_element()
+            .child(details(
+                store,
+                kit,
+                touch,
+                program,
+                size,
+                preview_caption,
+                light_mode,
+            ))
+    })
+    .otherwise(move || {
+        view()
+            .test_id("guide-header")
+            .pt_safe_area()
+            .accessibility_elements_hidden(move || (store.hooks().guide_order_open)())
+            .pointer_events(move || (store.hooks().guide_chrome_pointer_events)())
+            .border_b(px(1.0))
+            .border_color(tint(WHITE, SURFACE_BORDER_ALPHA))
+            .bg(move || (store.hooks().surface_bg)(kit.with_theme(|t| t.background.window)))
+            .child(
+                view()
+                    .h(move || px((store.hooks().guide_header)().height))
+                    .p(px(PREVIEW_MARGIN))
+                    .child(
+                        when(stacked, move || {
+                            view()
+                                .flex_1()
+                                .min_h(px(0.0))
+                                .gap(move || px((store.hooks().guide_header)().stack_gap))
+                                .child(preview(store, kit, touch, size, preview_caption))
+                                .child(details(
+                                    store,
+                                    kit,
+                                    touch,
+                                    program,
+                                    size,
+                                    preview_caption,
+                                    None,
+                                ))
+                        })
+                        .otherwise(move || {
+                            view()
+                                .flex_1()
+                                .min_h(px(0.0))
+                                .flex_row()
+                                .gap(move || size.px(COLUMN_GAP))
+                                .child(preview(store, kit, touch, size, preview_caption))
+                                .child(details(
+                                    store,
+                                    kit,
+                                    touch,
+                                    program,
+                                    size,
+                                    preview_caption,
+                                    None,
+                                ))
+                        }),
+                    )
+                    .children(key_stats(store))
+                    .child(preview_ring(store, kit))
+                    .child(when(
+                        move || corner_back_shown(store, kit),
+                        move || corner_back(store, kit, touch),
+                    )),
+            )
+    })
+    .into_element()
 }
 
 /// Whether the guide's ‹ shows: on pointer and touch devices, until the rail
-/// (the top of the chain) is open. Hidden on desktop where the labeled navigation
+/// (the top of the chain) is open. Hidden in Desktop mode where the labeled navigation
 /// sidebar provides direct 1-click access without blocking the live video preview.
 fn corner_back_shown(store: GuideStore, kit: Kit) -> bool {
-    if !cfg!(feature = "test-support")
-        && crate::host::DESKTOP
-        && idiom() != nsh_core::platform::Idiom::Tv
-    {
+    if !cfg!(feature = "test-support") && crate::kit::layout::desktop_browse() {
         return false;
     }
     kit.back_controls()

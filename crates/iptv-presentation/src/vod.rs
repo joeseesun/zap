@@ -130,8 +130,6 @@ struct Omitted {
     /// Movies and Shows: every enabled playlist is M3U
     /// ([`crate::browse::live_only`]).
     catalogs: bool,
-    /// Recordings: the host never records.
-    recordings: bool,
 }
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Destination {
@@ -139,7 +137,6 @@ pub enum Destination {
     #[default]
     Movies,
     Shows,
-    Recordings,
 }
 /// Where the screen stands with the persistent player: a title played
 /// full screen hands the screen to the player, and Back from that title
@@ -257,14 +254,10 @@ impl Screen {
         };
         self.reload()
     }
-    /// Sets which destinations the rail offers: Movies and Shows unless
-    /// every enabled playlist is M3U (`catalogs`), Recordings where the
-    /// host records (`recordings`). A remote on one that goes moves to
-    /// Live TV.
-    pub fn set_navigation(&mut self, catalogs: bool, recordings: bool) {
+    /// Offer Movies and Shows when the library includes on-demand content.
+    pub fn set_navigation(&mut self, catalogs: bool) {
         self.omitted = Omitted {
             catalogs: !catalogs,
-            recordings: !recordings,
         };
         if self.control == Control::Navigation && !self.destinations().contains(&self.destination) {
             self.destination = Destination::Live;
@@ -275,9 +268,6 @@ impl Screen {
         let mut destinations = vec![Destination::Live];
         if !self.omitted.catalogs {
             destinations.extend([Destination::Movies, Destination::Shows]);
-        }
-        if !self.omitted.recordings {
-            destinations.push(Destination::Recordings);
         }
         destinations
     }

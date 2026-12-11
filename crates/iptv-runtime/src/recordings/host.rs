@@ -36,47 +36,8 @@ pub(crate) fn original_player_source(directory: &Path, url: &str) -> Option<Play
     state.original_player_source(url)
 }
 
-/// Synthetic diagnostics for a registered native background recording host only.
-/// Returns no entries for an unregistered/non-background owner. Native plus
-/// `test-support` only: fixed phase names and job identities, no provider data.
-#[cfg(feature = "test-support")]
-pub fn operation_history(directory: &Path) -> Vec<OperationObservation> {
-    let state = hosts()
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner)
-        .get(directory)
-        .cloned();
-    state.map_or_else(Vec::new, |state| {
-        state
-            .operation_history
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .entries
-            .iter()
-            .cloned()
-            .collect()
-    })
-}
-
-#[cfg(feature = "test-support")]
-pub(super) fn observe_operation(services: &Services, job: JobId, phase: &'static str) {
-    // A foreground-only State is not the host registered under this directory.
-    if !services.ports().background_recordings {
-        return;
-    }
-    let directory = services.directory();
-    if let Some(state) = hosts()
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner)
-        .get(directory)
-        .cloned()
-    {
-        state.observe_operation(job, phase);
-    }
-}
-
 pub(crate) fn acquire(ports: &crate::Ports) -> Arc<State> {
-    if !ports.background_recordings {
+    if !ports.file_storage {
         return Arc::default();
     }
     let mut hosts = hosts()
@@ -115,13 +76,7 @@ impl State {
         data.viewers.clear();
         data.suspended_viewers.clear();
         drop(data);
-        self.playback
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .take();
-        if !self.background() {
-            self.stop();
-        }
+        self.stop();
     }
     fn start(self: &Arc<Self>, ui: Option<&Services>) -> bool {
         // The execution gate serializes UI restart, alarm restart and shutdown.
@@ -174,9 +129,6 @@ impl State {
         {
             let mut data = self.lock();
             data.stopped = false;
-            data.ready = false;
-            // A new native run tells the host afresh.
-            data.published_schedule = None;
             data.shutdown_phase = ShutdownPhase::Starting;
         }
         let state = self.clone();
@@ -202,22 +154,7 @@ impl State {
         true
     }
 }
-impl State {
-    fn recording_background(&self) -> crate::model::RecordingBackground {
-        use crate::model::RecordingBackground::{Needed, NotNeeded, Unknown};
-        let execution = self.execution();
-        let data = self.lock();
-        if !execution.started || data.stopped || execution.shutdown.is_canceled() {
-            NotNeeded
-        } else if !data.ready {
-            Unknown
-        } else if data.jobs.iter().any(|job| job.status.active()) {
-            Needed
-        } else {
-            NotNeeded
-        }
-    }
-}
+impl State {}
 
 impl Runtime {
     pub(crate) fn start_recording_host(&self) {
@@ -228,94 +165,10 @@ impl Runtime {
     pub fn shutdown_recording_host(&self) -> bool {
         self.recordings.shared().stop()
     }
-    /// Stops an idle recorder. Returns `None` if work needs confirmation and
-    /// `Some(false)` if the canceled generation has not closed yet.
-    pub fn shutdown_recording_host_if_idle(&self) -> Option<bool> {
-        let state = self.recordings.shared();
-        let generation = state.request_idle_shutdown()?;
-        Some(
-            state
-                .wait_for_shutdown(generation, State::STOP_LIMIT)
-                .stopped,
-        )
-    }
-    /// [`stop_captures`] for this runtime's recordings.
-    pub fn stop_captures(&self, why: EarlyStop) -> usize {
-        self.recordings.shared().stop_captures(why)
-    }
     /// Asks the recorder to stop when the platform is ending the session.
     pub fn request_recording_host_shutdown(&self) {
         self.recordings.shared().request_shutdown();
     }
-
-    /// Requests shutdown without joining the recorder when no capture has
-    /// started and the loaded job list needs no background recording.
-    pub fn request_recording_host_shutdown_if_idle(&self) -> bool {
-        self.recordings.shared().request_idle_shutdown().is_some()
-    }
-
-    /// Reports whether the recorder has read its jobs and needs to keep running.
-    pub fn recording_background(&self) -> crate::model::RecordingBackground {
-        self.recordings.shared().recording_background()
-    }
-
-    /// Allows a starting recorder up to three seconds to load its job list.
-    pub async fn wait_for_recording_background(&self) -> crate::model::RecordingBackground {
-        use crate::model::RecordingBackground::Unknown;
-        let status = self.recording_background();
-        if status != Unknown {
-            return status;
-        }
-        let state = self.recordings.shared().clone();
-        self.services()
-            .spawn(async move {
-                tokio::time::timeout(Duration::from_secs(3), async {
-                    loop {
-                        let ready = state.job_list_ready.notified();
-                        tokio::pin!(ready);
-                        ready.as_mut().enable();
-                        let status = state.recording_background();
-                        if status != Unknown {
-                            return status;
-                        }
-                        ready.await;
-                    }
-                })
-                .await
-                .unwrap_or(Unknown)
-            })
-            .await
-            .unwrap_or(Unknown)
-    }
-
-    pub fn recording_background_needed(&self) -> bool {
-        let data = self.recordings.shared().lock();
-        data.jobs.iter().any(|job| job.status.active())
-    }
-}
-/// Start without constructing a UI or a rendered player. Call off the native
-/// main thread after installing the platform key broker.
-pub fn start_background_host(ports: crate::Ports) -> Result<(), Error> {
-    if !ports.background_recordings {
-        return Err(Error::unavailable("Background recording is unavailable"));
-    }
-    crate::backup::lock(&ports.directory)
-        .map_err(|_| Error::unavailable("Recording storage already in use"))?;
-    // Serialize native restarts with catalog activation and handle closure.
-    let _activation = ACTIVATION
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner);
-    let state = acquire(&ports);
-    if !state.execution().started || crate::backup::is_pending(&ports.directory) {
-        crate::backup::startup(&ports)
-            .map_err(|_| Error::unavailable("Recording storage recovery failed"))?;
-    }
-    if !state.start(None) {
-        return Err(Error::unavailable(
-            "Restart Zap before scheduling a recording",
-        ));
-    }
-    Ok(())
 }
 pub(crate) fn with_stopped_background_host<R>(
     directory: &Path,
@@ -338,8 +191,6 @@ pub struct StopDiagnostics {
     pub completed_generation: u64,
     /// The last recorded shutdown phase of the recording host.
     pub phase: &'static str,
-    /// Number of active recording captures still tracked when stop returned.
-    pub active_captures: usize,
 }
 
 pub fn stop_background_host(directory: &Path) -> bool {
@@ -362,63 +213,11 @@ pub fn stop_background_host_with_diagnostics(directory: &Path) -> StopDiagnostic
             canceled_generation: 0,
             completed_generation: 0,
             phase: "not-registered",
-            active_captures: 0,
         },
     }
 }
 
-/// Why a host stops running captures early ([`stop_captures`]).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum EarlyStop {
-    /// The TV turned off, and its Low Power Standby cuts the network.
-    TvOff,
-    /// The operating system's limit on background work was reached
-    /// (Android's six hours a day for a data-sync service).
-    BackgroundLimit,
-}
-
-impl EarlyStop {
-    /// The message the recording keeps.
-    pub fn reason(self) -> &'static str {
-        match self {
-            Self::TvOff => "Recording stopped when the TV was turned off",
-            Self::BackgroundLimit => {
-                "Recording stopped: Android's background time limit was reached"
-            }
-        }
-    }
-}
-
-/// Stops every capture running for the data directory `directory`, for
-/// `why`: each closes its file and is kept as a partial recording that
-/// gives the reason. Returns how many newly started closing.
-pub fn stop_captures(directory: &Path, why: EarlyStop) -> usize {
-    let state = hosts()
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner)
-        .get(directory)
-        .cloned();
-    state.map_or(0, |state| state.stop_captures(why))
-}
-
-impl State {
-    pub(crate) fn stop_captures(&self, why: EarlyStop) -> usize {
-        let mut data = self.lock();
-        let running: Vec<_> = data
-            .active
-            .iter()
-            .filter(|(_, (_, stop))| !stop.is_canceled())
-            .map(|(id, (_, stop))| (*id, stop.clone()))
-            .collect();
-        for (id, stop) in &running {
-            // The first reason stands: a time limit reached after the TV
-            // turned off does not replace why it stopped.
-            data.stop_reasons.entry(*id).or_insert(why.reason());
-            stop.cancel();
-        }
-        running.len()
-    }
-}
+impl State {}
 
 /// Called only after native mobile players have closed their connections.
 pub fn suspend_viewing(directory: &Path) {

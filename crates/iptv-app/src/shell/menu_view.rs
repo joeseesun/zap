@@ -7,7 +7,6 @@ use nsh_core::prelude::*;
 
 use crate::kit::facts::{Kit, TouchHook};
 use crate::kit::fonts::{HEADER_BODY, HEADER_TIMES, LIST_ITEM, MEDIUM, SANS, SECTION, TITLE};
-use crate::kit::i18n::tr;
 use crate::kit::list_rows::{self, Mark, ROW};
 use crate::kit::scale::Scale;
 use crate::kit::ui_kit;
@@ -356,20 +355,7 @@ fn description(
                             .font_family(SANS)
                             .text_size(move || size.text_px(HEADER_BODY))
                             .text_color(rgb(LIST_TEXT)),
-                        )
-                        .child(when(
-                            move || desc.with(|d| d.as_ref().is_some_and(|d| d.can_record)),
-                            move || {
-                                ui_kit::button_kit(
-                                    kit,
-                                    touch,
-                                    size,
-                                    tr("Record"),
-                                    || true,
-                                    move || store.record_description(),
-                                )
-                            },
-                        )),
+                        ),
                 ),
         )
 }

@@ -170,11 +170,9 @@ internal object UpdateHost {
     @JvmStatic fun finish(session: Int): Boolean = installer?.finish(session) ?: false
 
     // Android's confirmation opens now, or when Patina is next in front.
-    // [InstallStates.COMMITTED], [InstallStates.COMMIT_RECORDING] (the
-    // session is kept for later) or [InstallStates.COMMIT_FAILED].
+    // [InstallStates.COMMITTED] or [InstallStates.COMMIT_FAILED].
     @JvmStatic fun commit(session: Int): Int {
         val context = application ?: return InstallStates.COMMIT_FAILED
-        if (RecordingHost.updateMustWait()) return InstallStates.COMMIT_RECORDING
         return if (installer?.commit(context, session) == true) {
             InstallStates.COMMITTED
         } else {

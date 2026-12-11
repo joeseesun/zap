@@ -140,16 +140,37 @@ pub(crate) enum SettingsRowKind {
     Button,
 }
 
+/// Native inline control shape for desktop pointer-first settings rows.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) enum RowControl {
+    None,
+    Toggle {
+        on: bool,
+    },
+    Choice {
+        options: Vec<(String, Option<u32>)>,
+        selected: usize,
+    },
+    Number {
+        shown: String,
+        can_dec: bool,
+        can_inc: bool,
+    },
+    Action,
+}
+
 /// Projected facts for one row in the settings screen.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct SettingsRowView {
     pub(crate) id: Option<RowId>,
     pub(crate) kind: SettingsRowKind,
     pub(crate) title: String,
+    pub(crate) description: String,
     pub(crate) note: String,
     pub(crate) value: String,
     pub(crate) swatch: Option<u32>,
     pub(crate) lit: bool,
+    pub(crate) control: RowControl,
 }
 
 /// Projected facts for one page tab in the settings screen.
@@ -638,6 +659,11 @@ impl SettingsStore {
     }
 
     pub(crate) fn tap_playlist_control(&self, id: i64, control: PlaylistControl) {
+        if id < 0 && matches!(control, PlaylistControl::Delete) {
+            let hooks = self.hooks();
+            (hooks.playlist_action)(SettingsPlaylistAction::Delete(SourceId(id)));
+            return;
+        }
         let mut effect = Effect::None;
         let port = self.port();
         let settings = port.settings();
@@ -752,10 +778,12 @@ impl SettingsStore {
                         id,
                         kind: SettingsRowKind::Heading,
                         title: words::heading(section, subsection).to_owned(),
+                        description: String::new(),
                         note: String::new(),
                         value: String::new(),
                         swatch: None,
                         lit,
+                        control: RowControl::None,
                     },
                     Row::Playlist(p) => {
                         let pl = playlists.iter().find(|pl| pl.id.0 == p.id);
@@ -766,49 +794,97 @@ impl SettingsStore {
                                 enabled: p.enabled,
                             },
                             title: pl.map(|pl| pl.name.clone()).unwrap_or_default(),
+                            description: String::new(),
                             note: pl
                                 .map(|pl| (hooks.playlist_summary)(pl))
                                 .unwrap_or_default(),
                             value: String::new(),
                             swatch: None,
                             lit: true,
+                            control: RowControl::Toggle { on: p.enabled },
                         }
                     }
-                    Row::Setting(s) => {
-                        let val = settings.get(s.key).unwrap_or_else(|_| s.default_value());
+                    Row::Setting(st) => {
+                        let val = settings.get(st.key).unwrap_or_else(|_| st.default_value());
                         let swatch = match &val {
-                            Value::Color(v) => swatch_color(&s.ty, v),
+                            Value::Color(v) => swatch_color(&st.ty, v),
                             _ => None,
                         };
-                        let kind = if matches!(s.ty, ValueType::Bool { .. }) {
+                        let kind = if matches!(st.ty, ValueType::Bool { .. }) {
                             SettingsRowKind::Switch {
                                 on: val == Value::Bool(true),
                             }
                         } else {
                             SettingsRowKind::Button
                         };
+                        let shown_val = words::value(st, &val);
+                        let control = if status != Status::Active {
+                            RowControl::Action
+                        } else if matches!(st.ty, ValueType::Bool { .. }) {
+                            RowControl::Toggle {
+                                on: val == Value::Bool(true),
+                            }
+                        } else if let Some(choices) = st.ty.editor_choices() {
+                            let selected = match &val {
+                                Value::Enum(v) | Value::Color(v) => {
+                                    choices.variants.iter().position(|x| *x == v).unwrap_or(0)
+                                }
+                                Value::Text(text) => choices
+                                    .variants
+                                    .iter()
+                                    .position(|v| v.eq_ignore_ascii_case(text))
+                                    .unwrap_or(usize::MAX),
+                                _ => 0,
+                            };
+                            let options = choices
+                                .variants
+                                .iter()
+                                .map(|v| {
+                                    (
+                                        words::choice(choices.family, v).to_owned(),
+                                        swatch_color(&st.ty, v),
+                                    )
+                                })
+                                .collect();
+                            RowControl::Choice { options, selected }
+                        } else if let Some((min, max, _)) = grid(&st.ty) {
+                            let cur = match val {
+                                Value::Int(v) | Value::Duration(v) => v,
+                                _ => min,
+                            };
+                            RowControl::Number {
+                                shown: shown_val.clone(),
+                                can_dec: cur > min,
+                                can_inc: cur < max,
+                            }
+                        } else {
+                            RowControl::Action
+                        };
                         let note = match status {
                             Status::Active
-                                if s.key == keys::AFR.as_str()
+                                if st.key == keys::AFR.as_str()
                                     && port.system_never_matches_frame_rate() =>
                             {
                                 tr("Turned off in the TV's display settings").to_owned()
                             }
                             Status::NotYet => tr("Not available yet").to_owned(),
                             Status::Later => tr("In a later version").to_owned(),
-                            Status::Active if s.flags.requires_restart => {
+                            Status::Active if st.flags.requires_restart => {
                                 tr("Takes effect after a restart").to_owned()
                             }
                             _ => String::new(),
                         };
+                        let description = tr(st.summary).replace('`', "");
                         SettingsRowView {
                             id,
                             kind,
-                            title: words::label(s.key).to_owned(),
+                            title: words::label(st.key).to_owned(),
+                            description,
                             note,
-                            value: words::value(s, &val),
+                            value: shown_val,
                             swatch,
                             lit,
+                            control,
                         }
                     }
                     Row::Command(c) => {
@@ -820,14 +896,19 @@ impl SettingsStore {
                             }
                             _ => String::new(),
                         };
+                        let description = words::description(c.key)
+                            .unwrap_or_else(|| tr(c.summary))
+                            .to_owned();
                         SettingsRowView {
                             id,
                             kind: SettingsRowKind::Button,
                             title: words::label(c.key).to_owned(),
+                            description,
                             note,
                             value: self.command_value(c.key),
                             swatch: None,
                             lit,
+                            control: RowControl::Action,
                         }
                     }
                 }

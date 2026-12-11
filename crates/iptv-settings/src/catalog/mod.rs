@@ -43,7 +43,6 @@ pub fn section(section: Section) -> &'static [Setting] {
         Section::Catchup => player::CATCHUP,
         Section::History => library::HISTORY,
         Section::Search => library::SEARCH,
-        Section::Recordings => library::RECORDINGS,
         Section::Parental => library::PARENTAL,
         Section::Remote => library::REMOTE,
         Section::Vod => library::VOD,

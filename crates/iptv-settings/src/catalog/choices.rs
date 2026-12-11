@@ -187,16 +187,6 @@ pub static PLAYER_UP_DOWN: Choices = Choices {
     variants: &["switch_channels", "channel_list"],
 };
 
-pub static RECORDING_FORMAT: Choices = Choices {
-    family: "recording_format",
-    variants: &["ts", "mkv"],
-};
-
-pub static REMINDER_ACTION: Choices = Choices {
-    family: "reminder_action",
-    variants: &["ask", "switch_channel", "notify_only"],
-};
-
 pub static PIN_SCOPE: Choices = Choices {
     family: "pin_scope",
     variants: &["blocked_content", "blocked_content_and_settings"],
@@ -268,8 +258,6 @@ pub static ALL: &[&Choices] = &[
     &REWIND_LIVE_KEY,
     &SEEK_KEYS,
     &PLAYER_UP_DOWN,
-    &RECORDING_FORMAT,
-    &REMINDER_ACTION,
     &PIN_SCOPE,
     &UNLOCK_WINDOW,
     &PIN_INPUT,

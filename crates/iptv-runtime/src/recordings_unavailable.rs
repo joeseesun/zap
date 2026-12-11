@@ -11,10 +11,6 @@ use iptv_core::recording::{Job, JobId, Request};
 use iptv_library::SourceId;
 use std::path::{Path, PathBuf};
 
-fn unavailable() -> Error {
-    Error::unavailable(iptv_core::message::key("Recording unavailable"))
-}
-
 /// The recording state of one owner: nothing to hold without capture.
 #[derive(Default)]
 pub(crate) struct State;
@@ -54,13 +50,6 @@ pub mod host {
         None
     }
 
-    /// There is no background host to start.
-    pub fn start_background_host(_: crate::Ports) -> Result<(), Error> {
-        Err(Error::unavailable(iptv_core::message::key(
-            "Background recording is unavailable",
-        )))
-    }
-
     pub(crate) fn with_stopped_background_host<R>(
         directory: &Path,
         run: impl FnOnce() -> R,
@@ -79,8 +68,6 @@ pub mod host {
         pub completed_generation: u64,
         /// The last recorded shutdown phase of the recording host.
         pub phase: &'static str,
-        /// Number of active recording captures still tracked when stop returned.
-        pub active_captures: usize,
     }
 
     /// Nothing runs, so nothing has to stop.
@@ -95,7 +82,6 @@ pub mod host {
             canceled_generation: 0,
             completed_generation: 0,
             phase: "unavailable",
-            active_captures: 0,
         }
     }
 
@@ -109,13 +95,6 @@ pub mod host {
         pub fn shutdown_recording_host(&self) -> bool {
             true
         }
-        /// This platform has no recording host to wait for.
-        pub fn shutdown_recording_host_if_idle(&self) -> Option<bool> {
-            Some(true)
-        }
-        pub fn recording_background_needed(&self) -> bool {
-            false
-        }
     }
 }
 
@@ -126,21 +105,6 @@ impl Runtime {
     }
     /// This platform has no recorder to stop.
     pub fn request_recording_host_shutdown(&self) {}
-
-    /// No recording host needs to keep running on this platform.
-    pub fn request_recording_host_shutdown_if_idle(&self) -> bool {
-        true
-    }
-
-    /// This platform never needs the recorder to keep running.
-    pub fn recording_background(&self) -> crate::model::RecordingBackground {
-        crate::model::RecordingBackground::NotNeeded
-    }
-
-    /// No recorder needs to load jobs on this platform.
-    pub async fn wait_for_recording_background(&self) -> crate::model::RecordingBackground {
-        self.recording_background()
-    }
 
     pub fn start_recordings(&self) {}
     pub fn sync_recording_contexts(&self) {}
@@ -157,58 +121,6 @@ impl Runtime {
     }
     pub fn release_viewing(&self, _surface: usize) {}
     pub fn begin_viewing_recovery(&self, _surface: usize) {}
-    pub fn recording_snapshot(&self) -> Vec<Job> {
-        Vec::new()
-    }
-    pub async fn schedule_recording(&self, _request: Request) -> Result<JobId, Error> {
-        Err(unavailable())
-    }
-    pub async fn stop_recording(&self, _id: JobId) -> Result<(), Error> {
-        Err(unavailable())
-    }
-    pub async fn recording_jobs(&self) -> Result<Vec<Job>, Error> {
-        Ok(Vec::new())
-    }
-    /// This build never scheduled recordings, so none were retired.
-    pub async fn announce_retired_recordings(&self) -> Result<bool, Error> {
-        Ok(false)
-    }
-    pub async fn retired_recording_schedules(
-        &self,
-    ) -> Result<Vec<iptv_core::recording::RetiredSchedule>, Error> {
-        Ok(Vec::new())
-    }
-    pub async fn dismiss_retired_recording_schedules(&self) -> Result<(), Error> {
-        Ok(())
-    }
-    pub async fn open_recording(&self, _id: JobId) -> Result<PlaySource, Error> {
-        Err(unavailable())
-    }
-    pub async fn recording_progress_points(
-        &self,
-    ) -> Result<Vec<(JobId, iptv_core::on_demand::Progress)>, Error> {
-        Ok(Vec::new())
-    }
-    pub async fn recording_progress(
-        &self,
-        _id: JobId,
-    ) -> Result<iptv_core::on_demand::Progress, Error> {
-        Err(unavailable())
-    }
-    pub fn save_recording_progress(
-        &self,
-        _id: JobId,
-        _source: &PlaySource,
-        _point: iptv_core::on_demand::Progress,
-    ) {
-    }
-    pub fn close_recording_playback(&self) {}
-    pub async fn recording_file(&self, _id: JobId) -> Result<PathBuf, Error> {
-        Err(unavailable())
-    }
-    pub async fn delete_recording(&self, _id: JobId) -> Result<(), Error> {
-        Err(unavailable())
-    }
     /// No shared input outlives a viewer.
     pub fn retire_viewing_inputs(
         &self,

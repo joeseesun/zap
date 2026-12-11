@@ -45,6 +45,9 @@ pub struct NetConfig {
     pub extra_roots_der: Vec<Vec<u8>>,
     /// Read `file://` URLs and absolute paths from the filesystem.
     pub allow_files: bool,
+    /// Opt-in for media stream probes to follow HTTPS-to-HTTP CDN redirects
+    /// (defaults to `false`; login/API callers must leave this disabled).
+    pub allow_https_downgrade: bool,
     /// `http://host:port` proxy. Environment proxies are ignored.
     ///
     /// It does **not** cover everything. Requests that must reach a public
@@ -74,6 +77,7 @@ impl Default for NetConfig {
             max_buffered_bytes: 128 * 1024 * 1024,
             extra_roots_der: Vec::new(),
             allow_files: true,
+            allow_https_downgrade: false,
             proxy: None,
             #[cfg(debug_assertions)]
             allow_private_fixture: false,
@@ -310,7 +314,7 @@ impl NetClient {
         };
         Ok(Prepared {
             public_only: request.public_only,
-            allow_https_downgrade: false,
+            allow_https_downgrade: self.config.allow_https_downgrade,
             #[cfg(debug_assertions)]
             allow_private_fixture: self.config.allow_private_fixture,
             method,

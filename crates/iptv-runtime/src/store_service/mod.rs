@@ -26,8 +26,6 @@ mod catalog_repo;
 mod epg_repo;
 mod favorites_repo;
 mod parental_repo;
-#[cfg(feature = "native")]
-mod recording_repo;
 mod system_repo;
 mod vod_repo;
 
@@ -43,8 +41,6 @@ pub(crate) use favorites_repo::{
     Loaded as FavoritesLoaded, OpQueue, Settled, UNSAVED_EDITS,
 };
 pub(crate) use parental_repo::ParentalRepo;
-#[cfg(feature = "native")]
-pub(crate) use recording_repo::RecordingRepo;
 pub(crate) use system_repo::SystemRepo;
 pub(crate) use vod_repo::VodRepo;
 
@@ -718,13 +714,6 @@ impl Services {
 
     pub(crate) fn epg(&self) -> EpgRepo {
         EpgRepo {
-            services: self.clone(),
-        }
-    }
-
-    #[cfg(feature = "native")]
-    pub(crate) fn recordings(&self) -> RecordingRepo {
-        RecordingRepo {
             services: self.clone(),
         }
     }

@@ -22,7 +22,6 @@ mod tests {
                 signal(Some("ch-1".to_owned())),
                 signal(Some("ch-1".to_owned())),
                 signal(None),
-                signal(None),
                 PlayerHooks {
                     surface_rect: Rc::new(|_| (0.0, 0.0, 0.0, 0.0)),
                     source_prop: Rc::new(|_| None),

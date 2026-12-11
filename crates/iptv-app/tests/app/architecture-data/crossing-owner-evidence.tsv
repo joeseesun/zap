@@ -53,7 +53,6 @@ play_bar	shared	PlayBarHooks::channel_name	PlayBarHooks::channel_name
 player	playback	PlayerHooks::on_native_event	PlayerHooks::on_native_event
 player	playback	PlayerHooks::source_prop	PlayerHooks::source_prop
 player	playback	PlayerHooks::surface_rect	PlayerHooks::surface_rect
-recordings	guide	RecordingsHooks::now_minute	RecordingsHooks::now_minute
 search	guide	SearchHooks::now_minute	SearchHooks::now_minute
 search	shared	SearchHooks::show_history	SearchHooks::show_history
 settings	guide	SettingsHooks::format_timestamp	SettingsHooks::format_timestamp

@@ -67,7 +67,8 @@ impl SilenceDetector {
             self.trailing_silence_samples = 0;
             true
         } else {
-            self.trailing_silence_samples = self.trailing_silence_samples.saturating_add(frame.len());
+            self.trailing_silence_samples =
+                self.trailing_silence_samples.saturating_add(frame.len());
             false
         }
     }

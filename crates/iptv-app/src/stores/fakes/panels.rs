@@ -70,8 +70,7 @@ pub(crate) fn hooks() -> PanelsHooks {
         on_demand_title: Rc::new(|| None),
         vod_active: Rc::new(|| false),
         vod_title: Rc::new(|| None),
-        recorded_info: Rc::new(|| None),
-        recording_active: Rc::new(|| false),
+
         stream_format: Rc::new(StreamFormat::default),
         track_summary: Rc::new(|_| None),
         audio_delay_ms: Rc::new(|| 0),

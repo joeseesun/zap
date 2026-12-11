@@ -5,22 +5,17 @@ use nsh_core::Checked;
 use nsh_core::prelude::*;
 
 use super::{DIM_ALPHA, PANEL_ALPHA, WHITE, editors};
-use crate::host::CaptionMode;
 use crate::kit::facts::{Kit, TouchHook};
-use crate::kit::fonts::{EDITORIAL_SANS, LIST_ITEM, SANS, SECTION};
+use crate::kit::fonts::{LIST_ITEM, SANS, SECTION};
 use crate::kit::i18n::{tr, trf};
 use crate::kit::list_rows::{self, Mark, ROW, ROW_TWO};
 use crate::kit::scale::Scale;
 use crate::kit::settings_words as words;
 use crate::kit::ui_kit::{self, HEADING_ROW};
 use crate::stores::settings_screen::{
-    PlaylistControl, RowId, SettingsRowKind, SettingsRowView, SettingsStore,
+    PlaylistControl, SettingsRowKind, SettingsRowView, SettingsStore,
 };
-use crate::theme::{
-    BRIGHT_TEXT, FOCUSED_TEXT, GLASS_TOP_ALPHA, LIST_TEXT, RADIO_GREEN, RADIUS_CARD, RADIUS_PILL,
-    RESTING_ALPHA, SURFACE_BORDER_ALPHA, TEXT_DISABLED_ALPHA, TEXT_SECONDARY_ALPHA, ZAP_CYAN,
-    ZAP_GOLD,
-};
+use crate::theme::{GLASS_TOP_ALPHA, LIST_TEXT, TEXT_DISABLED_ALPHA};
 use crate::tint;
 
 const PANEL_W: f32 = 860.0;
@@ -30,278 +25,6 @@ const FOOTER_H: f32 = 72.0;
 
 pub(super) fn secondary() -> Rgba {
     ui_kit::secondary()
-}
-
-fn subtitle_engine_card(kit: Kit, touch: TouchHook) -> impl IntoElement {
-    let tick = signal(0u64);
-    let enabled = move || {
-        let _ = tick.get();
-        crate::host::caption_snapshot().enabled
-    };
-    let mode_label = move || {
-        let _ = tick.get();
-        let snap = crate::host::caption_snapshot();
-        if snap.source_lang == "zh" {
-            tr("Single language")
-        } else {
-            match snap.mode {
-                CaptionMode::Bilingual => tr("Bilingual"),
-                CaptionMode::ChineseOnly => tr("Chinese only"),
-                CaptionMode::OriginalOnly => tr("Original only"),
-            }
-        }
-    };
-    let font_label = move || {
-        let _ = tick.get();
-        match crate::host::caption_snapshot().font_scale {
-            0 => "A-",
-            2 => "A+",
-            _ => "A",
-        }
-    };
-    let sync_label = move || {
-        let _ = tick.get();
-        let ms = crate::host::caption_snapshot().sync_offset_ms;
-        if ms == 0 {
-            "0.0s".to_owned()
-        } else {
-            format!("{:+.1}s", ms as f32 / 1000.0)
-        }
-    };
-    let backend = move || {
-        let _ = tick.get();
-        crate::host::caption_backend_summary()
-    };
-    view()
-        .test_id("settings-subtitle-engine-card")
-        .rounded(px(RADIUS_CARD))
-        .border(px(1.0))
-        .border_color(tint(WHITE, GLASS_TOP_ALPHA))
-        .bg(move || rgb(kit.with_theme(|t| t.background.alt)))
-        .px(px(16.0))
-        .py(px(12.0))
-        .gap(px(10.0))
-        .child(
-            view()
-                .flex_row()
-                .items_center()
-                .gap(px(10.0))
-                .child(view().w(px(8.0)).h(px(8.0)).rounded(px(4.0)).bg(move || {
-                    if enabled() {
-                        rgb(RADIO_GREEN)
-                    } else {
-                        tint(WHITE, 0x44)
-                    }
-                }))
-                .child(
-                    text(move || tr("Bilingual Subtitle Engine"))
-                        .font_family(EDITORIAL_SANS)
-                        .font_weight(FontWeight::BOLD)
-                        .text_size(px(14.5))
-                        .text_color(rgb(BRIGHT_TEXT)),
-                )
-                .child(
-                    view()
-                        .px(px(8.0))
-                        .py(px(2.0))
-                        .rounded(px(RADIUS_PILL))
-                        .bg(tint(WHITE, RESTING_ALPHA))
-                        .child(
-                            text(backend)
-                                .font_family(EDITORIAL_SANS)
-                                .text_size(px(11.0))
-                                .text_color(tint(WHITE, TEXT_SECONDARY_ALPHA)),
-                        ),
-                )
-                .child(view().flex_1())
-                .child(
-                    view()
-                        .role(AccessibilityRole::Button)
-                        .accessible(true)
-                        .label(move || tr("Edit API config").to_owned())
-                        .cursor(Cursor::Pointer)
-                        .px(px(10.0))
-                        .py(px(5.0))
-                        .rounded(px(RADIUS_PILL))
-                        .border(px(1.0))
-                        .border_color(tint(WHITE, SURFACE_BORDER_ALPHA))
-                        .bg(tint(WHITE, RESTING_ALPHA))
-                        .hover(|s| s.border_color(tint(WHITE, 0x48)))
-                        .on_press(move || {
-                            touch.notify();
-                            crate::host::open_caption_config();
-                            tick.set(tick.get_untracked().wrapping_add(1));
-                        })
-                        .child(
-                            text(move || tr("Edit API config"))
-                                .font_family(EDITORIAL_SANS)
-                                .text_size(px(11.5))
-                                .text_color(tint(WHITE, TEXT_SECONDARY_ALPHA)),
-                        ),
-                ),
-        )
-        .child(
-            view()
-                .flex_row()
-                .flex_wrap()
-                .items_center()
-                .gap(px(8.0))
-                .child(
-                    view()
-                        .role(AccessibilityRole::Button)
-                        .accessible(true)
-                        .label(move || tr("Bilingual captions").to_owned())
-                        .cursor(Cursor::Pointer)
-                        .px(px(12.0))
-                        .py(px(6.0))
-                        .rounded(px(RADIUS_PILL))
-                        .border(px(1.0))
-                        .border_color(move || {
-                            if enabled() {
-                                tint(ZAP_GOLD, 0xCC)
-                            } else {
-                                tint(WHITE, SURFACE_BORDER_ALPHA)
-                            }
-                        })
-                        .bg(move || {
-                            if enabled() {
-                                rgb(ZAP_GOLD)
-                            } else {
-                                tint(WHITE, RESTING_ALPHA * 2)
-                            }
-                        })
-                        .hover(|s| s.border_color(tint(WHITE, 0x48)))
-                        .on_press(move || {
-                            touch.notify();
-                            crate::host::toggle_captions();
-                            tick.set(tick.get_untracked().wrapping_add(1));
-                        })
-                        .child(
-                            text(move || tr("Bilingual captions"))
-                                .font_family(EDITORIAL_SANS)
-                                .font_weight(FontWeight::BOLD)
-                                .text_size(px(12.0))
-                                .text_color(move || {
-                                    rgb(if enabled() { FOCUSED_TEXT } else { BRIGHT_TEXT })
-                                }),
-                        ),
-                )
-                .child(
-                    view()
-                        .role(AccessibilityRole::Button)
-                        .accessible(true)
-                        .label(move || mode_label().to_owned())
-                        .cursor(Cursor::Pointer)
-                        .px(px(10.0))
-                        .py(px(6.0))
-                        .rounded(px(RADIUS_PILL))
-                        .border(px(1.0))
-                        .border_color(tint(WHITE, SURFACE_BORDER_ALPHA))
-                        .bg(tint(WHITE, RESTING_ALPHA))
-                        .hover(|s| s.border_color(tint(WHITE, 0x48)))
-                        .on_press(move || {
-                            touch.notify();
-                            crate::host::cycle_caption_mode();
-                            tick.set(tick.get_untracked().wrapping_add(1));
-                        })
-                        .child(
-                            text(mode_label)
-                                .font_family(EDITORIAL_SANS)
-                                .text_size(px(12.0))
-                                .text_color(rgb(BRIGHT_TEXT)),
-                        ),
-                )
-                .child(
-                    view()
-                        .role(AccessibilityRole::Button)
-                        .accessible(true)
-                        .label(font_label)
-                        .cursor(Cursor::Pointer)
-                        .px(px(10.0))
-                        .py(px(6.0))
-                        .rounded(px(RADIUS_PILL))
-                        .border(px(1.0))
-                        .border_color(tint(WHITE, SURFACE_BORDER_ALPHA))
-                        .bg(tint(WHITE, RESTING_ALPHA))
-                        .hover(|s| s.border_color(tint(WHITE, 0x48)))
-                        .on_press(move || {
-                            touch.notify();
-                            crate::host::cycle_caption_font();
-                            tick.set(tick.get_untracked().wrapping_add(1));
-                        })
-                        .child(
-                            text(font_label)
-                                .font_family(EDITORIAL_SANS)
-                                .font_weight(FontWeight::BOLD)
-                                .text_size(px(12.0))
-                                .text_color(rgb(BRIGHT_TEXT)),
-                        ),
-                )
-                .child(
-                    view()
-                        .flex_row()
-                        .items_center()
-                        .rounded(px(RADIUS_PILL))
-                        .border(px(1.0))
-                        .border_color(tint(WHITE, SURFACE_BORDER_ALPHA))
-                        .bg(tint(WHITE, RESTING_ALPHA))
-                        .child(
-                            view()
-                                .role(AccessibilityRole::Button)
-                                .accessible(true)
-                                .label("-0.5s")
-                                .cursor(Cursor::Pointer)
-                                .px(px(8.0))
-                                .py(px(5.0))
-                                .on_press(move || {
-                                    touch.notify();
-                                    crate::host::nudge_caption_sync(-500);
-                                    tick.set(tick.get_untracked().wrapping_add(1));
-                                })
-                                .child(
-                                    text("−")
-                                        .font_family(EDITORIAL_SANS)
-                                        .font_weight(FontWeight::BOLD)
-                                        .text_size(px(12.0))
-                                        .text_color(rgb(BRIGHT_TEXT)),
-                                ),
-                        )
-                        .child(
-                            text(sync_label)
-                                .font_family(EDITORIAL_SANS)
-                                .text_size(px(11.5))
-                                .text_color(tint(WHITE, TEXT_SECONDARY_ALPHA)),
-                        )
-                        .child(
-                            view()
-                                .role(AccessibilityRole::Button)
-                                .accessible(true)
-                                .label("+0.5s")
-                                .cursor(Cursor::Pointer)
-                                .px(px(8.0))
-                                .py(px(5.0))
-                                .on_press(move || {
-                                    touch.notify();
-                                    crate::host::nudge_caption_sync(500);
-                                    tick.set(tick.get_untracked().wrapping_add(1));
-                                })
-                                .child(
-                                    text("+")
-                                        .font_family(EDITORIAL_SANS)
-                                        .font_weight(FontWeight::BOLD)
-                                        .text_size(px(12.0))
-                                        .text_color(rgb(BRIGHT_TEXT)),
-                                ),
-                        ),
-                )
-                .child(view().flex_1())
-                .child(
-                    text(move || tr("Subtitle preview"))
-                        .font_family(EDITORIAL_SANS)
-                        .text_size(px(11.5))
-                        .text_color(tint(WHITE, TEXT_SECONDARY_ALPHA)),
-                ),
-        )
 }
 
 /// The settings screen.
@@ -332,171 +55,21 @@ fn screen(store: SettingsStore, kit: Kit, touch: TouchHook, size: Scale) -> impl
         shown.with(|_| ());
         untracked(|| store.refresh_screen());
     });
-    if !cfg!(feature = "test-support")
-        && crate::host::DESKTOP
-        && idiom() != nsh_core::platform::Idiom::Tv
-    {
-        // Full-window standalone Settings page (macOS / Desktop native settings workspace).
-        return view()
-            .test_id("settings-screen")
-            .absolute()
-            .inset_0()
-            .flex_row()
-            .bg(move || rgb(kit.with_theme(|t| t.background.window)))
-            .child(
-                view()
-                    .test_id("settings-content")
-                    .accessibility_elements_hidden(move || editing.get())
-                    .flex_1()
-                    .flex_row()
-                    // Left Standalone Settings Sidebar
-                    .child(
-                        view()
-                            .w(px(252.0))
-                            .flex_shrink_0()
-                            .pt_safe_area()
-                            .px(px(16.0))
-                            .py(px(18.0))
-                            .gap(px(12.0))
-                            .border_r(px(1.0))
-                            .border_color(tint(WHITE, GLASS_TOP_ALPHA))
-                            .bg(move || rgb(kit.with_theme(|t| t.background.panel)))
-                            .child(
-                                view()
-                                    .flex_row()
-                                    .items_center()
-                                    .gap(px(10.0))
-                                    .px(px(6.0))
-                                    .child(
-                                        image(crate::kit::content_image::zap_logo_src())
-                                            .w(px(30.0))
-                                            .h(px(30.0))
-                                            .rounded(px(8.0))
-                                            .object_fit(ResizeMode::Contain),
-                                    )
-                                    .child(
-                                        text(move || tr("Settings"))
-                                            .font_family(EDITORIAL_SANS)
-                                            .font_weight(FontWeight::BOLD)
-                                            .text_size(px(19.0))
-                                            .text_color(rgb(BRIGHT_TEXT)),
-                                    ),
-                            )
-                            .child(
-                                view()
-                                    .role(AccessibilityRole::Button)
-                                    .accessible(true)
-                                    .label(move || tr("Close").to_owned())
-                                    .cursor(Cursor::Pointer)
-                                    .px(px(12.0))
-                                    .py(px(8.0))
-                                    .rounded(px(10.0))
-                                    .border(px(1.0))
-                                    .border_color(tint(WHITE, GLASS_TOP_ALPHA))
-                                    .bg(tint(WHITE, RESTING_ALPHA))
-                                    .hover(|s| s.border_color(tint(ZAP_CYAN, 0x88)))
-                                    .on_press(move || {
-                                        touch.notify();
-                                        store.close();
-                                    })
-                                    .child(
-                                        text(move || format!("←  {}", tr("Close")))
-                                            .font_family(EDITORIAL_SANS)
-                                            .font_weight(FontWeight::BOLD)
-                                            .text_size(px(13.0))
-                                            .text_color(rgb(BRIGHT_TEXT)),
-                                    ),
-                            )
-                            .child(
-                                view()
-                                    .test_id("settings-quick-add-source")
-                                    .role(AccessibilityRole::Button)
-                                    .accessible(true)
-                                    .label(move || tr("Add playlist").to_owned())
-                                    .cursor(Cursor::Pointer)
-                                    .px(px(12.0))
-                                    .py(px(9.0))
-                                    .rounded(px(10.0))
-                                    .border(px(1.0))
-                                    .border_color(tint(ZAP_CYAN, 0x66))
-                                    .bg(tint(ZAP_CYAN, 0x20))
-                                    .hover(|s| s.border_color(tint(ZAP_CYAN, 0xCC)))
-                                    .on_press(move || {
-                                        touch.notify();
-                                        store.tap_row(RowId::Key("playlists.add"));
-                                    })
-                                    .child(
-                                        text(move || format!("+  {}", tr("Add playlist")))
-                                            .font_family(EDITORIAL_SANS)
-                                            .font_weight(FontWeight::BOLD)
-                                            .text_size(px(13.0))
-                                            .text_color(rgb(ZAP_CYAN)),
-                                    ),
-                            )
-                            .child(view().flex_1().child(pages(store, kit, touch, size))),
-                    )
-                    // Right Full-Height Centered Content Workspace
-                    .child(
-                        view()
-                            .flex_1()
-                            .min_w(px(0.0))
-                            .pt_safe_area()
-                            .items_center()
-                            .px(px(36.0))
-                            .py(px(22.0))
-                            .child(
-                                view()
-                                    .w_full()
-                                    .max_w(px(860.0))
-                                    .flex_1()
-                                    .min_h(px(0.0))
-                                    .gap(px(14.0))
-                                    .child(
-                                        view()
-                                            .flex_row()
-                                            .items_center()
-                                            .gap(px(12.0))
-                                            .child(
-                                                text(move || {
-                                                    store
-                                                        .current_page_key()
-                                                        .map_or_else(|| tr("Settings"), words::page)
-                                                })
-                                                .font_family(EDITORIAL_SANS)
-                                                .font_weight(FontWeight::BOLD)
-                                                .text_size(px(24.0))
-                                                .text_color(rgb(BRIGHT_TEXT)),
-                                            )
-                                            .child(view().flex_1())
-                                            .child(
-                                                text(move || store.hint(kit.keys_shown()))
-                                                    .font_family(EDITORIAL_SANS)
-                                                    .text_size(px(12.0))
-                                                    .text_color(tint(WHITE, TEXT_SECONDARY_ALPHA)),
-                                            ),
-                                    )
-                                    .child(subtitle_engine_card(kit, touch))
-                                    .child(
-                                        view()
-                                            .flex_1()
-                                            .min_h(px(0.0))
-                                            .rounded(px(RADIUS_CARD))
-                                            .border(px(1.0))
-                                            .border_color(tint(WHITE, GLASS_TOP_ALPHA))
-                                            .bg(move || rgb(kit.with_theme(|t| t.background.panel)))
-                                            .p(px(10.0))
-                                            .child(rows_list(store, kit, touch, rows, size)),
-                                    )
-                                    .child(footer(store, size)),
-                            ),
-                    ),
-            )
-            .child(when(
-                move || editing.get(),
-                move || editors::layer(store, kit, touch),
-            ))
-            .into_element();
-    }
+    when(
+        || !cfg!(feature = "test-support") && crate::kit::layout::desktop_browse(),
+        move || super::desktop::screen(store, kit, touch, rows, editing),
+    )
+    .otherwise(move || tv_screen(store, kit, touch, rows, editing, size))
+}
+
+fn tv_screen(
+    store: SettingsStore,
+    kit: Kit,
+    touch: TouchHook,
+    rows: Memo<Vec<SettingsRowView>>,
+    editing: Memo<bool>,
+    size: Scale,
+) -> impl IntoElement {
     view()
         .test_id("settings-screen")
         .absolute()
@@ -540,7 +113,6 @@ fn screen(store: SettingsStore, kit: Kit, touch: TouchHook, size: Scale) -> impl
             move || editing.get(),
             move || editors::layer(store, kit, touch),
         ))
-        .into_element()
 }
 
 fn header(store: SettingsStore, kit: Kit, touch: TouchHook, size: Scale) -> impl IntoElement {
@@ -554,6 +126,23 @@ fn header(store: SettingsStore, kit: Kit, touch: TouchHook, size: Scale) -> impl
                 .flex_1()
                 .number_of_lines(1),
         )
+        .child(when(
+            || {
+                !cfg!(feature = "test-support")
+                    && crate::host::DESKTOP
+                    && idiom() != nsh_core::platform::Idiom::Tv
+            },
+            move || {
+                ui_kit::button_kit(
+                    kit,
+                    touch,
+                    size,
+                    move || tr("Switch to Desktop mode"),
+                    || false,
+                    move || crate::kit::layout::set_ui_mode(crate::host::UiMode::Desktop),
+                )
+            },
+        ))
         .child(when(
             move || kit.back_controls(),
             move || {

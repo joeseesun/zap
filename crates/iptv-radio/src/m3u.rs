@@ -63,6 +63,40 @@ pub fn render_m3u(stations: &[RadioStation], group_title: &str) -> String {
     out
 }
 
+/// Default public XMLTV EPG feed bundled into Zap's curated pack header so multi-day
+/// schedules populate automatically without manual EPG setup.
+pub const DEFAULT_PUBLIC_EPG_URL: &str = "https://epg.pw/xmltv/epg_CN.xml.gz";
+
+fn epg_tvg_name(display_name: &str) -> String {
+    let mut s = clean_display(display_name);
+    for suffix in [
+        " 4K",
+        " 超高清",
+        " 1080p",
+        " 720p",
+        " HD",
+        " Live",
+        " 中文国际",
+        " 新闻",
+        " (英国)",
+        " (美国)",
+        " (意大利)",
+        " (德国)",
+        " (西班牙)",
+    ] {
+        if let Some(stripped) = s.strip_suffix(suffix) {
+            s = stripped.trim().to_owned();
+        }
+    }
+    if let Some(rest) = s.strip_prefix("CCTV-") {
+        let digits: String = rest.chars().take_while(|c| c.is_ascii_digit()).collect();
+        if !digits.is_empty() {
+            return format!("CCTV{digits}");
+        }
+    }
+    escape_attr(&s)
+}
+
 fn push_video_channel(
     out: &mut String,
     id: &str,
@@ -73,13 +107,13 @@ fn push_video_channel(
     logo: &str,
 ) {
     let id = escape_attr(id);
-    let escaped_name = escape_attr(name);
+    let tvg_name = epg_tvg_name(name);
     let group = escape_attr(group_title);
     let logo = escape_attr(logo);
     let display = clean_display(name);
     let _ = writeln!(
         out,
-        "#EXTINF:-1 tvg-id=\"{id}\" tvg-name=\"{escaped_name}\" tvg-logo=\"{logo}\" tvg-language=\"{lang}\" group-title=\"{group}\",{display}"
+        "#EXTINF:-1 tvg-id=\"{id}\" tvg-name=\"{tvg_name}\" tvg-logo=\"{logo}\" tvg-language=\"{lang}\" group-title=\"{group}\",{display}"
     );
     let _ = writeln!(out, "{}", url.trim());
 }
@@ -254,7 +288,7 @@ const EXTRA_CHINA_RADIO: [(&str, &str, &str, &str); 36] = [
 /// Renders Zap's built-in curated 4K/HD Live TV + Chinese FM & 6 mood radio channels into one `#EXTM3U` pack.
 #[must_use]
 pub fn render_curated_pack_m3u() -> String {
-    let mut out = String::from("#EXTM3U\n");
+    let mut out = format!("#EXTM3U url-tvg=\"{DEFAULT_PUBLIC_EPG_URL}\"\n");
     for (id, name, lang, group, url, logo) in CURATED_HD_TV {
         push_video_channel(&mut out, id, name, lang, group, url, logo);
     }
@@ -290,7 +324,9 @@ mod tests {
     #[test]
     fn curated_pack_parses_cleanly_through_iptv_providers_m3u() {
         let m3u = render_curated_pack_m3u();
-        assert!(m3u.starts_with("#EXTM3U\n"));
+        assert!(m3u.starts_with("#EXTM3U url-tvg=\"https://epg.pw/xmltv/epg_CN.xml.gz\"\n"));
+        assert!(m3u.contains("tvg-name=\"CCTV13\""));
+        assert!(m3u.contains("tvg-name=\"湖南卫视\""));
         assert!(m3u.contains("tvg-language=\"zh\""));
         assert!(m3u.contains("tvg-language=\"en\""));
         assert!(m3u.contains("tvg-language=\"ja\""));
@@ -299,6 +335,10 @@ mod tests {
         assert!(m3u.contains("tvg-language=\"it\""));
         let parsed = iptv_providers::m3u::parse_m3u(&m3u);
         assert!(parsed.error.is_none());
+        assert_eq!(
+            parsed.header.epg_urls,
+            vec!["https://epg.pw/xmltv/epg_CN.xml.gz"]
+        );
         assert!(
             parsed.channels.items.len() >= 140,
             "expected curated pack to yield >= 140 verified channels, got {}",

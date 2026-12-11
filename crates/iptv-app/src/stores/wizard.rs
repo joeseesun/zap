@@ -227,6 +227,16 @@ impl WizardStore {
         if !self.is_open() {
             self.open_with(Wizard::add_playlist());
         }
+        if let Some((path, name)) = crate::host::take_ready_discover_pack() {
+            self.send(WizardEvent::Tap(Target::SourceType));
+            self.send(WizardEvent::Tap(Target::Kind(PlaylistKind::M3uFile)));
+            self.send(WizardEvent::FilePicked(Some(path)));
+            self.send(WizardEvent::SetField {
+                field: Field::Name,
+                value: name,
+            });
+            self.send(WizardEvent::Tap(Target::Submit));
+        }
     }
 
     pub(crate) fn is_open(&self) -> bool {

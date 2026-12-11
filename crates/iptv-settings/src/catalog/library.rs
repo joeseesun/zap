@@ -21,15 +21,6 @@ const fn search(key: &'static str, ty: ValueType, summary: &'static str) -> Sett
     Setting::new(Section::Search, "", key, ty, summary)
 }
 
-const fn recordings(
-    sub: &'static str,
-    key: &'static str,
-    ty: ValueType,
-    summary: &'static str,
-) -> Setting {
-    Setting::new(Section::Recordings, sub, key, ty, summary)
-}
-
 const fn parental(
     sub: &'static str,
     key: &'static str,
@@ -121,69 +112,6 @@ pub static SEARCH: &[Setting] = &[
         "search.stay_on_search",
         boolean(false),
         key("Return to the results, keeping query and focus, after choosing a channel."),
-    ),
-];
-
-pub static RECORDINGS: &[Setting] = &[
-    // default: ours — empty means the app's own storage
-    recordings(
-        "recording",
-        "recordings.folder",
-        text(TextKind::Path, 1024, ""),
-        key("Where recordings are written; empty uses app storage."),
-    ),
-    // default: ours
-    recordings(
-        "recording",
-        "recordings.format",
-        choice(&RECORDING_FORMAT, "ts"),
-        key("Container recordings are saved in."),
-    ),
-    // default: ours
-    recordings(
-        "recording",
-        "recordings.lead_padding",
-        mins(0, 60, 1, 1),
-        key("Start a program recording this early."),
-    ),
-    // default: ours
-    recordings(
-        "recording",
-        "recordings.trail_padding",
-        mins(0, 120, 1, 5),
-        key("Keep recording this long after the program's scheduled end."),
-    ),
-    // default: ours
-    recordings(
-        "reminders",
-        "recordings.reminder_lead",
-        mins(0, 60, 1, 5),
-        key("A reminder fires this long before its program starts."),
-    ),
-    // default: ours
-    recordings(
-        "reminders",
-        "recordings.reminder_action",
-        choice(&REMINDER_ACTION, "ask"),
-        key("What a due reminder does: ask, tune straight away, or only notify."),
-    ),
-    // default: ours
-    recordings(
-        "reminders",
-        "recordings.reminder_popup_timeout",
-        secs(5, 120, 5, 30),
-        key("How long a reminder prompt waits before dismissing itself."),
-    )
-    .depends(&[visible_if(&[when(
-        "recordings.reminder_action",
-        Test::EnumIn(&["ask", "notify_only"]),
-    )])]),
-    // default: ours
-    recordings(
-        "reminders",
-        "recordings.reminder_wake",
-        boolean(false),
-        key("Wake the device from standby for a reminder, where the platform allows it."),
     ),
 ];
 
@@ -333,10 +261,6 @@ mod tests {
         let built = [
             (history("recent", "history.x", ty, "S."), Section::History),
             (search("search.x", ty, "S."), Section::Search),
-            (
-                recordings("", "recordings.x", ty, "S."),
-                Section::Recordings,
-            ),
             (parental("scope", "parental.x", ty, "S."), Section::Parental),
             (remote("timing", "remote.x", ty, "S."), Section::Remote),
             (vod("catalog", "vod.x", ty, "S."), Section::Vod),
@@ -352,7 +276,6 @@ mod tests {
             subsections,
             [
                 Some("recent"),
-                None,
                 None,
                 Some("scope"),
                 Some("timing"),

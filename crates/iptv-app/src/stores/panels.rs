@@ -100,8 +100,7 @@ pub(crate) struct PanelsHooks {
     pub(crate) on_demand_title: Rc<dyn Fn() -> Option<String>>,
     pub(crate) vod_active: Rc<dyn Fn() -> bool>,
     pub(crate) vod_title: Rc<dyn Fn() -> Option<String>>,
-    pub(crate) recorded_info: Rc<dyn Fn() -> Option<(String, String)>>,
-    pub(crate) recording_active: Rc<dyn Fn() -> bool>,
+
     pub(crate) stream_format: Rc<dyn Fn() -> StreamFormat>,
     pub(crate) track_summary: Rc<dyn Fn(TrackKind) -> Option<String>>,
     pub(crate) audio_delay_ms: Rc<dyn Fn() -> i32>,
@@ -387,8 +386,7 @@ mod tests {
             on_demand_title: Rc::new(|| None),
             vod_active: Rc::new(|| false),
             vod_title: Rc::new(|| None),
-            recorded_info: Rc::new(|| None),
-            recording_active: Rc::new(|| false),
+
             stream_format: Rc::new(StreamFormat::default),
             track_summary: Rc::new(|_| None),
             audio_delay_ms: Rc::new(|| 0),

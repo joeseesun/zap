@@ -462,6 +462,22 @@ pub(crate) async fn prepare_synced_caption_stream(
     rx.await.ok().flatten()
 }
 
+pub(crate) fn ui_mode() -> crate::host::UiMode {
+    captions::ui_mode()
+}
+
+pub(crate) fn set_ui_mode(mode: crate::host::UiMode) -> crate::host::UiMode {
+    captions::set_ui_mode(mode)
+}
+
+pub(crate) fn light_mode() -> bool {
+    captions::light_mode()
+}
+
+pub(crate) fn set_light_mode(light: bool) -> bool {
+    captions::set_light_mode(light)
+}
+
 pub(crate) fn toggle_captions() -> bool {
     captions::toggle_enabled()
 }
@@ -520,6 +536,141 @@ pub(crate) fn caption_backend_summary() -> String {
 
 pub(crate) fn open_caption_config() {
     captions::open_config_file();
+}
+
+pub(crate) fn start_asr_model_download() {
+    captions::start_model_download();
+}
+
+pub(crate) fn schedule_onboarding_asr_model_download() {
+    captions::schedule_onboarding_model_download();
+}
+
+pub(crate) fn is_asr_model_ready() -> bool {
+    captions::is_model_ready()
+}
+
+pub(crate) fn is_asr_model_download_active() -> bool {
+    captions::is_model_download_active()
+}
+
+pub(crate) fn cancel_asr_model_download() {
+    captions::cancel_model_download();
+}
+
+pub(crate) fn load_ai_model_config() -> crate::host::AiModelConfig {
+    captions::load_ai_model_config()
+}
+
+pub(crate) fn save_ai_model_config(cfg: crate::host::AiModelConfig) -> Result<(), String> {
+    captions::save_ai_model_config(cfg)
+}
+
+pub(crate) fn start_llm_connection_test(cfg: crate::host::AiModelConfig) {
+    captions::start_llm_connection_test(cfg);
+}
+
+pub(crate) fn start_fetch_provider_models(provider_id: String, endpoint: String, api_key: String) {
+    captions::start_fetch_provider_models(provider_id, endpoint, api_key);
+}
+
+pub(crate) fn provider_models_snapshot(provider_id: &str) -> crate::host::ModelListState {
+    captions::provider_models_snapshot(provider_id)
+}
+
+pub(crate) fn preview_tts_voice(cfg: crate::host::AiModelConfig) {
+    captions::preview_tts_voice(cfg);
+}
+
+pub(crate) fn open_external_url(url: &str) {
+    captions::open_external_url(url);
+}
+
+pub(crate) fn health_probe_snapshot() -> crate::host::HealthProbeSnapshot {
+    captions::health_probe_snapshot()
+}
+
+pub(crate) fn refresh_community_health() {
+    captions::refresh_community_health();
+}
+
+pub(crate) fn telemetry_enabled() -> bool {
+    captions::telemetry_enabled()
+}
+
+pub(crate) fn set_telemetry_enabled(enabled: bool) -> bool {
+    captions::set_telemetry_enabled(enabled)
+}
+
+pub(crate) fn discover_cache_hours() -> u32 {
+    captions::discover_cache_hours()
+}
+
+pub(crate) fn set_discover_cache_hours(hours: u32) -> u32 {
+    captions::set_discover_cache_hours(hours)
+}
+
+pub(crate) fn app_icon_crimson() -> bool {
+    captions::app_icon_crimson()
+}
+
+pub(crate) fn set_app_icon_crimson(crimson: bool) -> bool {
+    captions::set_app_icon_crimson(crimson)
+}
+
+pub(crate) fn rank_discover_for_you(
+    entries: Vec<crate::host::DiscoverEntry>,
+    preferred_lang: &str,
+) -> Vec<crate::host::DiscoverEntry> {
+    captions::rank_discover_for_you(entries, preferred_lang)
+}
+
+pub(crate) fn start_health_probe(urls: Vec<String>) {
+    captions::start_health_probe(urls);
+}
+
+pub(crate) fn cancel_health_probe() {
+    captions::cancel_health_probe();
+}
+
+pub(crate) fn discover_catalog_snapshot(source: &str) -> crate::host::DiscoverCatalogSnapshot {
+    captions::discover_catalog_snapshot(source)
+}
+
+pub(crate) fn load_discover_catalog(source: &'static str, force_refresh: bool) {
+    captions::load_discover_catalog(source, force_refresh);
+}
+
+pub(crate) fn toggle_discover_subscribe(entry: crate::host::DiscoverEntry) -> usize {
+    captions::toggle_discover_subscribe(entry)
+}
+
+pub(crate) fn subscribe_discover_batch(entries: Vec<crate::host::DiscoverEntry>) -> usize {
+    captions::subscribe_discover_batch(entries)
+}
+
+pub(crate) fn stage_discover_subscriptions_for_import() -> bool {
+    captions::stage_discover_subscriptions_for_import()
+}
+
+pub(crate) fn take_ready_discover_pack() -> Option<(String, String)> {
+    captions::take_ready_discover_pack()
+}
+
+pub(crate) fn stage_discover_preview(entry: crate::host::DiscoverEntry) {
+    captions::stage_discover_preview(entry);
+}
+
+pub(crate) fn take_discover_preview() -> Option<crate::host::DiscoverEntry> {
+    captions::take_discover_preview()
+}
+
+pub(crate) fn active_discover_preview() -> Option<crate::host::DiscoverEntry> {
+    captions::active_discover_preview()
+}
+
+pub(crate) fn clear_discover_preview() {
+    captions::clear_discover_preview();
 }
 
 pub(crate) fn sync_curated_pack(data_dir: &std::path::Path) {

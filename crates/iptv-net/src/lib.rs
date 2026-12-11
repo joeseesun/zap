@@ -46,7 +46,6 @@ mod file;
 pub mod live;
 pub mod playback;
 pub mod recording;
-pub mod recording_file;
 mod redirect;
 #[cfg(test)]
 mod test_log;

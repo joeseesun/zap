@@ -156,12 +156,6 @@ impl Host {
             _ => budget,
         }
     }
-    pub const fn background_recordings(self) -> bool {
-        matches!(
-            self.platform,
-            Platform::Android | Platform::Linux | Platform::Macos | Platform::Windows
-        )
-    }
     pub const fn automatic_pip(self) -> bool {
         matches!(self.platform, Platform::Android)
     }
@@ -173,17 +167,16 @@ mod tests {
 
     #[test]
     fn host_profiles_match_the_documented_table() {
-        for (platform, slots, background, pip) in [
-            (Platform::Android, 2, true, true),
-            (Platform::Linux, 4, true, false),
-            (Platform::Macos, 4, true, false),
-            (Platform::Windows, 4, true, false),
-            (Platform::Ipad, 4, false, false),
-            (Platform::Unknown, 1, false, false),
+        for (platform, slots, pip) in [
+            (Platform::Android, 2, true),
+            (Platform::Linux, 4, false),
+            (Platform::Macos, 4, false),
+            (Platform::Windows, 4, false),
+            (Platform::Ipad, 4, false),
+            (Platform::Unknown, 1, false),
         ] {
             let host = Host::of(platform);
             assert_eq!(host.decoder_slots(), slots);
-            assert_eq!(host.background_recordings(), background);
             assert_eq!(host.automatic_pip(), pip);
             let name = match platform {
                 Platform::Android => "Android TV/tablet",
@@ -193,8 +186,7 @@ mod tests {
                 Platform::Ipad => "iPad",
                 Platform::Unknown => "Unknown",
             };
-            let yn = |value| if value { "Yes" } else { "No" };
-            let row = format!("| {name} | {slots} | {} |", yn(background));
+            let row = format!("| {name} | {slots} | No |");
             assert!(
                 include_str!("../../../docs/platform-support.md").contains(&row),
                 "documented profile drifted: {row}"
@@ -275,7 +267,6 @@ mod tests {
                         decoders: None,
                     };
                     assert_eq!(host.decoder_slots(), built.decoder_slots());
-                    assert_eq!(host.background_recordings(), built.background_recordings());
                     assert_eq!(host.automatic_pip(), built.automatic_pip());
                 }
             }

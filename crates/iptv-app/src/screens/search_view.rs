@@ -122,8 +122,7 @@ fn screen(
                     .on_press(|| {})
                     .child(header(store, kit, touch, size))
                     .child(
-                        ui_kit::caption(size, move || hint(store, kit))
-                            .font_family(EDITORIAL_SANS),
+                        ui_kit::caption(size, move || hint(store, kit)).font_family(EDITORIAL_SANS),
                     )
                     .child(
                         view().flex_1().min_h(px(0.0)).child(

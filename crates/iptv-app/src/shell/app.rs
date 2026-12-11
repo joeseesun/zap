@@ -22,8 +22,7 @@ use crate::playback::{
 };
 use crate::root::live_tune::LiveTuneEpoch;
 use crate::screens::{
-    cast_pairing, channels_view, parental_view, recordings_view, search_view, settings_view,
-    vod_view,
+    cast_pairing, channels_view, parental_view, search_view, settings_view, vod_view,
 };
 use crate::shell::back::{bind_back, go_back};
 use crate::shell::ports::{
@@ -91,6 +90,9 @@ pub fn App() -> impl IntoElement {
                 .into_element();
         }
     };
+    let is_first_launch = !cfg!(feature = "test-support")
+        && desktop::DESKTOP
+        && !directory.join("iptv.sqlite").exists();
     let owner = Rc::new(runtime_owner::new_runtime(directory.clone()));
     let host_owner = owner.host_handle();
     runtime_owner::install_root(owner);
@@ -146,12 +148,15 @@ pub fn App() -> impl IntoElement {
             outcome.set(Some(rx.await.unwrap_or(stopped)));
         }));
     }
-    // Keep the splash over the persistent player until the initial screen is ready,
-    // plus a brief Rockshot-style animated reveal on real desktop launches (0ms in tests).
+    // Keep the splash over the persistent player until the initial screen is ready.
+    // On true first install, play the full Rockshot-inspired 3-phase animated reveal;
+    // on daily subsequent launches, dismiss immediately as soon as startup completes.
     let startup_pending = signal(true);
-    let intro_holding = signal(!cfg!(feature = "test-support") && desktop::DESKTOP);
-    let _intro_timer = set_timeout(Duration::from_millis(1220), move || {
-        intro_holding.set(false);
+    let intro_holding = signal(is_first_launch);
+    let _intro_timer = is_first_launch.then(|| {
+        set_timeout(Duration::from_millis(1260), move || {
+            intro_holding.set(false);
+        })
     });
     let _splash_timer = set_timeout(Duration::from_secs(5), move || {
         startup_pending.set(false);
@@ -183,7 +188,15 @@ pub fn App() -> impl IntoElement {
                                     .flex_1()
                                     .items_center()
                                     .justify_center()
-                                    .child(text(i18n::tr("Loading…")))
+                                    .bg(rgb(if crate::host::light_mode() {
+                                        0xF3F5F9
+                                    } else {
+                                        0x07080B
+                                    }))
+                                    .child(crate::kit::ui_kit::zap_loader(
+                                        || i18n::tr("Loading…").to_owned(),
+                                        crate::host::light_mode,
+                                    ))
                                     .into_element(),
                                 Some(Err(message)) => view()
                                     .flex_1()
@@ -199,7 +212,7 @@ pub fn App() -> impl IntoElement {
                             })
                         })),
                 )
-                .child(when(splash, startup_view::splash))
+                .child(when(splash, move || startup_view::splash(is_first_launch)))
         });
     if desktop::DESKTOP {
         // Desktop secondary player windows are sibling top-level scenes under
@@ -311,9 +324,6 @@ fn ready_app(
             stop_playback: std::rc::Rc::new(move || {
                 crate::playback::player_keys::stopped(ui);
             }),
-            open_recordings: std::rc::Rc::new(move || {
-                crate::root::recordings::open(ui);
-            }),
             open_add_playlist: std::rc::Rc::new(move || {
                 crate::root::wizard::open_add(ui);
             }),
@@ -327,18 +337,9 @@ fn ready_app(
             }),
             navigation_offered: std::rc::Rc::new(move || {
                 crate::root::shared::library_version(ui);
-                (
-                    !lists::live_only(),
-                    crate::wiring::capabilities::recordings_library(ui),
-                )
+                !lists::live_only()
             }),
         },
-    );
-    let recordings = crate::stores::recordings::RecordingsStore::new(
-        crate::shell::ports::recordings::LiveRecordingsPort::new(Rc::clone(&rt)),
-        LiveTaskPort,
-        LiveNoticePort,
-        crate::root::recordings::hooks(ui, main_player),
     );
     let search = crate::stores::search::SearchStore::new(
         player_store.surface(),
@@ -718,7 +719,6 @@ fn ready_app(
         player_windows,
         playlists,
         rate_match,
-        recordings,
         remote_editor,
         search,
         settings: settings_store,
@@ -728,6 +728,7 @@ fn ready_app(
         wizard,
     });
     WindowSet::Main(Rc::clone(&stores)).provide(ui);
+    crate::kit::layout::install_ui_mode();
     crate::root::menu::bind(ui, menu);
     LiveTuneEpoch::new(0).provide();
     let touch = TouchHook::new(move || crate::root::chrome::touched(ui));
@@ -1047,7 +1048,6 @@ fn ui_layers(
         play_bar,
         playlists,
         rate_match,
-        recordings,
         remote_editor,
         search,
         settings,
@@ -1152,9 +1152,6 @@ fn ui_layers(
         .child(vod_view::layer(vod, kit, touch, move || {
             Overlay::Vod.accessibility_covered(ui)
         }))
-        .child(recordings_view::layer(recordings, kit, touch, move || {
-            Overlay::Recordings.accessibility_covered(ui)
-        }))
         .child(guide_assign_view::layer(
             guide_assign,
             kit,
@@ -1222,7 +1219,6 @@ fn ui_layers(
         .child(startup_recovery_view::store_failure_layer(
             chrome, kit, touch,
         ))
-        .child(desktop::quit_confirm_view::layer(chrome, kit, touch))
         // Frame-rate matching's notice and its trial prompt, under the
         // question before leaving (`Overlay::ALL`'s order).
         .child(crate::playback::rate_match::layer(rate_match, kit, touch))
@@ -1325,19 +1321,28 @@ pub(crate) fn guide_layer(ui: nsh_core::prelude::Owner) -> View {
                 PointerEvents::Auto
             }
         })
-        .child(header::header(guide_store, kit, touch))
+        .child(when(
+            || !crate::kit::layout::desktop_browse(),
+            move || header::header(guide_store, kit, touch),
+        ))
         .child(
             view()
                 .flex_1()
                 .flex_row()
-                .child(rail::column(guide_store, kit, touch))
-                .child(
-                    when(
-                        move || crate::root::organization::group_column_order_open(ui),
-                        move || view().w(move || px(panels::groups_width(guide_store))),
-                    )
-                    .otherwise(move || panels::group_column(guide_store, kit, touch, groups)),
-                )
+                .child(when(
+                    || !crate::kit::layout::desktop_browse(),
+                    move || rail::column(guide_store, kit, touch),
+                ))
+                .child(when(
+                    || !crate::kit::layout::desktop_browse(),
+                    move || {
+                        when(
+                            move || crate::root::organization::group_column_order_open(ui),
+                            move || view().w(move || px(panels::groups_width(guide_store))),
+                        )
+                        .otherwise(move || panels::group_column(guide_store, kit, touch, groups))
+                    },
+                ))
                 .child(grid::guide(guide_store, kit, touch, rows)),
         )
 }
@@ -1379,11 +1384,21 @@ fn video_catcher(
                 return;
             }
             crate::root::chrome::touched(ui);
-            toggle_panels(ui);
-            // A double click on the desktop: window full screen (the
-            // first click's panels go again).
-            if e.clicks == 2 && desktop::DESKTOP {
-                desktop::toggle_fullscreen();
+            if desktop::DESKTOP {
+                crate::playback::player::toggle_pause(ui);
+                crate::root::play_bar::pointer_moved(ui);
+                if e.clicks == 2 {
+                    let was_os_full = nsh_core::element::desktop::current_window()
+                        .state()
+                        .is_some_and(|s| s.mode == nsh_core::desktop::WindowMode::FullScreen);
+                    desktop::toggle_fullscreen();
+                    // Simplified 2-state desktop fullscreen: double-clicking out of OS fullscreen returns straight to Home.
+                    if was_os_full && crate::kit::layout::desktop_browse() {
+                        let _ = go_back(ui);
+                    }
+                }
+            } else {
+                toggle_panels(ui);
             }
         });
     if !live {

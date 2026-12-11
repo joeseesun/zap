@@ -37,7 +37,7 @@ impl Default for ChannelSearchOptions {
 }
 
 /// Searchable keys of every channel, by channel index.
-#[derive(Clone, Debug, Default)]
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct ChannelIndex {
     identities: Vec<crate::ChannelId>,
     /// Per channel, its keys as folded words.

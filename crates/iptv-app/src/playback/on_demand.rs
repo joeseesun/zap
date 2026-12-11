@@ -3,7 +3,7 @@ use nsh_core::prelude::Owner;
 
 pub fn active(owner: Owner) -> bool {
     let p = crate::root::player::player(owner);
-    p.recorded.with(Option::is_some) || p.vod.with(Option::is_some)
+    p.vod.with(Option::is_some)
 }
 pub fn seekable(owner: Owner) -> bool {
     let stream = crate::root::player::player(owner).main();
@@ -112,17 +112,10 @@ pub(crate) fn flush(owner: Owner, player: crate::playback::player::Player, ended
         progress.duration_ms,
         ended,
     );
-    if let Some((job, source)) = player.recorded.get_untracked() {
-        // This method queues the write immediately; disposal cannot lose the last point.
-        crate::wiring::runtime_owner::runtime().save_recording_progress(job.id, &source, progress);
-    }
 }
 
 pub fn title(owner: Owner) -> Option<String> {
-    crate::root::player::player(owner)
-        .recorded
-        .with(|r| r.as_ref().map(|(job, _)| job.request.title.clone()))
-        .or_else(|| vod_title(owner))
+    vod_title(owner)
 }
 
 pub(crate) fn vod_title(owner: Owner) -> Option<String> {

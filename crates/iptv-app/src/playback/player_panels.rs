@@ -53,13 +53,6 @@ fn label(store: PanelsStore, control: Control) -> String {
     match control {
         Search => tr("Search").to_owned(),
         ChannelList => tr("Channels").to_owned(),
-        Recordings => tr("Recordings").to_owned(),
-        Record => if (hooks.recording_active)() {
-            tr("Stop recording")
-        } else {
-            tr("Record")
-        }
-        .to_owned(),
         Multiview if (hooks.multiview_detour)() => tr("Back to multiview").to_owned(),
         // Disabled with its reason (a TV at the account's limit, #279).
         Multiview => with(
@@ -135,13 +128,9 @@ pub fn layer(store: PanelsStore, kit: Kit, touch: TouchHook) -> impl IntoElement
     let cards = move || shown.get() == Shown::Card;
     let controls = move || shown.get() == Shown::Controls;
     let any_overlay = hooks.any_overlay_open.clone();
-    let recorded_a = hooks.recorded_info.clone();
     let vod_a = hooks.vod_active.clone();
-    let recorded_b = hooks.recorded_info.clone();
     let vod_b = hooks.vod_active.clone();
     let vod_title = hooks.vod_title.clone();
-    let recorded_title = hooks.recorded_info.clone();
-    let recorded_ch = hooks.recorded_info.clone();
     view()
         .absolute()
         .inset_0()
@@ -166,25 +155,17 @@ pub fn layer(store: PanelsStore, kit: Kit, touch: TouchHook) -> impl IntoElement
                 .pointer_events(move || events(hidden(), PointerEvents::BoxNone))
                 .child(when(banner, move || card::banner(store, kit, panel)))
                 .child(when(
-                    move || card() && recorded_a().is_none() && !vod_a(),
+                    move || card() && !vod_a(),
                     move || card::info_card(store, kit, panel),
                 ))
                 .child(when(
-                    move || card() && (recorded_b().is_some() || vod_b()),
+                    move || card() && vod_b(),
                     move || {
                         let vod_title = vod_title.clone();
-                        let recorded_title = recorded_title.clone();
-                        let recorded_ch = recorded_ch.clone();
                         let size = crate::kit::scale::Scale::new();
                         crate::kit::ui_kit::dialog_card_kit(kit, size, 620.0)
                             .child(crate::kit::ui_kit::title(size, move || {
-                                if let Some(title) = vod_title() {
-                                    return title;
-                                }
-                                recorded_title().map(|(title, _)| title).unwrap_or_default()
-                            }))
-                            .child(crate::kit::ui_kit::body(size, move || {
-                                recorded_ch().map(|(_, ch)| ch).unwrap_or_default()
+                                vod_title().unwrap_or_default()
                             }))
                             .child(card::time_line(store, kit))
                     },
@@ -219,7 +200,6 @@ fn top_bar(store: PanelsStore, kit: Kit, panel: impl Fn() -> Rgba + Copy + 'stat
     let guide_data_group = hooks.guide_data.clone();
     let playing_channel = hooks.playing_channel.clone();
     let vod_active = hooks.vod_active.clone();
-    let recorded_info = hooks.recorded_info.clone();
     let playback_kind = hooks.playback_kind.clone();
     let live_label = live.clone();
     let live_color = live.clone();
@@ -254,12 +234,6 @@ fn top_bar(store: PanelsStore, kit: Kit, panel: impl Fn() -> Rgba + Copy + 'stat
                         tr("Video")
                     } else {
                         tr("Paused")
-                    }
-                } else if recorded_info().is_some() {
-                    if live_label() {
-                        tr("Recorded")
-                    } else {
-                        tr("PAUSED")
                     }
                 } else {
                     match (playback_kind(), live_label()) {

@@ -70,7 +70,6 @@ pub fn section(section: Section) -> &'static str {
         Section::Catchup => tr("Replay"),
         Section::History => tr("History"),
         Section::Search => tr("Search"),
-        Section::Recordings => tr("Recordings"),
         Section::Parental => tr("Parental control"),
         Section::Remote => tr("Remote control"),
         Section::Vod => tr("Movies and series"),

@@ -43,7 +43,7 @@ iptv-settings.workspace = true
 futures-channel = "0.3"
 tokio = { version = "1", default-features = false, features = ["sync"] }
 nsh-tv = { path = "../../vendor/nsh-tv" }
-nsh-core.workspace = true
+nsh-core = { workspace = true, features = ["shader"] }
 nsh-base.workspace = true
 env_logger.workspace = true
 log.workspace = true
@@ -85,15 +85,15 @@ dbus-secret-service = { version = "4.1", features = ["crypto-rust"] }
 # The logind and portal sleep inhibitors while recording (host/native/keep_awake.rs).
 dbus = "0.9"
 # Direct Cargo builds need SVG and WebP rendering for desktop controls and artwork.
-nsh-platform-linux = { workspace = true, features = ["svg", "webp"] }
+nsh-platform-linux = { workspace = true, features = ["svg", "webp", "shader"] }
 tempfile = "3"
 keyring = { version = "3.6.3", default-features = false, features = ["sync-secret-service", "crypto-rust"] }
 
 [target.'cfg(target_os = "macos")'.dependencies]
-nsh-platform-macos = { workspace = true, features = ["svg"] }
+nsh-platform-macos = { workspace = true, features = ["svg", "shader"] }
 
 [target.'cfg(target_os = "ios")'.dependencies]
-nsh-platform-ios = { workspace = true, features = ["svg"] }
+nsh-platform-ios = { workspace = true, features = ["svg", "shader"] }
 objc2 = "0.6.5"
 block2 = "0.6.2"
 objc2-ui-kit = { version = "0.3.2", default-features = false, features = ["std", "UIView", "UIResponder", "UIAccessibility", "UIApplication", "UIScene"] }
@@ -128,7 +128,7 @@ keyring = { version = "3.6.3", default-features = false, features = ["apple-nati
 
 [target.'cfg(windows)'.dependencies]
 # The Windows app builds without NSH's defaults and needs SVG and WebP rendering for icons and artwork.
-nsh-platform-windows = { workspace = true, features = ["svg", "webp"] }
+nsh-platform-windows = { workspace = true, features = ["svg", "webp", "shader"] }
 keyring = { version = "3.6.3", default-features = false, features = ["windows-native"] }
 chrono = { version = "0.4", default-features = false, features = ["clock"] }
 

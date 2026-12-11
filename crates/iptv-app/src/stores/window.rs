@@ -31,7 +31,6 @@ use crate::stores::player::PlayerStore;
 use crate::stores::player_windows::PlayerWindowsStore;
 use crate::stores::playlists::PlaylistsStore;
 use crate::stores::rate_match::RateMatchStore;
-use crate::stores::recordings::RecordingsStore;
 use crate::stores::remote_editor::RemoteEditorStore;
 use crate::stores::search::SearchStore;
 use crate::stores::settings_screen::SettingsStore;
@@ -69,7 +68,6 @@ pub(crate) struct MainStores {
     pub(crate) player_windows: PlayerWindowsStore,
     pub(crate) playlists: PlaylistsStore,
     pub(crate) rate_match: RateMatchStore,
-    pub(crate) recordings: RecordingsStore,
     pub(crate) remote_editor: RemoteEditorStore,
     pub(crate) search: SearchStore,
     pub(crate) settings: SettingsStore,

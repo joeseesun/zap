@@ -6,7 +6,6 @@ use iptv_nav::{Action, Context, Press, RemoteKey};
 use iptv_presentation::capabilities::Keys;
 use iptv_runtime::Runtime;
 use iptv_settings::{KeyBinding, Target, Value, keys};
-use nsh_core::prelude::untracked;
 
 use crate::stores::remote_editor::RemoteEditorPort;
 
@@ -39,12 +38,7 @@ impl RemoteEditorPort for LiveRemoteEditorPort {
     }
 
     fn resolve_effective(&self, context: Context, key: RemoteKey, press: Press) -> Option<Action> {
-        crate::shell::keymap::keymap_for(&self.saved_bindings(), self.record_offered())
-            .resolve(context, key, press)
-    }
-
-    fn record_offered(&self) -> bool {
-        untracked(crate::wiring::capabilities::record_now).offered()
+        crate::shell::keymap::keymap_for(&self.saved_bindings()).resolve(context, key, press)
     }
 
     fn keys_now(&self) -> Keys {

@@ -5,34 +5,15 @@ use std::rc::Rc;
 use std::task::{Poll, Waker};
 
 use iptv_core::playback::PlaySource;
-use iptv_core::recording::{Job, JobId, Request, Status};
 use iptv_core::vod::{Details, Key, Kind, Playing, Progress};
 use nsh_core::prelude::*;
 
 use super::{FixtureStores, record_effect, run_headless_async};
 use crate::playback::{on_demand, player};
 
-fn sample_job(title: &str) -> (Job, PlaySource) {
-    (
-        Job {
-            id: JobId(1),
-            source_current: true,
-            series_start: None,
-            request: Request {
-                source: 1,
-                channel: "ch-1".to_owned(),
-                channel_name: "Channel 1".to_owned(),
-                title: title.to_owned(),
-                start: 100,
-                end: 200,
-            },
-            status: Status::Completed,
-            bytes: 1024,
-            message: String::new(),
-        },
-        PlaySource::new("http://127.0.0.1:8089/recording.ts"),
-    )
-}
+#[path = "../../../../tests/fixtures/on_demand.rs"]
+mod fixture;
+use fixture::playable_vod;
 
 fn sample_vod(title: &str) -> (Playing, PlaySource) {
     (
@@ -66,7 +47,7 @@ async fn wait_native_published(owner: Owner, stream: crate::playback::player::St
     let waker_for_effect = Rc::clone(&waker_slot);
     owner.run(move || {
         effect(move || {
-            if stream.native_published()
+            if (stream.native_published() || !on_demand::active(owner))
                 && let Some(w) = waker_for_effect.borrow_mut().take()
             {
                 w.wake();
@@ -74,6 +55,11 @@ async fn wait_native_published(owner: Owner, stream: crate::playback::player::St
         });
     });
     std::future::poll_fn(move |cx| {
+        assert!(
+            on_demand::active(owner),
+            "VOD rejected before native publication: {:?}",
+            stream.health.get_untracked()
+        );
         if stream.accepts_native(None) {
             Poll::Ready(())
         } else {
@@ -105,14 +91,18 @@ fn on_demand_active_seekable_and_title_track_reactive_signals() {
             });
             assert_eq!(*trace.borrow(), vec![(false, false, None, None)]);
 
-            // Publishing a recording via player::play_recording sets active + title + native publication.
-            let (job, src) = sample_job("Recorded Show");
-            player::play_recording(ui, job, src);
+            let (vod, src) = playable_vod(&fx.runtime, "Movie Preview").await;
+            player::play_vod(ui, vod, src, false);
             wait_native_published(ui, main).await;
             assert_eq!(*active_only.borrow(), vec![false, true]);
             assert_eq!(
                 *trace.borrow().last().unwrap(),
-                (true, false, Some("Recorded Show".to_owned()), None)
+                (
+                    true,
+                    false,
+                    Some("Movie Preview".to_owned()),
+                    Some("Movie Preview".to_owned())
+                )
             );
 
             // Observing a seekable timeline for the published token makes seekable() true reactively.
@@ -140,9 +130,8 @@ fn on_demand_seek_to_clears_finished_and_vod_ended_before_setting_seek() {
             // Not active -> seek_to returns false.
             assert!(!on_demand::seek_to(ui, 5_000));
 
-            // Publish a recording so stream.accepts_native(None) is true, plus a VOD entry with ended=true.
-            let (job, src) = sample_job("Recorded Seek");
-            player::play_recording(ui, job, src);
+            let (vod, src) = playable_vod(&fx.runtime, "Movie Seek").await;
+            player::play_vod(ui, vod, src, false);
             wait_native_published(ui, main).await;
             let (mut vod, vod_src) = sample_vod("Movie B");
             vod.ended = true;
@@ -196,8 +185,8 @@ fn on_demand_observe_applies_resume_ms_once_and_flush_handles_disposed_owner() {
             let ui = fx.owner;
             let main = fx.player.main();
 
-            let (job, src) = sample_job("Recorded Resume");
-            player::play_recording(ui, job, src);
+            let (vod, src) = playable_vod(&fx.runtime, "Movie Resume").await;
+            player::play_vod(ui, vod, src, false);
             wait_native_published(ui, main).await;
             let token = main.token.get_untracked();
             main.resume_ms.set(Some(25_000));

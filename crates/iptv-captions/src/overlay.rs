@@ -193,8 +193,12 @@ impl LiveCaptionState {
                     .translate(&source_lang, &target_lang, &sentence.text)
                     .map_err(|e| e.to_string())?;
                 if chunk.is_final {
-                    self.cache
-                        .insert(&source_lang, &target_lang, &sentence.text, translated.clone());
+                    self.cache.insert(
+                        &source_lang,
+                        &target_lang,
+                        &sentence.text,
+                        translated.clone(),
+                    );
                 }
                 translated
             };
@@ -222,9 +226,7 @@ impl LiveCaptionState {
 
 #[cfg(test)]
 mod tests {
-    use super::{
-        AsrEngine, CaptionDisplayMode, LiveCaptionState, TranslatorEngine,
-    };
+    use super::{AsrEngine, CaptionDisplayMode, LiveCaptionState, TranslatorEngine};
     use crate::audio::WindowChunk;
     use crate::models::CaptionSettings;
     use crate::translate::TranscriptSegment;

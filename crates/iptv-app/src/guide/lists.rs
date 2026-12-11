@@ -74,18 +74,15 @@ pub fn rail(ui: nsh_core::prelude::Owner) -> Vec<RailItem> {
         return PLAYER_WINDOW_RAIL.to_vec();
     }
     crate::root::shared::library_version(ui);
-    rail_of(
-        VodAvailability {
-            shown: crate::root::shared::has_vod(ui),
-            any: crate::root::shared::any_vod(ui),
-            live_only: live_only(),
-        },
-        crate::wiring::capabilities::recordings_library(ui),
-    )
+    rail_of(VodAvailability {
+        shown: crate::root::shared::has_vod(ui),
+        any: crate::root::shared::any_vod(ui),
+        live_only: live_only(),
+    })
 }
 
 /// A player window's rail: its guide is live TV only, and its Search plays
-/// live TV only. Movies, Shows, Recordings and Settings are the main
+/// live TV only. Movies, Shows and Settings are the main
 /// window's.
 const PLAYER_WINDOW_RAIL: [RailItem; 2] = [RailItem::Search, RailItem::Tv];
 
@@ -96,24 +93,15 @@ fn rail_untracked(owner: Owner) -> Vec<RailItem> {
     if surface != 0 {
         return PLAYER_WINDOW_RAIL.to_vec();
     }
-    rail_of(
-        VodAvailability {
-            shown: crate::root::shared::has_vod_untracked(owner),
-            any: crate::root::shared::any_vod_untracked(owner),
-            live_only: live_only(),
-        },
-        crate::wiring::capabilities::recordings_library_untracked(owner),
-    )
+    rail_of(VodAvailability {
+        shown: crate::root::shared::has_vod_untracked(owner),
+        any: crate::root::shared::any_vod_untracked(owner),
+        live_only: live_only(),
+    })
 }
 
-/// Recordings only where the device shows the library
-/// (`capabilities::recordings_library`).
-fn rail_of(vod: VodAvailability, recordings: bool) -> Vec<RailItem> {
-    let mut items = rail_items(vod);
-    if !recordings {
-        items.retain(|&item| item != RailItem::Recordings);
-    }
-    items
+fn rail_of(vod: VodAvailability) -> Vec<RailItem> {
+    rail_items(vod)
 }
 
 /// Whether every enabled playlist is M3U ([`iptv_presentation::browse::live_only`]),
@@ -705,7 +693,6 @@ fn open(ui: nsh_core::prelude::Owner, item: RailItem) {
                 VodKind::Series
             },
         ),
-        RailItem::Recordings => crate::root::recordings::open(ui),
         RailItem::Settings => crate::root::settings_screen::open(ui),
         other => log::info!("iptv rail: {other:?} not implemented yet"),
     }
@@ -903,7 +890,7 @@ mod identity_tests {
 
     #[test]
     fn a_catalog_bookmark_retains_rail_action_identity_as_vod_rows_change() {
-        for item in [RailItem::Recordings, RailItem::Settings, RailItem::Movies] {
+        for item in [RailItem::Settings, RailItem::Movies] {
             let before: Rc<dyn Schedule> = Rc::new(catalog(&[("Generated", &["a", "b"])]));
             let mut focus = Focus::at(0);
             focus.pane = Pane::Rail;

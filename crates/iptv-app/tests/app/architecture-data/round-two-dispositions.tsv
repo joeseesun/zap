@@ -80,7 +80,6 @@ chrome	player	playing	stay	reaction	source-anchor	root/player.rs:130; root/chrom
 chrome	player_windows	sessions	stay	reaction	source-anchor	root/player_windows.rs:33; root/chrome.rs:18–31	Keep the existing reaction and its tracked/untracked boundary.
 chrome	shell	Overlay::StoreStartupFailure.accessibility_covered	stay	read-fact	traced	root/chrome.rs:24–27	Page visibility reads the independently supplied shell stacking predicate. The shared Kit discharges no additional need under ruling 7.
 chrome	shell	desktop::fullscreen	stay	reaction	source-anchor	root/chrome.rs:20	Keep the existing reaction and its tracked/untracked boundary.
-chrome	shell	desktop::quit_confirm::choose	stay	command	traced	root/chrome.rs:20	The selected quit choice is returned to the owner that offered it.
 chrome	shell	exit_confirmation::enabled	stay	reaction	disputed	shell/back.rs:67–85; shell/exit_confirmation.rs:20–24	Read influences the SetExitDeadline behavior, but the reactive input is the settings revision seen via the helper. The host offer itself is not a subscribed signal. Trace the rail-root short circuit through exit confirmation and separate the settings revision subscription from the host offer before attributing the deadline write.
 chrome	shell	overlays::top_overlay	stay	reaction	source-anchor	root/chrome.rs:180	Keep the existing reaction and its tracked/untracked boundary.
 chrome	shell	startup_view::activate_action	stay	command	traced	root/chrome.rs:21	Selection uses the recovery workflow before closing the app or restoring the screen.
@@ -156,7 +155,6 @@ event::SourceChanged	playback	player::source_changed	stay	command	proposal		Reta
 event::SourceReady	playback	player::source_ready	stay	command	proposal		Retain this named dependency on the current owner pending consumer review.
 event::StoreStartupFailed	shell	startup_view::store_failed	stay	command	proposal		Retain this named dependency on the current owner pending consumer review.
 event::StoreStartupRecovered	chrome	apply::ChromeCommand::SetStoreStartupFailure	stay	command	proposal		Keep the named action on the owner that carries it out.
-event::StoreStartupRecovered	recordings	on_startup_recovered	stay	command	proposal		Keep the named action on the owner that carries it out.
 event::StoreStartupRecovered	search	refresh_saved_history	stay	command	proposal		Retain this named dependency on the current owner pending consumer review.
 favorites_editor	guide	FavoritesEditorHooks::current_guide_list	stay	read-fact	traced	root/favorites_editor.rs:17	Captured callback calls an untracked GuideStore read; retain this as the same fact if the scanner canonicalizes it to list_rc_untracked.
 favorites_editor	shared	with_favorites	stay	read-fact	traced	root/favorites_editor.rs:18	Read accessor to shared favorites. The callback never receives the write half.
@@ -169,6 +167,7 @@ guide	chrome	apply::ChromeCommand::PointerInput	stay	read-fact	source-anchor	roo
 guide	chrome	mode	stay	read-fact	source-anchor	root/guide.rs:41	Keep the foreign value, with the current tracked or untracked access.
 guide	chrome	mode_untracked	stay	read-fact	source-anchor	root/chrome.rs:64; root/guide.rs:16–134	Keep the foreign value, with the current tracked or untracked access.
 guide	chrome	stats	stay	read-fact	source-anchor	root/guide.rs:70	Keep the foreign value, with the current tracked or untracked access.
+guide	live_tune	tune_with_grant	stay	command	source-traced	root/guide.rs	Channel clicks and search submission use the existing parental-aware live admission path without entering fullscreen.
 guide	live_tune	watch_focused	stay	command	source-anchor	root/guide.rs:84	Keep the named request so its owning feature performs the action.
 guide	menu	empty_group_settings_available	stay	read-fact	source-anchor	root/guide.rs:127	Keep the foreign value, with the current tracked or untracked access.
 guide	menu	open	stay	command	source-anchor	root/menu.rs:65; root/guide.rs:16–134	Keep the named request so its owning feature performs the action.
@@ -183,17 +182,17 @@ guide	organization	guide_order_keys	stay	read-fact	source-anchor	root/guide.rs:9
 guide	organization	invalidate_changed_guide_order	stay	reaction	source-anchor	root/guide.rs:95	Keep the existing reaction and its tracked/untracked boundary.
 guide	organization	read_screen	stay	read-fact	source-anchor	root/organization.rs:96; root/guide.rs:16–134	Keep the foreign value, with the current tracked or untracked access.
 guide	panels	show_playing	stay	command	source-anchor	root/guide.rs:50	Keep the named request so its owning feature performs the action.
+guide	play_bar	activate	stay	command	source-traced	root/guide.rs	Windowed video controls invoke the same playback commands as fullscreen controls.
 guide	playback	browse_playback::activity	stay	command	traced	root/guide.rs:101; playback/browse_playback.rs:175	The caller reaches playback::browse_playback::activity on the originating window through the listed callback route. Keep the operation when replacing its Owner argument.
 guide	playback	browse_playback::dragged	stay	command	traced	root/guide.rs:100; playback/browse_playback.rs:171	The caller reaches playback::browse_playback::dragged on the originating window through the listed callback route. Keep the operation when replacing its Owner argument.
 guide	player	backdrop_clear	stay	read-fact	source-anchor	root/guide.rs:35	Keep the foreign value, with the current tracked or untracked access.
 guide	player	can_return	stay	read-fact	source-traced		Keep the preview reachable when the player retains an interrupted cast.
 guide	player	layout_rect	stay	read-fact	source-anchor	root/player.rs:217; root/guide.rs:16–134	Keep the foreign value, with the current tracked or untracked access.
+guide	player	paused	stay	read-fact	source-traced	root/guide.rs	Windowed controls track the player pause state for their icon and visibility.
 guide	player	playback	stay	reaction	source-anchor	root/guide.rs:100	Keep the existing reaction and its tracked/untracked boundary.
 guide	player	playing	stay	read-fact	source-anchor	root/guide.rs:79	Keep the foreign value, with the current tracked or untracked access.
 guide	player	surface	stay	read-fact	source-anchor	root/guide.rs:21	Keep the foreign value, with the current tracked or untracked access.
 guide	player_windows	sessions	stay	reaction	source-anchor	root/player_windows.rs:33; root/guide.rs:16–134	Keep the existing reaction and its tracked/untracked boundary.
-guide	recordings	badge	stay	read-fact	source-anchor	root/guide.rs:80	Keep the foreign value, with the current tracked or untracked access.
-guide	recordings	open	stay	command	source-anchor	root/recordings.rs:20; root/guide.rs:16–134	Keep the named request so its owning feature performs the action.
 guide	runtime	schedule	B2	own-port-read	traced	root/guide.rs:66,101–103	Same ambient runtime schedule through catalog and the want_page callback. Keep one producer per ruling 8. A guide port would be a reroute.
 guide	search	open	stay	command	source-anchor	root/search.rs:17; root/guide.rs:16–134	Keep the named request so its owning feature performs the action.
 guide	settings	GuideHooks::font_factor	stay	read-fact	source-anchor	root/guide.rs:78	Keep the foreign value, with the current tracked or untracked access.
@@ -299,13 +298,6 @@ menu	player	playing_untracked	stay	read-fact	prior-independent-audit		Keep the e
 menu	player	surface	stay	read-fact	prior-independent-audit		Keep the independent supplied input and its current tracking.
 menu	player_windows	subscribe	stay	reaction	prior-independent-audit		Keep the owner subscription and the action it wakes.
 menu	playlists	open_only	stay	command	prior-independent-audit		Keep the named action on the owner that carries it out.
-menu	recordings	channel_menu_action	stay	command	prior-independent-audit		Retain this named dependency on the current owner pending consumer review.
-menu	recordings	details_can_record	stay	command	prior-independent-audit		Retain this named dependency on the current owner pending consumer review.
-menu	recordings	perform_channel_action	stay	command	prior-independent-audit		Keep the named action on the owner that carries it out.
-menu	recordings	read_screen	stay	reaction	prior-independent-audit		Keep the owner subscription and the action it wakes.
-menu	recordings	record_details	stay	command	prior-independent-audit		Keep the named action on the owner that carries it out.
-menu	recordings	record_origin	stay	command	prior-independent-audit		Keep the named action on the owner that carries it out.
-menu	recordings	remember	stay	command	prior-independent-audit		Keep the named action on the owner that carries it out.
 menu	runtime	invalidate_shifted_context::after	stay	read-fact	prior-independent-audit		Keep the independent supplied input and its current tracking.
 menu	runtime	invalidate_shifted_context::before	stay	read-fact	prior-independent-audit		Keep the independent supplied input and its current tracking.
 menu	search	open	stay	command	prior-independent-audit		Keep the named action on the owner that carries it out.
@@ -391,7 +383,6 @@ panels	playback	PanelsHooks::retry_playback	stay	command	source-anchor	root/pane
 panels	playback	PanelsHooks::takes_swipes	stay	read-fact	source-anchor	root/panels.rs:136	Keep the foreign value, with the current tracked or untracked access.
 panels	playback	PanelsHooks::touch_zap_apply	stay	read-fact	source-anchor	root/panels.rs:137	Keep the foreign value, with the current tracked or untracked access.
 panels	playback	Player::channel_before_guide	stay	read-fact	proposal		Identify the channel in the player health status before the guide is ready.
-panels	playback	Player::recorded	stay	read-fact	source-anchor	root/panels.rs:74	Keep the foreign value, with the current tracked or untracked access.
 panels	playback	Player::vod	stay	read-fact	source-anchor	root/panels.rs:69	Keep the foreign value, with the current tracked or untracked access.
 panels	playback	Stream::format	stay	read-fact	source-anchor	root/panels.rs:85	Keep the foreign value, with the current tracked or untracked access.
 panels	playback	Stream::health	stay	read-fact	source-anchor	root/panels.rs:114	Keep the foreign value, with the current tracked or untracked access.
@@ -418,7 +409,6 @@ panels	player	playback	stay	read-fact	source-anchor	root/panels.rs:40	Keep the f
 panels	player	playing	stay	read-fact	source-anchor	root/panels.rs:47	Keep the foreign value, with the current tracked or untracked access.
 panels	player	seek_target	stay	read-fact	source-anchor	root/panels.rs:103	Keep the foreign value, with the current tracked or untracked access.
 panels	player	surface	stay	read-fact	source-anchor	root/panels.rs:148	Keep the foreign value, with the current tracked or untracked access.
-panels	recordings	recording_control	stay	read-fact	source-anchor	root/panels.rs:80	Keep the foreign value, with the current tracked or untracked access.
 panels	runtime	schedule	B2	own-port-read	source-traced	root/panels.rs	Resolve the directly supplied runtime schedule callback. Preserve its read route until port wiring is reviewed.
 panels	shared	PanelsHooks::channel_name	stay	own-port-read	disputed	root/panels.rs:135; lib.rs:61–62; ui.rs:65–67	caller holds only its window Trace the panel banner's channel-name hook to the catalog and identify whether its redraw is subscribed to a separate Shared version input.
 panels	shared	epoch	stay	own-port-read	source-anchor	root/panels.rs:28	Keep the service read in the baseline. A port migration is a reroute and requires proof that its tracking and sampling stay the same.
@@ -476,7 +466,6 @@ play_bar	playback	PlayBarHooks::play_again	stay	command	source-anchor	root/play_
 play_bar	playback	PlayBarHooks::seek_timeline	stay	read-fact	source-anchor	root/play_bar.rs:147	Keep the foreign value, with the current tracked or untracked access.
 play_bar	playback	PlayBarHooks::show_timeline	stay	command	source-anchor	root/play_bar.rs:76	Keep the named request so its owning feature performs the action.
 play_bar	playback	PlayBarHooks::shows	stay	read-fact	source-anchor	root/play_bar.rs:43	Keep the foreign value, with the current tracked or untracked access.
-play_bar	playback	Player::recorded	stay	read-fact	source-anchor	root/play_bar.rs:59	Keep the foreign value, with the current tracked or untracked access.
 play_bar	playback	Stream::format	stay	read-fact	source-anchor	root/play_bar.rs:140	Keep the foreign value, with the current tracked or untracked access.
 play_bar	playback	Stream::size	stay	read-fact	wiring-range	root/play_bar.rs:37–180	Keep the foreign value, with the current tracked or untracked access.
 play_bar	playback	activate::target_window	stay	read-fact	traced	playback/picker.rs:209,230-234; root/play_bar.rs:457,504-508	Move the origin WindowRef into the More session. Zero credit for the two previous argument routes.
@@ -493,7 +482,6 @@ play_bar	playback	seek::to	stay	command	traced	root/play_bar.rs:146; playback/se
 play_bar	player	paused	stay	read-fact	source-anchor	root/play_bar.rs:94	Keep the foreign value, with the current tracked or untracked access.
 play_bar	player	playback	stay	read-fact	source-anchor	root/play_bar.rs:56	Keep the foreign value, with the current tracked or untracked access.
 play_bar	player	playing	stay	read-fact	source-anchor	root/play_bar.rs:121	Keep the foreign value, with the current tracked or untracked access.
-play_bar	recordings	recording_control	stay	read-fact	source-anchor	root/play_bar.rs:109	Keep the foreign value, with the current tracked or untracked access.
 play_bar	runtime	schedule	B2	own-port-read	source-traced	root/play_bar.rs	Resolve the directly supplied runtime schedule callback. Preserve its read route until port wiring is reviewed.
 play_bar	shared	PlayBarHooks::channel_name	stay	own-port-read	disputed	root/play_bar.rs:152; lib.rs:61–62; ui.rs:65–67	caller holds only its window Trace the Play Bar's title lookup through channel_name and identify the catalog read and any distinct signal that refreshes it.
 play_bar	shared	epoch	stay	own-port-read	source-anchor	root/play_bar.rs:37	Keep the service read in the baseline. A port migration is a reroute and requires proof that its tracking and sampling stay the same.
@@ -586,6 +574,7 @@ playback	live_tune	admit_and_reserve_for_play	stay	root-workflow	proposal		calle
 playback	live_tune	admitted	stay	root-workflow	proposal		caller holds only its window
 playback	live_tune	live_target	stay	root-workflow	proposal		caller holds only its window
 playback	live_tune	tune_with_grant	stay	root-workflow	proposal		caller holds only its window
+playback	media	step_volume	stay	command	source-traced	playback/player_keys.rs	Desktop fullscreen arrows adjust volume only while no control panel captures navigation.
 playback	menu	close	stay	command	proposal		caller holds only its window
 playback	menu	close_silent	stay	command	proposal		caller holds only its window
 playback	menu	offer_external_player_reset	stay	command	proposal		caller holds only its window
@@ -702,8 +691,6 @@ playback	player_windows	on_surface_untracked	stay	command	proposal		caller holds
 playback	player_windows	session_count	stay	command	proposal		caller holds only its window
 playback	player_windows	sessions	stay	command	proposal		caller holds only its window
 playback	player_windows	sessions_untracked	stay	read-fact	proposal		caller holds only its window
-playback	recordings	current	stay	command	traced	playback/player_keys.rs:90,308; stores/recordings.rs:349	caller holds only its window
-playback	recordings	open	stay	command	traced	playback/player_keys.rs:307; stores/recordings.rs:191	caller holds only its window
 playback	runtime	schedule	stay	own-port-read	traced	playback/browse_playback.rs:310,321; playback/browse_playback.rs:44,64; playback/browse_playback.rs:261; playback/browse_playback.rs:364; playback/player_keys.rs:257; playback/seek.rs:87; playback/seek.rs:65; wiring/runtime_owner.rs:100	caller holds only its window
 playback	search	close	stay	command	proposal		caller holds only its window
 playback	search	open	stay	command	traced	playback/player_keys.rs:309; stores/search.rs:459	caller holds only its window
@@ -750,7 +737,6 @@ player	media	delay_ms	stay	read-fact	traced	root/player.rs:59–63	caller holds 
 player	media	is_local_muted	stay	read-fact	traced	root/player.rs:53–57	caller holds only its window
 player	media	volume_level	stay	read-fact	traced	root/player.rs:48–52	caller holds only its window
 player	navigation	picture_identity	stay	root-workflow	source-anchor	root/player.rs:28	Keep the ordered cross-owner operation and inspect its fan-out separately.
-player	playback	Player::recorded	stay	read-fact	source-anchor	root/player.rs:79	Keep the foreign value, with the current tracked or untracked access.
 player	playback	Player::vod	stay	read-fact	source-anchor	root/player.rs:78	Keep the foreign value, with the current tracked or untracked access.
 player	playback	PlayerHooks::on_native_event	C	reaction	traced	root/player.rs:65,288–323,343–400; playback/media.rs:46–72; playback/pacing.rs:194–248	Implemented in #652 (dbaec428). Native event dispatch supplies its selected Stream to Media and Pacing.
 player	playback	PlayerHooks::source_prop	stay	read-fact	source-anchor	root/player.rs:20	Keep the foreign value, with the current tracked or untracked access.
@@ -817,24 +803,6 @@ rate_match	playback	multiview::session	stay	read-fact	source-anchor	root/rate_ma
 rate_match	playback	pip::fills_app	stay	read-fact	source-anchor	root/rate_match.rs:126	Keep the foreign value, with the current tracked or untracked access.
 rate_match	shared	epoch	stay	own-port-read	source-anchor	root/rate_match.rs:97	Keep the service read in the baseline. A port migration is a reroute and requires proof that its tracking and sampling stay the same.
 rate_match	shell	overlays::top_overlay	stay	read-fact	source-anchor	root/rate_match.rs:120	Keep the foreign value, with the current tracked or untracked access.
-recordings	chrome	apply::ChromeCommand::ApplyMode	stay	read-fact	source-anchor	root/recordings.rs:143	Keep the foreign value, with the current tracked or untracked access.
-recordings	chrome	mode_untracked	stay	read-fact	source-anchor	root/recordings.rs:159	Keep the foreign value, with the current tracked or untracked access.
-recordings	chrome	touched	stay	command	source-anchor	root/chrome.rs:178; root/recordings.rs:108–165	Keep the named request so its owning feature performs the action.
-recordings	guide	RecordingsHooks::now_minute	B2	own-port-read	disputed	root/recordings.rs:157; kit/clock.rs:49–57	The helper uses the current schedule and wall/session clocks, rather than GuideStore focus. Route to the store clock/own runtime port and preserve untracked evaluation. Trace the recording time read through the clock helper to its schedule and wall-clock inputs and identify where it is sampled untracked.
-recordings	guide	focus.cursor	stay	read-fact	source-anchor	root/recordings.rs:151	Keep the foreign value, with the current tracked or untracked access.
-recordings	guide	lists::focused_channel	stay	read-fact	source-anchor	root/recordings.rs:150	Keep the foreign value, with the current tracked or untracked access.
-recordings	menu	close_description	stay	command	source-anchor	root/recordings.rs:161	Keep the named request so its owning feature performs the action.
-recordings	parental	request_if	stay	command	source-anchor	stores/parental.rs:470; root/recordings.rs:108–165	Keep the named request so its owning feature performs the action.
-recordings	play_bar	tapped	stay	read-fact	source-anchor	root/recordings.rs:147	Keep the foreign value, with the current tracked or untracked access.
-recordings	playback	Player::recorded	stay	read-fact	source-anchor	root/recordings.rs:114	Keep the foreign value, with the current tracked or untracked access.
-recordings	playback	Stream::resume_ms	stay	read-fact	source-anchor	root/recordings.rs:130	Keep the foreign value, with the current tracked or untracked access.
-recordings	playback	on_demand::flush	stay	read-fact	source-anchor	root/recordings.rs:128	Keep the foreign value, with the current tracked or untracked access.
-recordings	playback	player::play_recording	stay	command	source-anchor	root/recordings.rs:130	Keep the named request so its owning feature performs the action.
-recordings	playback	player_keys::stop_playback	stay	command	traced	root/recordings.rs:139; playback/player_keys.rs:179	The caller reaches playback::player_keys::stop_playback on the originating window through the listed callback route. Keep the operation when replacing its Owner argument.
-recordings	player	playback	stay	read-fact	source-anchor	root/recordings.rs:121	Keep the foreign value, with the current tracked or untracked access.
-recordings	player	playing	stay	read-fact	source-anchor	root/recordings.rs:125	Keep the foreign value, with the current tracked or untracked access.
-recordings	player	surface	stay	read-fact	source-anchor	root/recordings.rs:120	Keep the foreign value, with the current tracked or untracked access.
-recordings	shell	Overlay::Recordings.accessibility_covered	stay	read-fact	traced	shell/app.rs:1065	Page visibility reads the independently supplied shell stacking predicate. The shared Kit discharges no additional need under ruling 7.
 remote_editor	chrome	touched	stay	command	source-anchor	shell/app.rs:588	Keep the named request so its owning feature performs the action.
 remote_editor	shared	settings_version	stay	reaction	traced	shell/app.rs:537–540	Revision is tracked and on_settings_changed runs untracked.
 remote_editor	shell	Overlay::RemoteEditor.accessibility_covered	stay	read-fact	traced	shell/app.rs:1079	Page visibility reads the independently supplied shell stacking predicate. The shared Kit discharges no additional need under ruling 7.
@@ -930,7 +898,6 @@ shell	chrome	apply::ChromeCommand::RecordKeyStat	stay	command	proposal		Keep the
 shell	chrome	apply::ChromeCommand::SetExitDeadline	stay	command	proposal		Keep the named action on the owner that carries it out.
 shell	chrome	apply::ChromeCommand::SetInput	stay	command	proposal		Keep the named action on the owner that carries it out.
 shell	chrome	apply::ChromeCommand::SetLastPress	stay	command	proposal		Keep the named action on the owner that carries it out.
-shell	chrome	apply::ChromeCommand::SetQuitConfirm	stay	command	proposal		Keep the named action on the owner that carries it out.
 shell	chrome	apply::ChromeCommand::SetStoreStartupFailure	stay	command	proposal		Keep the named action on the owner that carries it out.
 shell	chrome	back_guard_armed	stay	command	proposal		Retain this named dependency on the current owner pending consumer review.
 shell	chrome	back_guard_armed_reactive	stay	reaction	proposal		Keep the owner subscription and the action it wakes.
@@ -945,8 +912,6 @@ shell	chrome	is_alive	stay	read-fact	proposal		Keep the independent supplied inp
 shell	chrome	keys_shown	stay	command	proposal		Retain this named dependency on the current owner pending consumer review.
 shell	chrome	mode	stay	command	proposal		Retain this named dependency on the current owner pending consumer review.
 shell	chrome	mode_untracked	stay	read-fact	proposal		Keep the independent supplied input and its current tracking.
-shell	chrome	quit_confirm	W	command	proposal	root/chrome.rs	Use the typed window's store while preserving this operation and its closed-window result.
-shell	chrome	quit_confirm_untracked	W	read-fact	proposal	root/chrome.rs	Use the typed window's store while preserving this operation and its closed-window result.
 shell	chrome	store_failure_layer	stay	command	proposal		Retain this named dependency on the current owner pending consumer review.
 shell	chrome	store_failure_scroll	W	command	proposal	root/chrome.rs	Use the typed window's store while preserving this operation and its closed-window result.
 shell	chrome	store_startup_failure	W	command	proposal	root/chrome.rs	Use the typed window's store while preserving this operation and its closed-window result.
@@ -1120,7 +1085,6 @@ shell	play_bar	shows	stay	root-workflow	proposal		Keep the named cross-owner wor
 shell	play_bar	tapped	stay	command	proposal		Retain this named dependency on the current owner pending consumer review.
 shell	play_bar	used	stay	command	proposal		Retain this named dependency on the current owner pending consumer review.
 shell	playback	Player::cancel_resume	stay	command	proposal		Back cancels a pending startup tune before showing the guide.
-shell	playback	Player::recorded	stay	read-fact	proposal		Keep the existing owner projection and its tracking behavior.
 shell	playback	Player::startup_channel	stay	read-fact	proposal		Dismiss the splash once the fullscreen player starts opening the saved channel.
 shell	playback	Player::vod	stay	read-fact	proposal		Keep the existing owner projection and its tracking behavior.
 shell	playback	browse_playback::activity	stay	command	traced	shell/back.rs:132; shell/input.rs:938; shell/input.rs:550; playback/browse_playback.rs:175	The caller reaches playback::browse_playback::activity on the originating window through the listed method route. Keep the operation when replacing its Owner argument.
@@ -1146,6 +1110,7 @@ shell	playback	pip::ui_shown	stay	command	proposal		Retain this named dependency
 shell	playback	player::bind	stay	command	proposal		Retain this named dependency on the current owner pending consumer review.
 shell	playback	player::play	stay	command	proposal		Retain this named dependency on the current owner pending consumer review.
 shell	playback	player::play_vod	stay	command	proposal		Retain this named dependency on the current owner pending consumer review.
+shell	playback	player::toggle_pause	stay	command	source-traced	shell/input.rs	Space uses the current window player while text inputs retain their own keyboard events.
 shell	playback	player::watch_time::bind	stay	command	proposal		Retain this named dependency on the current owner pending consumer review.
 shell	playback	player::watch_time::flush	stay	command	proposal		Retain this named dependency on the current owner pending consumer review.
 shell	playback	player_keys::apply	stay	command	traced	shell/input/player_actions.rs:94; shell/input/player_actions.rs:77; playback/player_keys.rs:77	The caller reaches playback::player_keys::apply on the originating window through the listed method route. Keep the operation when replacing its Owner argument.
@@ -1187,12 +1152,6 @@ shell	rate_match	bind	stay	root-workflow	proposal		Keep the named cross-owner wo
 shell	rate_match	key	stay	command	proposal		Retain this named dependency on the current owner pending consumer review.
 shell	rate_match	layer	stay	command	proposal		Retain this named dependency on the current owner pending consumer review.
 shell	rate_match	prompt_open	stay	command	proposal		Retain this named dependency on the current owner pending consumer review.
-shell	recordings	back	stay	command	proposal		Retain this named dependency on the current owner pending consumer review.
-shell	recordings	current	stay	command	proposal		Retain this named dependency on the current owner pending consumer review.
-shell	recordings	hooks	stay	root-workflow	proposal		Keep the named cross-owner workflow and its operation order.
-shell	recordings	is_open	stay	read-fact	proposal		Keep the independent supplied input and its current tracking.
-shell	recordings	key	stay	command	proposal		Retain this named dependency on the current owner pending consumer review.
-shell	recordings	open	stay	command	proposal		Keep the named action on the owner that carries it out.
 shell	remote_editor	back	stay	command	proposal		Retain this named dependency on the current owner pending consumer review.
 shell	remote_editor	capture	stay	command	proposal		Retain this named dependency on the current owner pending consumer review.
 shell	remote_editor	capturing	stay	command	proposal		Retain this named dependency on the current owner pending consumer review.
@@ -1272,7 +1231,6 @@ vod	playback	on_demand::flush	stay	read-fact	source-anchor	shell/app.rs:249	Keep
 vod	playback	player::play_vod	stay	command	source-anchor	shell/app.rs:248	Keep the named request so its owning feature performs the action.
 vod	playback	player_keys::stopped	stay	command	traced	shell/app.rs:251-256; playback/player_keys.rs:207	The caller reaches playback::player_keys::stopped on the originating window through the listed callback route. Keep the operation when replacing its Owner argument.
 vod	playlists	open_on_demand	stay	command	source-anchor	shell/app.rs:263	Keep the named request so its owning feature performs the action.
-vod	recordings	open	stay	command	source-anchor	shell/app.rs:256	Keep the named request so its owning feature performs the action.
 vod	shared	VodHooks::source_vods	B2	own-port-read	disputed	shell/app.rs:266; root/vod.rs:163–180	The workflow reads the runtime playlist catalog, settings and two shared facts. The shared label alone does not cover the runtime and settings feeds. A port move is a reroute. Trace the empty-library source list through library_version, library_activity, the runtime playlist catalog, and each per-playlist setting with their tracking modes.
 vod	shared	library_version	stay	read-fact	source-anchor	shell/app.rs:268	Keep the foreign value, with the current tracked or untracked access.
 vod	shell	Overlay::Vod.accessibility_covered	stay	read-fact	traced	shell/app.rs:1062	Page visibility reads the independently supplied shell stacking predicate. The shared Kit discharges no additional need under ruling 7.
@@ -1315,8 +1273,6 @@ wiring	player_windows	command::WindowCommand::Listen	stay	command	proposal		Keep
 wiring	player_windows	command::WindowCommand::ListenToMain	stay	command	proposal		Keep the named action on the owner that carries it out.
 wiring	player_windows	is_surface_sounding	stay	read-fact	proposal		Keep the independent supplied input and its current tracking.
 wiring	player_windows	on_surface_untracked	stay	command	proposal		Keep the named action on the owner that carries it out.
-wiring	recordings	bind	stay	command	proposal		Retain this named dependency on the current owner pending consumer review.
-wiring	recordings	library_offered	stay	command	proposal		Retain this named dependency on the current owner pending consumer review.
 wiring	runtime	schedule	stay	command	proposal		Retain this named dependency on the current owner pending consumer review.
 wiring	search	load_saved_history	stay	command	proposal		Retain this named dependency on the current owner pending consumer review.
 wiring	shared	apply::SharedCommand::BumpSettings	stay	command	proposal		Keep the named action on the owner that carries it out.
@@ -1343,3 +1299,4 @@ wizard	shared	library_all	stay	read-fact	traced	shell/app.rs	A first import stay
 wizard	shared	library_shown	stay	read-fact	traced	shell/app.rs	A first import stays on screen until the library has channels or has failed; the root effect reads this to decide.
 wizard	shell	Overlay::Wizard.accessibility_covered	stay	read-fact	traced	shell/app.rs:1110	Page visibility reads the independently supplied shell stacking predicate. The shared Kit discharges no additional need under ruling 7.
 wizard	shell	back::ask_before_leaving	stay	root-workflow	traced	shell/app.rs:426–428	Uses the same shell policy as other exit routes.
+guide	navigation	add_playlist	stay	command	source-traced	root/guide.rs	Desktop sidebar compact + button opens the Add Playlist wizard directly.

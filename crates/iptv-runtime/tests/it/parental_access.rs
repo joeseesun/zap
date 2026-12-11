@@ -98,22 +98,6 @@ fn channel_category_movie_settings_and_restart_enforce_authority() {
         support::block_on(owner.parental_check(&legacy_series)).is_err(),
         "Stalker series stored in vod inherit their adult category"
     );
-    let now = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .unwrap()
-        .as_secs() as i64;
-    let request = iptv_core::recording::Request {
-        source: source.0,
-        channel: channel.id.clone(),
-        channel_name: "Generated channel".into(),
-        title: "Generated program".into(),
-        start: now + 3600,
-        end: now + 7200,
-    };
-    assert!(
-        support::block_on(owner.schedule_recording(request)).is_err(),
-        "direct recording admission must not bypass a locked channel"
-    );
     assert!(
         support::block_on(commands::channel(
             &owner,

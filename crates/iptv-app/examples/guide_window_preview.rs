@@ -24,11 +24,11 @@ fn main() {
         };
         use iptv_store_sqlite::{DatabaseKey, SourcePolicy, Store};
         let root = home().join(if cfg!(windows) {
-            "Patina"
+            "Zap"
         } else if cfg!(target_os = "macos") {
-            "Library/Application Support/iptv-rs"
+            "Library/Application Support/Zap"
         } else {
-            ".local/share/iptv-rs"
+            ".local/share/zap"
         });
         std::fs::create_dir_all(&root).unwrap();
         // Where the launcher serves the synthetic streams; tools/ui-shot.py
@@ -61,12 +61,14 @@ fn main() {
             )
             .unwrap();
         let mut text = String::from("#EXTM3U\n");
-        for (i, name) in ["Synthetic One", "Synthetic Two", "Synthetic Three"]
-            .iter()
-            .enumerate()
-        {
+        for (i, name) in ["晨光新闻", "山海纪录", "星空剧场"].iter().enumerate() {
             text.push_str(&format!(
                 "#EXTINF:-1 group-title=\"Generated\",{name}\n{origin}/ch{i}/index.m3u8\n"
+            ));
+        }
+        for name in ["晨光之声", "山海广播", "星空 FM"] {
+            text.push_str(&format!(
+                "#EXTINF:-1 group-title=\"闪电电台\",{name}\n{origin}/ch0/index.m3u8?radio={name}\n"
             ));
         }
         for (group_index, group) in ["Documentaries", "Music", "Sports"].iter().enumerate() {
@@ -160,7 +162,7 @@ fn main() {
     platform::run_app(
         platform::AppSource::Rust(platform::Root::of::<iptv_app::App>()),
         platform::AppOptions {
-            title: "Patina · Guide window prototype".into(),
+            title: "Zap · Generated live TV".into(),
             app_id: "com.hantekllc.iptvrs.guidepreview".into(),
             size: (1280, 850),
             ..Default::default()

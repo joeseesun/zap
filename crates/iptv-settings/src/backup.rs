@@ -51,7 +51,7 @@ use crate::value::{KeyBinding, PressKind, Value};
 
 pub const FORMAT: &str = "iptv-rs.settings";
 /// The version [`Settings::to_json`] writes.
-pub const VERSION: u32 = 7;
+pub const VERSION: u32 = 8;
 
 const RESERVED: [&str; 5] = ["format", "version", "global", "playlists", "groups"];
 
@@ -98,7 +98,18 @@ pub static MIGRATIONS: &[Migration] = &[
         summary: "playlists.max_connections: playlists' own values fold into one global value",
         apply: v6_one_streams_at_once,
     },
+    Migration {
+        from: 7,
+        summary: "retire recording and reminder settings",
+        apply: v7_retire_recording_settings,
+    },
 ];
+
+fn v7_retire_recording_settings(doc: &mut Map<String, Json>) {
+    for_each_layer(doc, &mut |layer| {
+        layer.retain(|key, _| !key.starts_with("recordings."));
+    });
+}
 
 /// "Streams at once" is one value again (#482). Playlists' own values (from
 /// #282, which moved a global value into each) fold into the global one:

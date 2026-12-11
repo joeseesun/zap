@@ -12,7 +12,7 @@ use nsh_core::prelude::*;
 use crate::ViewMode;
 use crate::shell::ports::menu::LiveMenuPort;
 use crate::shell::ports::{LiveNoticePort, LiveTaskPort};
-use crate::stores::menu::{MenuHooks, MenuOrgAction, MenuRecordingAction, MenuStore};
+use crate::stores::menu::{MenuHooks, MenuOrgAction, MenuStore};
 use crate::stores::window::WindowSet;
 
 fn store(owner: Owner) -> Option<MenuStore> {
@@ -69,29 +69,6 @@ pub(crate) fn build_menu_store(
         live_target: Rc::new(move |ch| crate::root::live_tune::live_target(ui, ch)),
         shown_source: Rc::new(move || crate::root::shared::library_shown_untracked(ui)),
         is_favorite: Rc::new(move |ch| crate::root::shared::favorites_contains(ui, ch)),
-        recording_channel_action: Rc::new(move |origin| {
-            crate::root::recordings::channel_menu_action(ui, origin)
-        }),
-        recording_details_can_record: Rc::new(move |origin, now| {
-            crate::root::recordings::details_can_record(ui, origin, now)
-        }),
-        recording_action: Rc::new(move |action| match action {
-            MenuRecordingAction::Remember(origin) => {
-                crate::root::recordings::remember(ui, origin);
-                true
-            }
-            MenuRecordingAction::RecordOrigin(origin) => {
-                crate::root::recordings::record_origin(ui, origin);
-                true
-            }
-            MenuRecordingAction::RecordDetails(origin) => {
-                crate::root::recordings::record_details(ui, origin);
-                true
-            }
-            MenuRecordingAction::PerformChannel(origin, item) => {
-                crate::root::recordings::perform_channel_action(ui, origin, item)
-            }
-        }),
         parental_block: Rc::new(move |target| {
             if let Some(p) = ui.run(WindowSet::lookup).parental() {
                 p.block(target, true);
@@ -194,7 +171,6 @@ pub(crate) fn bind(owner: Owner, store: MenuStore) {
         crate::root::guide::focus_now(owner);
         crate::root::player_windows::subscribe(owner);
         crate::root::multiview::subscribe(owner);
-        crate::root::recordings::subscribe(owner);
         untracked(|| {
             store.on_external_changed();
             store.sync_rows();

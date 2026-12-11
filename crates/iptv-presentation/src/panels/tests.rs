@@ -58,7 +58,7 @@ fn long_ok_and_menu_show_the_control_strip() {
     p.show_controls(0);
     assert_eq!((p.shown, p.focused()), (Shown::Controls, Control::Search));
     assert!(p.captures_input() && !p.card_shown());
-    p.move_focus(3, 1);
+    p.move_focus(2, 1);
     assert_eq!(p.select(2), Pick::Control(Control::Multiview));
     p.show_card(3);
     assert_eq!(p.shown, Shown::Controls, "open buttons stay as they are");
@@ -177,9 +177,9 @@ fn reopening_starts_at_the_first_control_and_no_card() {
     p.move_focus(-1, 1);
     assert_eq!(p.focus, 0);
     p.move_focus(99, 2);
-    assert_eq!(p.focused(), Control::Record);
+    assert_eq!(p.focused(), Control::Favorite);
     p.show_controls(3);
-    assert_eq!(p.focused(), Control::Record, "still open: focus stays");
+    assert_eq!(p.focused(), Control::Favorite, "still open: focus stays");
     p.hide();
     p.show_controls(4);
     assert_eq!(p.focused(), Control::Search);
@@ -197,7 +197,7 @@ fn the_strip_keeps_a_valid_focus_as_controls_come_and_go() {
     // come back, and the focus is always on one the strip shows.
     let mut p = Panels::default();
     p.show_controls(0);
-    p.move_focus(4, 1);
+    p.move_focus(3, 1);
     assert_eq!(p.focused(), Control::PictureInPicture);
 
     // The focused control leaves: the focus goes to the one before it.
@@ -216,30 +216,25 @@ fn the_strip_keeps_a_valid_focus_as_controls_come_and_go() {
     p.move_focus(-99, 3);
     assert_eq!(p.focused(), Control::Search);
     p.offer(|c| !matches!(c, Control::Search | Control::ChannelList));
-    assert_eq!(p.focused(), Control::Recordings);
+    assert_eq!(p.focused(), Control::Multiview);
     p.move_focus(-1, 4);
-    assert_eq!(p.focused(), Control::Recordings, "nothing shown before it");
+    assert_eq!(p.focused(), Control::Multiview, "nothing shown before it");
 
     // A strip whose first control is left out opens on the first shown,
     // and a pointer cannot focus a control that is not shown.
     p.hide();
     p.show_controls(5);
-    assert_eq!(p.focused(), Control::Recordings);
+    assert_eq!(p.focused(), Control::Multiview);
     p.focus_control(Control::Search);
-    assert_eq!(p.focused(), Control::Recordings);
-    p.focus_control(Control::Record);
-    assert_eq!(p.focused(), Control::Record);
-    assert_eq!(p.select(6), Pick::Control(Control::Record));
+    assert_eq!(p.focused(), Control::Multiview);
+    p.focus_control(Control::Favorite);
+    assert_eq!(p.focused(), Control::Favorite);
+    assert_eq!(p.select(6), Pick::Control(Control::Favorite));
 }
 
 #[test]
 fn controls_the_host_never_offers_are_left_out_of_the_strip_and_its_focus() {
-    let never = |c| {
-        !matches!(
-            c,
-            Control::Recordings | Control::Multiview | Control::Record
-        )
-    };
+    let never = |c| !matches!(c, Control::Multiview);
     let mut p = Panels::default();
     p.offer(never);
     assert_eq!(
@@ -263,8 +258,8 @@ fn controls_the_host_never_offers_are_left_out_of_the_strip_and_its_focus() {
     p.move_focus(-1, 3);
     assert_eq!(p.focused(), Control::ChannelList, "steps over the omitted");
     p.move_focus(99, 4);
-    assert_eq!(p.focused(), Control::Favorite, "the last shown, not Record");
-    p.focus_control(Control::Record);
+    assert_eq!(p.focused(), Control::Favorite, "the last shown");
+    p.focus_control(Control::Multiview);
     assert_eq!(
         p.focused(),
         Control::Favorite,

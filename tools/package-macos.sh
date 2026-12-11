@@ -49,8 +49,34 @@ cp "$root/THIRD_PARTY_NOTICES.md" "$out/Zap.app/Contents/Resources/THIRD_PARTY_N
 cp "$root/crates/iptv-app/fonts/OFL.txt" "$out/Zap.app/Contents/Resources/OFL.txt"
 cp "$root/tools/earshot-live.py" "$out/Zap.app/Contents/Resources/earshot-live.py"
 chmod +x "$out/Zap.app/Contents/Resources/earshot-live.py"
+cp "$root/art/icon/zap-logo-master.png" "$out/Zap.app/Contents/Resources/AppIconEmber.png"
+cp "$root/art/icon/zap-logo-crimson.png" "$out/Zap.app/Contents/Resources/AppIconCrimson.png"
 python3 "$root/tools/ci/macos-sparkle.py" "$out/Zap.app"
 python3 -I "$root/tools/bundle-macos.py" --runtime "$runtime" "$out/Zap.app"
+# Bundle prebuilt transcribe.cpp v0.6.0 macOS Metal runtime for pure-Rust native
+# Cohere Transcribe 2.0 Nano Q8_0 live transcription (loaded via dlopen at runtime).
+transcribe_runtime="$root/target/transcribe-runtime-macos"
+if [ ! -f "$transcribe_runtime/libtranscribe.dylib" ]; then
+  mkdir -p "$transcribe_runtime"
+  if [ -f "$HOME/Library/Application Support/Zap/runtime/transcribe/libtranscribe.dylib" ]; then
+    cp -R "$HOME/Library/Application Support/Zap/runtime/transcribe/." "$transcribe_runtime/"
+  else
+    curl -fsSL "https://github.com/handy-computer/transcribe.cpp/releases/download/v0.6.0/transcribe-native-0.6.0-macos-arm64-metal.tar.gz" \
+      | tar -xzf - --strip-components=1 -C "$transcribe_runtime"
+  fi
+fi
+if [ -f "$transcribe_runtime/libtranscribe.dylib" ]; then
+  mkdir -p "$out/Zap.app/Contents/Frameworks/transcribe" "$out/Zap.app/Contents/Resources/notices/transcribe-cpp"
+  cp "$transcribe_runtime"/*.dylib "$out/Zap.app/Contents/Frameworks/transcribe/"
+  [ -f "$transcribe_runtime/contract.json" ] && cp "$transcribe_runtime/contract.json" "$out/Zap.app/Contents/Resources/notices/transcribe-cpp/contract.json"
+  if [ -d "$transcribe_runtime/licenses" ]; then
+    cp -R "$transcribe_runtime/licenses/." "$out/Zap.app/Contents/Resources/notices/transcribe-cpp/"
+  fi
+  for lib in "$out/Zap.app/Contents/Frameworks/transcribe"/*.dylib; do
+    codesign --force --sign - "$lib"
+  done
+  codesign --force --sign - "$out/Zap.app"
+fi
 if command -v cargo-about >/dev/null 2>&1 || [ "${ZAP_ALLOW_LOCAL_WITHOUT_CARGO_ABOUT:-0}" != "1" ]; then
   if [ -d "$out/Zap.app/Contents/Resources/notices/mpv-runtime" ]; then
     python3 "$root/tools/ci/check-notices.py" "$out/Zap.app" mpv-runtime/components.json

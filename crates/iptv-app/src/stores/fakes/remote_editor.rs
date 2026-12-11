@@ -62,10 +62,6 @@ impl RemoteEditorPort for FakeRemoteEditorPort {
         }
     }
 
-    fn record_offered(&self) -> bool {
-        true
-    }
-
     fn keys_now(&self) -> Keys {
         Keys::Remote
     }

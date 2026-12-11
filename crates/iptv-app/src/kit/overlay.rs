@@ -7,8 +7,6 @@
 /// A screen, popup or list that can be open above the guide and the video.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Overlay {
-    /// The question before quitting during a capture (desktops).
-    QuitConfirm,
     /// The question before leaving (`crate::confirm_leaving`): a chooser
     /// of its own layer, over every screen it can be asked from.
     Leave,
@@ -23,7 +21,6 @@ pub(crate) enum Overlay {
     AppUpdate,
     AppUpdateNotice,
     Wizard,
-    Recordings,
     Vod,
     GuideSources,
     GuideInspection,
@@ -56,7 +53,6 @@ impl Overlay {
     pub(crate) fn key_context(self) -> iptv_nav::Context {
         use iptv_nav::Context;
         match self {
-            Self::QuitConfirm => Context::Menu,
             Self::StoreStartupFailure
             | Self::RestoreReview
             | Self::AppUpdate
@@ -65,7 +61,6 @@ impl Overlay {
             | Self::DeviceSync
             | Self::Wizard
             | Self::Vod
-            | Self::Recordings
             | Self::GuideRepair
             | Self::GuideInspection
             | Self::GuideSources
@@ -89,8 +84,7 @@ impl Overlay {
     }
 
     /// Every overlay, topmost layer first.
-    pub(crate) const ALL: [Overlay; 30] = [
-        Overlay::QuitConfirm,
+    pub(crate) const ALL: [Overlay; 28] = [
         Overlay::Leave,
         Overlay::KeepPictureMode,
         Overlay::StoreStartupFailure,
@@ -101,7 +95,6 @@ impl Overlay {
         Overlay::DeviceSync,
         Overlay::RestoreReview,
         Overlay::Wizard,
-        Overlay::Recordings,
         Overlay::Vod,
         Overlay::GuideRepair,
         Overlay::GuideInspection,
@@ -127,8 +120,7 @@ impl Overlay {
     /// falls through such a screen's background is not a tap on the video.
     pub(crate) fn covers_video(self) -> bool {
         match self {
-            Overlay::QuitConfirm
-            | Overlay::StoreStartupFailure
+            Overlay::StoreStartupFailure
             | Overlay::Parental
             | Overlay::CastPairing
             | Overlay::DeviceSync
@@ -136,7 +128,6 @@ impl Overlay {
             | Overlay::AppUpdate
             | Overlay::Wizard
             | Overlay::Vod
-            | Overlay::Recordings
             | Overlay::GuideRepair
             | Overlay::GuideInspection
             | Overlay::GuideSources
@@ -169,8 +160,7 @@ impl Overlay {
     pub(crate) fn keeps_pointer_from_play_bar(self) -> bool {
         match self {
             Overlay::Description => false,
-            Overlay::QuitConfirm
-            | Overlay::Leave
+            Overlay::Leave
             | Overlay::KeepPictureMode
             | Overlay::StoreStartupFailure
             | Overlay::Parental
@@ -181,7 +171,6 @@ impl Overlay {
             | Overlay::AppUpdateNotice
             | Overlay::Wizard
             | Overlay::Vod
-            | Overlay::Recordings
             | Overlay::GuideRepair
             | Overlay::GuideInspection
             | Overlay::GuideSources
@@ -239,8 +228,7 @@ mod tests {
         // A variant missing from `ALL` would not be asked about: the match
         // makes adding one without counting it here a compile error.
         let listed = |overlay: Overlay| match overlay {
-            Overlay::QuitConfirm
-            | Overlay::Leave
+            Overlay::Leave
             | Overlay::KeepPictureMode
             | Overlay::StoreStartupFailure
             | Overlay::Parental
@@ -251,7 +239,6 @@ mod tests {
             | Overlay::AppUpdateNotice
             | Overlay::Wizard
             | Overlay::Vod
-            | Overlay::Recordings
             | Overlay::GuideRepair
             | Overlay::GuideInspection
             | Overlay::GuideSources
@@ -271,7 +258,7 @@ mod tests {
             | Overlay::ChannelList => Overlay::ALL.contains(&overlay),
         };
         assert!(Overlay::ALL.into_iter().all(listed));
-        assert_eq!(Overlay::ALL.len(), 30);
+        assert_eq!(Overlay::ALL.len(), 28);
     }
 
     #[test]

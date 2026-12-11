@@ -224,7 +224,9 @@ use worker::{Cmd, LoadId, Note, Worker};
 #[cfg_attr(test, allow(dead_code))] // GTK's (`test_host` registers nothing)
 pub const NAME: &str = crate::PLAYER_VIEW;
 /// The `User-Agent` of a stream whose source names none.
-pub(crate) const DEFAULT_UA: &str = "iptv-rs/0.1 (mpv)";
+/// Default HTTP User-Agent for streams that do not declare a per-channel `#EXTVLCOPT:http-user-agent`.
+/// Uses a mainstream desktop browser UA so public HLS/radio CDNs do not reject with 403.
+pub(crate) const DEFAULT_UA: &str = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36";
 
 thread_local! {
     /// The players by id, for mpv's threads (which reach the main loop with

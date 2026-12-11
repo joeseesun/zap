@@ -47,7 +47,6 @@ chooser	PresentedHooks::entries	playback
 chooser	PresentedHooks::initial_focus	playback
 chooser	PresentedHooks::pick	playback
 chooser	PresentedHooks::title	playback
-chrome	ChromeHooks::quit_confirm_choose	shell
 chrome	ChromeHooks::recovery_activate	shell
 chrome	ChromeHooks::recovery_cancel_fresh	shell
 chrome	ChromeHooks::recovery_confirm_fresh	shell
@@ -109,11 +108,12 @@ guide	GuideHooks::open_menu_at	shell
 guide	GuideHooks::open_rail	guide
 guide	GuideHooks::open_timeline_context	shell
 guide	GuideHooks::overlay_alpha_setting	settings
+guide	GuideHooks::paused	playback
+guide	GuideHooks::player_action	playback
 guide	GuideHooks::player_rect	playback
 guide	GuideHooks::playing_channel	playback
 guide	GuideHooks::pointer_input	shell
 guide	GuideHooks::rail_items	guide
-guide	GuideHooks::recording_badge	recordings
 guide	GuideHooks::settle_list	guide
 guide	GuideHooks::show_channel_logos	settings
 guide	GuideHooks::show_channel_numbers	settings
@@ -122,6 +122,7 @@ guide	GuideHooks::single_playlist_name	shared
 guide	GuideHooks::surface_bg	shell
 guide	GuideHooks::tap_entry	guide
 guide	GuideHooks::tap_rail	guide
+guide	GuideHooks::tune_channel	root::live_tune
 guide	GuideHooks::video_under_page	shell
 guide	GuideHooks::visible_entries	guide
 guide	GuideHooks::want_page	shared
@@ -170,12 +171,6 @@ menu	MenuHooks::parental_block	parental
 menu	MenuHooks::parental_manage	parental
 menu	MenuHooks::playback_context	playback
 menu	MenuHooks::program_description	guide
-menu	MenuHooks::recording_action::PerformChannel	recordings
-menu	MenuHooks::recording_action::RecordDetails	recordings
-menu	MenuHooks::recording_action::RecordOrigin	recordings
-menu	MenuHooks::recording_action::Remember	recordings
-menu	MenuHooks::recording_channel_action	recordings
-menu	MenuHooks::recording_details_can_record	recordings
 menu	MenuHooks::select_archive	playback
 menu	MenuHooks::settings_guarded	parental
 menu	MenuHooks::shown_source	shared
@@ -245,8 +240,6 @@ panels	PanelsHooks::playback_kind	playback
 panels	PanelsHooks::playing_channel	playback
 panels	PanelsHooks::press_control	playback
 panels	PanelsHooks::press_quick	playback
-panels	PanelsHooks::recorded_info	playback
-panels	PanelsHooks::recording_active	recordings
 panels	PanelsHooks::retry_playback	playback
 panels	PanelsHooks::seek_elapsed	playback
 panels	PanelsHooks::seek_keys_choice	shared
@@ -312,7 +305,6 @@ play_bar	PlayBarHooks::pending_channel	playback
 play_bar	PlayBarHooks::play_again	playback
 play_bar	PlayBarHooks::playback_kind	playback
 play_bar	PlayBarHooks::playing_channel	playback
-play_bar	PlayBarHooks::recording_active	recordings
 play_bar	PlayBarHooks::seek_elapsed	playback
 play_bar	PlayBarHooks::seek_span	playback
 play_bar	PlayBarHooks::seek_timeline	playback
@@ -350,17 +342,6 @@ playlists	PlaylistsHooks::request_settings_access	parental
 playlists	PlaylistsHooks::return_to_browse	shell
 playlists	PlaylistsHooks::settings_guarded	parental
 playlists	PlaylistsHooks::wizard_is_open	wizard
-recordings	RecordingsHooks::close_description	shell
-recordings	RecordingsHooks::flush_on_demand	playback
-recordings	RecordingsHooks::focused_guide_origin	guide
-recordings	RecordingsHooks::is_fullscreen	shell
-recordings	RecordingsHooks::now_minute	guide
-recordings	RecordingsHooks::play_recording	playback
-recordings	RecordingsHooks::playing_live_channel	playback
-recordings	RecordingsHooks::playing_recorded	playback
-recordings	RecordingsHooks::request_parental	parental
-recordings	RecordingsHooks::return_to_player	playback
-recordings	RecordingsHooks::stop_playback	playback
 search	SearchHooks::data_version	shared
 search	SearchHooks::favorites	shared
 search	SearchHooks::multiview_list_closed	playback
@@ -409,7 +390,6 @@ vod	VodHooks::enforce_parental	parental
 vod	VodHooks::navigation_offered	shared
 vod	VodHooks::open_add_playlist	wizard
 vod	VodHooks::open_playlist_on_demand	playlists
-vod	VodHooks::open_recordings	recordings
 vod	VodHooks::play_vod	playback
 vod	VodHooks::request_parental	parental
 vod	VodHooks::source_vods	shared

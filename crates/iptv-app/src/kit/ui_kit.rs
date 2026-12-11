@@ -548,6 +548,83 @@ pub(crate) fn header_kit(
         ))
 }
 
+fn zap_pulse_svg(phase: u8, light: bool) -> nsh_core::element::ImageSrc {
+    let t = f32::from(phase % 16) / 16.0;
+    let t2 = (t + 0.5) % 1.0;
+    let r1 = 11.0 + t * 18.0;
+    let op1 = ((1.0 - t) * 0.65).clamp(0.0, 0.65);
+    let r2 = 11.0 + t2 * 18.0;
+    let op2 = ((1.0 - t2) * 0.65).clamp(0.0, 0.65);
+    let crimson = crate::kit::layout::app_icon_crimson();
+    let ring = match (light, crimson) {
+        (true, true) => "#C81E1E",
+        (true, false) => "#D44D00",
+        (false, true) => "#FF564A",
+        (false, false) => "#FF832B",
+    };
+    let bolt_a = ring;
+    let bolt_b = if light { "#EA580C" } else { "#FDE68A" };
+    let markup = format!(
+        r##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <defs>
+    <linearGradient id="zb" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="{bolt_b}"/>
+      <stop offset="100%" stop-color="{bolt_a}"/>
+    </linearGradient>
+  </defs>
+  <circle cx="32" cy="32" r="{r1:.1}" fill="none" stroke="{ring}" stroke-opacity="{op1:.2}" stroke-width="1.6"/>
+  <circle cx="32" cy="32" r="{r2:.1}" fill="none" stroke="{ring}" stroke-opacity="{op2:.2}" stroke-width="1.6"/>
+  <path d="M35.5 14 L21 34 H31.5 L28.5 50 L43 30 H32.5 Z" fill="url(#zb)"/>
+</svg>"##
+    );
+    nsh_core::element::ImageSrc::svg_markup(&markup)
+}
+
+/// Brand-distinctive Zap lightning + expanding radio signal wave SVG loading indicator.
+pub(crate) fn zap_loader(
+    label: impl Fn() -> String + 'static,
+    light: impl Fn() -> bool + Copy + 'static,
+) -> View {
+    let phase = signal(0u8);
+    let alive = std::rc::Rc::new(std::cell::Cell::new(true));
+    let cleanup_alive = std::rc::Rc::clone(&alive);
+    cleanup(move || cleanup_alive.set(false));
+    if !cfg!(feature = "test-support") {
+        fn step(alive: std::rc::Rc<std::cell::Cell<bool>>, phase: Signal<u8>) {
+            let _t = set_timeout(std::time::Duration::from_millis(85), move || {
+                if !alive.get() {
+                    return;
+                }
+                phase.set(phase.get_untracked().wrapping_add(1));
+                step(alive, phase);
+            });
+        }
+        step(std::rc::Rc::clone(&alive), phase);
+    }
+    view()
+        .items_center()
+        .justify_center()
+        .gap(px(10.0))
+        .child(
+            svg(move || zap_pulse_svg(phase.get(), light()))
+                .w(px(46.0))
+                .h(px(46.0)),
+        )
+        .child(
+            text(label)
+                .font_family(crate::kit::fonts::EDITORIAL_SANS)
+                .font_weight(FontWeight::MEDIUM)
+                .text_size(px(12.5))
+                .text_color(move || {
+                    if light() {
+                        rgb(0x475569)
+                    } else {
+                        tint(WHITE, crate::theme::TEXT_SECONDARY_ALPHA)
+                    }
+                }),
+        )
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

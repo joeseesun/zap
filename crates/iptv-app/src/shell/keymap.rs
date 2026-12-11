@@ -22,7 +22,7 @@ pub(crate) fn validated(b: &KeyBinding) -> Option<Binding> {
     )
 }
 
-pub(crate) fn keymap_for(bindings: &[KeyBinding], record_offered: bool) -> Keymap {
+pub(crate) fn keymap_for(bindings: &[KeyBinding]) -> Keymap {
     let mut map = if idiom() == nsh_core::platform::Idiom::Tv {
         Keymap::tv()
     } else {
@@ -31,17 +31,11 @@ pub(crate) fn keymap_for(bindings: &[KeyBinding], record_offered: bool) -> Keyma
     for b in bindings.iter().filter_map(validated) {
         map.set_override(b);
     }
-    // Where Record now is not offered, nothing is bound to it by default
-    // and a binding saved elsewhere does nothing (`recordings_view::current`).
-    if !record_offered {
-        map.unbind_defaults(Action::Record);
-    }
     map
 }
 
 pub fn keymap() -> Keymap {
-    let record_offered = untracked(crate::wiring::capabilities::record_now).offered();
-    keymap_for(&saved(), record_offered)
+    keymap_for(&saved())
 }
 
 pub fn overridden(context: Context, key: RemoteKey) -> bool {

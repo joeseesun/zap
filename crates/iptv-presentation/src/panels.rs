@@ -63,7 +63,7 @@ pub const QUICK_ACTIONS: [QuickAction; 6] = [
 pub enum Control {
     Search,
     ChannelList,
-    Recordings,
+
     Multiview,
     PictureInPicture,
     VideoTracks,
@@ -73,16 +73,14 @@ pub enum Control {
     Scaling,
     SleepTimer,
     Favorite,
-    Record,
 }
 
 // [`Panels`] keeps the controls it leaves out as a `u16` mask.
 const _: () = assert!(CONTROLS.len() <= 16 && QUICK_ACTIONS.len() <= 16);
 
-pub const CONTROLS: [Control; 13] = [
+pub const CONTROLS: [Control; 11] = [
     Control::Search,
     Control::ChannelList,
-    Control::Recordings,
     Control::Multiview,
     Control::PictureInPicture,
     Control::VideoTracks,
@@ -92,7 +90,6 @@ pub const CONTROLS: [Control; 13] = [
     Control::Scaling,
     Control::SleepTimer,
     Control::Favorite,
-    Control::Record,
 ];
 
 /// The first index below `len` in `step`'s direction from `from`

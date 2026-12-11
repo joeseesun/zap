@@ -891,8 +891,7 @@ fn exercise_compatibility_failures(
         word("Choose another backup, or use a Zap version that supports this backup."),
     ));
 
-    let compatible =
-        word("Choose another backup, or use a Zap version that supports this backup.");
+    let compatible = word("Choose another backup, or use a Zap version that supports this backup.");
     cases.push((
         "unsupported settings enum",
         rewrite_generated_archive(&baseline, |_, payloads| {

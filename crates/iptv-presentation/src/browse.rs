@@ -39,7 +39,7 @@ pub enum RailItem {
     Recent,
     Movies,
     Shows,
-    Recordings,
+
     /// The settings, which also hold the playlists.
     Settings,
 }
@@ -97,7 +97,7 @@ pub fn rail_items(vod: VodAvailability) -> Vec<RailItem> {
     if vod.any || vod.shown {
         items.extend([RailItem::Continue, RailItem::Recent]);
     }
-    items.extend([RailItem::Recordings, RailItem::Settings]);
+    items.extend([RailItem::Settings]);
     items
 }
 

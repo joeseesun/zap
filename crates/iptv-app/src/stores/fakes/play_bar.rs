@@ -74,7 +74,7 @@ pub(crate) fn hooks() -> PlayBarHooks {
         cast_is_remote: Rc::new(|| false),
         chooser_is_more: Rc::new(|| false),
         chooser_is_cast: Rc::new(|| false),
-        recording_active: Rc::new(|| false),
+
         multiview_disabled_reason: Rc::new(|| None),
         is_muted: Rc::new(|| false),
         volume_level: Rc::new(|| 100),

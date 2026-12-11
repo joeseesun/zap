@@ -278,9 +278,8 @@ pub(super) fn select(
         ("linux", "pacman") => "linux-x86_64.pkg.tar.zst",
         _ => return None,
     };
-    let url = format!(
-        "https://github.com/joeseesun/zap/releases/download/v{text}/Zap-{text}-{suffix}"
-    );
+    let url =
+        format!("https://github.com/joeseesun/zap/releases/download/v{text}/Zap-{text}-{suffix}");
     let sha256 = package["sha256"].as_str()?;
     let length = package["length"].as_u64()?;
     if package["url"] != url

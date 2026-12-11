@@ -105,11 +105,7 @@ fn wrong_key_shows_credential_store_retry_and_never_offers_start_fresh() {
 
     let mut app = start_app();
     step(app.wait_for("id:store-startup-failure"));
-    step(
-        app.wait_for(
-            "text:Zap couldn’t unlock your library from the device’s credential store.",
-        ),
-    );
+    step(app.wait_for("text:Zap couldn’t unlock your library from the device’s credential store."));
     assert!(app.screen().matches("id:store-recovery-retry").unwrap());
     assert!(
         app.screen()

@@ -3,7 +3,7 @@
 use std::rc::Rc;
 
 use iptv_nav::{Action, RemoteKey};
-use iptv_presentation::capabilities::{MultiviewOffer, RecordNow};
+use iptv_presentation::capabilities::MultiviewOffer;
 use iptv_presentation::channel_list::ListMode;
 use iptv_presentation::menu::Origin;
 use iptv_presentation::panels::QuickAction;
@@ -55,10 +55,6 @@ pub(crate) fn build_play_bar_store(owner: Owner, epoch: Instant) -> PlayBarStore
                 back_destination: Rc::new(move || {
                     if crate::playback::multiview::detour(owner) {
                         BackDestination::Multiview
-                    } else if crate::root::player::try_player(owner)
-                        .is_some_and(|p| p.recorded.with(Option::is_some))
-                    {
-                        BackDestination::Recordings
                     } else if let Some(kind) = crate::root::vod::returns_to(owner) {
                         if kind == iptv_core::vod::Kind::Movie {
                             BackDestination::Movies
@@ -108,7 +104,6 @@ pub(crate) fn build_play_bar_store(owner: Owner, epoch: Instant) -> PlayBarStore
                     crate::root::chooser::open_kind(owner)
                         == Some(crate::wiring::navigation::ChooserKind::Cast)
                 }),
-                recording_active: Rc::new(move || crate::root::recordings::recording_active(owner)),
                 multiview_disabled_reason: Rc::new(
                     move || match crate::playback::multiview::offer(owner) {
                         MultiviewOffer::Disabled(why) => Some(why),
@@ -234,9 +229,6 @@ impl PlayBarCoord {
                 matches!(crate::root::player::playback(ui), Playback::CatchUp { .. })
                     || crate::playback::on_demand::seekable(ui)
             }
-            Control::Record => {
-                crate::root::panels::enabled(ui, iptv_presentation::panels::Control::Record)
-            }
             Control::Favorite | Control::Details => crate::root::player::playing(ui).is_some(),
             Control::Tracks => {
                 !crate::root::cast::is_remote(ui)
@@ -295,7 +287,6 @@ impl PlayBarCoord {
             .flat_map(|group| group.iter().copied())
             .filter(|c| match c {
                 Pip => crate::playback::pip::supported(self.0) && self.enabled(Pip),
-                Record => self.enabled(Record),
                 More => false,
                 _ => self.shown_control(*c),
             })
@@ -305,12 +296,29 @@ impl PlayBarCoord {
             Idiom::Desktop => Input::Pointer,
             _ => Input::Touch,
         };
-        let priority = order::ranking(
-            input,
-            crate::wiring::capabilities::record_now() == RecordNow::Secondary,
-            crate::root::cast::is_remote(self.0),
-        );
-        order::arrange(&offered, &priority, measures(), available)
+        let priority = order::ranking(input, crate::root::cast::is_remote(self.0));
+        if input == Input::Pointer {
+            let primary = [PlayPause, Mute, Volume, Tracks, Fullscreen, AirPlay];
+            let keep: Vec<_> = offered
+                .iter()
+                .copied()
+                .filter(|c| primary.contains(c))
+                .collect();
+            let mut layout =
+                order::arrange(&keep, &priority, measures(), available - measures().button);
+            layout.more.extend(
+                offered
+                    .iter()
+                    .copied()
+                    .filter(|c| !primary.contains(c) && *c != Timeline),
+            );
+            if !layout.more.is_empty() && !layout.row.contains(&More) {
+                layout.row.push(More);
+            }
+            layout
+        } else {
+            order::arrange(&offered, &priority, measures(), available)
+        }
     }
 
     fn seek_timeline(self, forward: bool) {
@@ -342,13 +350,6 @@ impl PlayBarCoord {
 
     fn details(self) {
         let (channel, p) = untracked(|| self.program());
-        crate::root::recordings::remember(
-            self.0,
-            Origin {
-                channel,
-                program_start: p.start,
-            },
-        );
         crate::root::menu::open_description(
             self.0,
             Origin {
@@ -450,7 +451,6 @@ pub(crate) fn overflow(owner: Owner, width: f32) -> Vec<Control> {
 
 pub(crate) fn label(owner: Owner, c: Control) -> &'static str {
     match c {
-        Control::Record if crate::root::recordings::recording_active(owner) => tr("Stop recording"),
         Control::Multiview if crate::playback::multiview::detour(owner) => tr("Back to multiview"),
         Control::PlayPause if PlayBarCoord(owner).play_again() => tr("Play again"),
         _ => control_label_tr(c),
@@ -550,7 +550,6 @@ pub(crate) fn activate(owner: Owner, control: Control, target_window: Option<Win
             );
         }
         Control::PlayPause => crate::playback::player::toggle_pause(owner),
-        Control::Record => crate::root::recordings::toggle_current(owner),
         Control::Favorite => {
             if let Some(ch) = crate::root::player::playing_untracked(owner) {
                 crate::guide::favorites::toggle(owner, ch);
@@ -600,6 +599,10 @@ pub(crate) fn activate(owner: Owner, control: Control, target_window: Option<Win
             } else {
                 nsh_core::desktop::WindowMode::FullScreen
             });
+            // Simplified 2-state desktop fullscreen: exiting OS fullscreen returns straight to Home.
+            if full && crate::kit::layout::desktop_browse() {
+                crate::playback::player_keys::press_quick(owner, QuickAction::Guide);
+            }
         }
         Control::Timeline => {
             if crate::playback::seek::pending(owner) {

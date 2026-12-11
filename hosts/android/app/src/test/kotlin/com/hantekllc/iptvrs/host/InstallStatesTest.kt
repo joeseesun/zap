@@ -10,17 +10,15 @@ class InstallStatesTest {
     private val apk = 87L * 1024 * 1024
 
     private fun prepared(
-        recording: Boolean = false,
         installer: Boolean = true,
         permitted: Boolean = true,
         allocatable: Long = 10L * apk,
         code: Long = 1_000_116,
         installed: Long = 1_000_115,
-    ) = InstallStates.prepared(recording, installer, permitted, apk, code, installed) { allocatable }
+    ) = InstallStates.prepared(installer, permitted, apk, code, installed) { allocatable }
 
     @Test fun aDownloadStartsOnlyWhenEverythingIsInPlace() {
         assertEquals(InstallStates.READY, prepared())
-        assertEquals(InstallStates.RECORDING, prepared(recording = true, permitted = false))
         assertEquals(InstallStates.NO_INSTALLER, prepared(installer = false, permitted = false))
         assertEquals(InstallStates.NOT_NEWER, prepared(code = 1_000_115))
         assertEquals(InstallStates.NOT_NEWER, prepared(code = 1_000_114, permitted = false))
@@ -31,7 +29,7 @@ class InstallStatesTest {
     @Test fun storageIsQueriedOnlyOnceEverythingElseAllowsADownload() {
         var queries = 0
         val state = { permitted: Boolean ->
-            InstallStates.prepared(false, true, permitted, apk, 1_000_116, 1_000_115) {
+            InstallStates.prepared(true, permitted, apk, 1_000_116, 1_000_115) {
                 queries++
                 10L * apk
             }
@@ -59,7 +57,7 @@ class InstallStatesTest {
         val staged = InstallStates.spaceNeeded(apk, staged = true)
         assertEquals(apk, staged)
         val state = { allocatable: Long ->
-            InstallStates.prepared(false, true, true, apk, 1_000_116, 1_000_115, staged = true) { allocatable }
+            InstallStates.prepared(true, true, apk, 1_000_116, 1_000_115, staged = true) { allocatable }
         }
         assertEquals(InstallStates.READY, state(staged))
         assertEquals(InstallStates.NO_SPACE, state(staged - 1))

@@ -12,7 +12,7 @@ use nsh_core::prelude::*;
 
 use crate::kit::facts::{InputFacts, SettingsFacts};
 use crate::kit::{mode, ui_kit};
-use crate::shell::{desktop, startup_view};
+use crate::shell::startup_view;
 #[cfg(feature = "test-support")]
 use crate::wiring::performance_probe;
 use crate::{Input, Stats, ViewMode};
@@ -21,7 +21,6 @@ use crate::{Input, Stats, ViewMode};
 /// `startup_recovery_view`).
 #[derive(Clone)]
 pub(crate) struct ChromeHooks {
-    pub(crate) quit_confirm_choose: Rc<dyn Fn(desktop::quit_confirm::Choice)>,
     pub(crate) recovery_activate: Rc<dyn Fn(RecoveryAction)>,
     pub(crate) recovery_cancel_fresh: Rc<dyn Fn()>,
     pub(crate) recovery_confirm_fresh: Rc<dyn Fn()>,
@@ -32,7 +31,6 @@ pub(crate) struct ChromeHooks {
 impl Default for ChromeHooks {
     fn default() -> Self {
         Self {
-            quit_confirm_choose: Rc::new(|_| {}),
             recovery_activate: Rc::new(|_| {}),
             recovery_cancel_fresh: Rc::new(|| {}),
             recovery_confirm_fresh: Rc::new(|| {}),
@@ -56,7 +54,7 @@ pub(crate) enum ChromeCommand {
     },
     #[cfg(feature = "test-support")]
     SetPerformance(Option<performance_probe::Probe>),
-    SetQuitConfirm(Option<desktop::quit_confirm::Choice>),
+
     SetStoreStartupFailure(Option<startup_view::StoreFailure>),
     BackGuardPressed,
     BackGuardLongBack(u64),
@@ -73,7 +71,7 @@ pub(crate) struct ChromeStore {
     stats: Signal<Stats>,
     #[cfg(feature = "test-support")]
     performance: Signal<Option<performance_probe::Probe>>,
-    quit_confirm: Signal<Option<desktop::quit_confirm::Choice>>,
+
     store_startup_failure: Signal<Option<startup_view::StoreFailure>>,
     store_failure_scroll: ui_kit::FocusScroll,
     back_guard: Signal<iptv_nav::BackGuard>,
@@ -103,7 +101,7 @@ impl ChromeStore {
             stats: signal(Stats::default()),
             #[cfg(feature = "test-support")]
             performance: signal(None),
-            quit_confirm: signal(None),
+
             store_startup_failure: signal(None),
             store_failure_scroll: ui_kit::FocusScroll::new(),
             back_guard: signal(iptv_nav::BackGuard::default()),
@@ -172,14 +170,6 @@ impl ChromeStore {
             }
         });
         first
-    }
-
-    pub(crate) fn quit_confirm(&self) -> Option<desktop::quit_confirm::Choice> {
-        self.quit_confirm.get()
-    }
-
-    pub(crate) fn quit_confirm_untracked(&self) -> Option<desktop::quit_confirm::Choice> {
-        self.quit_confirm.get_untracked()
     }
 
     pub(crate) fn store_startup_failure(&self) -> Option<startup_view::StoreFailure> {
@@ -252,7 +242,6 @@ impl ChromeStore {
             }
             #[cfg(feature = "test-support")]
             ChromeCommand::SetPerformance(probe) => self.performance.set(probe),
-            ChromeCommand::SetQuitConfirm(choice) => self.quit_confirm.set(choice),
             ChromeCommand::SetStoreStartupFailure(failure) => {
                 self.store_startup_failure.set(failure);
             }

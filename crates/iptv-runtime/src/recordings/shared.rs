@@ -264,7 +264,6 @@ impl Data {
         self.viewers
             .values()
             .chain(self.suspended_viewers.values())
-            .chain(self.active.values().map(|(lease, _)| lease))
             .any(|lease| lease.connection() == Some(id))
     }
     fn available(&self, id: u64) -> bool {
@@ -315,7 +314,6 @@ impl Data {
                     .filter(|(surface, _)| Some(**surface) != excluding_surface)
                     .map(|(_, lease)| lease),
             )
-            .chain(self.active.values().map(|(lease, _)| lease))
             .filter_map(|lease| lease.input.as_ref())
             .find(|incoming| {
                 incoming.identity.source == source
@@ -354,11 +352,6 @@ impl Data {
             Full
         }
     }
-
-    pub(super) fn recording_capacity(&self, request: &Request) -> bool {
-        let input = self.shared_for(request.source, &request.channel);
-        self.capacity_with(request.source, None, input.as_ref().map(|input| input.id))
-    }
 }
 impl State {
     #[cfg(feature = "test-support")]
@@ -380,11 +373,6 @@ impl State {
             .1
             .clone()
     }
-    pub(super) fn detach_capture(&self, id: JobId) {
-        if let Some((lease, _)) = self.lock().active.get_mut(&id) {
-            lease.input = None;
-        }
-    }
     /// Registry entries remain counted while closure is in progress. Concurrent
     /// callers may join the same idempotent closure; no new consumer can attach
     /// after its closing fence is set under the accounting lock.
@@ -395,20 +383,9 @@ impl State {
             notified.as_mut().enable();
             let next = {
                 let mut data = self.lock();
-                let capturing: Vec<u64> = data
-                    .active
-                    .values()
-                    .filter_map(|(lease, _)| lease.connection())
-                    .collect();
                 for lease in data.suspended_viewers.values_mut() {
                     lease.pending = None;
-                    if lease
-                        .input
-                        .as_ref()
-                        .is_some_and(|input| !capturing.contains(&input.id))
-                    {
-                        lease.input = None;
-                    }
+                    lease.input = None;
                 }
                 let id = data.inputs.keys().copied().find(|id| !data.retained(*id));
                 id.map(|id| {
@@ -502,10 +479,7 @@ impl Runtime {
         // This reservation owns a slot in the new lineup. A detour swaps
         // two surfaces and a tune can reserve twice while its old relay
         // closes. Preparation still joins unused inputs before opening.
-        if (surface != 0
-            || !data.active.is_empty()
-            || data.external_viewer.is_some()
-            || !data.cast_viewers.is_empty())
+        if (surface != 0 || data.external_viewer.is_some() || !data.cast_viewers.is_empty())
             && !data.capacity_count(
                 &lease,
                 Some(surface),

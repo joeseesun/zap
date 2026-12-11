@@ -181,9 +181,6 @@ pub(super) fn time_line(store: PanelsStore, kit: Kit) -> View {
 
 fn number_and_name(store: PanelsStore, channel: usize) -> String {
     let hooks = store.hooks();
-    if let Some((_, ch_name)) = (hooks.recorded_info)() {
-        return ch_name;
-    }
     // As in the guide: its place in the list on screen.
     format!(
         "{}  {}",
@@ -205,7 +202,6 @@ pub(super) fn info_card(
     let stream_format = hooks.stream_format.clone();
     let format = move || stream_format();
     let on_demand_logo = hooks.on_demand_active.clone();
-    let recorded_title = hooks.recorded_info.clone();
     let catalog_title = hooks.catalog.clone();
     let on_demand_next = hooks.on_demand_active.clone();
     let catalog_next_listing = hooks.catalog.clone();
@@ -258,11 +254,9 @@ pub(super) fn info_card(
                 )
                 .child(
                     text(move || {
-                        recorded_title().map(|(title, _)| title).unwrap_or_else(|| {
-                            crate::kit::listing_labels::listing(
-                                catalog_title().listing(channel(), now()),
-                            )
-                        })
+                        crate::kit::listing_labels::listing(
+                            catalog_title().listing(channel(), now()),
+                        )
                     })
                     .number_of_lines(1)
                     .text_size(px(OSD_TITLE))

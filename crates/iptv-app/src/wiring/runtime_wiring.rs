@@ -107,7 +107,6 @@ pub(crate) fn start(ui: Owner, diagnostics: StorageGuard, startup_pending: Signa
         });
     }
     runtime().start_services();
-    crate::root::recordings::bind(ui);
 
     // On engine exit, run explicit shutdown while the reactive graph is still
     // entered so tasks are cancelled after closing the ingress gate.

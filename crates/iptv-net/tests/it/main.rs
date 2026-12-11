@@ -12,7 +12,5 @@ mod log_redaction;
 mod net;
 mod pipeline;
 
-mod playback;
-mod recording;
-
 mod audit_transport;
+mod playback;

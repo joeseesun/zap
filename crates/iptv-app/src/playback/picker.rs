@@ -716,13 +716,13 @@ mod tests {
     fn more_tracks_its_label_and_keeps_the_focused_control_when_rows_move() {
         let runtime = Runtime::default();
         let _entered = runtime.enter();
-        let (owner, (store, recording, controls, chosen)) = create_root(|| {
-            let recording = signal(false);
-            let controls = signal(vec![Control::Record, Control::Multiview]);
+        let (owner, (store, paused, controls, chosen)) = create_root(|| {
+            let paused = signal(false);
+            let controls = signal(vec![Control::PlayPause, Control::Multiview]);
             let chosen = signal(None);
             let store = store();
             store.bind_presented(signal(Some(100.0)));
-            (store, recording, controls, chosen)
+            (store, paused, controls, chosen)
         });
         store.open_presented(
             Kind::More.key(),
@@ -730,8 +730,8 @@ mod tests {
                 PresentedFeed::Rows(more_entries(
                     controls.get(),
                     move |control| match control {
-                        Control::Record if recording.get() => "Stop recording",
-                        Control::Record => "Start recording",
+                        Control::PlayPause if paused.get() => "Play",
+                        Control::PlayPause => "Pause",
                         Control::Multiview => "Multiview",
                         _ => unreachable!("unexpected control {control:?}"),
                     },
@@ -740,15 +740,18 @@ mod tests {
             }),
         );
         let label = owner.run(|| computed(move || store.row(0).map(|row| row.label)));
-        assert_eq!(label.get().as_deref(), Some("Start recording"));
-        recording.set(true);
-        assert_eq!(label.get().as_deref(), Some("Stop recording"));
+        assert_eq!(label.get().as_deref(), Some("Pause"));
+        paused.set(true);
+        assert_eq!(label.get().as_deref(), Some("Play"));
         assert_eq!(store.focus(false), Some(0));
-        controls.set(vec![Control::Multiview, Control::Record]);
-        assert_eq!(store.row_keys(false)[1], RowKey::Presented("Record".into()));
+        controls.set(vec![Control::Multiview, Control::PlayPause]);
+        assert_eq!(
+            store.row_keys(false)[1],
+            RowKey::Presented("PlayPause".into())
+        );
         assert_eq!(store.focus(false), Some(1));
         store.pick_focused();
-        assert_eq!(chosen.get_untracked(), Some(Control::Record));
+        assert_eq!(chosen.get_untracked(), Some(Control::PlayPause));
         owner.dispose();
     }
 

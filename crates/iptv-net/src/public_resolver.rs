@@ -260,8 +260,6 @@ mod tests {
             .is_ok()
         );
         assert!(checked_for_host("198.18.0.127", vec!["198.18.0.127:0".parse().unwrap()]).is_err());
-        assert!(
-            checked_for_host("evil.example", vec!["192.168.1.1:0".parse().unwrap()]).is_err()
-        );
+        assert!(checked_for_host("evil.example", vec!["192.168.1.1:0".parse().unwrap()]).is_err());
     }
 }

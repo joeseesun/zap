@@ -612,10 +612,6 @@ fn moved_playback_bindings_handle_absent_stores() {
 
 fn assert_missing_main_only_features(window: Owner) {
     use iptv_core::cast::Command;
-    let origin = Origin {
-        channel: 0,
-        program_start: 0,
-    };
 
     root::cast::open(window);
     assert!(root::cast::store(window).is_none());
@@ -654,28 +650,6 @@ fn assert_missing_main_only_features(window: Owner) {
         root::backup::offered("general.backup"),
         crate::host::HAS_WORKERS && pickers.create
     );
-
-    root::recordings::open(window);
-    root::recordings::bind(window);
-    root::recordings::on_startup_recovered(window);
-    root::recordings::current(window);
-    root::recordings::toggle_current(window);
-    root::recordings::record_details(window, origin);
-    root::recordings::record_origin(window, origin);
-    root::recordings::remember(window, origin);
-    root::recordings::invalidate_context(window, |_| panic!("no recording store can check shifts"));
-    root::recordings::subscribe(window);
-    assert!(!root::recordings::library_offered(window));
-    assert!(!root::recordings::available(window, 0));
-    assert!(!root::recordings::recording_active(window));
-    assert!(!root::recordings::is_busy_or_starting(window));
-    assert!(!root::recordings::details_can_record(window, origin, 0));
-    assert!(root::recordings::channel_menu_action(window, origin).is_none());
-    assert!(!root::recordings::perform_channel_action(
-        window,
-        origin,
-        MenuItem::RecordNow
-    ));
 
     root::settings_screen::open(window);
     root::settings_screen::key(window, Action::Select);

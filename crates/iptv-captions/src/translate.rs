@@ -64,8 +64,7 @@ pub fn is_unspaced_text(text: &str) -> bool {
 }
 
 fn ends_sentence(token: &str) -> bool {
-    let trimmed = token
-        .trim_end_matches(['"', '\'', '”', '’', ')', ']']);
+    let trimmed = token.trim_end_matches(['"', '\'', '”', '’', ')', ']']);
     trimmed.ends_with(['.', '!', '?', '。', '！', '？', '…'])
 }
 
@@ -91,7 +90,11 @@ pub fn split_sentences(segments: &[TranscriptSegment]) -> Vec<Sentence> {
             let is_last = idx + 1 == seg.words.len();
             if ends_sentence(word.text.trim()) || is_last {
                 let slice = &seg.words[from..=idx];
-                let pieces: Vec<&str> = slice.iter().map(|w| w.text.trim()).filter(|s| !s.is_empty()).collect();
+                let pieces: Vec<&str> = slice
+                    .iter()
+                    .map(|w| w.text.trim())
+                    .filter(|s| !s.is_empty())
+                    .collect();
                 let joined_raw = pieces.concat();
                 let text = if is_unspaced_text(&joined_raw) {
                     joined_raw
@@ -113,14 +116,54 @@ pub fn split_sentences(segments: &[TranscriptSegment]) -> Vec<Sentence> {
 }
 
 const COMMON_WORDS: &[(&str, &[&str])] = &[
-    ("en", &["the", "and", "is", "that", "you", "of", "to", "it", "in", "what", "this", "i"]),
-    ("de", &["der", "die", "das", "und", "ist", "nicht", "ich", "sie", "es", "zu", "ein", "mit"]),
-    ("es", &["el", "la", "que", "de", "y", "los", "es", "en", "un", "por", "no", "se"]),
-    ("fr", &["le", "la", "les", "et", "est", "que", "de", "un", "une", "je", "pas", "vous"]),
-    ("it", &["il", "la", "che", "di", "e", "è", "non", "un", "per", "sono", "una", "del"]),
-    ("nl", &["de", "het", "een", "en", "is", "niet", "ik", "dat", "van", "je", "op", "zijn"]),
-    ("pl", &["nie", "to", "jest", "i", "w", "się", "na", "że", "z", "co", "jak", "ale"]),
-    ("pt", &["o", "a", "que", "de", "não", "é", "um", "uma", "os", "para", "com", "eu"]),
+    (
+        "en",
+        &[
+            "the", "and", "is", "that", "you", "of", "to", "it", "in", "what", "this", "i",
+        ],
+    ),
+    (
+        "de",
+        &[
+            "der", "die", "das", "und", "ist", "nicht", "ich", "sie", "es", "zu", "ein", "mit",
+        ],
+    ),
+    (
+        "es",
+        &[
+            "el", "la", "que", "de", "y", "los", "es", "en", "un", "por", "no", "se",
+        ],
+    ),
+    (
+        "fr",
+        &[
+            "le", "la", "les", "et", "est", "que", "de", "un", "une", "je", "pas", "vous",
+        ],
+    ),
+    (
+        "it",
+        &[
+            "il", "la", "che", "di", "e", "è", "non", "un", "per", "sono", "una", "del",
+        ],
+    ),
+    (
+        "nl",
+        &[
+            "de", "het", "een", "en", "is", "niet", "ik", "dat", "van", "je", "op", "zijn",
+        ],
+    ),
+    (
+        "pl",
+        &[
+            "nie", "to", "jest", "i", "w", "się", "na", "że", "z", "co", "jak", "ale",
+        ],
+    ),
+    (
+        "pt",
+        &[
+            "o", "a", "que", "de", "não", "é", "um", "uma", "os", "para", "com", "eu",
+        ],
+    ),
 ];
 
 /// Guesses the ISO-639-1 language code of transcribed text (ported directly from Earshot `translation.js`).
@@ -276,12 +319,18 @@ impl TranslationCache {
 
     /// Stores a translated sentence, evicting the oldest lexicographic entry when full.
     pub fn insert(&mut self, from: &str, to: &str, text: &str, translated: String) {
-        let cap = if self.max_entries == 0 { 256 } else { self.max_entries };
+        let cap = if self.max_entries == 0 {
+            256
+        } else {
+            self.max_entries
+        };
         if self.entries.len() >= cap {
             self.entries.pop_first();
         }
-        self.entries
-            .insert((from.to_owned(), to.to_owned(), text.to_owned()), translated);
+        self.entries.insert(
+            (from.to_owned(), to.to_owned(), text.to_owned()),
+            translated,
+        );
     }
 }
 
@@ -311,10 +360,26 @@ mod tests {
             end: 3.0,
             text: String::new(),
             words: vec![
-                TimedWord { text: "Hello".into(), start: 0.0, end: 0.5 },
-                TimedWord { text: "world.".into(), start: 0.5, end: 1.0 },
-                TimedWord { text: "Live".into(), start: 1.2, end: 1.8 },
-                TimedWord { text: "now!".into(), start: 1.8, end: 2.2 },
+                TimedWord {
+                    text: "Hello".into(),
+                    start: 0.0,
+                    end: 0.5,
+                },
+                TimedWord {
+                    text: "world.".into(),
+                    start: 0.5,
+                    end: 1.0,
+                },
+                TimedWord {
+                    text: "Live".into(),
+                    start: 1.2,
+                    end: 1.8,
+                },
+                TimedWord {
+                    text: "now!".into(),
+                    start: 1.8,
+                    end: 2.2,
+                },
             ],
         };
         let out = split_sentences(&[en]);
@@ -327,9 +392,21 @@ mod tests {
             end: 2.0,
             text: String::new(),
             words: vec![
-                TimedWord { text: "欢迎".into(), start: 0.0, end: 0.4 },
-                TimedWord { text: "收看。".into(), start: 0.4, end: 0.9 },
-                TimedWord { text: "闪电台".into(), start: 1.0, end: 1.6 },
+                TimedWord {
+                    text: "欢迎".into(),
+                    start: 0.0,
+                    end: 0.4,
+                },
+                TimedWord {
+                    text: "收看。".into(),
+                    start: 0.4,
+                    end: 0.9,
+                },
+                TimedWord {
+                    text: "闪电台".into(),
+                    start: 1.0,
+                    end: 1.6,
+                },
             ],
         };
         let zh_out = split_sentences(&[zh]);

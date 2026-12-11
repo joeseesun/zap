@@ -18,12 +18,14 @@ const DEPENDENCIES: &[&str] = &[
     "futures-channel",
     "getrandom",
     "iptv-core",
+    "iptv-captions",
     "iptv-epg",
     "iptv-guide",
     "iptv-import",
     "iptv-library",
     "iptv-net",
     "iptv-providers",
+    "iptv-radio",
     "iptv-search",
     "iptv-settings",
     "iptv-store-sqlite",
@@ -80,7 +82,6 @@ const STORE_ADAPTER_TEST_USERS: &[&str] = &[
     "opening/revocation.rs",
     "parental.rs",
     "publish/tests/catalog_import_tests.rs",
-    "recordings/shared_tests.rs",
     "recordings/tests.rs",
     "vod/recovery_tests.rs",
 ];
@@ -122,19 +123,6 @@ const STATICS: &[(&str, &str)] = &[
     // Process-wide test-support boundary delay switch, parsed from inherited env vars.
     ("boundary_delay.rs", "GLOBAL"),
     ("recordings/host.rs", "HOSTS"),
-    // Synthetic callback handoff barrier used only by recording unit tests.
-    ("recordings/tests.rs", "PUBLICATION_GATE"),
-    // Function-pointer host ports need process-local test observation/gates.
-    // This module is declared only under cfg(test), never in a shipped runtime.
-    ("recordings/tests.rs", "CALLS"),
-    ("recordings/tests.rs", "GATE"),
-    ("recordings/tests.rs", "PUBLISHED"),
-    // Separate fixtures for the function-pointer notification port, each
-    // scoped to the recording test that writes and checks it.
-    ("recordings/tests.rs", "STANDBY_NOTICES"),
-    ("recordings/tests.rs", "OPEN_FAILURE_NOTICES"),
-    ("recordings/tests.rs", "EXPIRED_CAPTURE_NOTICES"),
-    ("recordings/tests.rs", "CAPACITY_FAILURE_NOTICES"),
 ];
 
 fn sources(directory: &Path, files: &mut Vec<PathBuf>) {

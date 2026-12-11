@@ -88,13 +88,6 @@ Overlay::Playlists	shell/app.rs	1
 Overlay::Playlists	shell/back.rs	1
 Overlay::Playlists	shell/input/modal_actions.rs	3
 Overlay::Playlists	shell/overlays.rs	2
-Overlay::QuitConfirm	shell/back.rs	1
-Overlay::QuitConfirm	shell/input/modal_actions.rs	3
-Overlay::QuitConfirm	shell/overlays.rs	2
-Overlay::Recordings	shell/app.rs	1
-Overlay::Recordings	shell/back.rs	1
-Overlay::Recordings	shell/input/modal_actions.rs	3
-Overlay::Recordings	shell/overlays.rs	2
 Overlay::RemoteEditor	shell/app.rs	1
 Overlay::RemoteEditor	shell/back.rs	1
 Overlay::RemoteEditor	shell/input/modal_actions.rs	3
@@ -148,7 +141,6 @@ screens::channels_view	playback/player_windows.rs	1
 screens::channels_view	shell/app.rs	1
 screens::parental_view	playback/player_windows.rs	1
 screens::parental_view	shell/app.rs	1
-screens::recordings_view	shell/app.rs	1
 screens::search_view	playback/player_windows.rs	1
 screens::search_view	shell/app.rs	1
 screens::settings_view	shell/app.rs	1

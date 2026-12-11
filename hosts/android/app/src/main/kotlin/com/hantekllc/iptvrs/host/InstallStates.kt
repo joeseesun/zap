@@ -10,7 +10,6 @@ import android.content.pm.PackageInstaller
 internal object InstallStates {
     // Before a download: may it start?
     const val READY = 0
-    const val RECORDING = 1
     const val NO_INSTALLER = 2
     const val NEEDS_PERMISSION = 3
     const val NO_SPACE = 4
@@ -34,9 +33,6 @@ internal object InstallStates {
     const val COMMITTED = 0
     const val COMMIT_FAILED = 1
 
-    /** A recording started meanwhile: the session is kept, not committed. */
-    const val COMMIT_RECORDING = 2
-
     /**
      * Room for the session's copy of the APK plus what installing it unpacks
      * and copies (up to about the APK again); with the APK already [staged] in
@@ -48,7 +44,6 @@ internal object InstallStates {
     ): Long = (if (staged) 0L else length) + maxOf(64L * 1024 * 1024, length)
 
     fun prepared(
-        recording: Boolean,
         installer: Boolean,
         permitted: Boolean,
         length: Long,
@@ -59,7 +54,6 @@ internal object InstallStates {
         allocatable: () -> Long,
     ): Int =
         when {
-            recording -> RECORDING
             !installer -> NO_INSTALLER
             code <= installed -> NOT_NEWER
             !permitted -> NEEDS_PERMISSION

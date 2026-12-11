@@ -40,7 +40,6 @@ pub(crate) mod playlists;
 #[cfg(test)]
 pub(crate) mod rate_match;
 #[cfg(test)]
-pub(crate) mod recordings;
 #[cfg(test)]
 pub(crate) mod remote_editor;
 #[cfg(test)]

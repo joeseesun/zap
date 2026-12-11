@@ -66,7 +66,6 @@ fn label(item: RailItem) -> &'static str {
         RailItem::Recent => tr("Recently added"),
         RailItem::Movies => tr("Movies"),
         RailItem::Shows => tr("Shows"),
-        RailItem::Recordings => tr("Recordings"),
         RailItem::Settings => tr("Settings"),
     }
 }

@@ -46,12 +46,8 @@ impl PackageAction {
             #[cfg(windows)]
             Self::Windows(asset) => {
                 let owner = _owner;
-                let recording = owner.wait_for_recording_background().await;
                 if prompts.cancelled() {
                     return;
-                }
-                if recording == iptv_runtime::model::RecordingBackground::Needed {
-                    return prompts.notify(key("Finish recording before installing the update."));
                 }
                 let setup = if let Some(setup) = owner.take_windows_setup(&asset) {
                     setup
@@ -121,20 +117,11 @@ impl PackageAction {
                     owner.retain_windows_setup(asset, setup);
                     return;
                 }
-                if owner.recording_background_needed() {
-                    owner.retain_windows_setup(asset, setup);
-                    return prompts.notify(key("Finish recording before installing the update."));
-                }
                 if !owner.shutdown_recording_host() {
                     owner.retain_windows_setup(asset, setup);
                     return prompts.notify(key(
                         "The recording host is still closing. Try updating again.",
                     ));
-                }
-                if owner.recording_background_needed() {
-                    owner.start_recordings();
-                    owner.retain_windows_setup(asset, setup);
-                    return prompts.notify(key("Finish recording before installing the update."));
                 }
                 // Setup waits for every Patina process to exit, so a
                 // failure to start is still reported here, not after exit.

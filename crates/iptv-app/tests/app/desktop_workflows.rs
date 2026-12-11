@@ -31,7 +31,6 @@ use serde_json::{Value, json};
 
 const CHANNELS: usize = 40;
 const MOVIES: usize = 48;
-const RECORDINGS: usize = 36;
 
 pub(crate) fn channel(i: usize) -> String {
     format!("Desk {i:02}")
@@ -156,20 +155,19 @@ pub(crate) fn start_with_stream_limit(
     settings: impl FnOnce(&mut iptv_settings::Settings),
     streams: i64,
 ) -> Fixture {
-    start_with(home, settings, streams, RECORDINGS)
+    start_with(home, settings, streams)
 }
 
 /// The same synthetic fixture with no recordings: closing its last window
 /// quits.
 fn start_without_recordings(home: crate::isolated::Home) -> Fixture {
-    start_with(home, |_| {}, 3, 0)
+    start_with(home, |_| {}, 3)
 }
 
 fn start_with(
     home: crate::isolated::Home,
     settings: impl FnOnce(&mut iptv_settings::Settings),
     streams: i64,
-    recordings: usize,
 ) -> Fixture {
     let server = Server::start(&[(
         "/player_api.php",
@@ -243,27 +241,6 @@ fn start_with(
         )
         .unwrap();
     store.set_active_source(source).unwrap();
-    let now = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .unwrap()
-        .as_secs() as i64;
-    for (i, item) in parsed.channels.items.iter().enumerate().take(recordings) {
-        let start = now + 3600 * (i as i64 + 1);
-        store
-            .schedule_recording(
-                iptv_core::recording::JobId(890 + i as i64),
-                &iptv_core::recording::Request {
-                    source: source.0,
-                    channel: item.id.as_str().into(),
-                    channel_name: channel(i + 1),
-                    title: format!("Generated recording {:02}", i + 1),
-                    start,
-                    end: start + 1800,
-                },
-                now,
-            )
-            .unwrap();
-    }
     drop(store);
 
     let mut config = EngineConfig::new(Root::of::<WindowHarness>());
@@ -453,49 +430,6 @@ fn the_wheel_right_click_and_hover_never_tune_and_context_menus_target_their_row
     step(app.back());
     menu_closed(app);
     step(app.press_key("up"));
-    assert_eq!(iptv_app::player_opens(0), opens);
-
-    // Recordings: the wheel scrolls the list, each row has a ⋯ for touch
-    // and a pointer, and right-click opens the same actions.
-    step(app.press("id:navigation-rail >> label:Recordings"));
-    step(app.wait_for("id:recording-job >> nth=1"));
-    let before = names(app, "Generated recording ");
-    // Wheel inside the viewport. If the list is already against one end,
-    // the opposite direction should still move it.
-    for delta in [3000.0, -3000.0] {
-        step(app.wheel("id:recordings-screen", Point::new(px(0.0), px(delta))));
-        app.idle(Duration::from_millis(400)).unwrap();
-        if names(app, "Generated recording ") != before {
-            break;
-        }
-    }
-    // The list reloads once a second; a reload must not scroll it back to
-    // the focused row. Let one pass before checking.
-    let reload_passed = std::time::Instant::now() + Duration::from_millis(1500);
-    while std::time::Instant::now() < reload_passed {
-        app.idle(Duration::from_millis(200)).unwrap();
-    }
-    assert_ne!(
-        names(app, "Generated recording "),
-        before,
-        "the wheel scrolls recordings"
-    );
-    let more = "role:button[/^More options for Generated recording/] >> nth=0";
-    // After keys, moving the mouse over the list shows the ⋯ again.
-    step(app.press_key("down"));
-    step(app.wait_for_gone(more, Duration::from_secs(3)));
-    step(app.hover("id:recording-job >> nth=0"));
-    step(app.hover("id:recording-job >> nth=1"));
-    step(app.wait_for(more));
-    step(app.press(more));
-    step(app.wait_for("text:Cancel recording >> nth=0"));
-    // A scheduled job is canceled, not edited (#273).
-    assert!(!app.screen().matches("text:Edit recording").unwrap());
-    step(app.back());
-    let row = "id:recording-job >> nth=1";
-    step(app.right_click(row));
-    step(app.wait_for("text:Cancel recording >> nth=0"));
-    step(app.back());
     assert_eq!(iptv_app::player_opens(0), opens);
 }
 
@@ -710,6 +644,47 @@ pub(crate) fn play_then_guide(app: &mut Headless, n: usize) {
         step(app.back());
     }
     assert!(!video_full_screen(app), "back in the guide");
+}
+
+#[test]
+fn desktop_search_tunes_in_place_and_browsing_keeps_playing_metadata() {
+    let Some(home) = isolated!() else { return };
+    let mut fixture = start(home, |_| {});
+    let app = &mut fixture.app;
+    let seen = fixture.seen.clone();
+    let field = "id:channel-search-field";
+    step(app.wait_for(field));
+    step(app.type_text(field, "Desk 27"));
+    step(app.wait_for("id:desktop-live-tv >> text:Channels · 1"));
+    step(app.press_key("enter"));
+    step(
+        app.wait_outside("searched channel published", Duration::from_secs(5), || {
+            seen.has_published_source(0)
+        }),
+    );
+    step(app.wait_for("id:guide-header-details >> text:Desk 27"));
+    assert!(!video_full_screen(app), "search keeps navigation visible");
+    let player = seen.player(0);
+    let opens = iptv_app::player_opens(0);
+
+    step(app.press("id:desktop-live-tv >> label:Clear"));
+    step(app.wait_for("id:desktop-live-tv >> text:Channels · 40"));
+    step(app.press("id:desktop-live-tv >> text:Generated news"));
+    step(app.wait_for("id:desktop-live-tv >> text:Channels · 20"));
+    assert!(
+        app.screen()
+            .matches("id:guide-header-details >> text:Desk 27")
+            .unwrap()
+    );
+    step(app.type_text(field, "no matching generated channel"));
+    step(app.wait_for("id:channel-search-empty >> text:Nothing found"));
+    assert!(
+        app.screen()
+            .matches("id:guide-header-details >> text:Desk 27")
+            .unwrap()
+    );
+    assert_eq!(iptv_app::player_opens(0), opens, "filtering never retunes");
+    assert_eq!(seen.player(0), player, "one persistent native player");
 }
 
 #[test]
@@ -977,188 +952,6 @@ fn new_window_opens_a_window_on_its_own_guide_playing_nothing() {
     assert!(app.window_state("player-window-4").unwrap().is_none());
 }
 
-#[test]
-fn closing_the_main_window_during_recordings_hides_it_while_player_windows_play_on() {
-    let Some(home) = isolated!() else { return };
-    let mut fixture = start(home, |_| {});
-    let app = &mut fixture.app;
-    play_then_guide(app, 3);
-    let opens = iptv_app::player_opens(0);
-    step(app.right_click(&format!("id:guide-ui >> text:{}", channel(6))));
-    step(app.press("id:menu-panel >> text:Open in new window"));
-    step(
-        app.wait_outside("the second player plays", Duration::from_secs(5), || {
-            iptv_app::player_has_source(1)
-        }),
-    );
-    assert!(app.window_state("player-window-1").unwrap().is_some());
-    // The main window in picture in picture too: it is the compact window.
-    step(app.press(&format!("id:guide-ui >> text:{}", channel(3))));
-    assert_eq!(
-        iptv_app::player_opens(0),
-        opens,
-        "the channel already plays"
-    );
-    show_controls(app, "id:app-ui >> label:Picture in picture");
-    step(app.press("id:app-ui >> label:Picture in picture"));
-    app.settle();
-    assert!(app.screen().matches("id:pip-video").unwrap());
-    assert!(
-        app.window_state("pip").unwrap().is_none(),
-        "no window of its own"
-    );
-
-    // The system closing the compact window does what its ✕ does: its
-    // playback stops and the window comes back on its guide; nothing hides
-    // and the player window plays on.
-    step(app.press_window_close("main"));
-    step(app.wait_outside(
-        "compact main playback stopped on close",
-        Duration::from_secs(5),
-        || !iptv_app::player_has_source(0),
-    ));
-    step(app.wait_for_gone("id:pip-video", Duration::from_secs(5)));
-    assert!(app.window_state("main").unwrap().unwrap().visible);
-    assert!(!app.screen().matches("id:pip-video").unwrap());
-    assert!(!iptv_app::player_has_source(0));
-    assert!(app.window_state("player-window-1").unwrap().is_some());
-
-    // Closing a window affects that window only (#475): the main window
-    // hides with its own playback stopped, and the player window plays on.
-    step(app.press_window_close("main"));
-    wait_main_visible(app, false);
-    assert!(!app.window_state("main").unwrap().unwrap().visible);
-    assert!(!iptv_app::player_has_source(0));
-    assert!(app.window_state("player-window-1").unwrap().is_some());
-    assert!(iptv_app::player_has_source(1), "the player window plays on");
-    // Its last window closed, Patina keeps recording with the main window
-    // hidden (macOS: the Dock icon).
-    step(app.press_window_close("player-window-1"));
-    step(app.wait_outside(
-        "player-window-1 closed and unmounted",
-        Duration::from_secs(5),
-        || !iptv_app::player_has_source(1) && fixture.seen.player(1).is_none(),
-    ));
-    assert!(app.window_state("player-window-1").unwrap().is_none());
-    assert!(
-        fixture.seen.player(1).is_none(),
-        "the second player is gone with its window"
-    );
-    assert!(
-        !app.window_state("main").unwrap().unwrap().visible,
-        "still hidden"
-    );
-    assert!(!fixture.seen.quit(), "still running: the recorder goes on");
-
-    // Opening Patina again plays nothing by itself, and choosing the same
-    // channel plays it again (it no longer counts as playing).
-    reopen(app);
-    app.idle(Duration::from_millis(300)).unwrap();
-    assert!(!iptv_app::player_has_source(0), "reopening plays nothing");
-    assert!(app.window_state("pip").unwrap().is_none());
-    assert!(app.window_state("player-window-1").unwrap().is_none());
-    step(app.wait_for(&format!("id:guide-ui >> text:{}", channel(3))));
-    let before = iptv_app::player_opens(0);
-    crate::browse_fixture::tap_fullscreen(app, &format!("id:guide-ui >> text:{}", channel(3)));
-    assert!(iptv_app::player_opens(0) > before);
-    assert!(video_full_screen(app));
-
-    // The same without picture-in-picture: the main player alone, back in
-    // the guide's preview when the window closes.
-    for _ in 0..3 {
-        if !video_full_screen(app) {
-            break;
-        }
-        step(app.back());
-    }
-    assert!(iptv_app::player_has_source(0));
-    step(app.press_window_close("main"));
-    step(app.wait_outside(
-        "main playback stopped on close",
-        Duration::from_secs(5),
-        || !iptv_app::player_has_source(0),
-    ));
-    assert!(!iptv_app::player_has_source(0));
-    reopen(app);
-    app.idle(Duration::from_millis(300)).unwrap();
-    assert!(!iptv_app::player_has_source(0), "reopening plays nothing");
-    let before = iptv_app::player_opens(0);
-    step(app.press(&format!("id:guide-ui >> text:{}", channel(3))));
-    step(app.wait_outside(
-        "the same channel plays again",
-        Duration::from_secs(5),
-        || iptv_app::player_has_source(0),
-    ));
-    assert!(
-        iptv_app::player_opens(0) > before,
-        "a new stream, not a stale one"
-    );
-}
-
-/// Windows and Linux (#275): closing the main window while recordings run
-/// asks whether to stop recording and quit, so no recorder runs without a
-/// window. Keep recording, or Back, leaves everything as it was; Stop and
-/// quit ends every recording, keeping what it holds, and quits.
-#[test]
-fn closing_the_main_window_during_a_capture_asks_whether_to_stop_and_quit() {
-    fn here() {}
-    let Some(home) = crate::isolated::run_with_env(
-        std::any::type_name_of_val(&here),
-        &[("IPTV_TEST_CLOSE_ASKS", "1")],
-    ) else {
-        return;
-    };
-    let database = home.data_dir().join("iptv.sqlite");
-    let active = || {
-        crate::isolated::open_database(&database)
-            .unwrap()
-            .recording_jobs()
-            .unwrap()
-            .iter()
-            .filter(|job| job.status.active())
-            .count()
-    };
-    let mut fixture = start(home, |_| {});
-    let app = &mut fixture.app;
-    play_then_guide(app, 3);
-    for keep in ["id:quit-confirm-keep", "back"] {
-        step(app.press_window_close("main"));
-        step(app.wait_for("id:quit-confirm"));
-        assert!(
-            app.window_state("main").unwrap().unwrap().visible,
-            "the window stays while the viewer decides"
-        );
-        if keep == "back" {
-            step(app.back());
-        } else {
-            step(app.press(keep));
-        }
-        app.settle();
-        assert!(!app.screen().matches("id:quit-confirm").unwrap());
-        assert!(app.window_state("main").unwrap().unwrap().visible);
-        assert!(iptv_app::player_has_source(0), "playback goes on");
-        assert_eq!(active(), RECORDINGS, "the recordings go on");
-    }
-    step(app.press_window_close("main"));
-    step(app.wait_for("id:quit-confirm"));
-    assert!(app.screen().matches("id:app-ui").unwrap());
-    step(app.press("id:quit-confirm-stop"));
-    // The database changes before the recorder's snapshot observes the stop.
-    // Wait for the window to close too, within the original quit budget.
-    step(
-        app.wait_until("Patina quits", Duration::from_secs(15), |screen| {
-            active() == 0 && !screen.matches("id:app-ui").unwrap()
-        }),
-    );
-    assert!(
-        app.window_state("main")
-            .ok()
-            .flatten()
-            .is_none_or(|window| !window.visible),
-        "the window closed"
-    );
-}
-
 /// Opens channel `n` in a player window from the main window's guide and
 /// waits until it plays there.
 fn open_in_new_window(app: &mut Headless, n: usize, surface: usize) {
@@ -1281,45 +1074,6 @@ fn a_minimized_main_window_is_not_hidden_by_closing() {
     assert!(!fixture.seen.quit(), "Patina goes on");
     assert!(app.window_state("main").unwrap().is_some());
     assert!(iptv_app::player_has_source(0), "the main window plays on");
-}
-
-/// Windows and Linux (#275, #475): closing the main window during a capture
-/// while a player window is open hides it without asking, since a window
-/// remains; closing that last window asks, in the main window shown again.
-#[test]
-fn with_a_player_window_open_the_recording_question_waits_for_the_last_window() {
-    fn here() {}
-    let Some(home) = crate::isolated::run_with_env(
-        std::any::type_name_of_val(&here),
-        &[("IPTV_TEST_CLOSE_ASKS", "1")],
-    ) else {
-        return;
-    };
-    let mut fixture = start(home, |_| {});
-    let app = &mut fixture.app;
-    play_then_guide(app, 3);
-    open_in_new_window(app, 6, 1);
-
-    step(app.press_window_close("main"));
-    step(app.wait_outside(
-        "main playback stopped on close",
-        Duration::from_secs(5),
-        || !iptv_app::player_has_source(0),
-    ));
-    wait_main_visible(app, false);
-    assert!(!main_visible(app), "hidden: a player window remains");
-    assert!(!app.screen().matches("id:quit-confirm").unwrap());
-    assert!(iptv_app::player_has_source(1), "the player window plays on");
-
-    step(app.press_window_close("player-window-1"));
-    step(app.wait_for("id:quit-confirm"));
-    assert!(main_visible(app), "the question shows in the main window");
-    step(app.press("id:quit-confirm-keep"));
-    app.settle();
-    assert!(!app.screen().matches("id:quit-confirm").unwrap());
-    assert!(main_visible(app), "keep recording: the main window stays");
-    assert!(app.screen().matches("id:app-ui").unwrap());
-    assert!(!fixture.seen.quit());
 }
 
 #[test]
@@ -1836,123 +1590,4 @@ fn a_secondary_window_touch_zap_keeps_its_banner_after_switch_delay() {
         || surface_stream(&seen, 1).ends_with("/6.m3u8"),
     ));
     step(app.wait_for("id:auxiliary-player-1 >> id:player-banner >> text:/Desk 06/"));
-}
-
-/// Hold the recorder's first result for a library with one scheduled job.
-fn start_with_recording_reply_held(
-    home: crate::isolated::Home,
-) -> (Fixture, iptv_runtime::boundary_delay::BoundaryHold) {
-    let reply = iptv_runtime::boundary_delay::hold_next("recording_startup", "jobs");
-    let mut fixture = start_with(home, |_| {}, 3, 1);
-    step(fixture.app.wait_outside(
-        "the recorder's first job result is held",
-        Duration::from_secs(5),
-        || reply.is_entered(),
-    ));
-    step(fixture.app.wait_for("id:guide-row >> text:Desk 03"));
-    (fixture, reply)
-}
-
-#[test]
-fn close_while_recorder_starts_asks_after_the_jobs_arrive() {
-    fn here() {}
-    let Some(home) = crate::isolated::run_with_env(
-        std::any::type_name_of_val(&here),
-        &[("IPTV_TEST_CLOSE_ASKS", "1")],
-    ) else {
-        return;
-    };
-    let (mut fixture, reply) = start_with_recording_reply_held(home);
-    let app = &mut fixture.app;
-    step(app.press_window_close("main"));
-    assert!(main_visible(app));
-    assert!(!fixture.seen.quit());
-    assert!(!app.screen().matches("id:quit-confirm").unwrap());
-
-    reply.release();
-    step(app.wait_for("id:quit-confirm"));
-    assert!(main_visible(app));
-}
-
-#[test]
-fn explicit_quit_replaces_the_window_close_while_the_recorder_starts() {
-    let Some(home) = isolated!() else { return };
-    let (mut fixture, reply) = start_with_recording_reply_held(home);
-    let app = &mut fixture.app;
-    step(app.press_window_close("main"));
-    step(app.quit_request());
-    assert!(main_visible(app));
-    assert!(!fixture.seen.quit());
-
-    reply.release();
-    step(app.wait_for("id:quit-confirm"));
-    assert!(main_visible(app));
-}
-
-#[test]
-fn close_while_recorder_starts_quits_if_the_jobs_do_not_arrive() {
-    let Some(home) = isolated!() else { return };
-    let (mut fixture, reply) = start_with_recording_reply_held(home);
-    let app = &mut fixture.app;
-    step(app.press_window_close("main"));
-    assert!(
-        !fixture.seen.quit(),
-        "give the recorder time to read its jobs"
-    );
-    step(
-        app.wait_outside("Patina quits", Duration::from_secs(8), || {
-            fixture.seen.quit()
-        }),
-    );
-    assert!(!app.screen().matches("id:quit-confirm").unwrap());
-    reply.release();
-}
-
-#[test]
-fn close_while_recorder_starts_is_cancelled_by_a_new_window() {
-    fn here() {}
-    let Some(home) = crate::isolated::run_with_env(
-        std::any::type_name_of_val(&here),
-        &[("IPTV_TEST_CLOSE_ASKS", "1")],
-    ) else {
-        return;
-    };
-    let (mut fixture, reply) = start_with_recording_reply_held(home);
-    let app = &mut fixture.app;
-    step(app.press_window_close("main"));
-    step(app.press_key("mod+n"));
-    step(app.wait_for("id:auxiliary-player-1 >> id:guide-ui"));
-    reply.release();
-
-    step(app.press_window_close("player-window-1"));
-    step(app.wait_for_gone("id:auxiliary-player-1", Duration::from_secs(5)));
-    assert!(main_visible(app));
-    assert!(!fixture.seen.quit());
-    assert!(!app.screen().matches("id:quit-confirm").unwrap());
-    step(app.press_window_close("main"));
-    step(app.wait_for("id:quit-confirm"));
-}
-
-#[test]
-fn close_while_recorder_starts_yields_to_system_shutdown() {
-    fn here() {}
-    let Some(home) = crate::isolated::run_with_env(
-        std::any::type_name_of_val(&here),
-        &[("IPTV_TEST_SYSTEM_CLOSE", "1")],
-    ) else {
-        return;
-    };
-    let (mut fixture, reply) = start_with_recording_reply_held(home);
-    let app = &mut fixture.app;
-    // The native quit request enters the same readiness wait as last-window close.
-    step(app.quit_request());
-    assert!(!fixture.seen.quit());
-    step(app.press_window_close("main"));
-    step(app.wait_outside(
-        "system quit bypasses the job read",
-        Duration::from_secs(1),
-        || fixture.seen.quit(),
-    ));
-    assert!(!app.screen().matches("id:quit-confirm").unwrap());
-    reply.release();
 }

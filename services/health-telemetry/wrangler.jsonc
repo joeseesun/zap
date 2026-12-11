@@ -1,0 +1,28 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "zap-health-telemetry",
+  "main": "src/index.ts",
+  "compatibility_date": "2026-04-01",
+  "routes": [
+    {
+      "pattern": "zap-api.qiaomu.ai",
+      "custom_domain": true
+    }
+  ],
+  "observability": {
+    "enabled": true
+  },
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "zap-health-db",
+      "database_id": "b8ded6d9-9623-4723-b64d-68e9f4399139"
+    }
+  ],
+  "kv_namespaces": [
+    {
+      "binding": "HEALTH_KV",
+      "id": "e53c1881ac7b4ed3864126e184f8459f"
+    }
+  ]
+}
