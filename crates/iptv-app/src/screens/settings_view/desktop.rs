@@ -6,7 +6,10 @@
 use nsh_core::prelude::*;
 
 use super::desktop_cards::{inline_stepper, toggle_switch, top_section};
-use super::{DIM_ALPHA, WHITE, editors};
+use super::{
+    WHITE, accent_rgb, active_pill_bg, active_pill_text, border_col, dim_col, divider_col,
+    editors, ink_col, is_light, muted_col, panel_bg, resting_bg, sidebar_bg, win_bg,
+};
 use crate::kit::facts::{Kit, TouchHook};
 use crate::kit::fonts::EDITORIAL_SANS;
 use crate::kit::i18n::{tr, trf};
@@ -16,21 +19,20 @@ use crate::stores::settings_screen::{
     EditorAction, PlaylistControl, RowControl, RowId, SettingsRowKind, SettingsRowView,
     SettingsStore,
 };
-use crate::theme::{
-    BRIGHT_TEXT, FOCUSED_TEXT, RESTING_ALPHA, SURFACE_BORDER_ALPHA, TEXT_SECONDARY_ALPHA,
-    ZAP_AZURE, ZAP_CYAN,
-};
+use crate::theme::ZAP_CYAN;
 use crate::tint;
 
 const SIDEBAR_W: f32 = 240.0;
 
-fn pen_line_icon_svg() -> nsh_core::element::ImageSrc {
-    nsh_core::element::ImageSrc::svg_markup(
-        r##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="#EAEAEF" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9"/><path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg>"##,
-    )
+fn pen_line_icon_svg(light: bool) -> nsh_core::element::ImageSrc {
+    let stroke = if light { "#171717" } else { "#EAEAEF" };
+    let markup = format!(
+        r##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="{stroke}" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9"/><path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg>"##
+    );
+    nsh_core::element::ImageSrc::svg_markup(&markup)
 }
 
-fn desktop_sidebar(store: SettingsStore, kit: Kit, touch: TouchHook) -> impl IntoElement {
+fn desktop_sidebar(store: SettingsStore, _kit: Kit, touch: TouchHook) -> impl IntoElement {
     let state = computed(move || store.pages_view());
     let chosen = computed(move || state.with(|(_, idx, _)| *idx));
     view()
@@ -45,8 +47,8 @@ fn desktop_sidebar(store: SettingsStore, kit: Kit, touch: TouchHook) -> impl Int
         }))
         .gap(px(10.0))
         .border_r(px(1.0))
-        .border_color(tint(WHITE, 0x0F))
-        .bg(move || rgb(kit.with_theme(|t| t.background.panel)))
+        .border_color(divider_col)
+        .bg(sidebar_bg)
         .child(
             view()
                 .flex_row()
@@ -66,7 +68,7 @@ fn desktop_sidebar(store: SettingsStore, kit: Kit, touch: TouchHook) -> impl Int
                         .font_family(EDITORIAL_SANS)
                         .font_weight(FontWeight::SEMIBOLD)
                         .text_size(px(16.5))
-                        .text_color(rgb(crate::theme::LIST_TEXT))
+                        .text_color(ink_col)
                         .flex_1(),
                 )
                 .child(
@@ -79,8 +81,8 @@ fn desktop_sidebar(store: SettingsStore, kit: Kit, touch: TouchHook) -> impl Int
                         .px(px(10.0))
                         .py(px(5.0))
                         .rounded(px(8.0))
-                        .bg(tint(WHITE, RESTING_ALPHA))
-                        .hover(|s| s.bg(tint(WHITE, 0x1E)))
+                        .bg(resting_bg)
+                        .hover(|s| s.bg(tint(0x888888, 0x22)))
                         .on_press(move || {
                             touch.notify();
                             store.close();
@@ -89,7 +91,7 @@ fn desktop_sidebar(store: SettingsStore, kit: Kit, touch: TouchHook) -> impl Int
                             text(move || tr("Close"))
                                 .font_family(EDITORIAL_SANS)
                                 .text_size(px(11.5))
-                                .text_color(tint(WHITE, TEXT_SECONDARY_ALPHA)),
+                                .text_color(muted_col),
                         ),
                 ),
         )
@@ -104,13 +106,6 @@ fn desktop_sidebar(store: SettingsStore, kit: Kit, touch: TouchHook) -> impl Int
                             let page =
                                 move || state.with(|(pages, _, _)| pages.get(at.index()).copied());
                             let active = move || chosen.get() == Some(at.index());
-                            let brand = move || {
-                                if crate::kit::layout::app_icon_crimson() {
-                                    crate::theme::ZAP_CRIMSON
-                                } else {
-                                    ZAP_AZURE
-                                }
-                            };
                             view()
                                 .role(AccessibilityRole::Tab)
                                 .accessible(true)
@@ -125,19 +120,27 @@ fn desktop_sidebar(store: SettingsStore, kit: Kit, touch: TouchHook) -> impl Int
                                 .border(px(1.0))
                                 .border_color(move || {
                                     if active() {
-                                        tint(brand(), 0x66)
+                                        if is_light() {
+                                            tint(0x000000, 0x16)
+                                        } else {
+                                            tint(WHITE, 0x1C)
+                                        }
                                     } else {
-                                        tint(WHITE, 0)
+                                        rgba(0)
                                     }
                                 })
                                 .bg(move || {
                                     if active() {
-                                        tint(brand(), 0x24)
+                                        if is_light() {
+                                            rgb(WHITE)
+                                        } else {
+                                            tint(WHITE, 0x12)
+                                        }
                                     } else {
-                                        tint(WHITE, 0)
+                                        rgba(0)
                                     }
                                 })
-                                .hover(|s| s.bg(tint(WHITE, 0x0A)))
+                                .hover(|s| s.bg(tint(0x888888, 0x14)))
                                 .on_press(move || {
                                     touch.notify();
                                     store.tap_page(at.index());
@@ -149,11 +152,11 @@ fn desktop_sidebar(store: SettingsStore, kit: Kit, touch: TouchHook) -> impl Int
                                         .text_size(px(13.0))
                                         .text_color(move || {
                                             if active() {
-                                                rgb(BRIGHT_TEXT)
+                                                ink_col()
                                             } else if page().is_some_and(|p| p.lit) {
-                                                tint(WHITE, 0xCC)
+                                                muted_col()
                                             } else {
-                                                tint(WHITE, DIM_ALPHA)
+                                                dim_col()
                                             }
                                         }),
                                 )
@@ -170,7 +173,7 @@ fn desktop_sidebar(store: SettingsStore, kit: Kit, touch: TouchHook) -> impl Int
 
 fn desktop_row_item(
     store: SettingsStore,
-    kit: Kit,
+    _kit: Kit,
     touch: TouchHook,
     row: SettingsRowView,
     expanded_dropdown: Signal<Option<RowId>>,
@@ -185,7 +188,7 @@ fn desktop_row_item(
                     .font_family(EDITORIAL_SANS)
                     .font_weight(FontWeight::BOLD)
                     .text_size(px(12.0))
-                    .text_color(tint(WHITE, TEXT_SECONDARY_ALPHA)),
+                    .text_color(muted_col),
             )
             .into_element();
     }
@@ -245,14 +248,14 @@ fn desktop_row_item(
                     .items_center()
                     .justify_center()
                     .border(px(1.0))
-                    .border_color(tint(WHITE, SURFACE_BORDER_ALPHA))
-                    .bg(tint(WHITE, RESTING_ALPHA))
+                    .border_color(border_col)
+                    .bg(resting_bg)
                     .hover(|s| s.border_color(tint(ZAP_CYAN, 0x99)))
                     .on_press(move || {
                         touch.notify();
                         store.tap_playlist_control(-id, PlaylistControl::Delete);
                     })
-                    .child(image(pen_line_icon_svg()).w(px(14.0)).h(px(14.0))),
+                    .child(image(move || pen_line_icon_svg(is_light())).w(px(14.0)).h(px(14.0))),
             )
             .child(
                 view()
@@ -269,9 +272,9 @@ fn desktop_row_item(
                     .items_center()
                     .justify_center()
                     .border(px(1.0))
-                    .border_color(tint(WHITE, SURFACE_BORDER_ALPHA))
-                    .bg(tint(WHITE, RESTING_ALPHA))
-                    .hover(|s| s.border_color(tint(WHITE, 0x48)))
+                    .border_color(border_col)
+                    .bg(resting_bg)
+                    .hover(|s| s.border_color(tint(0x888888, 0x66)))
                     .on_press(move || {
                         touch.notify();
                         store.tap_playlist_control(id, PlaylistControl::More);
@@ -279,7 +282,7 @@ fn desktop_row_item(
                     .child(
                         svg(icons::src(Icon::More))
                             .size(px(15.0))
-                            .text_color(rgb(BRIGHT_TEXT)),
+                            .text_color(ink_col),
                     ),
             )
             .child(
@@ -295,8 +298,8 @@ fn desktop_row_item(
                     .items_center()
                     .justify_center()
                     .border(px(1.0))
-                    .border_color(tint(WHITE, SURFACE_BORDER_ALPHA))
-                    .bg(tint(WHITE, RESTING_ALPHA))
+                    .border_color(border_col)
+                    .bg(resting_bg)
                     .hover(|s| s.border_color(tint(0xEF4444, 0x88)))
                     .on_press(move || {
                         touch.notify();
@@ -305,7 +308,7 @@ fn desktop_row_item(
                     .child(
                         svg(icons::src(Icon::Trash))
                             .size(px(14.0))
-                            .text_color(tint(WHITE, TEXT_SECONDARY_ALPHA)),
+                            .text_color(muted_col),
                     ),
             )
             .into_element(),
@@ -348,10 +351,12 @@ fn desktop_row_item(
                                 .items_center()
                                 .justify_center()
                                 .border(px(if is_sel { 2.0 } else { 1.0 }))
-                                .border_color(if is_sel {
-                                    rgb(WHITE)
-                                } else {
-                                    tint(WHITE, 0x2A)
+                                .border_color(move || {
+                                    if is_sel {
+                                        ink_col()
+                                    } else {
+                                        border_col()
+                                    }
                                 })
                                 .bg(rgb(hex))
                                 .on_press(move || {
@@ -372,8 +377,8 @@ fn desktop_row_item(
                         .p(px(2.0))
                         .rounded(px(9.0))
                         .border(px(1.0))
-                        .border_color(tint(WHITE, SURFACE_BORDER_ALPHA))
-                        .bg(tint(WHITE, RESTING_ALPHA));
+                        .border_color(border_col)
+                        .bg(resting_bg);
                     for (idx, (lbl, _)) in options.into_iter().enumerate() {
                         let is_sel = idx == selected;
                         let lbl_copy = lbl.clone();
@@ -386,12 +391,14 @@ fn desktop_row_item(
                                 .px(px(10.0))
                                 .py(px(5.0))
                                 .rounded(px(7.0))
-                                .bg(if is_sel {
-                                    tint(ZAP_CYAN, 0x36)
-                                } else {
-                                    tint(WHITE, 0)
+                                .bg(move || {
+                                    if is_sel {
+                                        active_pill_bg()
+                                    } else {
+                                        rgba(0)
+                                    }
                                 })
-                                .hover(|s| s.bg(tint(WHITE, 0x10)))
+                                .hover(|s| s.bg(tint(0x888888, 0x16)))
                                 .on_press(move || {
                                     if let Some(rid) = row_id {
                                         touch.notify();
@@ -408,10 +415,12 @@ fn desktop_row_item(
                                             FontWeight::NORMAL
                                         })
                                         .text_size(px(11.5))
-                                        .text_color(if is_sel {
-                                            rgb(BRIGHT_TEXT)
-                                        } else {
-                                            tint(WHITE, TEXT_SECONDARY_ALPHA)
+                                        .text_color(move || {
+                                            if is_sel {
+                                                active_pill_text()
+                                            } else {
+                                                muted_col()
+                                            }
                                         }),
                                 ),
                         );
@@ -437,13 +446,13 @@ fn desktop_row_item(
                         .border(px(1.0))
                         .border_color(move || {
                             if is_open() {
-                                tint(ZAP_CYAN, 0xAA)
+                                tint(accent_rgb(), 0xAA)
                             } else {
-                                tint(WHITE, SURFACE_BORDER_ALPHA)
+                                border_col()
                             }
                         })
-                        .bg(tint(WHITE, RESTING_ALPHA))
-                        .hover(|s| s.border_color(tint(WHITE, 0x48)))
+                        .bg(resting_bg)
+                        .hover(|s| s.border_color(tint(0x888888, 0x66)))
                         .on_press(move || {
                             touch.notify();
                             if expanded_dropdown.get_untracked() == row_id {
@@ -456,13 +465,13 @@ fn desktop_row_item(
                             text(current_label)
                                 .font_family(EDITORIAL_SANS)
                                 .text_size(px(12.0))
-                                .text_color(rgb(BRIGHT_TEXT)),
+                                .text_color(ink_col),
                         )
                         .child(
                             text(move || if is_open() { "▴" } else { "▾" })
                                 .font_family(EDITORIAL_SANS)
                                 .text_size(px(11.0))
-                                .text_color(tint(WHITE, TEXT_SECONDARY_ALPHA)),
+                                .text_color(muted_col),
                         )
                         .into_element()
                 }
@@ -506,10 +515,10 @@ fn desktop_row_item(
                     .py(px(6.0))
                     .rounded(px(9.0))
                     .border(px(1.0))
-                    .border_color(tint(WHITE, SURFACE_BORDER_ALPHA))
-                    .bg(tint(WHITE, RESTING_ALPHA))
+                    .border_color(border_col)
+                    .bg(resting_bg)
                     .opacity(if lit { 1.0_f32 } else { 0.45 })
-                    .hover(|s| s.border_color(tint(WHITE, 0x48)))
+                    .hover(|s| s.border_color(tint(0x888888, 0x66)))
                     .on_press(move || {
                         if lit && let Some(rid) = row_id {
                             touch.notify();
@@ -524,7 +533,7 @@ fn desktop_row_item(
                                 text(v.clone())
                                     .font_family(EDITORIAL_SANS)
                                     .text_size(px(12.0))
-                                    .text_color(rgb(ZAP_CYAN))
+                                    .text_color(move || rgb(accent_rgb()))
                             }
                         },
                     ))
@@ -533,7 +542,7 @@ fn desktop_row_item(
                             .font_family(EDITORIAL_SANS)
                             .font_weight(FontWeight::BOLD)
                             .text_size(px(14.0))
-                            .text_color(tint(WHITE, TEXT_SECONDARY_ALPHA)),
+                            .text_color(muted_col),
                     )
                     .into_element()
             }
@@ -543,8 +552,8 @@ fn desktop_row_item(
     view()
         .rounded(px(12.0))
         .border(px(1.0))
-        .border_color(tint(WHITE, 0x12))
-        .bg(move || rgb(kit.with_theme(|t| t.background.panel)))
+        .border_color(border_col)
+        .bg(panel_bg)
         .px(px(16.0))
         .py(px(12.0))
         .gap(px(10.0))
@@ -563,11 +572,7 @@ fn desktop_row_item(
                                 .font_family(EDITORIAL_SANS)
                                 .font_weight(FontWeight::MEDIUM)
                                 .text_size(px(13.5))
-                                .text_color(if lit {
-                                    rgb(BRIGHT_TEXT)
-                                } else {
-                                    tint(WHITE, DIM_ALPHA)
-                                }),
+                                .text_color(move || if lit { ink_col() } else { dim_col() }),
                         )
                         .child(when(
                             {
@@ -579,7 +584,7 @@ fn desktop_row_item(
                                     .font_family(EDITORIAL_SANS)
                                     .text_size(px(11.5))
                                     .number_of_lines(2)
-                                    .text_color(tint(WHITE, TEXT_SECONDARY_ALPHA))
+                                    .text_color(muted_col)
                             },
                         )),
                 )
@@ -594,7 +599,7 @@ fn desktop_row_item(
                     .gap(px(6.0))
                     .pt(px(8.0))
                     .border_t(px(1.0))
-                    .border_color(tint(WHITE, 0x10));
+                    .border_color(divider_col);
                 if let Some((ref opts, sel)) = dropdown_options {
                     for (idx, (lbl, sw)) in opts.iter().enumerate() {
                         let is_sel = idx == sel;
@@ -613,17 +618,21 @@ fn desktop_row_item(
                                 .py(px(6.0))
                                 .rounded(px(8.0))
                                 .border(px(1.0))
-                                .border_color(if is_sel {
-                                    tint(ZAP_CYAN, 0xAA)
-                                } else {
-                                    tint(WHITE, SURFACE_BORDER_ALPHA)
+                                .border_color(move || {
+                                    if is_sel {
+                                        tint(accent_rgb(), 0xAA)
+                                    } else {
+                                        border_col()
+                                    }
                                 })
-                                .bg(if is_sel {
-                                    tint(ZAP_CYAN, 0x2A)
-                                } else {
-                                    tint(WHITE, RESTING_ALPHA)
+                                .bg(move || {
+                                    if is_sel {
+                                        active_pill_bg()
+                                    } else {
+                                        resting_bg()
+                                    }
                                 })
-                                .hover(|s| s.border_color(tint(WHITE, 0x48)))
+                                .hover(|s| s.border_color(tint(0x888888, 0x66)))
                                 .on_press(move || {
                                     if let Some(rid) = row_id {
                                         touch.notify();
@@ -651,10 +660,12 @@ fn desktop_row_item(
                                             FontWeight::NORMAL
                                         })
                                         .text_size(px(12.0))
-                                        .text_color(if is_sel {
-                                            rgb(FOCUSED_TEXT)
-                                        } else {
-                                            rgb(BRIGHT_TEXT)
+                                        .text_color(move || {
+                                            if is_sel {
+                                                active_pill_text()
+                                            } else {
+                                                ink_col()
+                                            }
                                         }),
                                 ),
                         );
@@ -686,7 +697,7 @@ pub(super) fn screen(
         .absolute()
         .inset_0()
         .flex_row()
-        .bg(move || rgb(kit.with_theme(|t| t.background.window)))
+        .bg(win_bg)
         .child(
             view()
                 .test_id("settings-content")

@@ -17,7 +17,6 @@ use crate::kit::facts::{Kit, TouchHook};
 use crate::kit::fonts::EDITORIAL_SANS;
 use crate::kit::i18n::tr;
 use crate::kit::scale::Scale;
-use crate::kit::ui_kit::APP_NAME;
 use crate::stores::guide::{GuideCommand, GuideStore};
 use crate::theme::{
     BRIGHT_TEXT, FOCUSED_CELL, FOCUSED_TEXT, GAP_CARD, GLASS_BG_ALPHA, GLASS_TOP_ALPHA, PAD_PAGE,
@@ -112,11 +111,11 @@ fn zap_wordmark_svg(light: bool) -> nsh_core::element::ImageSrc {
         "#FF832B"
     };
     let m = format!(
-        r##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 24" fill="none">
-  <path d="M2 5.2 H15.8 L15.8 7.5 L6.1 17.6 H16.2 V20.2 H1.8 V17.9 L11.5 7.8 H2 Z" fill="{ink}"/>
-  <path fill-rule="evenodd" clip-rule="evenodd" d="M27.6 9.4 C24.3 9.4 21.8 11.7 21.8 15.0 C21.8 18.2 24.2 20.5 27.4 20.5 C29.3 20.5 30.8 19.6 31.6 18.4 V20.2 H34.4 V9.7 H31.6 V11.5 C30.8 10.3 29.4 9.4 27.6 9.4 Z M28.1 12.0 C30.0 12.0 31.5 13.3 31.5 15.0 C31.5 16.7 30.0 18.0 28.1 18.0 C26.2 18.0 24.7 16.7 24.7 15.0 C24.7 13.3 26.2 12.0 28.1 12.0 Z" fill="{ink}"/>
-  <path fill-rule="evenodd" clip-rule="evenodd" d="M38.8 9.7 H41.6 V11.5 C42.4 10.3 43.9 9.4 45.8 9.4 C49.1 9.4 51.5 11.7 51.5 15.0 C51.5 18.2 49.1 20.5 45.8 20.5 C44.0 20.5 42.5 19.7 41.7 18.5 V23.6 H38.8 Z M45.2 12.0 C43.3 12.0 41.8 13.3 41.8 15.0 C41.8 16.7 43.3 18.0 45.2 18.0 C47.1 18.0 48.6 16.7 48.6 15.0 C48.6 13.3 47.1 12.0 45.2 12.0 Z" fill="{ink}"/>
-  <circle cx="56.5" cy="18.2" r="2.2" fill="{dot}"/>
+        r##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 46 24" fill="none">
+  <path d="M1.2 4.8 H13.4 V7.2 L5.0 17.0 H13.7 V19.6 H1.0 V17.2 L9.4 7.4 H1.2 Z" fill="{ink}"/>
+  <path fill-rule="evenodd" clip-rule="evenodd" d="M20.2 9.0 C17.0 9.0 14.6 11.3 14.6 14.4 C14.6 17.5 16.9 19.8 20.0 19.8 C21.7 19.8 23.0 19.0 23.7 17.9 V19.6 H26.4 V9.3 H23.7 V10.9 C23.0 9.8 21.7 9.0 20.2 9.0 Z M20.6 11.5 C22.4 11.5 23.7 12.7 23.7 14.4 C23.7 16.1 22.4 17.3 20.6 17.3 C18.8 17.3 17.5 16.1 17.5 14.4 C17.5 12.7 18.8 11.5 20.6 11.5 Z" fill="{ink}"/>
+  <path fill-rule="evenodd" clip-rule="evenodd" d="M28.4 9.3 H31.1 V10.9 C31.8 9.8 33.1 9.0 34.7 9.0 C37.8 9.0 40.1 11.3 40.1 14.4 C40.1 17.5 37.8 19.8 34.7 19.8 C33.1 19.8 31.8 19.1 31.1 18.0 V23.0 H28.4 Z M34.2 11.5 C32.4 11.5 31.1 12.7 31.1 14.4 C31.1 16.1 32.4 17.3 34.2 17.3 C36.0 17.3 37.3 16.1 37.3 14.4 C37.3 12.7 36.0 11.5 34.2 11.5 Z" fill="{ink}"/>
+  <circle cx="43.0" cy="17.8" r="2.0" fill="{dot}"/>
 </svg>"##
     );
     nsh_core::element::ImageSrc::svg_markup(&m)
@@ -506,8 +505,8 @@ pub(super) fn floating_dock(
                 )
                 .child(
                     svg(move || zap_wordmark_svg(light_mode.get()))
-                        .w(px(50.0))
-                        .h(px(19.0)),
+                        .w(px(38.0))
+                        .h(px(20.0)),
                 ),
         )
         // Primary Content Domains (3): Live TV · Zap Radio · Discover

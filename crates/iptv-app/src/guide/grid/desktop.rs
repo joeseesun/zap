@@ -803,10 +803,15 @@ pub(super) fn browse(
                                     .and_then(|ch| (store.hooks().catalog)().channel_logo(ch))
                                     .unwrap_or_else(super::channel::no_logo)
                             };
+                            let resolved_logo =
+                                std::rc::Rc::new(crate::kit::content_image::source(logo));
+                            let resolved_for_mono = std::rc::Rc::clone(&resolved_logo);
+                            let resolved_for_img = std::rc::Rc::clone(&resolved_logo);
+                            let no_logo_loaded = move || {
+                                !crate::kit::content_image::is_loaded(&resolved_for_mono())
+                            };
                             let has_logo = move || {
-                                channel()
-                                    .and_then(|ch| (store.hooks().catalog)().channel_logo(ch))
-                                    .is_some_and(|u| !u.is_empty())
+                                crate::kit::content_image::is_loaded(&resolved_for_img())
                             };
                             let lang_code = move || {
                                 crate::kit::listing_labels::detect_channel_language(
@@ -892,7 +897,7 @@ pub(super) fn browse(
                                         .items_center()
                                         .justify_center()
                                         .child(when(
-                                            move || !has_logo(),
+                                            no_logo_loaded,
                                             move || {
                                                 text(move || {
                                                     super::channel::monogram_text(&name())
@@ -907,7 +912,8 @@ pub(super) fn browse(
                                             },
                                         ))
                                         .child(when(has_logo, move || {
-                                            image(crate::kit::content_image::source(logo))
+                                            let src = std::rc::Rc::clone(&resolved_logo);
+                                            image(move || src())
                                                 .absolute()
                                                 .w(px(26.0))
                                                 .h(px(26.0))

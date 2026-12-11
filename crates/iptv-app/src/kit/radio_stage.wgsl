@@ -201,7 +201,9 @@ fn render_sonic_halo(
     return vec4f(clamp(safe_col, vec3f(0.0), vec3f(1.0)), alpha);
 }
 
-// Mode 2: Dieter Rams / Teenage Engineering OP-1 Retina Architectural Dot-Matrix Horizon.
+// Mode 2: Braun / Teenage Engineering OP-1 Precision Architectural Dot-Matrix Horizon.
+// Fine geometric pitch, smooth Gaussian acoustic contour, vertical luminosity & radius taper,
+// floating peak-hold brand dots, and subtle radial glow without harsh blocky cutoffs.
 fn render_braun_matrix(
     uv: vec2f,
     t: f32,
@@ -211,7 +213,7 @@ fn render_braun_matrix(
     station: vec3f,
     ink: vec3f,
 ) -> vec4f {
-    let spacing = 14.0;
+    let spacing = 10.5;
     let pos = uv * nsh.size;
     let cell_id = floor(pos / spacing);
     let cell_uv = (fract(pos / spacing) - 0.5) * spacing;
@@ -222,98 +224,74 @@ fn render_braun_matrix(
     let row_from_bottom = (total_rows - 1.0) - cell_id.y;
     let ny_bottom = (row_from_bottom + 0.5) / total_rows;
 
-    let edge_win = smoothstep(0.02, 0.14, nx) * smoothstep(0.98, 0.86, nx);
-    let spec = sample_spectrum(nx);
-    let ripple = 0.06 * sin(nx * 16.0 - t * 2.4) * play;
-    let wave_h = (mix(0.055, 0.36 * (0.28 + 0.72 * spec) + ripple, play)) * edge_win;
-    let peak_h = (wave_h + mix(0.0, 0.042 * (0.4 + 0.6 * uniforms.energy.w), play)) * edge_win;
+    // Gentle acoustic gallery margins (fades smoothly to zero near left & right edges).
+    let edge_win = pow(sin(clamp(nx, 0.0, 1.0) * PI), 1.25);
 
-    let grid_zone = 1.0 - smoothstep(0.36, 0.48, ny_bottom);
-    if (grid_zone < 0.01) {
+    // Restrict architectural perforation grid cleanly to the lower horizon so upper lyrics stay pure.
+    let grid_zone = 1.0 - smoothstep(0.30, 0.44, ny_bottom);
+    if (grid_zone < 0.005) {
         return vec4f(0.0);
     }
 
+    // Smooth symmetric + real-time 24-band FFT contour with gentle multi-octave harmonic flow.
+    let spec_c = sample_spectrum(nx);
+    let spec_l = sample_spectrum(clamp(nx - 0.035, 0.0, 1.0));
+    let spec_r = sample_spectrum(clamp(nx + 0.035, 0.0, 1.0));
+    let smooth_spec = spec_c * 0.52 + (spec_l + spec_r) * 0.24;
+
+    let mt = t * mix(0.28, 1.45, play);
+    let harmonic = 0.022 * sin(nx * 11.0 - mt * 1.4) + 0.014 * cos(nx * 19.0 + mt * 1.1);
+    let idle_h = (0.042 + 0.014 * sin(nx * 6.0 + t * 0.7)) * edge_win;
+    let live_h = (0.068 + 0.265 * pow(clamp(smooth_spec, 0.0, 1.0), 0.92) + harmonic * play) * edge_win;
+    let wave_h = clamp(mix(idle_h, live_h, play), 0.0, 0.38);
+
+    // Floating gravity peak-hold cap hovering 1.5–3.2 rows above the active acoustic contour.
+    let peak_boost = (0.024 + 0.036 * uniforms.energy.w + 0.012 * abs(sin(nx * 8.5 - mt * 0.9))) * play;
+    let peak_h = clamp(wave_h + peak_boost * edge_win, 0.0, 0.41);
+
     let dist = length(cell_uv);
-    let lit = step(ny_bottom, wave_h);
-    let is_crest = smoothstep(wave_h - 0.045, wave_h, ny_bottom) * lit;
-    let is_peak_dot = smoothstep(0.020, 0.0, abs(ny_bottom - peak_h)) * step(0.05, wave_h) * play;
+    let row_step = 1.0 / max(total_rows, 1.0);
 
-    let radius = mix(1.45, 2.75, max(lit, is_peak_dot));
-    let aa = 1.0 - smoothstep(radius - 0.65, radius + 0.55, dist);
+    // Smooth vertical fill (tapers softly at the crest instead of a jagged binary step).
+    let fill = 1.0 - smoothstep(wave_h - row_step * 0.65, wave_h + row_step * 0.55, ny_bottom);
+    let height_ratio = clamp(ny_bottom / max(wave_h, 0.001), 0.0, 1.0);
+    let crest = smoothstep(0.62, 1.0, height_ratio) * fill;
 
-    let unlit_alpha = mix(0.075, 0.065, light) * grid_zone * edge_win;
-    let lit_alpha = mix(0.66, 0.76, is_crest) * grid_zone;
-    let peak_alpha = 0.94 * grid_zone;
+    // Crisp single-row floating peak dot above active energy columns.
+    let peak_dot = (1.0 - smoothstep(0.0, row_step * 0.95, abs(ny_bottom - peak_h)))
+                 * smoothstep(0.055, 0.11, wave_h)
+                 * play;
 
-    let body_col = mix(ink, mix(station, accent, 0.70), smoothstep(0.04, 0.24, ny_bottom));
-    var col = ink;
-    var a = unlit_alpha;
+    // Architectural dot radius progression: whisper micro-dot -> scaled active dot -> crisp peak jewel.
+    let active_r = mix(1.65, 2.55, pow(height_ratio, 0.7) * 0.65 + 0.35);
+    let radius = mix(1.05, active_r, fill);
+    let final_r = max(radius, mix(1.05, 2.70, peak_dot));
+    let aa = 1.0 - smoothstep(final_r - 0.55, final_r + 0.45, dist);
 
-    if (lit > 0.5) {
-        col = mix(body_col, accent, is_crest * 0.85);
-        a = lit_alpha;
+    // Subtle soft radial halo around active crest & peak dots in Dark mode only (Vercel Light stays razor crisp).
+    let halo = exp(-dist * dist * 0.095) * max(crest * 0.42, peak_dot * 0.68) * (1.0 - light) * grid_zone;
+
+    // Opacity layers: whisper-quiet unlit matrix, graduated ink body, luminous brand crest & peak.
+    let unlit_alpha = mix(0.055, 0.045, light) * grid_zone * edge_win * (1.0 - ny_bottom * 1.4);
+    let body_alpha = mix(0.24, 0.78, pow(height_ratio, 0.75)) * fill * grid_zone;
+    let peak_alpha = 0.95 * peak_dot * grid_zone;
+
+    // Monochrome Braun/Vercel body + brand accent exclusively at crest & floating peak dots.
+    let warm_ink = mix(ink, mix(ink, station, 0.25), 0.35);
+    let body_col = mix(warm_ink, accent, crest * 0.82);
+
+    var dot_alpha = max(unlit_alpha, max(body_alpha, peak_alpha));
+    var dot_col = ink;
+    if (fill > 0.04) {
+        dot_col = mix(ink, body_col, clamp(fill * 1.15, 0.0, 1.0));
     }
-    if (is_peak_dot > 0.25) {
-        col = accent;
-        a = max(a, peak_alpha * is_peak_dot);
-    }
-
-    return vec4f(col, clamp(aa * a, 0.0, 1.0));
-}
-
-// Mode 3: Stereo Lissajous Vector Phosphor Scope + Mirrored Voice-Memo Acoustic Horizon.
-fn render_harmonic_scope(
-    uv: vec2f,
-    t: f32,
-    light: f32,
-    play: f32,
-    accent: vec3f,
-    station: vec3f,
-    ink: vec3f,
-    anchor: vec2f,
-) -> vec4f {
-    let bass = uniforms.energy.x;
-    let mid = uniforms.energy.y;
-    let mt = t * mix(0.32, 1.15, play);
-
-    let base_y = 0.78;
-    let pin_spacing = 9.0;
-    let px_pos = uv.x * nsh.size.x;
-    let pin_col = floor(px_pos / pin_spacing);
-    let pin_local_x = abs((fract(px_pos / pin_spacing) - 0.5) * pin_spacing);
-    let pin_nx = (pin_col + 0.5) * pin_spacing / max(nsh.size.x, 1.0);
-    let pin_win = pow(sin(clamp(pin_nx, 0.0, 1.0) * PI), 1.35);
-    let pin_spec = sample_spectrum(pin_nx);
-    let pin_half_h = mix(0.008, 0.085 * (0.20 + 0.80 * pin_spec), play) * pin_win;
-    let pin_x_aa = 1.0 - smoothstep(0.95, 1.65, pin_local_x);
-    let pin_y_aa = 1.0 - smoothstep(pin_half_h - 0.004, pin_half_h + 0.004, abs(uv.y - base_y));
-    let pin_mask = pin_x_aa * pin_y_aa * pin_win;
-    let pin_col_rgb = mix(ink, accent, smoothstep(0.18, 0.52, pin_spec));
-
-    let aspect = nsh.size.x / max(nsh.size.y, 1.0);
-    let center = vec2f(select(0.50, anchor.x + 0.14, anchor.x < 0.40), 0.52);
-    let p = vec2f((uv.x - center.x) * aspect, uv.y - center.y);
-    let r = length(p);
-    let a = atan2(p.y, p.x);
-
-    let f_a = 3.0;
-    let f_b = 2.0;
-    let liss1 = abs(sin(f_a * a + mt * 0.90) * (0.18 + 0.10 * bass * play) - r * cos(f_b * a - mt * 0.65));
-    let liss2 = abs(cos((f_a + 1.0) * a - mt * 0.72) * (0.16 + 0.09 * mid * play) - r * sin(f_b * a + mt * 0.55));
-    let liss_env = smoothstep(0.48, 0.14, r);
-    let beam1 = (0.0022 / (liss1 * liss1 + 0.0038)) * liss_env * (0.28 + 0.72 * play);
-    let beam2 = (0.0018 / (liss2 * liss2 + 0.0045)) * liss_env * (0.24 + 0.65 * play);
-
-    var col = pin_col_rgb * (pin_mask * 0.75)
-            + accent * clamp(beam1, 0.0, 1.0) * 0.58
-            + mix(station, ink, 0.35) * clamp(beam2, 0.0, 1.0) * 0.42;
-    var alpha = clamp(pin_mask * 0.76 + clamp(beam1, 0.0, 1.0) * 0.52 + clamp(beam2, 0.0, 1.0) * 0.38, 0.0, 1.0);
-    if (light > 0.5) {
-        alpha *= 0.78;
+    if (peak_dot > 0.12) {
+        dot_col = mix(dot_col, accent, clamp(peak_dot * 1.2, 0.0, 1.0));
     }
 
-    let safe_col = col / max(alpha, 0.001);
-    return vec4f(clamp(safe_col, vec3f(0.0), vec3f(1.0)), alpha);
+    let final_a = clamp(aa * dot_alpha + halo * 0.48, 0.0, 1.0);
+    let final_rgb = mix(accent, dot_col, clamp(aa * dot_alpha / max(final_a, 0.001), 0.0, 1.0));
+    return vec4f(clamp(final_rgb, vec3f(0.0), vec3f(1.0)), final_a);
 }
 
 fn shade(uv: vec2f) -> vec4f {
@@ -347,10 +325,8 @@ fn shade(uv: vec2f) -> vec4f {
         viz = render_silk_aurora(uv, t, light, play, accent, station, ink, anchor);
     } else if (mode == 1) {
         viz = render_sonic_halo(uv, t, light, play, accent, station, ink, anchor);
-    } else if (mode == 2) {
-        viz = render_braun_matrix(uv, t, light, play, accent, station, ink);
     } else {
-        viz = render_harmonic_scope(uv, t, light, play, accent, station, ink, anchor);
+        viz = render_braun_matrix(uv, t, light, play, accent, station, ink);
     }
 
     let sanctuary = sanctuary_attenuation(uv, anchor);

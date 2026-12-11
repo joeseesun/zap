@@ -16,7 +16,6 @@ pub(crate) enum AudioVizMode {
     SilkAurora,
     SonicHalo,
     BraunMatrix,
-    HarmonicScope,
 }
 
 impl AudioVizMode {
@@ -24,8 +23,7 @@ impl AudioVizMode {
         match self {
             Self::SilkAurora => Self::SonicHalo,
             Self::SonicHalo => Self::BraunMatrix,
-            Self::BraunMatrix => Self::HarmonicScope,
-            Self::HarmonicScope => Self::SilkAurora,
+            Self::BraunMatrix => Self::SilkAurora,
         }
     }
 
@@ -34,7 +32,6 @@ impl AudioVizMode {
             Self::SilkAurora => 0.0,
             Self::SonicHalo => 1.0,
             Self::BraunMatrix => 2.0,
-            Self::HarmonicScope => 3.0,
         }
     }
 
@@ -43,7 +40,6 @@ impl AudioVizMode {
             Self::SilkAurora => tr("Silk wave"),
             Self::SonicHalo => tr("Sonic halo"),
             Self::BraunMatrix => tr("Dot matrix"),
-            Self::HarmonicScope => tr("Harmonic scope"),
         }
     }
 }

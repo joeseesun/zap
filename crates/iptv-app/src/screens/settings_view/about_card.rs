@@ -6,16 +6,15 @@
 use nsh_core::element::ImageSrc;
 use nsh_core::prelude::*;
 
-use super::WHITE;
+use super::{
+    WHITE, accent_rgb, border_col, divider_col, ink_col, muted_col, panel_bg, resting_bg, subtle_bg,
+};
 use crate::kit::content_image::{about_reward_qr_src, about_wechat_qr_src, zap_logo_src};
 use crate::kit::facts::{Kit, TouchHook};
 use crate::kit::fonts::EDITORIAL_SANS;
 use crate::kit::i18n::tr;
 use crate::kit::ui_kit::APP_NAME;
-use crate::theme::{
-    BRIGHT_TEXT, GLASS_TOP_ALPHA, RADIUS_CARD, RADIUS_PILL, RESTING_ALPHA, SURFACE_BORDER_ALPHA,
-    TEXT_SECONDARY_ALPHA, ZAP_CYAN,
-};
+use crate::theme::{RADIUS_CARD, RADIUS_PILL, ZAP_CYAN};
 use crate::tint;
 
 fn link_pill(touch: TouchHook, label: fn() -> &'static str, url: &'static str) -> impl IntoElement {
@@ -28,11 +27,11 @@ fn link_pill(touch: TouchHook, label: fn() -> &'static str, url: &'static str) -
         .py(px(6.5))
         .rounded(px(RADIUS_PILL))
         .border(px(1.0))
-        .border_color(tint(WHITE, SURFACE_BORDER_ALPHA))
-        .bg(tint(WHITE, RESTING_ALPHA))
+        .border_color(border_col)
+        .bg(resting_bg)
         .hover(|s| {
             s.border_color(tint(ZAP_CYAN, 0x99))
-                .bg(tint(ZAP_CYAN, 0x16))
+                .bg(tint(0x888888, 0x16))
         })
         .on_press(move || {
             touch.notify();
@@ -43,7 +42,7 @@ fn link_pill(touch: TouchHook, label: fn() -> &'static str, url: &'static str) -
                 .font_family(EDITORIAL_SANS)
                 .font_weight(FontWeight::MEDIUM)
                 .text_size(px(12.0))
-                .text_color(rgb(BRIGHT_TEXT)),
+                .text_color(ink_col),
         )
 }
 
@@ -58,14 +57,16 @@ fn qr_card(
         .p(px(16.0))
         .rounded(px(12.0))
         .border(px(1.0))
-        .border_color(tint(WHITE, 0x14))
-        .bg(tint(WHITE, 0x05))
+        .border_color(border_col)
+        .bg(subtle_bg)
         .items_center()
         .gap(px(10.0))
         .child(
             view()
                 .p(px(8.0))
                 .rounded(px(12.0))
+                .border(px(1.0))
+                .border_color(border_col)
                 .bg(rgb(WHITE))
                 .child(
                     image(src)
@@ -79,25 +80,25 @@ fn qr_card(
                 .font_family(EDITORIAL_SANS)
                 .font_weight(FontWeight::BOLD)
                 .text_size(px(13.5))
-                .text_color(rgb(BRIGHT_TEXT)),
+                .text_color(ink_col),
         )
         .child(
             text(subtitle)
                 .font_family(EDITORIAL_SANS)
                 .text_size(px(11.5))
-                .text_color(tint(WHITE, TEXT_SECONDARY_ALPHA)),
+                .text_color(muted_col),
         )
 }
 
 /// SubCast-inspired About Zap card with brand hero, external links, WeChat QR & Reward QR.
-pub(super) fn about_card(kit: Kit, touch: TouchHook) -> impl IntoElement {
+pub(super) fn about_card(_kit: Kit, touch: TouchHook) -> impl IntoElement {
     let version = concat!("v", env!("CARGO_PKG_VERSION"));
     view()
         .test_id("settings-about-card")
         .rounded(px(RADIUS_CARD))
         .border(px(1.0))
-        .border_color(tint(WHITE, GLASS_TOP_ALPHA))
-        .bg(move || rgb(kit.with_theme(|t| t.background.panel)))
+        .border_color(border_col)
+        .bg(panel_bg)
         .px(px(20.0))
         .py(px(18.0))
         .gap(px(16.0))
@@ -127,22 +128,22 @@ pub(super) fn about_card(kit: Kit, touch: TouchHook) -> impl IntoElement {
                                         .font_family(EDITORIAL_SANS)
                                         .font_weight(FontWeight::BOLD)
                                         .text_size(px(19.0))
-                                        .text_color(rgb(BRIGHT_TEXT)),
+                                        .text_color(ink_col),
                                 )
                                 .child(
                                     view()
                                         .px(px(8.0))
                                         .py(px(2.0))
                                         .rounded(px(RADIUS_PILL))
-                                        .bg(tint(ZAP_CYAN, 0x22))
+                                        .bg(move || tint(accent_rgb(), 0x1E))
                                         .border(px(1.0))
-                                        .border_color(tint(ZAP_CYAN, 0x55))
+                                        .border_color(move || tint(accent_rgb(), 0x55))
                                         .child(
                                             text(version)
                                                 .font_family(EDITORIAL_SANS)
                                                 .font_weight(FontWeight::SEMIBOLD)
                                                 .text_size(px(11.0))
-                                                .text_color(rgb(ZAP_CYAN)),
+                                                .text_color(move || rgb(accent_rgb())),
                                         ),
                                 ),
                         )
@@ -150,7 +151,7 @@ pub(super) fn about_card(kit: Kit, touch: TouchHook) -> impl IntoElement {
                             text(move || tr("Global TV, Radio & Real-time Bilingual Subtitles"))
                                 .font_family(EDITORIAL_SANS)
                                 .text_size(px(12.5))
-                                .text_color(tint(WHITE, TEXT_SECONDARY_ALPHA)),
+                                .text_color(muted_col),
                         ),
                 ),
         )
@@ -200,13 +201,13 @@ pub(super) fn about_card(kit: Kit, touch: TouchHook) -> impl IntoElement {
                 )),
         )
         // Open-source attribution footer
-        .child(view().h(px(1.0)).bg(tint(WHITE, 0x10)))
+        .child(view().h(px(1.0)).bg(divider_col))
         .child(
             text(move || {
                 tr("Open-source under AGPL-3.0-only · Built on patina-iptv, qiaomu-radio & earshot")
             })
             .font_family(EDITORIAL_SANS)
             .text_size(px(11.5))
-            .text_color(tint(WHITE, TEXT_SECONDARY_ALPHA)),
+            .text_color(muted_col),
         )
 }

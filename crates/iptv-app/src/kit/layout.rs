@@ -28,10 +28,17 @@ struct LightModeContext(Signal<bool>);
 /// Provides the reactive UI interaction mode (`Desktop` vs `Tv`), resizable channel-column width,
 /// reactive brand logo/accent selection, and reactive Light/Dark theme state.
 pub(crate) fn install_ui_mode() {
+    let light = crate::host::light_mode();
     provide_context(UiModeContext(signal(crate::host::ui_mode())));
     provide_context(SplitWidthContext(signal(None)));
     provide_context(AppIconCrimsonContext(signal(crate::host::app_icon_crimson())));
-    provide_context(LightModeContext(signal(crate::host::light_mode())));
+    provide_context(LightModeContext(signal(light)));
+    #[cfg(not(test))]
+    nsh_core::prelude::set_color_scheme(if light {
+        nsh_core::platform::Appearance::Light
+    } else {
+        nsh_core::platform::Appearance::Dark
+    });
 }
 
 /// Active desktop Light/Dark appearance (`false` = Obsidian Dark, `true` = Vercel Light). Reactive!
@@ -50,8 +57,15 @@ pub(crate) fn light_mode() -> bool {
 pub(crate) fn set_light_mode(light: bool) -> bool {
     let applied = crate::host::set_light_mode(light);
     #[cfg(not(test))]
-    if let Some(ctx) = use_context::<LightModeContext>() {
-        ctx.0.set(applied);
+    {
+        if let Some(ctx) = use_context::<LightModeContext>() {
+            ctx.0.set(applied);
+        }
+        nsh_core::prelude::set_color_scheme(if applied {
+            nsh_core::platform::Appearance::Light
+        } else {
+            nsh_core::platform::Appearance::Dark
+        });
     }
     applied
 }

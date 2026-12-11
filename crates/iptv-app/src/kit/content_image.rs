@@ -25,6 +25,11 @@ pub(crate) fn no_logo() -> String {
         .to_owned()
 }
 
+/// True when `source(...)` has resolved real artwork rather than the transparent `no_logo()` placeholder.
+pub(crate) fn is_loaded(data_uri: &str) -> bool {
+    data_uri.starts_with("data:image/octet-stream;base64,")
+}
+
 /// Crisp 64x64 and 128x128 Retina RGBA assets for Zap's 3D squircle brand icons
 /// (Ember Bolt default + Crimson Origami built-in alternate).
 const ZAP_LOGO_RGBA: &[u8] = include_bytes!("zap_logo_64.rgba");

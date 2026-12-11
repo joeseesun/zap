@@ -5,17 +5,17 @@
 
 use nsh_core::prelude::*;
 
-use super::WHITE;
+use super::{
+    WHITE, accent_rgb, active_pill_bg, active_pill_border, active_pill_text, border_col,
+    divider_col, green_rgb, ink_col, is_light, muted_col, panel_bg, resting_bg, subtle_bg,
+};
 use super::about_card::about_card;
 use super::ai_models_card::ai_models_card;
 use crate::host::{CaptionMode, UiMode};
 use crate::kit::facts::{Kit, TouchHook};
 use crate::kit::fonts::EDITORIAL_SANS;
 use crate::kit::i18n::tr;
-use crate::theme::{
-    BRIGHT_TEXT, GLASS_TOP_ALPHA, RADIO_GREEN, RADIUS_CARD, RADIUS_PILL, RESTING_ALPHA,
-    SURFACE_BORDER_ALPHA, TEXT_SECONDARY_ALPHA, ZAP_CYAN,
-};
+use crate::theme::{RADIUS_CARD, RADIUS_PILL, ZAP_CRIMSON, ZAP_CYAN};
 use crate::tint;
 
 pub(super) fn toggle_switch(
@@ -40,14 +40,18 @@ pub(super) fn toggle_switch(
         .border(px(1.0))
         .border_color(move || {
             if on() {
-                tint(RADIO_GREEN, 0xCC)
+                tint(green_rgb(), 0xCC)
+            } else if is_light() {
+                tint(0x000000, 0x22)
             } else {
                 tint(WHITE, 0x26)
             }
         })
         .bg(move || {
             if on() {
-                rgb(RADIO_GREEN)
+                rgb(green_rgb())
+            } else if is_light() {
+                tint(0x000000, 0x18)
             } else {
                 tint(WHITE, 0x16)
             }
@@ -83,8 +87,8 @@ pub(super) fn inline_stepper(
         .items_center()
         .rounded(px(9.0))
         .border(px(1.0))
-        .border_color(tint(WHITE, SURFACE_BORDER_ALPHA))
-        .bg(tint(WHITE, RESTING_ALPHA))
+        .border_color(border_col)
+        .bg(resting_bg)
         .child(
             view()
                 .role(AccessibilityRole::Button)
@@ -96,7 +100,7 @@ pub(super) fn inline_stepper(
                 .items_center()
                 .justify_center()
                 .opacity(move || if can_dec() { 1.0_f32 } else { 0.35 })
-                .hover(|s| s.bg(tint(WHITE, 0x10)))
+                .hover(|s| s.bg(tint(0x888888, 0x18)))
                 .on_press(move || {
                     if can_dec() {
                         touch.notify();
@@ -108,7 +112,7 @@ pub(super) fn inline_stepper(
                         .font_family(EDITORIAL_SANS)
                         .font_weight(FontWeight::BOLD)
                         .text_size(px(13.0))
-                        .text_color(rgb(BRIGHT_TEXT)),
+                        .text_color(ink_col),
                 ),
         )
         .child(
@@ -121,7 +125,7 @@ pub(super) fn inline_stepper(
                     text(shown)
                         .font_family(EDITORIAL_SANS)
                         .text_size(px(12.0))
-                        .text_color(rgb(BRIGHT_TEXT)),
+                        .text_color(ink_col),
                 ),
         )
         .child(
@@ -135,7 +139,7 @@ pub(super) fn inline_stepper(
                 .items_center()
                 .justify_center()
                 .opacity(move || if can_inc() { 1.0_f32 } else { 0.35 })
-                .hover(|s| s.bg(tint(WHITE, 0x10)))
+                .hover(|s| s.bg(tint(0x888888, 0x18)))
                 .on_press(move || {
                     if can_inc() {
                         touch.notify();
@@ -147,7 +151,7 @@ pub(super) fn inline_stepper(
                         .font_family(EDITORIAL_SANS)
                         .font_weight(FontWeight::BOLD)
                         .text_size(px(13.0))
-                        .text_color(rgb(BRIGHT_TEXT)),
+                        .text_color(ink_col),
                 ),
         )
 }
@@ -167,20 +171,20 @@ fn mode_segmented_control(touch: TouchHook) -> impl IntoElement {
             .rounded(px(8.0))
             .bg(move || {
                 if active() {
-                    tint(ZAP_CYAN, 0x36)
+                    active_pill_bg()
                 } else {
-                    tint(WHITE, 0)
+                    rgba(0)
                 }
             })
             .border(px(1.0))
             .border_color(move || {
                 if active() {
-                    tint(ZAP_CYAN, 0x99)
+                    active_pill_border()
                 } else {
-                    tint(WHITE, 0)
+                    rgba(0)
                 }
             })
-            .hover(|s| s.bg(tint(WHITE, 0x10)))
+            .hover(|s| s.bg(tint(0x888888, 0x16)))
             .on_press(move || {
                 touch.notify();
                 crate::kit::layout::set_ui_mode(target);
@@ -192,9 +196,9 @@ fn mode_segmented_control(touch: TouchHook) -> impl IntoElement {
                     .text_size(px(12.0))
                     .text_color(move || {
                         if active() {
-                            rgb(BRIGHT_TEXT)
+                            active_pill_text()
                         } else {
-                            tint(WHITE, TEXT_SECONDARY_ALPHA)
+                            muted_col()
                         }
                     }),
             )
@@ -207,20 +211,20 @@ fn mode_segmented_control(touch: TouchHook) -> impl IntoElement {
         .p(px(3.0))
         .rounded(px(11.0))
         .border(px(1.0))
-        .border_color(tint(WHITE, SURFACE_BORDER_ALPHA))
-        .bg(tint(WHITE, RESTING_ALPHA))
+        .border_color(border_col)
+        .bg(resting_bg)
         .child(seg(UiMode::Desktop, || tr("Desktop mode")))
         .child(seg(UiMode::Tv, || tr("TV mode")))
 }
 
 /// Interaction Mode card shown on the General page so users clearly understand both paradigms.
-fn interaction_mode_card(kit: Kit, touch: TouchHook) -> impl IntoElement {
+fn interaction_mode_card(_kit: Kit, touch: TouchHook) -> impl IntoElement {
     view()
         .test_id("settings-interaction-mode-card")
         .rounded(px(RADIUS_CARD))
         .border(px(1.0))
-        .border_color(tint(WHITE, GLASS_TOP_ALPHA))
-        .bg(move || rgb(kit.with_theme(|t| t.background.panel)))
+        .border_color(border_col)
+        .bg(panel_bg)
         .px(px(18.0))
         .py(px(14.0))
         .flex_row()
@@ -235,7 +239,7 @@ fn interaction_mode_card(kit: Kit, touch: TouchHook) -> impl IntoElement {
                         .font_family(EDITORIAL_SANS)
                         .font_weight(FontWeight::BOLD)
                         .text_size(px(14.0))
-                        .text_color(rgb(BRIGHT_TEXT)),
+                        .text_color(ink_col),
                 )
                 .child(
                     text(move || {
@@ -247,14 +251,14 @@ fn interaction_mode_card(kit: Kit, touch: TouchHook) -> impl IntoElement {
                     })
                     .font_family(EDITORIAL_SANS)
                     .text_size(px(12.0))
-                    .text_color(tint(WHITE, TEXT_SECONDARY_ALPHA)),
+                    .text_color(muted_col),
                 ),
         )
         .child(mode_segmented_control(touch))
 }
 
 /// Clean macOS-style Bilingual Subtitle Engine card (Toggle + Segmented Controls + Inline Stepper).
-fn subtitle_engine_card(kit: Kit, touch: TouchHook) -> impl IntoElement {
+fn subtitle_engine_card(_kit: Kit, touch: TouchHook) -> impl IntoElement {
     let tick = signal(0u64);
     let bump = move || tick.set(tick.get_untracked().wrapping_add(1));
     let snap = move || {
@@ -290,12 +294,12 @@ fn subtitle_engine_card(kit: Kit, touch: TouchHook) -> impl IntoElement {
             .rounded(px(7.0))
             .bg(move || {
                 if active() {
-                    tint(ZAP_CYAN, 0x36)
+                    active_pill_bg()
                 } else {
-                    tint(WHITE, 0)
+                    rgba(0)
                 }
             })
-            .hover(|s| s.bg(tint(WHITE, 0x10)))
+            .hover(|s| s.bg(tint(0x888888, 0x16)))
             .on_press(move || {
                 touch.notify();
                 if !enabled() {
@@ -311,9 +315,9 @@ fn subtitle_engine_card(kit: Kit, touch: TouchHook) -> impl IntoElement {
                     .text_size(px(11.5))
                     .text_color(move || {
                         if active() {
-                            rgb(BRIGHT_TEXT)
+                            active_pill_text()
                         } else {
-                            tint(WHITE, TEXT_SECONDARY_ALPHA)
+                            muted_col()
                         }
                     }),
             )
@@ -331,12 +335,12 @@ fn subtitle_engine_card(kit: Kit, touch: TouchHook) -> impl IntoElement {
             .rounded(px(7.0))
             .bg(move || {
                 if active() {
-                    tint(ZAP_CYAN, 0x36)
+                    active_pill_bg()
                 } else {
-                    tint(WHITE, 0)
+                    rgba(0)
                 }
             })
-            .hover(|s| s.bg(tint(WHITE, 0x10)))
+            .hover(|s| s.bg(tint(0x888888, 0x16)))
             .on_press(move || {
                 touch.notify();
                 crate::host::set_caption_font(scale);
@@ -349,9 +353,9 @@ fn subtitle_engine_card(kit: Kit, touch: TouchHook) -> impl IntoElement {
                     .text_size(px(11.5))
                     .text_color(move || {
                         if active() {
-                            rgb(BRIGHT_TEXT)
+                            active_pill_text()
                         } else {
-                            tint(WHITE, TEXT_SECONDARY_ALPHA)
+                            muted_col()
                         }
                     }),
             )
@@ -361,8 +365,8 @@ fn subtitle_engine_card(kit: Kit, touch: TouchHook) -> impl IntoElement {
         .test_id("settings-subtitle-engine-card")
         .rounded(px(RADIUS_CARD))
         .border(px(1.0))
-        .border_color(tint(WHITE, GLASS_TOP_ALPHA))
-        .bg(move || rgb(kit.with_theme(|t| t.background.panel)))
+        .border_color(border_col)
+        .bg(panel_bg)
         .px(px(18.0))
         .py(px(14.0))
         .gap(px(12.0))
@@ -378,7 +382,9 @@ fn subtitle_engine_card(kit: Kit, touch: TouchHook) -> impl IntoElement {
                         .rounded(px(4.0))
                         .bg(move || {
                             if enabled() {
-                                rgb(RADIO_GREEN)
+                                rgb(green_rgb())
+                            } else if is_light() {
+                                tint(0x000000, 0x26)
                             } else {
                                 tint(WHITE, 0x38)
                             }
@@ -389,19 +395,19 @@ fn subtitle_engine_card(kit: Kit, touch: TouchHook) -> impl IntoElement {
                         .font_family(EDITORIAL_SANS)
                         .font_weight(FontWeight::BOLD)
                         .text_size(px(14.0))
-                        .text_color(rgb(BRIGHT_TEXT)),
+                        .text_color(ink_col),
                 )
                 .child(
                     view()
                         .px(px(8.0))
                         .py(px(2.0))
                         .rounded(px(RADIUS_PILL))
-                        .bg(tint(WHITE, RESTING_ALPHA))
+                        .bg(resting_bg)
                         .child(
                             text(backend)
                                 .font_family(EDITORIAL_SANS)
                                 .text_size(px(11.0))
-                                .text_color(tint(WHITE, TEXT_SECONDARY_ALPHA)),
+                                .text_color(muted_col),
                         ),
                 )
                 .child(view().flex_1())
@@ -416,7 +422,7 @@ fn subtitle_engine_card(kit: Kit, touch: TouchHook) -> impl IntoElement {
                     },
                 )),
         )
-        .child(view().h(px(1.0)).bg(tint(WHITE, 0x10)))
+        .child(view().h(px(1.0)).bg(divider_col))
         .child(
             view()
                 .flex_row()
@@ -432,7 +438,7 @@ fn subtitle_engine_card(kit: Kit, touch: TouchHook) -> impl IntoElement {
                             text(move || tr("Caption mode"))
                                 .font_family(EDITORIAL_SANS)
                                 .text_size(px(12.0))
-                                .text_color(tint(WHITE, TEXT_SECONDARY_ALPHA)),
+                                .text_color(muted_col),
                         )
                         .child(
                             when(is_zh, move || {
@@ -440,12 +446,12 @@ fn subtitle_engine_card(kit: Kit, touch: TouchHook) -> impl IntoElement {
                                     .px(px(10.0))
                                     .py(px(5.0))
                                     .rounded(px(8.0))
-                                    .bg(tint(WHITE, RESTING_ALPHA))
+                                    .bg(resting_bg)
                                     .child(
                                         text(move || tr("Single language"))
                                             .font_family(EDITORIAL_SANS)
                                             .text_size(px(11.5))
-                                            .text_color(rgb(BRIGHT_TEXT)),
+                                            .text_color(ink_col),
                                     )
                             })
                             .otherwise(move || {
@@ -456,8 +462,8 @@ fn subtitle_engine_card(kit: Kit, touch: TouchHook) -> impl IntoElement {
                                     .p(px(2.0))
                                     .rounded(px(9.0))
                                     .border(px(1.0))
-                                    .border_color(tint(WHITE, SURFACE_BORDER_ALPHA))
-                                    .bg(tint(WHITE, RESTING_ALPHA))
+                                    .border_color(border_col)
+                                    .bg(resting_bg)
                                     .child(mode_btn(CaptionMode::Bilingual, || tr("Bilingual")))
                                     .child(mode_btn(CaptionMode::ChineseOnly, || tr("Chinese only")))
                                     .child(mode_btn(CaptionMode::OriginalOnly, || tr("Original only")))
@@ -473,7 +479,7 @@ fn subtitle_engine_card(kit: Kit, touch: TouchHook) -> impl IntoElement {
                             text(move || tr("Subtitle size"))
                                 .font_family(EDITORIAL_SANS)
                                 .text_size(px(12.0))
-                                .text_color(tint(WHITE, TEXT_SECONDARY_ALPHA)),
+                                .text_color(muted_col),
                         )
                         .child(
                             view()
@@ -483,8 +489,8 @@ fn subtitle_engine_card(kit: Kit, touch: TouchHook) -> impl IntoElement {
                                 .p(px(2.0))
                                 .rounded(px(9.0))
                                 .border(px(1.0))
-                                .border_color(tint(WHITE, SURFACE_BORDER_ALPHA))
-                                .bg(tint(WHITE, RESTING_ALPHA))
+                                .border_color(border_col)
+                                .bg(resting_bg)
                                 .child(size_btn(0, || tr("Small")))
                                 .child(size_btn(1, || tr("Medium")))
                                 .child(size_btn(2, || tr("Large"))),
@@ -499,7 +505,7 @@ fn subtitle_engine_card(kit: Kit, touch: TouchHook) -> impl IntoElement {
                             text(move || tr("Lip-sync offset"))
                                 .font_family(EDITORIAL_SANS)
                                 .text_size(px(12.0))
-                                .text_color(tint(WHITE, TEXT_SECONDARY_ALPHA)),
+                                .text_color(muted_col),
                         )
                         .child(inline_stepper(
                             touch,
@@ -520,9 +526,8 @@ fn subtitle_engine_card(kit: Kit, touch: TouchHook) -> impl IntoElement {
 }
 
 fn theme_segmented_control(touch: TouchHook) -> impl IntoElement {
-    let light = signal(crate::host::light_mode());
     let seg = move |target_light: bool, label: fn() -> &'static str| {
-        let active = move || light.get() == target_light;
+        let active = move || crate::kit::layout::light_mode() == target_light;
         view()
             .role(AccessibilityRole::Button)
             .accessible(true)
@@ -534,23 +539,22 @@ fn theme_segmented_control(touch: TouchHook) -> impl IntoElement {
             .border(px(1.0))
             .border_color(move || {
                 if active() {
-                    tint(ZAP_CYAN, 0x99)
+                    active_pill_border()
                 } else {
-                    tint(WHITE, 0)
+                    rgba(0)
                 }
             })
             .bg(move || {
                 if active() {
-                    tint(ZAP_CYAN, 0x2C)
+                    active_pill_bg()
                 } else {
-                    tint(WHITE, 0)
+                    rgba(0)
                 }
             })
-            .hover(|s| s.bg(tint(WHITE, 0x0E)))
+            .hover(|s| s.bg(tint(0x888888, 0x16)))
             .on_press(move || {
                 touch.notify();
-                let applied = crate::kit::layout::set_light_mode(target_light);
-                light.set(applied);
+                let _ = crate::kit::layout::set_light_mode(target_light);
             })
             .child(
                 text(label)
@@ -559,9 +563,9 @@ fn theme_segmented_control(touch: TouchHook) -> impl IntoElement {
                     .text_size(px(11.5))
                     .text_color(move || {
                         if active() {
-                            rgb(BRIGHT_TEXT)
+                            active_pill_text()
                         } else {
-                            tint(WHITE, TEXT_SECONDARY_ALPHA)
+                            muted_col()
                         }
                     }),
             )
@@ -574,24 +578,28 @@ fn theme_segmented_control(touch: TouchHook) -> impl IntoElement {
         .p(px(2.5))
         .rounded(px(9.0))
         .border(px(1.0))
-        .border_color(tint(WHITE, SURFACE_BORDER_ALPHA))
-        .bg(tint(WHITE, RESTING_ALPHA))
+        .border_color(border_col)
+        .bg(resting_bg)
         .child(seg(false, || tr("Dark mode")))
         .child(seg(true, || tr("Light mode")))
 }
 
 /// App Icon & Brand Style selector (Ember Bolt default vs Crimson Origami alternate) +
 /// Crowdsourced anonymous stream health sharing toggle.
-fn brand_and_telemetry_card(kit: Kit, touch: TouchHook) -> impl IntoElement {
+fn brand_and_telemetry_card(_kit: Kit, touch: TouchHook) -> impl IntoElement {
     let tel_on = signal(crate::host::telemetry_enabled());
     let cache_hours = signal(crate::host::discover_cache_hours());
 
     let icon_choice = move |is_crimson: bool, label: fn() -> &'static str| {
         let active = move || crate::kit::layout::app_icon_crimson() == is_crimson;
-        let accent = if is_crimson {
-            crate::theme::ZAP_CRIMSON
-        } else {
-            ZAP_CYAN
+        let accent = move || {
+            if is_light() {
+                if is_crimson { 0xD92D20 } else { 0xD44D00 }
+            } else if is_crimson {
+                ZAP_CRIMSON
+            } else {
+                ZAP_CYAN
+            }
         };
         view()
             .role(AccessibilityRole::Button)
@@ -611,20 +619,24 @@ fn brand_and_telemetry_card(kit: Kit, touch: TouchHook) -> impl IntoElement {
             .border(px(2.0))
             .border_color(move || {
                 if active() {
-                    rgb(accent)
+                    rgb(accent())
                 } else {
-                    tint(WHITE, 0x16)
+                    border_col()
                 }
             })
             .bg(move || {
                 if active() {
-                    tint(accent, 0x30)
+                    if is_light() {
+                        rgb(WHITE)
+                    } else {
+                        tint(accent(), 0x2A)
+                    }
                 } else {
-                    tint(WHITE, 0x09)
+                    subtle_bg()
                 }
             })
-            .opacity(move || if active() { 1.0_f32 } else { 0.72_f32 })
-            .hover(|s| s.opacity(1.0).bg(tint(accent, 0x22)))
+            .opacity(move || if active() { 1.0_f32 } else { 0.78_f32 })
+            .hover(|s| s.opacity(1.0).bg(tint(0x888888, 0x16)))
             .on_press(move || {
                 touch.notify();
                 let _ = crate::kit::layout::set_app_icon_crimson(is_crimson);
@@ -646,9 +658,9 @@ fn brand_and_telemetry_card(kit: Kit, touch: TouchHook) -> impl IntoElement {
                     .text_size(px(12.5))
                     .text_color(move || {
                         if active() {
-                            rgb(WHITE)
+                            ink_col()
                         } else {
-                            tint(WHITE, TEXT_SECONDARY_ALPHA)
+                            muted_col()
                         }
                     }),
             )
@@ -660,7 +672,7 @@ fn brand_and_telemetry_card(kit: Kit, touch: TouchHook) -> impl IntoElement {
                     .rounded(px(9.0))
                     .items_center()
                     .justify_center()
-                    .bg(rgb(accent))
+                    .bg(move || rgb(accent()))
                     .opacity(move || if active() { 1.0_f32 } else { 0.0_f32 })
                     .child(
                         text("✓")
@@ -675,7 +687,9 @@ fn brand_and_telemetry_card(kit: Kit, touch: TouchHook) -> impl IntoElement {
     view()
         .test_id("settings-brand-telemetry-card")
         .rounded(px(RADIUS_CARD))
-        .bg(move || rgb(kit.with_theme(|t| t.background.panel)))
+        .border(px(1.0))
+        .border_color(border_col)
+        .bg(panel_bg)
         .px(px(18.0))
         .py(px(14.0))
         .gap(px(14.0))
@@ -693,7 +707,7 @@ fn brand_and_telemetry_card(kit: Kit, touch: TouchHook) -> impl IntoElement {
                                 .font_family(EDITORIAL_SANS)
                                 .font_weight(FontWeight::SEMIBOLD)
                                 .text_size(px(14.0))
-                                .text_color(rgb(crate::theme::LIST_TEXT)),
+                                .text_color(ink_col),
                         )
                         .child(
                             text(move || {
@@ -701,7 +715,7 @@ fn brand_and_telemetry_card(kit: Kit, touch: TouchHook) -> impl IntoElement {
                             })
                             .font_family(EDITORIAL_SANS)
                             .text_size(px(11.5))
-                            .text_color(tint(WHITE, TEXT_SECONDARY_ALPHA)),
+                            .text_color(muted_col),
                         ),
                 )
                 .child(
@@ -713,7 +727,7 @@ fn brand_and_telemetry_card(kit: Kit, touch: TouchHook) -> impl IntoElement {
                         .child(icon_choice(true, || tr("Crimson Origami"))),
                 ),
         )
-        .child(view().h(px(1.0)).bg(tint(WHITE, 0x0F)))
+        .child(view().h(px(1.0)).bg(divider_col))
         .child(
             view()
                 .flex_row()
@@ -728,7 +742,7 @@ fn brand_and_telemetry_card(kit: Kit, touch: TouchHook) -> impl IntoElement {
                                 .font_family(EDITORIAL_SANS)
                                 .font_weight(FontWeight::SEMIBOLD)
                                 .text_size(px(14.0))
-                                .text_color(rgb(crate::theme::LIST_TEXT)),
+                                .text_color(ink_col),
                         )
                         .child(
                             text(move || {
@@ -736,7 +750,7 @@ fn brand_and_telemetry_card(kit: Kit, touch: TouchHook) -> impl IntoElement {
                             })
                             .font_family(EDITORIAL_SANS)
                             .text_size(px(11.5))
-                            .text_color(tint(WHITE, TEXT_SECONDARY_ALPHA)),
+                            .text_color(muted_col),
                         ),
                 )
                 .child(toggle_switch(
@@ -757,7 +771,7 @@ fn brand_and_telemetry_card(kit: Kit, touch: TouchHook) -> impl IntoElement {
                 .gap(px(12.0))
                 .pt(px(10.0))
                 .border_t(px(1.0))
-                .border_color(tint(WHITE, SURFACE_BORDER_ALPHA))
+                .border_color(divider_col)
                 .child(
                     view()
                         .flex_1()
@@ -768,7 +782,7 @@ fn brand_and_telemetry_card(kit: Kit, touch: TouchHook) -> impl IntoElement {
                                 .font_family(EDITORIAL_SANS)
                                 .font_weight(FontWeight::MEDIUM)
                                 .text_size(px(13.0))
-                                .text_color(rgb(crate::theme::LIST_TEXT)),
+                                .text_color(ink_col),
                         )
                         .child(
                             text(move || {
@@ -776,7 +790,7 @@ fn brand_and_telemetry_card(kit: Kit, touch: TouchHook) -> impl IntoElement {
                             })
                             .font_family(EDITORIAL_SANS)
                             .text_size(px(11.5))
-                            .text_color(tint(WHITE, TEXT_SECONDARY_ALPHA)),
+                            .text_color(muted_col),
                         ),
                 )
                 .child(
@@ -786,7 +800,9 @@ fn brand_and_telemetry_card(kit: Kit, touch: TouchHook) -> impl IntoElement {
                         .gap(px(4.0))
                         .p(px(3.0))
                         .rounded(px(9.0))
-                        .bg(tint(WHITE, 0x0A))
+                        .border(px(1.0))
+                        .border_color(border_col)
+                        .bg(resting_bg)
                         .children(
                             [(6u32, "6h"), (24, "24h"), (72, "3d"), (168, "7d")].map(
                                 move |(hrs, label)| {
@@ -803,19 +819,12 @@ fn brand_and_telemetry_card(kit: Kit, touch: TouchHook) -> impl IntoElement {
                                         .justify_center()
                                         .bg(move || {
                                             if active() {
-                                                tint(
-                                                    if crate::kit::layout::app_icon_crimson() {
-                                                        crate::theme::ZAP_CRIMSON
-                                                    } else {
-                                                        ZAP_CYAN
-                                                    },
-                                                    0x2E,
-                                                )
+                                                active_pill_bg()
                                             } else {
                                                 rgba(0)
                                             }
                                         })
-                                        .hover(|s| s.bg(tint(WHITE, 0x14)))
+                                        .hover(|s| s.bg(tint(0x888888, 0x16)))
                                         .on_press(move || {
                                             touch.notify();
                                             let applied = crate::host::set_discover_cache_hours(hrs);
@@ -828,9 +837,9 @@ fn brand_and_telemetry_card(kit: Kit, touch: TouchHook) -> impl IntoElement {
                                                 .text_size(px(11.0))
                                                 .text_color(move || {
                                                     if active() {
-                                                        rgb(WHITE)
+                                                        active_pill_text()
                                                     } else {
-                                                        tint(WHITE, TEXT_SECONDARY_ALPHA)
+                                                        muted_col()
                                                     }
                                                 }),
                                         )
@@ -847,6 +856,7 @@ pub(super) fn top_section(
     touch: TouchHook,
     page_key: Memo<Option<&'static str>>,
 ) -> impl IntoElement {
+    let _ = accent_rgb;
     view()
         .gap(px(12.0))
         .child(
@@ -865,7 +875,7 @@ pub(super) fn top_section(
                     .font_family(EDITORIAL_SANS)
                     .font_weight(FontWeight::SEMIBOLD)
                     .text_size(px(22.0))
-                    .text_color(rgb(crate::theme::LIST_TEXT)),
+                    .text_color(ink_col),
                 )
                 .child(view().flex_1())
                 .child(theme_segmented_control(touch))

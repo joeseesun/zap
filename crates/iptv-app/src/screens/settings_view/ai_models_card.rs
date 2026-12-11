@@ -10,7 +10,10 @@ use std::time::Duration;
 use nsh_base::input;
 use nsh_core::prelude::*;
 
-use super::WHITE;
+use super::{
+    active_pill_bg, active_pill_border, active_pill_text, border_col,
+    green_rgb, ink_col, is_light, muted_col, panel_bg, resting_bg, subtle_bg,
+};
 use super::desktop_cards::toggle_switch;
 use crate::host::{
     AiModelConfig, AsrModelDownloadState, ModelListState, ModelSlot, ModelTestStatus,
@@ -20,8 +23,7 @@ use crate::kit::facts::{Kit, TouchHook};
 use crate::kit::fonts::EDITORIAL_SANS;
 use crate::kit::i18n::{tr, trf};
 use crate::theme::{
-    BRIGHT_TEXT, GLASS_TOP_ALPHA, RADIO_GREEN, RADIUS_CARD, RADIUS_PILL, RECORDING, RESTING_ALPHA,
-    SURFACE_BORDER_ALPHA, TEXT_SECONDARY_ALPHA, ZAP_CYAN,
+    RADIO_GREEN, RADIUS_CARD, RADIUS_PILL, RECORDING, ZAP_CYAN,
 };
 use crate::tint;
 
@@ -296,15 +298,23 @@ fn spec_for(prefix: &str, id: &str) -> ProviderSpec {
 }
 
 fn eye_icon_svg(revealed: bool) -> nsh_core::element::ImageSrc {
-    if revealed {
-        nsh_core::element::ImageSrc::svg_markup(
-            r##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="#EAEAEF" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9.88 9.88a3 3 0 1 0 4.24 4.24"/><path d="M10.73 5.08A10.43 10.43 0 0 1 12 5c7 0 10 7 10 7a13.16 13.16 0 0 1-1.67 2.68"/><path d="M6.61 6.61A13.526 13.526 0 0 0 2 12s3 7 10 7a9.74 9.74 0 0 0 5.39-1.61"/><line x1="2" x2="22" y1="2" y2="22"/></svg>"##,
+    let stroke = if is_light() {
+        if revealed { "#171717" } else { "#666666" }
+    } else if revealed {
+        "#EAEAEF"
+    } else {
+        "#A1A1AA"
+    };
+    let markup = if revealed {
+        format!(
+            r##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="{stroke}" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9.88 9.88a3 3 0 1 0 4.24 4.24"/><path d="M10.73 5.08A10.43 10.43 0 0 1 12 5c7 0 10 7 10 7a13.16 13.16 0 0 1-1.67 2.68"/><path d="M6.61 6.61A13.526 13.526 0 0 0 2 12s3 7 10 7a9.74 9.74 0 0 0 5.39-1.61"/><line x1="2" x2="22" y1="2" y2="22"/></svg>"##
         )
     } else {
-        nsh_core::element::ImageSrc::svg_markup(
-            r##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="#A1A1AA" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2 12s3-7 10-7 10 7 10 7-3 7-10 7-10-7-10-7Z"/><circle cx="12" cy="12" r="3"/></svg>"##,
+        format!(
+            r##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="{stroke}" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2 12s3-7 10-7 10 7 10 7-3 7-10 7-10-7-10-7Z"/><circle cx="12" cy="12" r="3"/></svg>"##
         )
-    }
+    };
+    nsh_core::element::ImageSrc::svg_markup(&markup)
 }
 
 fn mask_secret(raw: &str) -> String {
@@ -563,19 +573,19 @@ fn seg_chip(
         .border(px(1.0))
         .border_color(move || {
             if active() {
-                tint(ZAP_CYAN, 0x99)
+                active_pill_border()
             } else {
-                tint(WHITE, 0)
+                rgba(0)
             }
         })
         .bg(move || {
             if active() {
-                tint(ZAP_CYAN, 0x30)
+                active_pill_bg()
             } else {
-                tint(WHITE, 0)
+                rgba(0)
             }
         })
-        .hover(|s| s.bg(tint(WHITE, 0x0E)))
+        .hover(|s| s.bg(tint(0x888888, 0x16)))
         .on_press(move || {
             touch.notify();
             on_pick();
@@ -587,9 +597,9 @@ fn seg_chip(
                 .text_size(px(12.0))
                 .text_color(move || {
                     if active() {
-                        rgb(BRIGHT_TEXT)
+                        active_pill_text()
                     } else {
-                        tint(WHITE, TEXT_SECONDARY_ALPHA)
+                        muted_col()
                     }
                 }),
         )
@@ -620,7 +630,7 @@ fn provider_chip(
             } else if is_preferred() {
                 tint(RADIO_GREEN, 0x66)
             } else {
-                tint(WHITE, SURFACE_BORDER_ALPHA)
+                border_col()
             }
         })
         .bg(move || {
@@ -629,7 +639,7 @@ fn provider_chip(
             } else if is_preferred() {
                 tint(RADIO_GREEN, 0x16)
             } else {
-                tint(WHITE, RESTING_ALPHA)
+                resting_bg()
             }
         })
         .hover(|s| s.border_color(tint(ZAP_CYAN, 0x88)))
@@ -651,9 +661,9 @@ fn provider_chip(
                 .text_size(px(11.5))
                 .text_color(move || {
                     if selected() {
-                        rgb(BRIGHT_TEXT)
+                        ink_col()
                     } else {
-                        tint(WHITE, TEXT_SECONDARY_ALPHA)
+                        muted_col()
                     }
                 }),
         )
@@ -678,14 +688,14 @@ fn preset_pill(
             if active() {
                 tint(ZAP_CYAN, 0x99)
             } else {
-                tint(WHITE, SURFACE_BORDER_ALPHA)
+                border_col()
             }
         })
         .bg(move || {
             if active() {
                 tint(ZAP_CYAN, 0x24)
             } else {
-                tint(WHITE, RESTING_ALPHA)
+                resting_bg()
             }
         })
         .hover(|s| s.border_color(tint(ZAP_CYAN, 0x88)))
@@ -700,9 +710,9 @@ fn preset_pill(
                 .text_size(px(11.0))
                 .text_color(move || {
                     if active() {
-                        rgb(BRIGHT_TEXT)
+                        ink_col()
                     } else {
-                        tint(WHITE, TEXT_SECONDARY_ALPHA)
+                        muted_col()
                     }
                 }),
         )
@@ -722,7 +732,7 @@ fn form_field(
                 .font_family(EDITORIAL_SANS)
                 .font_weight(FontWeight::MEDIUM)
                 .text_size(px(11.5))
-                .text_color(tint(WHITE, TEXT_SECONDARY_ALPHA)),
+                .text_color(muted_col),
         )
         .child(
             view()
@@ -734,10 +744,10 @@ fn form_field(
                     if editing.get() {
                         tint(ZAP_CYAN, 0xBB)
                     } else {
-                        tint(WHITE, SURFACE_BORDER_ALPHA)
+                        border_col()
                     }
                 })
-                .bg(tint(WHITE, 0x06))
+                .bg(subtle_bg)
                 .child(
                     input()
                         .flex_1()
@@ -745,7 +755,7 @@ fn form_field(
                         .h_full()
                         .font_family(EDITORIAL_SANS)
                         .text_size(px(12.5))
-                        .text_color(rgb(BRIGHT_TEXT))
+                        .text_color(ink_col)
                         .label(label)
                         .placeholder(placeholder)
                         .value(value)
@@ -775,7 +785,7 @@ fn secret_field(
                 .font_family(EDITORIAL_SANS)
                 .font_weight(FontWeight::MEDIUM)
                 .text_size(px(11.5))
-                .text_color(tint(WHITE, TEXT_SECONDARY_ALPHA)),
+                .text_color(muted_col),
         )
         .child(
             view()
@@ -788,10 +798,10 @@ fn secret_field(
                     if editing.get() {
                         tint(ZAP_CYAN, 0xBB)
                     } else {
-                        tint(WHITE, SURFACE_BORDER_ALPHA)
+                        border_col()
                     }
                 })
-                .bg(tint(WHITE, 0x06))
+                .bg(subtle_bg)
                 .flex_row()
                 .items_center()
                 .gap(px(6.0))
@@ -806,7 +816,7 @@ fn secret_field(
                                 .h_full()
                                 .font_family(EDITORIAL_SANS)
                                 .text_size(px(12.5))
-                                .text_color(rgb(BRIGHT_TEXT))
+                                .text_color(ink_col)
                                 .label(label)
                                 .placeholder("sk-...")
                                 .value(value)
@@ -838,7 +848,7 @@ fn secret_field(
                                     .number_of_lines(1)
                                     .font_family(EDITORIAL_SANS)
                                     .text_size(px(12.5))
-                                    .text_color(rgb(BRIGHT_TEXT)),
+                                    .text_color(ink_col),
                             )
                     }),
                 )
@@ -859,7 +869,7 @@ fn secret_field(
                         .rounded(px(6.0))
                         .items_center()
                         .justify_center()
-                        .hover(|s| s.bg(tint(WHITE, 0x10)))
+                        .hover(|s| s.bg(tint(0x888888, 0x16)))
                         .on_press(move || {
                             touch.notify();
                             revealed.set(!revealed.get_untracked());
@@ -874,7 +884,7 @@ fn secret_field(
 }
 
 /// Unified SubCast-style AI Model card with decoupled Provider Profiles & Active Preferred selections.
-pub(super) fn ai_models_card(kit: Kit, touch: TouchHook) -> impl IntoElement {
+pub(super) fn ai_models_card(_kit: Kit, touch: TouchHook) -> impl IntoElement {
     let initial = crate::host::load_ai_model_config();
     let initial_asr: &'static str = spec_for("asr", &initial.asr_provider).id;
     let initial_llm: &'static str = spec_for("llm", &initial.llm_provider).id;
@@ -961,13 +971,13 @@ pub(super) fn ai_models_card(kit: Kit, touch: TouchHook) -> impl IntoElement {
                     .font_family(EDITORIAL_SANS)
                     .font_weight(FontWeight::BOLD)
                     .text_size(px(10.5))
-                    .text_color(rgb(RADIO_GREEN)),
+                    .text_color(move || rgb(green_rgb())),
             )
             .child(
                 text(summary)
                     .font_family(EDITORIAL_SANS)
                     .text_size(px(11.0))
-                    .text_color(rgb(BRIGHT_TEXT)),
+                    .text_color(ink_col),
             )
     }
 
@@ -975,8 +985,8 @@ pub(super) fn ai_models_card(kit: Kit, touch: TouchHook) -> impl IntoElement {
         .test_id("settings-ai-models-card")
         .rounded(px(RADIUS_CARD))
         .border(px(1.0))
-        .border_color(tint(WHITE, GLASS_TOP_ALPHA))
-        .bg(move || rgb(kit.with_theme(|t| t.background.panel)))
+        .border_color(border_col)
+        .bg(panel_bg)
         .px(px(18.0))
         .py(px(15.0))
         .gap(px(13.0))
@@ -991,7 +1001,7 @@ pub(super) fn ai_models_card(kit: Kit, touch: TouchHook) -> impl IntoElement {
                         .font_family(EDITORIAL_SANS)
                         .font_weight(FontWeight::BOLD)
                         .text_size(px(14.5))
-                        .text_color(rgb(BRIGHT_TEXT)),
+                        .text_color(ink_col),
                 )
                 .child(view().flex_1())
                 .child(
@@ -1004,9 +1014,9 @@ pub(super) fn ai_models_card(kit: Kit, touch: TouchHook) -> impl IntoElement {
                         .py(px(4.5))
                         .rounded(px(8.0))
                         .border(px(1.0))
-                        .border_color(tint(WHITE, SURFACE_BORDER_ALPHA))
-                        .bg(tint(WHITE, RESTING_ALPHA))
-                        .hover(|s| s.border_color(tint(WHITE, 0x48)))
+                        .border_color(border_col)
+                        .bg(resting_bg)
+                        .hover(|s| s.border_color(tint(0x888888, 0x66)))
                         .on_press(move || {
                             touch.notify();
                             crate::host::open_caption_config();
@@ -1015,7 +1025,7 @@ pub(super) fn ai_models_card(kit: Kit, touch: TouchHook) -> impl IntoElement {
                             text(move || tr("Open JSON"))
                                 .font_family(EDITORIAL_SANS)
                                 .text_size(px(11.0))
-                                .text_color(tint(WHITE, TEXT_SECONDARY_ALPHA)),
+                                .text_color(muted_col),
                         ),
                 ),
         )
@@ -1031,7 +1041,7 @@ pub(super) fn ai_models_card(kit: Kit, touch: TouchHook) -> impl IntoElement {
                         .font_family(EDITORIAL_SANS)
                         .font_weight(FontWeight::SEMIBOLD)
                         .text_size(px(11.5))
-                        .text_color(tint(WHITE, TEXT_SECONDARY_ALPHA)),
+                        .text_color(muted_col),
                 )
                 .child(active_summary_pill("ASR", move || {
                     cfg.with(|c| spec_for("asr", &c.asr_provider).title.to_owned())
@@ -1068,8 +1078,8 @@ pub(super) fn ai_models_card(kit: Kit, touch: TouchHook) -> impl IntoElement {
                 .p(px(3.0))
                 .rounded(px(11.0))
                 .border(px(1.0))
-                .border_color(tint(WHITE, SURFACE_BORDER_ALPHA))
-                .bg(tint(WHITE, RESTING_ALPHA))
+                .border_color(border_col)
+                .bg(resting_bg)
                 .child(seg_chip(
                     touch,
                     move || tab.get() == ModelTab::Asr,
@@ -1119,8 +1129,8 @@ pub(super) fn ai_models_card(kit: Kit, touch: TouchHook) -> impl IntoElement {
                             .p(px(14.0))
                             .rounded(px(11.0))
                             .border(px(1.0))
-                            .border_color(tint(WHITE, 0x14))
-                            .bg(tint(WHITE, 0x04))
+                            .border_color(border_col)
+                            .bg(subtle_bg)
                             .gap(px(10.0))
                             .child(
                                 view()
@@ -1132,7 +1142,7 @@ pub(super) fn ai_models_card(kit: Kit, touch: TouchHook) -> impl IntoElement {
                                             .font_family(EDITORIAL_SANS)
                                             .font_weight(FontWeight::BOLD)
                                             .text_size(px(13.0))
-                                            .text_color(rgb(BRIGHT_TEXT)),
+                                            .text_color(ink_col),
                                     )
                                     .child(view().flex_1())
                                     .child(
@@ -1151,7 +1161,7 @@ pub(super) fn ai_models_card(kit: Kit, touch: TouchHook) -> impl IntoElement {
                                                     .font_family(EDITORIAL_SANS)
                                                     .font_weight(FontWeight::SEMIBOLD)
                                                     .text_size(px(11.0))
-                                                    .text_color(rgb(RADIO_GREEN)),
+                                                    .text_color(move || rgb(green_rgb())),
                                                 )
                                         })
                                         .otherwise(move || {
@@ -1182,7 +1192,7 @@ pub(super) fn ai_models_card(kit: Kit, touch: TouchHook) -> impl IntoElement {
                                                         .font_family(EDITORIAL_SANS)
                                                         .font_weight(FontWeight::SEMIBOLD)
                                                         .text_size(px(11.0))
-                                                        .text_color(rgb(BRIGHT_TEXT)),
+                                                        .text_color(ink_col),
                                                 )
                                         }),
                                     ),
@@ -1202,7 +1212,7 @@ pub(super) fn ai_models_card(kit: Kit, touch: TouchHook) -> impl IntoElement {
                                             text(move || tr("Local ASR model"))
                                                 .font_family(EDITORIAL_SANS)
                                                 .text_size(px(12.0))
-                                                .text_color(tint(WHITE, TEXT_SECONDARY_ALPHA)),
+                                                .text_color(muted_col),
                                         )
                                         .child(when(
                                             move || {
@@ -1221,7 +1231,7 @@ pub(super) fn ai_models_card(kit: Kit, touch: TouchHook) -> impl IntoElement {
                                                             .font_family(EDITORIAL_SANS)
                                                             .font_weight(FontWeight::SEMIBOLD)
                                                             .text_size(px(11.5))
-                                                            .text_color(rgb(RADIO_GREEN)),
+                                                            .text_color(move || rgb(green_rgb())),
                                                     )
                                             },
                                         ))
@@ -1272,7 +1282,7 @@ pub(super) fn ai_models_card(kit: Kit, touch: TouchHook) -> impl IntoElement {
                                                         .font_family(EDITORIAL_SANS)
                                                         .font_weight(FontWeight::SEMIBOLD)
                                                         .text_size(px(11.5))
-                                                        .text_color(rgb(BRIGHT_TEXT)),
+                                                        .text_color(ink_col),
                                                     )
                                             },
                                         ))
@@ -1320,7 +1330,7 @@ pub(super) fn ai_models_card(kit: Kit, touch: TouchHook) -> impl IntoElement {
                                                         })
                                                         .font_family(EDITORIAL_SANS)
                                                         .text_size(px(11.5))
-                                                        .text_color(rgb(BRIGHT_TEXT)),
+                                                        .text_color(ink_col),
                                                     )
                                                     .child(
                                                         view()
@@ -1332,11 +1342,8 @@ pub(super) fn ai_models_card(kit: Kit, touch: TouchHook) -> impl IntoElement {
                                                             .py(px(4.5))
                                                             .rounded(px(8.0))
                                                             .border(px(1.0))
-                                                            .border_color(tint(
-                                                                WHITE,
-                                                                SURFACE_BORDER_ALPHA,
-                                                            ))
-                                                            .bg(tint(WHITE, RESTING_ALPHA))
+                                                            .border_color(border_col)
+                                                            .bg(resting_bg)
                                                             .on_press(move || {
                                                                 touch.notify();
                                                                 crate::host::cancel_asr_model_download();
@@ -1346,10 +1353,7 @@ pub(super) fn ai_models_card(kit: Kit, touch: TouchHook) -> impl IntoElement {
                                                                 text(move || tr("Cancel"))
                                                                     .font_family(EDITORIAL_SANS)
                                                                     .text_size(px(11.0))
-                                                                    .text_color(tint(
-                                                                        WHITE,
-                                                                        TEXT_SECONDARY_ALPHA,
-                                                                    )),
+                                                                    .text_color(muted_col),
                                                             ),
                                                     )
                                             },
@@ -1443,15 +1447,15 @@ pub(super) fn ai_models_card(kit: Kit, touch: TouchHook) -> impl IntoElement {
                             .p(px(12.0))
                             .rounded(px(11.0))
                             .border(px(1.0))
-                            .border_color(tint(WHITE, 0x16))
-                            .bg(tint(WHITE, 0x05))
+                            .border_color(border_col)
+                            .bg(subtle_bg)
                             .gap(px(9.0))
                             .child(
                                 text(move || tr("Scene routing"))
                                     .font_family(EDITORIAL_SANS)
                                     .font_weight(FontWeight::BOLD)
                                     .text_size(px(12.0))
-                                    .text_color(rgb(BRIGHT_TEXT)),
+                                    .text_color(ink_col),
                             )
                             .child({
                                 let mut row = view().flex_row().flex_wrap().gap(px(8.0));
@@ -1472,14 +1476,14 @@ pub(super) fn ai_models_card(kit: Kit, touch: TouchHook) -> impl IntoElement {
                                                 if active_scene.get() == Some(scene_id) {
                                                     tint(ZAP_CYAN, 0xBB)
                                                 } else {
-                                                    tint(WHITE, SURFACE_BORDER_ALPHA)
+                                                    border_col()
                                                 }
                                             })
                                             .bg(move || {
                                                 if active_scene.get() == Some(scene_id) {
                                                     tint(ZAP_CYAN, 0x20)
                                                 } else {
-                                                    tint(WHITE, RESTING_ALPHA)
+                                                    resting_bg()
                                                 }
                                             })
                                             .hover(|s| s.border_color(tint(ZAP_CYAN, 0x88)))
@@ -1497,7 +1501,7 @@ pub(super) fn ai_models_card(kit: Kit, touch: TouchHook) -> impl IntoElement {
                                                     .font_family(EDITORIAL_SANS)
                                                     .font_weight(FontWeight::SEMIBOLD)
                                                     .text_size(px(11.0))
-                                                    .text_color(tint(WHITE, TEXT_SECONDARY_ALPHA)),
+                                                    .text_color(muted_col),
                                             )
                                             .child(
                                                 text(move || {
@@ -1516,7 +1520,7 @@ pub(super) fn ai_models_card(kit: Kit, touch: TouchHook) -> impl IntoElement {
                                                 .font_family(EDITORIAL_SANS)
                                                 .font_weight(FontWeight::MEDIUM)
                                                 .text_size(px(11.5))
-                                                .text_color(rgb(BRIGHT_TEXT)),
+                                                .text_color(ink_col),
                                             ),
                                     );
                                 }
@@ -1552,15 +1556,15 @@ pub(super) fn ai_models_card(kit: Kit, touch: TouchHook) -> impl IntoElement {
                                             .py(px(4.5))
                                             .rounded(px(RADIUS_PILL))
                                             .border(px(1.0))
-                                            .border_color(if is_cur {
+                                            .border_color(move || if is_cur {
                                                 tint(RADIO_GREEN, 0x88)
                                             } else {
-                                                tint(WHITE, SURFACE_BORDER_ALPHA)
+                                                border_col()
                                             })
-                                            .bg(if is_cur {
+                                            .bg(move || if is_cur {
                                                 tint(RADIO_GREEN, 0x22)
                                             } else {
-                                                tint(WHITE, RESTING_ALPHA)
+                                                resting_bg()
                                             })
                                             .hover(|s| s.border_color(tint(ZAP_CYAN, 0x99)))
                                             .on_press(move || {
@@ -1588,10 +1592,10 @@ pub(super) fn ai_models_card(kit: Kit, touch: TouchHook) -> impl IntoElement {
                                                 text(label)
                                                     .font_family(EDITORIAL_SANS)
                                                     .text_size(px(11.0))
-                                                    .text_color(if is_cur {
-                                                        rgb(BRIGHT_TEXT)
+                                                    .text_color(move || if is_cur {
+                                                        ink_col()
                                                     } else {
-                                                        tint(WHITE, TEXT_SECONDARY_ALPHA)
+                                                        muted_col()
                                                     }),
                                             ),
                                     );
@@ -1608,7 +1612,7 @@ pub(super) fn ai_models_card(kit: Kit, touch: TouchHook) -> impl IntoElement {
                                         })
                                         .font_family(EDITORIAL_SANS)
                                         .text_size(px(11.0))
-                                        .text_color(tint(WHITE, TEXT_SECONDARY_ALPHA)),
+                                        .text_color(muted_col),
                                     )
                                     .child(list)
                             })),
@@ -1622,8 +1626,8 @@ pub(super) fn ai_models_card(kit: Kit, touch: TouchHook) -> impl IntoElement {
                             .p(px(2.5))
                             .rounded(px(9.5))
                             .border(px(1.0))
-                            .border_color(tint(WHITE, SURFACE_BORDER_ALPHA))
-                            .bg(tint(WHITE, RESTING_ALPHA))
+                            .border_color(border_col)
+                            .bg(resting_bg)
                             .child(seg_chip(
                                 touch,
                                 move || llm_filter.get() == "free",
@@ -1689,8 +1693,8 @@ pub(super) fn ai_models_card(kit: Kit, touch: TouchHook) -> impl IntoElement {
                             .p(px(14.0))
                             .rounded(px(11.0))
                             .border(px(1.0))
-                            .border_color(tint(WHITE, 0x14))
-                            .bg(tint(WHITE, 0x04))
+                            .border_color(border_col)
+                            .bg(subtle_bg)
                             .gap(px(10.0))
                             .child(
                                 view()
@@ -1702,7 +1706,7 @@ pub(super) fn ai_models_card(kit: Kit, touch: TouchHook) -> impl IntoElement {
                                             .font_family(EDITORIAL_SANS)
                                             .font_weight(FontWeight::BOLD)
                                             .text_size(px(13.0))
-                                            .text_color(rgb(BRIGHT_TEXT)),
+                                            .text_color(ink_col),
                                     )
                                     .child(view().flex_1())
                                     .child(
@@ -1721,7 +1725,7 @@ pub(super) fn ai_models_card(kit: Kit, touch: TouchHook) -> impl IntoElement {
                                                     .font_family(EDITORIAL_SANS)
                                                     .font_weight(FontWeight::SEMIBOLD)
                                                     .text_size(px(11.0))
-                                                    .text_color(rgb(RADIO_GREEN)),
+                                                    .text_color(move || rgb(green_rgb())),
                                                 )
                                         })
                                         .otherwise(move || {
@@ -1752,7 +1756,7 @@ pub(super) fn ai_models_card(kit: Kit, touch: TouchHook) -> impl IntoElement {
                                                         .font_family(EDITORIAL_SANS)
                                                         .font_weight(FontWeight::SEMIBOLD)
                                                         .text_size(px(11.0))
-                                                        .text_color(rgb(BRIGHT_TEXT)),
+                                                        .text_color(ink_col),
                                                 )
                                         }),
                                     ),
@@ -1802,7 +1806,7 @@ pub(super) fn ai_models_card(kit: Kit, touch: TouchHook) -> impl IntoElement {
                                     })
                                     .font_family(EDITORIAL_SANS)
                                     .text_size(px(12.0))
-                                    .text_color(tint(WHITE, TEXT_SECONDARY_ALPHA))
+                                    .text_color(muted_col)
                                 },
                             ))
                             .child(when(
@@ -1925,7 +1929,7 @@ pub(super) fn ai_models_card(kit: Kit, touch: TouchHook) -> impl IntoElement {
                                                             .font_family(EDITORIAL_SANS)
                                                             .font_weight(FontWeight::SEMIBOLD)
                                                             .text_size(px(12.0))
-                                                            .text_color(rgb(BRIGHT_TEXT)),
+                                                            .text_color(ink_col),
                                                         ),
                                                 )
                                                 .child(
@@ -1939,11 +1943,8 @@ pub(super) fn ai_models_card(kit: Kit, touch: TouchHook) -> impl IntoElement {
                                                         .px(px(12.0))
                                                         .rounded(px(8.0))
                                                         .border(px(1.0))
-                                                        .border_color(tint(
-                                                            WHITE,
-                                                            SURFACE_BORDER_ALPHA,
-                                                        ))
-                                                        .bg(tint(WHITE, RESTING_ALPHA))
+                                                        .border_color(border_col)
+                                                        .bg(resting_bg)
                                                         .items_center()
                                                         .justify_center()
                                                         .opacity(move || {
@@ -1997,7 +1998,7 @@ pub(super) fn ai_models_card(kit: Kit, touch: TouchHook) -> impl IntoElement {
                                                             .font_family(EDITORIAL_SANS)
                                                             .font_weight(FontWeight::MEDIUM)
                                                             .text_size(px(12.0))
-                                                            .text_color(rgb(BRIGHT_TEXT)),
+                                                            .text_color(ink_col),
                                                         ),
                                                 ),
                                         )
@@ -2027,7 +2028,7 @@ pub(super) fn ai_models_card(kit: Kit, touch: TouchHook) -> impl IntoElement {
                                                     .rounded(px(9.0))
                                                     .border(px(1.0))
                                                     .border_color(tint(ZAP_CYAN, 0x3A))
-                                                    .bg(tint(WHITE, 0x05))
+                                                    .bg(subtle_bg)
                                                     .gap(px(8.0))
                                                     .child(
                                                         view()
@@ -2041,11 +2042,8 @@ pub(super) fn ai_models_card(kit: Kit, touch: TouchHook) -> impl IntoElement {
                                                                     .px(px(9.0))
                                                                     .rounded(px(7.0))
                                                                     .border(px(1.0))
-                                                                    .border_color(tint(
-                                                                        WHITE,
-                                                                        SURFACE_BORDER_ALPHA,
-                                                                    ))
-                                                                    .bg(tint(WHITE, 0x06))
+                                                                    .border_color(border_col)
+                                                                    .bg(subtle_bg)
                                                                     .child(
                                                                         input()
                                                                             .flex_1()
@@ -2055,9 +2053,7 @@ pub(super) fn ai_models_card(kit: Kit, touch: TouchHook) -> impl IntoElement {
                                                                                 EDITORIAL_SANS,
                                                                             )
                                                                             .text_size(px(12.0))
-                                                                            .text_color(rgb(
-                                                                                BRIGHT_TEXT,
-                                                                            ))
+                                                                            .text_color(ink_col)
                                                                             .label(move || {
                                                                                 tr("Search fetched models…")
                                                                                     .to_owned()
@@ -2105,10 +2101,7 @@ pub(super) fn ai_models_card(kit: Kit, touch: TouchHook) -> impl IntoElement {
                                                                 })
                                                                 .font_family(EDITORIAL_SANS)
                                                                 .text_size(px(11.0))
-                                                                .text_color(tint(
-                                                                    WHITE,
-                                                                    TEXT_SECONDARY_ALPHA,
-                                                                )),
+                                                                .text_color(muted_col),
                                                             ),
                                                     )
                                                     .child(dynamic(move || {
@@ -2139,13 +2132,13 @@ pub(super) fn ai_models_card(kit: Kit, touch: TouchHook) -> impl IntoElement {
                                                                     .px(px(8.0))
                                                                     .py(px(5.0))
                                                                     .rounded(px(7.0))
-                                                                    .bg(if is_added {
+                                                                    .bg(move || if is_added {
                                                                         tint(RADIO_GREEN, 0x12)
                                                                     } else {
-                                                                        tint(WHITE, 0x04)
+                                                                        subtle_bg()
                                                                     })
                                                                     .hover(|s| {
-                                                                        s.bg(tint(WHITE, 0x0C))
+                                                                        s.bg(resting_bg)
                                                                     })
                                                                     .child(
                                                                         text(mid.clone())
@@ -2156,9 +2149,7 @@ pub(super) fn ai_models_card(kit: Kit, touch: TouchHook) -> impl IntoElement {
                                                                                 EDITORIAL_SANS,
                                                                             )
                                                                             .text_size(px(11.5))
-                                                                            .text_color(rgb(
-                                                                                BRIGHT_TEXT,
-                                                                            )),
+                                                                            .text_color(ink_col),
                                                                     )
                                                                     .child(
                                                                         view()
@@ -2193,7 +2184,7 @@ pub(super) fn ai_models_card(kit: Kit, touch: TouchHook) -> impl IntoElement {
                                                                                     )
                                                                                 },
                                                                             )
-                                                                            .bg(if is_added {
+                                                                            .bg(move || if is_added {
                                                                                 tint(
                                                                                     RADIO_GREEN,
                                                                                     0x22,
@@ -2241,13 +2232,13 @@ pub(super) fn ai_models_card(kit: Kit, touch: TouchHook) -> impl IntoElement {
                                                                                     FontWeight::SEMIBOLD,
                                                                                 )
                                                                                 .text_size(px(10.5))
-                                                                                .text_color(
+                                                                                .text_color(move || {
                                                                                     if is_added {
-                                                                                        rgb(RADIO_GREEN)
+                                                                                        rgb(green_rgb())
                                                                                     } else {
-                                                                                        rgb(BRIGHT_TEXT)
-                                                                                    },
-                                                                                ),
+                                                                                        ink_col()
+                                                                                    }
+                                                                                }),
                                                                             ),
                                                                     ),
                                                             );
@@ -2272,7 +2263,7 @@ pub(super) fn ai_models_card(kit: Kit, touch: TouchHook) -> impl IntoElement {
                                                     .font_family(EDITORIAL_SANS)
                                                     .font_weight(FontWeight::MEDIUM)
                                                     .text_size(px(11.0))
-                                                    .text_color(tint(WHITE, TEXT_SECONDARY_ALPHA)),
+                                                    .text_color(muted_col),
                                             );
                                             for mid in models {
                                                 let mut row = view()
@@ -2284,8 +2275,8 @@ pub(super) fn ai_models_card(kit: Kit, touch: TouchHook) -> impl IntoElement {
                                                     .py(px(6.0))
                                                     .rounded(px(8.0))
                                                     .border(px(1.0))
-                                                    .border_color(tint(WHITE, 0x12))
-                                                    .bg(tint(WHITE, 0x05))
+                                                    .border_color(border_col)
+                                                    .bg(subtle_bg)
                                                     .child(
                                                         text(mid.clone())
                                                             .flex_1()
@@ -2294,7 +2285,7 @@ pub(super) fn ai_models_card(kit: Kit, touch: TouchHook) -> impl IntoElement {
                                                             .font_family(EDITORIAL_SANS)
                                                             .font_weight(FontWeight::MEDIUM)
                                                             .text_size(px(11.5))
-                                                            .text_color(rgb(BRIGHT_TEXT)),
+                                                            .text_color(ink_col),
                                                     );
                                                 for scene_id in LLM_SCENES {
                                                     let assigned = routes
@@ -2315,15 +2306,15 @@ pub(super) fn ai_models_card(kit: Kit, touch: TouchHook) -> impl IntoElement {
                                                             .py(px(3.0))
                                                             .rounded(px(RADIUS_PILL))
                                                             .border(px(1.0))
-                                                            .border_color(if assigned {
+                                                            .border_color(move || if assigned {
                                                                 tint(RADIO_GREEN, 0x77)
                                                             } else {
-                                                                tint(WHITE, SURFACE_BORDER_ALPHA)
+                                                                border_col()
                                                             })
-                                                            .bg(if assigned {
+                                                            .bg(move || if assigned {
                                                                 tint(RADIO_GREEN, 0x22)
                                                             } else {
-                                                                tint(WHITE, RESTING_ALPHA)
+                                                                resting_bg()
                                                             })
                                                             .hover(|s| {
                                                                 s.border_color(tint(ZAP_CYAN, 0x99))
@@ -2354,13 +2345,10 @@ pub(super) fn ai_models_card(kit: Kit, touch: TouchHook) -> impl IntoElement {
                                                                 .font_family(EDITORIAL_SANS)
                                                                 .font_weight(FontWeight::MEDIUM)
                                                                 .text_size(px(10.5))
-                                                                .text_color(if assigned {
+                                                                .text_color(move || if assigned {
                                                                     rgb(RADIO_GREEN)
                                                                 } else {
-                                                                    tint(
-                                                                        WHITE,
-                                                                        TEXT_SECONDARY_ALPHA,
-                                                                    )
+                                                                    muted_col()
                                                                 }),
                                                             ),
                                                     );
@@ -2395,10 +2383,7 @@ pub(super) fn ai_models_card(kit: Kit, touch: TouchHook) -> impl IntoElement {
                                                                 text("×")
                                                                     .font_family(EDITORIAL_SANS)
                                                                     .text_size(px(13.0))
-                                                                    .text_color(tint(
-                                                                        WHITE,
-                                                                        TEXT_SECONDARY_ALPHA,
-                                                                    )),
+                                                                    .text_color(muted_col),
                                                             ),
                                                     );
                                                 }
@@ -2425,8 +2410,8 @@ pub(super) fn ai_models_card(kit: Kit, touch: TouchHook) -> impl IntoElement {
                                             .py(px(6.0))
                                             .rounded(px(8.0))
                                             .border(px(1.0))
-                                            .border_color(tint(WHITE, SURFACE_BORDER_ALPHA))
-                                            .bg(tint(WHITE, RESTING_ALPHA))
+                                            .border_color(border_col)
+                                            .bg(resting_bg)
                                             .opacity(move || {
                                                 if matches!(test_state(), ModelTestStatus::Testing)
                                                 {
@@ -2470,7 +2455,7 @@ pub(super) fn ai_models_card(kit: Kit, touch: TouchHook) -> impl IntoElement {
                                                 .font_family(EDITORIAL_SANS)
                                                 .font_weight(FontWeight::MEDIUM)
                                                 .text_size(px(12.0))
-                                                .text_color(rgb(BRIGHT_TEXT)),
+                                                .text_color(ink_col),
                                             ),
                                     )
                                     .child(when(
@@ -2485,7 +2470,7 @@ pub(super) fn ai_models_card(kit: Kit, touch: TouchHook) -> impl IntoElement {
                                             .font_family(EDITORIAL_SANS)
                                             .font_weight(FontWeight::SEMIBOLD)
                                             .text_size(px(11.5))
-                                            .text_color(rgb(RADIO_GREEN))
+                                            .text_color(move || rgb(green_rgb()))
                                         },
                                     ))
                                     .child(when(
@@ -2535,7 +2520,7 @@ pub(super) fn ai_models_card(kit: Kit, touch: TouchHook) -> impl IntoElement {
                                     .font_family(EDITORIAL_SANS)
                                     .font_weight(FontWeight::MEDIUM)
                                     .text_size(px(13.0))
-                                    .text_color(rgb(BRIGHT_TEXT)),
+                                    .text_color(ink_col),
                             )
                             .child(toggle_switch(
                                 touch,
@@ -2556,8 +2541,8 @@ pub(super) fn ai_models_card(kit: Kit, touch: TouchHook) -> impl IntoElement {
                             .p(px(14.0))
                             .rounded(px(11.0))
                             .border(px(1.0))
-                            .border_color(tint(WHITE, 0x14))
-                            .bg(tint(WHITE, 0x04))
+                            .border_color(border_col)
+                            .bg(subtle_bg)
                             .gap(px(10.0))
                             .child(
                                 view()
@@ -2569,7 +2554,7 @@ pub(super) fn ai_models_card(kit: Kit, touch: TouchHook) -> impl IntoElement {
                                             .font_family(EDITORIAL_SANS)
                                             .font_weight(FontWeight::BOLD)
                                             .text_size(px(13.0))
-                                            .text_color(rgb(BRIGHT_TEXT)),
+                                            .text_color(ink_col),
                                     )
                                     .child(view().flex_1())
                                     .child(
@@ -2588,7 +2573,7 @@ pub(super) fn ai_models_card(kit: Kit, touch: TouchHook) -> impl IntoElement {
                                                     .font_family(EDITORIAL_SANS)
                                                     .font_weight(FontWeight::SEMIBOLD)
                                                     .text_size(px(11.0))
-                                                    .text_color(rgb(RADIO_GREEN)),
+                                                    .text_color(move || rgb(green_rgb())),
                                                 )
                                         })
                                         .otherwise(move || {
@@ -2619,7 +2604,7 @@ pub(super) fn ai_models_card(kit: Kit, touch: TouchHook) -> impl IntoElement {
                                                         .font_family(EDITORIAL_SANS)
                                                         .font_weight(FontWeight::SEMIBOLD)
                                                         .text_size(px(11.0))
-                                                        .text_color(rgb(BRIGHT_TEXT)),
+                                                        .text_color(ink_col),
                                                 )
                                         }),
                                     ),
@@ -2746,7 +2731,7 @@ pub(super) fn ai_models_card(kit: Kit, touch: TouchHook) -> impl IntoElement {
                                                                 .font_family(EDITORIAL_SANS)
                                                                 .font_weight(FontWeight::SEMIBOLD)
                                                                 .text_size(px(12.0))
-                                                                .text_color(rgb(BRIGHT_TEXT)),
+                                                                .text_color(ink_col),
                                                         ),
                                                 ),
                                         )
@@ -2835,7 +2820,7 @@ pub(super) fn ai_models_card(kit: Kit, touch: TouchHook) -> impl IntoElement {
             },
         ))
         // Save all provider profiles footer (preserves active preferred choices independently!)
-        .child(view().h(px(1.0)).bg(tint(WHITE, 0x10)))
+        .child(view().h(px(1.0)).bg(resting_bg))
         .child(
             view()
                 .flex_row()
@@ -2869,7 +2854,7 @@ pub(super) fn ai_models_card(kit: Kit, touch: TouchHook) -> impl IntoElement {
                                 .font_family(EDITORIAL_SANS)
                                 .font_weight(FontWeight::BOLD)
                                 .text_size(px(12.0))
-                                .text_color(rgb(BRIGHT_TEXT)),
+                                .text_color(ink_col),
                         ),
                 )
                 .child(when(
@@ -2879,7 +2864,7 @@ pub(super) fn ai_models_card(kit: Kit, touch: TouchHook) -> impl IntoElement {
                             .font_family(EDITORIAL_SANS)
                             .font_weight(FontWeight::SEMIBOLD)
                             .text_size(px(12.0))
-                            .text_color(rgb(RADIO_GREEN))
+                            .text_color(move || rgb(green_rgb()))
                     },
                 ))
                 .child(when(

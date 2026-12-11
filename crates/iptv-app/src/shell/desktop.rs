@@ -47,7 +47,7 @@ pub fn bind(ui: nsh_core::prelude::Owner) {
         let mut title_bar = nsh_core::desktop::TitleBarOptions::default();
         title_bar.style = nsh_core::desktop::TitleBarStyle::Hidden;
         title_bar.height = Some(px(44.0));
-        title_bar.controls_offset = Some(nsh_core::geometry::point(px(14.0), px(14.0)));
+        title_bar.controls_offset = Some(nsh_core::geometry::point(px(16.0), px(15.0)));
         attributes.title_bar = Some(title_bar);
     }
     window.set(attributes);
