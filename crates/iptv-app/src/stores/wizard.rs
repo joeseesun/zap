@@ -41,9 +41,17 @@ pub(crate) trait WizardPort {
     fn parental_content_closed(&self);
     fn fallback_playlist_name(&self) -> String;
     fn choose_playlist_file(&self) -> BoxFuture<Option<PickedPlaylistFile>>;
-    /// Writes Zap Radio's built-in curated Chinese & global M3U pack to private
-    /// app storage so first-run setup can start listening in one click.
+    /// Whether this host bundles Zap's built-in curated Live TV & Radio starter pack.
+    fn has_curated_pack(&self) -> bool {
+        false
+    }
+    /// Writes Zap's built-in curated 4K/HD Live TV + Chinese & global radio M3U pack
+    /// to private app storage so first-run setup works on every platform (including Android TV).
     fn prepare_zap_radio_file(&self) -> Option<PickedPlaylistFile> {
+        None
+    }
+    /// One-time automatic seed on a brand-new install (empty database, no prior seed marker).
+    fn take_first_run_curated_seed(&self) -> Option<PickedPlaylistFile> {
         None
     }
     fn start_import(
@@ -108,6 +116,7 @@ struct Open {
     wizard: Wizard,
     editing: Option<Editing>,
     prefilled: bool,
+    auto_finish: bool,
 }
 
 struct WizardDeps {
@@ -197,11 +206,13 @@ impl WizardStore {
             wizard,
             editing: None,
             prefilled: false,
+            auto_finish: false,
         }));
         self.prefill();
     }
 
-    /// No playlists yet: offer library setup.
+    /// No playlists yet: auto-seed built-in curated TV & Radio on first install,
+    /// or offer library setup if the user previously removed it.
     pub(crate) fn open_first_run(&self) {
         if self.imports_unavailable() {
             return;
@@ -209,9 +220,13 @@ impl WizardStore {
         let (_, restore_available) = (self.hooks().restore_availability)();
         self.open_with(
             Wizard::first_run()
+                .with_quick_radio(self.deps().has_curated_pack())
                 .with_restore(restore_available)
                 .with_sync(crate::host::HAS_WORKERS),
         );
+        if let Some(picked) = self.deps().take_first_run_curated_seed() {
+            self.import_curated_file(picked, true);
+        }
     }
 
     /// Opens the add-playlist form.
@@ -228,6 +243,11 @@ impl WizardStore {
             self.open_with(Wizard::add_playlist());
         }
         if let Some((path, name)) = crate::host::take_ready_discover_pack() {
+            self.open.update(|open| {
+                if let Some(open) = open {
+                    open.wizard.set_files(true);
+                }
+            });
             self.send(WizardEvent::Tap(Target::SourceType));
             self.send(WizardEvent::Tap(Target::Kind(PlaylistKind::M3uFile)));
             self.send(WizardEvent::FilePicked(Some(path)));
@@ -326,6 +346,7 @@ impl WizardStore {
     fn perform(&self, effect: WizardEffect) {
         let store = *self;
         match effect {
+            WizardEffect::QuickRadio => self.start_zap_radio(),
             WizardEffect::SyncDevice => {
                 if self.deps().parental_settings_blocked() {
                     (self.hooks().request_settings_access)(Box::new(move || {
@@ -388,6 +409,10 @@ impl WizardStore {
                         });
                     }),
                     Box::new(move |id, update| {
+                        let auto_done = matches!(update, WizardImportUpdate::Succeeded(_))
+                            && store
+                                .open
+                                .with_untracked(|open| open.as_ref().is_some_and(|o| o.auto_finish));
                         store.send(match update {
                             WizardImportUpdate::Progress(progress) => {
                                 WizardEvent::Progress { id, progress }
@@ -399,6 +424,9 @@ impl WizardStore {
                                 WizardEvent::Failed { id, failure }
                             }
                         });
+                        if auto_done {
+                            store.send(WizardEvent::Tap(Target::Done));
+                        }
                     }),
                 );
                 log::info!("iptv wizard: import {id:?}");
@@ -521,21 +549,32 @@ impl WizardStore {
     }
 
     pub(crate) fn can_quick_radio(&self) -> bool {
-        self.deps().imports_available() && self.kinds().contains(&PlaylistKind::M3uFile)
+        self.deps().imports_available() && self.deps().has_curated_pack()
     }
 
-    /// One-click import of Zap Radio's built-in Chinese & global curated radio pack.
+    /// One-click import of Zap's built-in 109 HD/4K Live TV + 68 Chinese & global radio pack.
+    /// Works on every platform including Android TV where no system file picker exists.
     pub(crate) fn start_zap_radio(&self) {
         let Some(picked) = self.deps().prepare_zap_radio_file() else {
             return;
         };
+        self.import_curated_file(picked, false);
+    }
+
+    fn import_curated_file(&self, picked: PickedPlaylistFile, auto_finish: bool) {
+        self.open.update(|open| {
+            if let Some(open) = open {
+                open.wizard.set_files(true);
+                open.auto_finish = auto_finish;
+            }
+        });
         self.send(WizardEvent::Tap(Target::AddPlaylist));
         self.send(WizardEvent::Tap(Target::SourceType));
         self.send(WizardEvent::Tap(Target::Kind(PlaylistKind::M3uFile)));
         self.send(WizardEvent::FilePicked(Some(picked.path)));
         self.send(WizardEvent::SetField {
             field: Field::Name,
-            value: crate::kit::i18n::tr("Zap Radio").to_owned(),
+            value: crate::kit::i18n::tr("Curated TV & Radio").to_owned(),
         });
         self.send(WizardEvent::Tap(Target::Submit));
     }

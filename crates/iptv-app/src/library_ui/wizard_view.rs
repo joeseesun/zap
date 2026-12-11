@@ -19,9 +19,8 @@ use crate::kit::ui_kit::{self, ERROR};
 use crate::kit::wizard_words as words;
 use crate::stores::wizard::{WizardScreen, WizardStore};
 use crate::theme::{
-    BRIGHT_TEXT, FOCUSED_CELL, FOCUSED_TEXT, GLASS_BG_ALPHA, GLASS_TOP_ALPHA, LIST_TEXT,
-    RADIO_GREEN, RADIUS, RADIUS_PILL, RESTING_ALPHA, SURFACE_BORDER_ALPHA, TEXT_SECONDARY_ALPHA,
-    ZAP_CYAN,
+    BRIGHT_TEXT, FOCUSED_CELL, FOCUSED_TEXT, GLASS_BG_ALPHA, GLASS_TOP_ALPHA, LIST_TEXT, RADIUS,
+    RADIUS_PILL, RESTING_ALPHA, SURFACE_BORDER_ALPHA, TEXT_SECONDARY_ALPHA, ZAP_CYAN,
 };
 use crate::tint;
 
@@ -570,69 +569,20 @@ fn empty(store: WizardStore, kit: Kit, touch: TouchHook) -> View {
     let content = view()
         .gap(move || size.px(12.0))
         .child(when(can_radio, move || {
-            view()
-                .test_id("wizard-welcome-radio")
-                .role(AccessibilityRole::Button)
-                .accessible(true)
-                .label(move || tr("Listen to Zap Radio").to_owned())
-                .hint(move || {
-                    tr("Instant Chinese & global live radio across 6 mood channels. No setup needed.")
-                })
-                .flex_row()
-                .items_center()
-                .gap(move || size.px(14.0))
-                .p(move || size.px(16.0))
-                .rounded(px(RADIUS + 4.0))
-                .border(px(1.0))
-                .border_color(tint(RADIO_GREEN, 0x66))
-                .bg(move || {
-                    rgb(crate::theme::blend(
-                        kit.with_theme(|t| t.background.alt),
-                        RADIO_GREEN,
-                        0x1C,
-                    ))
-                })
-                .on_press(move || {
-                    touch.notify();
-                    store.start_zap_radio();
-                })
-                .child(
-                    view()
-                        .w(move || size.px(40.0))
-                        .h(move || size.px(40.0))
-                        .rounded(px(20.0))
-                        .items_center()
-                        .justify_center()
-                        .flex_shrink_0()
-                        .bg(tint(RADIO_GREEN, 0x33))
-                        .child(
-                            svg(icons::src(Icon::Listen))
-                                .size(move || size.px(20.0))
-                                .text_color(rgb(RADIO_GREEN)),
-                        ),
-                )
-                .child(
-                    view()
-                        .flex_1()
-                        .min_w(px(0.0))
-                        .gap(move || size.px(4.0))
-                        .child(
-                            ui_kit::body(size, || tr("Listen to Zap Radio"))
-                                .font_weight(FontWeight::BOLD)
-                                .text_color(rgb(LIST_TEXT)),
-                        )
-                        .child(
-                            ui_kit::caption(size, || {
-                                tr("Instant Chinese & global live radio across 6 mood channels. No setup needed.")
-                            })
-                            .text_color(tint(WHITE, crate::theme::TEXT_SECONDARY_ALPHA)),
-                        ),
-                )
-                .child(
-                    ui_kit::label(size, "›")
-                        .accessible(false)
-                        .text_color(rgb(RADIO_GREEN)),
-                )
+            choice(
+                store,
+                kit,
+                touch,
+                size,
+                scrolling,
+                Target::QuickRadio,
+                || tr("Listen to Zap Radio"),
+                || {
+                    tr("100+ curated HD live TV & global radio stations, plus free offline bilingual captions.")
+                },
+                Some(Icon::Listen),
+            )
+            .test_id("wizard-welcome-radio")
         }))
         .child(
             choice(

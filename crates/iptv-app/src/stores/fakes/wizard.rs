@@ -20,6 +20,8 @@ type WizardUpdateCb = Box<dyn Fn(ImportId, WizardImportUpdate)>;
 
 pub(crate) struct FakeWizardState {
     pub(crate) imports_available: Cell<bool>,
+    pub(crate) has_curated_pack: Cell<bool>,
+    pub(crate) curated_seed: RefCell<Option<PickedPlaylistFile>>,
     pub(crate) picked_file: RefCell<Option<PickedPlaylistFile>>,
     pub(crate) fail_file_pick: Cell<bool>,
     pub(crate) fail_import: Cell<Option<ImportFailure>>,
@@ -35,6 +37,8 @@ impl Default for FakeWizardState {
     fn default() -> Self {
         Self {
             imports_available: Cell::new(true),
+            has_curated_pack: Cell::new(false),
+            curated_seed: RefCell::new(None),
             picked_file: RefCell::new(None),
             fail_file_pick: Cell::new(false),
             fail_import: Cell::new(None),
@@ -74,6 +78,18 @@ impl WizardPort for FakeWizardPort {
 
     fn fallback_playlist_name(&self) -> String {
         "My Playlist".to_owned()
+    }
+
+    fn has_curated_pack(&self) -> bool {
+        self.state.has_curated_pack.get()
+    }
+
+    fn prepare_zap_radio_file(&self) -> Option<PickedPlaylistFile> {
+        self.state.picked_file.borrow().clone()
+    }
+
+    fn take_first_run_curated_seed(&self) -> Option<PickedPlaylistFile> {
+        self.state.curated_seed.borrow_mut().take()
     }
 
     fn choose_playlist_file(&self) -> BoxFuture<Option<PickedPlaylistFile>> {
@@ -261,6 +277,109 @@ fn wizard_import_failure_shows_failed_screen_without_playlist_added() {
     assert_eq!(store.screen(), Some(WizardScreen::Failed));
     assert_eq!(store.failed_state(), Some((PlaylistKind::M3uUrl, failure)));
     assert_eq!(state.playlist_added.get(), 0);
+
+    owner.dispose();
+}
+
+#[test]
+fn android_tv_without_file_picker_can_import_curated_pack_via_dpad() {
+    let rt = Runtime::default();
+    let _entered = rt.enter();
+    let state = Rc::new(FakeWizardState::default());
+    state.has_curated_pack.set(true);
+    *state.picked_file.borrow_mut() = Some(PickedPlaylistFile {
+        path: "/data/user/0/ai.qiaomu.zap/files/zap-radio-curated.m3u".to_owned(),
+        origin: None,
+    });
+    let (owner, store) = create_root(|| {
+        let s = Rc::clone(&state);
+        WizardStore::new(
+            FakeWizardPort {
+                state: Rc::clone(&state),
+            },
+            NoTasks,
+            LogNotices(Rc::clone(&state)),
+            NoKeyboard,
+            NoClipboard,
+            WizardHooks {
+                request_settings_access: Rc::new(|f| f()),
+                // Android TV: no system document picker (`picks_files == false`).
+                restore_availability: Rc::new(|| (false, false)),
+                request_restore: Rc::new(|| {}),
+                request_sync: Rc::new(|| {}),
+                on_playlist_added: Rc::new(move || {
+                    s.playlist_added.set(s.playlist_added.get() + 1)
+                }),
+                ask_before_leaving: Rc::new(|| false),
+            },
+        )
+    });
+
+    store.open_first_run();
+    assert!(store.can_quick_radio());
+    assert_eq!(store.focus(), Some(Target::QuickRadio));
+
+    // Pressing D-pad OK selects QuickRadio and imports the bundled M3U even when picks_files == false.
+    store.key(Action::Select);
+    assert_eq!(store.screen(), Some(WizardScreen::Processing));
+    assert!(
+        state
+            .calls
+            .borrow()
+            .iter()
+            .any(|c| c.starts_with("start_import("))
+    );
+
+    owner.dispose();
+}
+
+#[test]
+fn first_run_auto_seeds_curated_tv_and_radio_and_closes_into_guide() {
+    let rt = Runtime::default();
+    let _entered = rt.enter();
+    let state = Rc::new(FakeWizardState::default());
+    state.has_curated_pack.set(true);
+    *state.curated_seed.borrow_mut() = Some(PickedPlaylistFile {
+        path: "/data/user/0/ai.qiaomu.zap/files/zap-radio-curated.m3u".to_owned(),
+        origin: None,
+    });
+    let (owner, store) = create_root(|| {
+        let s = Rc::clone(&state);
+        WizardStore::new(
+            FakeWizardPort {
+                state: Rc::clone(&state),
+            },
+            NoTasks,
+            LogNotices(Rc::clone(&state)),
+            NoKeyboard,
+            NoClipboard,
+            WizardHooks {
+                request_settings_access: Rc::new(|f| f()),
+                restore_availability: Rc::new(|| (false, false)),
+                request_restore: Rc::new(|| {}),
+                request_sync: Rc::new(|| {}),
+                on_playlist_added: Rc::new(move || {
+                    s.playlist_added.set(s.playlist_added.get() + 1)
+                }),
+                ask_before_leaving: Rc::new(|| false),
+            },
+        )
+    });
+
+    store.open_first_run();
+    assert_eq!(store.screen(), Some(WizardScreen::Processing));
+
+    let counts = ImportCounts {
+        channels: 177,
+        groups: 12,
+        movies: 0,
+        series: 0,
+    };
+    if let Some(cb) = state.update_cb.borrow().as_ref() {
+        cb(ImportId(1), WizardImportUpdate::Succeeded(counts));
+    }
+    assert!(!store.is_open(), "auto-seeded first run should close wizard into guide");
+    assert_eq!(state.playlist_added.get(), 1);
 
     owner.dispose();
 }

@@ -278,6 +278,7 @@ pub enum Step {
 /// The focused (or tapped) control.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Target {
+    QuickRadio,
     AddPlaylist,
     SyncDevice,
     RestoreBackup,
@@ -384,6 +385,8 @@ impl std::fmt::Debug for WizardEvent {
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum WizardEffect {
+    /// Import Zap's built-in curated Live TV & Radio pack in one click.
+    QuickRadio,
     /// Open Device Sync while leaving welcome mounted underneath.
     SyncDevice,
     /// Open a backup picker while leaving welcome mounted underneath.
@@ -432,6 +435,7 @@ pub struct Wizard {
     values: FormValues,
     restore_available: bool,
     sync_available: bool,
+    quick_radio_available: bool,
     /// Whether this device can pick a playlist file (#561); without a
     /// document picker the type list offers no file.
     files_available: bool,
@@ -452,6 +456,17 @@ impl Wizard {
     /// No playlists yet: start on the empty state.
     pub fn first_run() -> Self {
         Self::new(Origin::FirstRun, Step::Empty)
+    }
+
+    /// Enables the welcome screen's one-click built-in TV & Radio starter action.
+    pub fn with_quick_radio(mut self, available: bool) -> Self {
+        self.quick_radio_available = available;
+        if available {
+            self.welcome_focus = Target::QuickRadio;
+        } else if self.welcome_focus == Target::QuickRadio {
+            self.welcome_focus = Target::AddPlaylist;
+        }
+        self
     }
 
     /// Enables the welcome screen's device-sync action for a capable host.
@@ -532,6 +547,7 @@ impl Wizard {
             values: FormValues::default(),
             restore_available: false,
             sync_available: false,
+            quick_radio_available: false,
             files_available: true,
             welcome_focus: Target::AddPlaylist,
             optional_expanded: false,
@@ -638,7 +654,11 @@ impl Wizard {
     }
 
     fn welcome_targets(&self) -> Vec<Target> {
-        let mut targets = vec![Target::AddPlaylist];
+        let mut targets = Vec::with_capacity(4);
+        if self.quick_radio_available {
+            targets.push(Target::QuickRadio);
+        }
+        targets.push(Target::AddPlaylist);
         if self.sync_available {
             targets.push(Target::SyncDevice);
         }
@@ -677,6 +697,10 @@ impl Wizard {
 
     fn activate_welcome(&mut self, target: Target) -> Option<WizardEffect> {
         match target {
+            Target::QuickRadio if self.quick_radio_available => {
+                self.welcome_focus = target;
+                Some(WizardEffect::QuickRadio)
+            }
             Target::AddPlaylist => {
                 self.form_focus = Target::SourceType;
                 self.step = Step::Form;

@@ -52,17 +52,34 @@ impl WizardPort for LiveWizardPort {
         })
     }
 
+    fn has_curated_pack(&self) -> bool {
+        !cfg!(feature = "test-support")
+    }
+
     fn prepare_zap_radio_file(&self) -> Option<PickedPlaylistFile> {
         let path = self.runtime.data_dir().join("zap-radio-curated.m3u");
         let m3u = iptv_runtime::radio::render_curated_pack_m3u();
         if let Err(error) = std::fs::write(&path, m3u) {
-            log::warn!("zap radio: could not write starter m3u: {error}");
+            log::warn!("zap curated: could not write starter m3u: {error}");
             return None;
         }
         Some(PickedPlaylistFile {
             path: path.to_string_lossy().into_owned(),
             origin: None,
         })
+    }
+
+    fn take_first_run_curated_seed(&self) -> Option<PickedPlaylistFile> {
+        if cfg!(feature = "test-support") {
+            return None;
+        }
+        let marker = self.runtime.data_dir().join("curated-seeded.v1");
+        if marker.exists() {
+            return None;
+        }
+        let picked = self.prepare_zap_radio_file()?;
+        let _ = std::fs::write(&marker, b"1");
+        Some(picked)
     }
 
     fn start_import(
