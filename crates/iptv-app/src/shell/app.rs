@@ -1322,7 +1322,7 @@ pub(crate) fn guide_layer(ui: nsh_core::prelude::Owner) -> View {
             }
         })
         .child(when(
-            || !crate::kit::layout::desktop_browse(),
+            || !crate::kit::layout::desktop_browse() && !crate::kit::layout::tv_discover_open(),
             move || header::header(guide_store, kit, touch),
         ))
         .child(
@@ -1330,11 +1330,17 @@ pub(crate) fn guide_layer(ui: nsh_core::prelude::Owner) -> View {
                 .flex_1()
                 .flex_row()
                 .child(when(
-                    || !crate::kit::layout::desktop_browse(),
+                    || {
+                        !crate::kit::layout::desktop_browse()
+                            && !crate::kit::layout::tv_discover_open()
+                    },
                     move || rail::column(guide_store, kit, touch),
                 ))
                 .child(when(
-                    || !crate::kit::layout::desktop_browse(),
+                    || {
+                        !crate::kit::layout::desktop_browse()
+                            && !crate::kit::layout::tv_discover_open()
+                    },
                     move || {
                         when(
                             move || crate::root::organization::group_column_order_open(ui),

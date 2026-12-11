@@ -4,6 +4,12 @@ use nsh_core::prelude::Owner;
 use super::{Action, Move, Pane, RemoteKey, ViewMode};
 
 pub(super) fn apply(ui: Owner, key: RemoteKey, action: Action) {
+    let mode = crate::root::chrome::mode(ui);
+    if mode != ViewMode::Fullscreen
+        && ui.run(|| crate::kit::layout::dispatch_tv_discover_key(action))
+    {
+        return;
+    }
     let mv = |m: Move| crate::guide::lists::navigate(ui, m);
     match action {
         Action::ShowMenu if crate::root::guide::focus_pane(ui) == Pane::Groups => {
@@ -23,7 +29,7 @@ pub(super) fn apply(ui: Owner, key: RemoteKey, action: Action) {
         }
         Action::ShowMenu if crate::root::guide::focus_pane(ui) == Pane::Rail => {}
         Action::ShowMenu
-            if crate::root::chrome::mode(ui) != ViewMode::Fullscreen
+            if mode != ViewMode::Fullscreen
                 && crate::root::guide::focus_pane(ui) == Pane::Guide =>
         {
             crate::root::menu::open_timeline_context(ui);

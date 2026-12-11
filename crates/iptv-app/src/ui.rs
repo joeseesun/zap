@@ -63,5 +63,10 @@ pub fn tint(rgb_hex: u32, alpha: u8) -> Rgba {
 }
 
 pub fn channel_name(ch: usize) -> String {
+    if ch == usize::MAX
+        && let Some(entry) = crate::host::active_discover_preview()
+    {
+        return entry.name;
+    }
     schedule().channel_name(ch)
 }

@@ -707,3 +707,25 @@ fn preview_left_and_right_reach_their_adjacent_columns() {
     assert_eq!(screen.mv(Move::Left), Outcome::Moved);
     assert_eq!(screen.focus.pane, Pane::Groups);
 }
+
+#[test]
+fn rail_items_with_discover_places_discover_directly_below_tv() {
+    let live_only = VodAvailability {
+        shown: false,
+        any: false,
+        live_only: true,
+    };
+    let items = rail_items_with_discover(live_only, true);
+    assert_eq!(
+        items,
+        vec![
+            RailItem::Search,
+            RailItem::Tv,
+            RailItem::Discover,
+            RailItem::Settings
+        ]
+    );
+    assert_eq!(rail_home(&items), RailItem::Tv);
+    assert_eq!(rail_search(&items), RailItem::Search);
+    assert_eq!(rail_items_with_discover(live_only, false), rail_items(live_only));
+}

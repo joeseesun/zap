@@ -62,6 +62,7 @@ fn label(item: RailItem) -> &'static str {
     match item {
         RailItem::Search => tr("Search"),
         RailItem::Tv => tr("Live TV"),
+        RailItem::Discover => tr("Discover"),
         RailItem::Continue => tr("Continue watching"),
         RailItem::Recent => tr("Recently added"),
         RailItem::Movies => tr("Movies"),
@@ -175,11 +176,14 @@ pub(crate) fn column(store: GuideStore, kit: Kit, touch: TouchHook) -> impl Into
     });
     let part = move |bottom: bool| {
         view().children(
-            iptv_presentation::browse::rail_items(iptv_presentation::browse::VodAvailability {
-                shown: true,
-                any: true,
-                live_only: false,
-            })
+            iptv_presentation::browse::rail_items_with_discover(
+                iptv_presentation::browse::VodAvailability {
+                    shown: true,
+                    any: true,
+                    live_only: false,
+                },
+                true,
+            )
             .into_iter()
             .filter(move |i| i.at_bottom() == bottom)
             .map(move |item| item_view(store, kit, touch, size, item)),

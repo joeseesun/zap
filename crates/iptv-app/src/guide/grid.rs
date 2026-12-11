@@ -23,6 +23,7 @@ mod cell;
 mod channel;
 mod desktop;
 mod discover;
+mod discover_tv;
 use cell::RowFocus;
 pub(crate) mod keys;
 mod pan;
@@ -300,22 +301,35 @@ pub(crate) fn guide(
     let is_tui_mode = store.hooks().is_tui_mode;
     let browse_mode = signal(BrowseMode::LiveTv);
     let make_tv_grid = move || {
-        view()
-            .flex_1()
-            .bg(move || (store.hooks().surface_bg)(kit.with_theme(|t| t.background.window)))
-            .child(ruler::ruler(store, kit, size, column, pan, now_x, width))
-            .child(make_missing_banner())
-            .child(if is_tui_mode {
-                // `nsh-platform-tui` does not implement `StickyCells`, which
-                // `wheel::trackball` relies on to pin the grid inside its
-                // 20,000 pt horizontal scroll buffer.
-                make_list_body().into_element()
-            } else {
-                wheel::trackball(pan, make_list_body())
-                    .flex_1()
-                    .into_element()
-            })
-            .into_element()
+        when(crate::kit::layout::tv_discover_open, move || {
+            discover_tv::screen(
+                move || {
+                    (store.hooks().tune_channel)(usize::MAX);
+                    (store.hooks().enter_fullscreen)();
+                },
+                move || (store.hooks().tap_rail)(usize::MAX),
+                kit,
+                touch,
+            )
+        })
+        .otherwise(move || {
+            view()
+                .flex_1()
+                .bg(move || (store.hooks().surface_bg)(kit.with_theme(|t| t.background.window)))
+                .child(ruler::ruler(store, kit, size, column, pan, now_x, width))
+                .child(make_missing_banner())
+                .child(if is_tui_mode {
+                    // `nsh-platform-tui` does not implement `StickyCells`, which
+                    // `wheel::trackball` relies on to pin the grid inside its
+                    // 20,000 pt horizontal scroll buffer.
+                    make_list_body().into_element()
+                } else {
+                    wheel::trackball(pan, make_list_body())
+                        .flex_1()
+                        .into_element()
+                })
+        })
+        .into_element()
     };
     when(crate::kit::layout::desktop_browse, move || {
         desktop::browse(store, kit, touch, browse_mode, move || {

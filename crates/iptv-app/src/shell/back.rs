@@ -80,7 +80,8 @@ pub(crate) fn bind_back(ui: nsh_core::prelude::Owner) {
                 .is_some_and(|store| store.is_open())
             || crate::root::guide::focus(ui).hint
             || crate::root::channels_list::is_open(ui)
-            || crate::root::multiview::picker_is_open(ui);
+            || crate::root::multiview::picker_is_open(ui)
+            || ui.run(crate::kit::layout::tv_discover_open);
         (
             crate::root::chrome::mode(ui),
             crate::root::guide::focus_pane(ui),
@@ -307,6 +308,13 @@ pub(crate) fn go_back(ui: nsh_core::prelude::Owner) -> bool {
             (ViewMode::Fullscreen, _, true) => {
                 crate::root::panels::command(ui, crate::root::panels::PanelCommand::Hide);
                 crate::root::play_bar::hide(ui);
+                true
+            }
+            // 10-foot TV Discover screen: Back closes it cleanly to return to the guide.
+            (ViewMode::Guide | ViewMode::Overlay, _, _)
+                if top.is_none() && ui.run(crate::kit::layout::tv_discover_open) =>
+            {
+                ui.run(|| crate::kit::layout::set_tv_discover_open(false));
                 true
             }
             // Hint, past program → now, guide → groups → rail → leave.

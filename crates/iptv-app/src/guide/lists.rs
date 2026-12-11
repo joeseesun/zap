@@ -16,7 +16,9 @@ use std::time::Duration;
 use iptv_core::guide::{GroupName, Schedule};
 use iptv_core::lists::group_of;
 use iptv_core::vod::{Kind as VodKind, Shelf};
-use iptv_presentation::browse::{Columns, Outcome, RailItem, VodAvailability, rail_items};
+use iptv_presentation::browse::{
+    Columns, Outcome, RailItem, VodAvailability, rail_items, rail_items_with_discover,
+};
 use iptv_presentation::channel_list::ChannelList as PlayerList;
 use iptv_presentation::guide::{Focus, Move, Pane};
 use iptv_presentation::lists::{
@@ -101,7 +103,7 @@ fn rail_untracked(owner: Owner) -> Vec<RailItem> {
 }
 
 fn rail_of(vod: VodAvailability) -> Vec<RailItem> {
-    rail_items(vod)
+    rail_items_with_discover(vod, !cfg!(feature = "test-support"))
 }
 
 /// Whether every enabled playlist is M3U ([`iptv_presentation::browse::live_only`]),
@@ -677,6 +679,7 @@ fn follow(ui: nsh_core::prelude::Owner, outcome: Outcome) {
 fn open(ui: nsh_core::prelude::Owner, item: RailItem) {
     match item {
         RailItem::Search => crate::root::search::open(ui),
+        RailItem::Discover => ui.run(|| crate::kit::layout::set_tv_discover_open(true)),
         RailItem::Continue | RailItem::Recent => crate::root::vod::open_shelf(
             ui,
             if item == RailItem::Continue {

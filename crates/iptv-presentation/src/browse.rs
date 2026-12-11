@@ -31,6 +31,8 @@ pub enum RailItem {
     Search,
     /// The guide (this screen).
     Tv,
+    /// Global open TV & radio directory (`iptv-org`, `IPRD`, `Radio Browser`).
+    Discover,
     /// Unfinished movies and series from every enabled playlist
     /// ([`iptv_core::vod::Shelf::ContinueWatching`]).
     Continue,
@@ -89,7 +91,16 @@ pub fn live_only(playlists: impl IntoIterator<Item = (SourceKind, bool)>) -> boo
 /// live only ([`live_only`]). Discovery shelves follow when an enabled
 /// playlist has VOD. TV remains the rail's home.
 pub fn rail_items(vod: VodAvailability) -> Vec<RailItem> {
+    rail_items_with_discover(vod, false)
+}
+
+/// Same as [`rail_items`], optionally inserting [`RailItem::Discover`] right
+/// below Live TV for 10-foot TV and tablet browsing of open TV & radio directories.
+pub fn rail_items_with_discover(vod: VodAvailability, include_discover: bool) -> Vec<RailItem> {
     let mut items = vec![RailItem::Search, RailItem::Tv];
+    if include_discover {
+        items.push(RailItem::Discover);
+    }
     if !vod.live_only {
         items.extend([RailItem::Movies, RailItem::Shows]);
     }
