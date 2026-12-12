@@ -127,9 +127,10 @@ struct EngineState {
 impl Default for EngineState {
     fn default() -> Self {
         Self {
-            // Default ON for foreign channels; Chinese channels auto-pause captions on tune.
+            // Default ON for foreign channels on desktop; Android TV waits until the viewer
+            // enables captions (or configures cloud ASR) so fresh TV boxes never show setup nags.
             enabled: false,
-            foreign_pref_enabled: !cfg!(feature = "test-support"),
+            foreign_pref_enabled: !cfg!(feature = "test-support") && !cfg!(target_os = "android"),
             discover_cache_hours: 24,
             mode: CaptionMode::Bilingual,
             font_scale: 1,
@@ -1018,7 +1019,7 @@ fn sync_worker_locked(guard: &mut EngineState, tee: bool) -> Option<mpsc::Receiv
     }
     guard.active_is_native = false;
 
-    if cfg.asr_mode == "cloud" && !want_cloud_asr {
+    if (cfg.asr_mode == "cloud" || cfg!(target_os = "android")) && !want_cloud_asr {
         guard.status = CaptionStatus::Error("请先在「设置 → AI 模型」填写云端 ASR 的 API Key 与地址".to_owned());
         return None;
     }
@@ -1083,6 +1084,7 @@ fn sync_worker_locked(guard: &mut EngineState, tee: bool) -> Option<mpsc::Receiv
 /// returning the local `live.m3u8` path for `libmpv` so video & subtitles share one exact PTS clock.
 pub(crate) fn prepare_synced_stream(url: String, source_lang: Option<&str>) -> Option<String> {
     if cfg!(feature = "test-support")
+        || cfg!(target_os = "android")
         || (!url.starts_with("http://") && !url.starts_with("https://"))
     {
         return None;

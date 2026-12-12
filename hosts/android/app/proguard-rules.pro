@@ -111,3 +111,8 @@
     static void saveCredential(java.lang.String, byte[]);
     static void forgetCredential(java.lang.String);
 }
+
+# JNI native entry points for Android TV / tablet live caption PCM capture.
+-keep class com.hantekllc.iptvrs.host.CaptionAudioTap {
+    native <methods>;
+}

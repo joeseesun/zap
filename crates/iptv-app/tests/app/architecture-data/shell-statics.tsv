@@ -16,6 +16,7 @@ host/native/android_transport.rs	RELAYS	JNI playback relay handles.
 host/native/apple_airplay/transport.rs	NEXT_ID	NSH native views use these IDs and weak references to attach to a runtime-owned sender.
 host/native/apple_airplay/transport.rs	VIEWS	NSH native views use these IDs and weak references to attach to a runtime-owned sender.
 host/native/captions.rs	ENGINE	Process-wide managed Earshot live caption worker handle and snapshot state.
+host/native/captions/native_runner.rs	ANDROID_PCM_TAP	Android Media3 JNI PCM audio tap bridge for zero-ffmpeg live captions.
 host/native/casting/android.rs	HOST	The JNI class handle and non-owning callback IDs of Android's Cast foreground service.
 host/native/casting/android.rs	LEASES	The JNI class handle and non-owning callback IDs of Android's Cast foreground service.
 host/native/casting/android.rs	NEXT_LEASE	The JNI class handle and non-owning callback IDs of Android's Cast foreground service.

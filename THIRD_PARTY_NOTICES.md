@@ -37,6 +37,7 @@ This project stands on the shoulders of the following open-source projects and p
 ## 5. Bundled Runtime & Libraries
 
 - **libmpv / FFmpeg**: Pinned LGPL-only desktop/iOS runtime fetched via `tools/mpv-runtime-unix` and `tools/mpv-runtime`, carrying full per-component notices and source references inside every packaged artifact (`notices/mpv-runtime/`).
+- **Bundled Static FFmpeg CLI**: Pinned self-contained static `ffmpeg` executable fetched via `tools/fetch-ffmpeg.py` (macOS arm64: FFmpeg 9.1 by Martin Riedl; Windows x64: Gyan.dev FFmpeg 6.1.1-essentials via `eugeneware/ffmpeg-static`; Linux x64: John Van Sickle FFmpeg 7.0.2 via `eugeneware/ffmpeg-static`), licensed under `GPL-3.0-or-later` (compatible with `AGPL-3.0-only` under GPLv3/AGPLv3 §13, built without `--enable-nonfree`), invoked solely for live caption 16 kHz PCM extraction and local HLS sync teeing, and shipped with its full notice and upstream source reference (`notices/ffmpeg/NOTICE.txt`). Android TV / tablet builds capture live PCM directly from Media3 (`CaptionAudioTap`) with zero bundled `ffmpeg` executable.
 - **SQLCipher / SQLite**: Embedded encrypted database engine (`crates/iptv-store-sqlite`, `crates/iptv-sqlcipher-init`).
 - **Fonts**: Bundled OFL fonts documented in `crates/iptv-app/fonts/OFL.txt`.
 

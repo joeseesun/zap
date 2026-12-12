@@ -9,6 +9,7 @@ import androidx.media3.common.Tracks
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.audio.AudioSink
 import androidx.media3.exoplayer.audio.ForwardingAudioSink
+import java.nio.ByteBuffer
 
 /**
  * The `tv.player` contract's tracks on Media3: the `tracks` event from
@@ -157,6 +158,43 @@ internal class DelayedAudioSink(
     sink: AudioSink,
 ) : ForwardingAudioSink(sink) {
     @Volatile var delayUs = 0L
+
+    @Volatile var muted = false
+
+    private val tap = PcmResampler16k()
+
+    override fun configure(config: AudioSink.AudioSinkConfig) {
+        super.configure(config)
+        val format = config.format
+        tap.configure(format.sampleRate, format.channelCount, format.pcmEncoding)
+    }
+
+    override fun handleBuffer(
+        buffer: ByteBuffer,
+        presentationTimeUs: Long,
+        encodedAccessUnitCount: Int,
+    ): Boolean {
+        val startPos = buffer.position()
+        val handled = super.handleBuffer(buffer, presentationTimeUs, encodedAccessUnitCount)
+        val consumed = buffer.position() - startPos
+        if (consumed > 0 && !muted && CaptionAudioTap.isActive()) {
+            val slice = buffer.duplicate()
+            slice.position(startPos)
+            slice.limit(startPos + consumed)
+            tap.onPcm(slice)
+        }
+        return handled
+    }
+
+    override fun flush() {
+        tap.reset()
+        super.flush()
+    }
+
+    override fun reset() {
+        tap.reset()
+        super.reset()
+    }
 
     override fun getCurrentPositionUs(sourceEnded: Boolean): Long {
         val position = super.getCurrentPositionUs(sourceEnded)

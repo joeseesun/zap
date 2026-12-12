@@ -2,6 +2,13 @@
 
 All notable changes to **Zap (闪电台)** are documented here.
 
+## [0.2.4-beta.3] - 2026-12-12
+
+### 新增与体验升级 / Highlights
+- **桌面端全平台内置静态 FFmpeg（零外部依赖）**：macOS（FFmpeg 9.1 GPLv3 arm64）、Windows（Gyan.dev FFmpeg 6.1.1-essentials GPLv3 x64）与 Linux（FFmpeg 7.0.2 GPLv3 x64）安装包统一内置 SHA-256 锁定、零非系统动态库依赖的静态 `ffmpeg` 与完整合规声明（`notices/ffmpeg/NOTICE.txt`），安装即用实时双语字幕与 24 段 FFT 频谱，彻底告别 `brew install ffmpeg` / `winget` 手动安装。
+- **Android TV / 平板原生音频直采（零 `ffmpeg` 依赖、零 APK 体积增量）**：在 Media3 播放器 `DelayedAudioSink` 接入 `CaptionAudioTap` + 16 kHz 单声道 s16le 实时重采样器并通过 JNI 直送 Rust 字幕管线，免打包 `ffmpeg` 二进制且不触发 Android 10+ W^X 限制；电视端首次安装默认静默不弹窗打扰，配置云端 ASR 后即享实时双语字幕与频谱。
+- **运行时内置路径加固**：纯 Rust `NativeCaptionDaemon` 与 Python 兜底引擎 `earshot-live.py` 均优先解析应用内置 `ffmpeg`，并校验可执行权限。
+
 ## [0.2.4-beta.2] - 2026-12-11
 
 ### 新增与体验升级 / Highlights

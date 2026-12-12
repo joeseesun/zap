@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# [INPUT]: NSH、锁定的播放运行时和 art/icon 中的图标。
-# [OUTPUT]: 自包含且通过本地签名检查的 Zap.app。
+# [INPUT]: NSH、锁定的播放运行时、transcribe.cpp 运行时、静态 FFmpeg 和 art/icon 中的图标。
+# [OUTPUT]: 自包含且通过本地签名检查的 Zap.app（内置 libmpv、transcribe.cpp 与静态 ffmpeg）。
 # [POS]: 本地安装和发布签名前共用的 macOS 组包入口。
 # [PROTOCOL]: Update this header on change, then check AGENTS.md
 # The macOS app, self-contained: NSH's release runner as an ad hoc signed
@@ -94,6 +94,17 @@ if [ -f "$transcribe_runtime/libtranscribe.dylib" ]; then
   done
   codesign --force --sign - "$out/Zap.app"
 fi
+# Bundle pinned self-contained static FFmpeg (GPLv3, zero non-system dylibs) into
+# Contents/MacOS/ffmpeg so live captions and 24-band FFT spectrum work out of the box
+# without requiring `brew install ffmpeg`.
+ffmpeg_runtime="$root/target/ffmpeg-runtime-macos"
+python3 "$root/tools/fetch-ffmpeg.py" --platform macos-arm64 --dest "$ffmpeg_runtime"
+cp "$ffmpeg_runtime/ffmpeg" "$out/Zap.app/Contents/MacOS/ffmpeg"
+chmod 755 "$out/Zap.app/Contents/MacOS/ffmpeg"
+mkdir -p "$out/Zap.app/Contents/Resources/notices/ffmpeg"
+cp -R "$ffmpeg_runtime/notices/." "$out/Zap.app/Contents/Resources/notices/ffmpeg/"
+codesign --force --sign - "$out/Zap.app/Contents/MacOS/ffmpeg"
+codesign --force --sign - "$out/Zap.app"
 if command -v cargo-about >/dev/null 2>&1 || [ "${ZAP_ALLOW_LOCAL_WITHOUT_CARGO_ABOUT:-0}" != "1" ]; then
   if [ -d "$out/Zap.app/Contents/Resources/notices/mpv-runtime" ]; then
     python3 "$root/tools/ci/check-notices.py" "$out/Zap.app" mpv-runtime/components.json

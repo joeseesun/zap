@@ -2,17 +2,18 @@
 > L2 | Parent: ../AGENTS.md
 
 - make-icons.py — 同步 macOS 回退位图，生成其他平台图标与横幅。
-- package-macos.sh — 编译 AppIcon.icon，组装并验签 Zap.app。
+- package-macos.sh — 编译 AppIcon.icon，嵌入静态 FFmpeg 与 transcribe.cpp，组装并验签 Zap.app。
 - bundle-macos.py — 嵌入动态库，修正加载路径并签名。
 - bootstrap.sh — 准备 macOS 与 Linux 工具链。
 - bootstrap.ps1 — 准备 Windows 工具链。
 - build-windows.ps1 — 编译 Windows 应用。
-- package-windows.ps1 — 组装 Windows 发布包。
+- package-windows.ps1 — 嵌入静态 FFmpeg 与 transcribe.cpp，组装 Windows 发布包。
 - bump-version.py — 同步工作区与平台版本。
 - test_version.py — 验证版本同步。
 - check.sh — 执行本机检查计划。
 - check-ios-simulator-entitlements.sh — 核对模拟器签名权限。
 - earshot-live.py — 读取音频并生成实时双语字幕。
+- fetch-ffmpeg.py — 下载、SHA-256 校验并生成各端静态 FFmpeg 及其合规声明。
 - fetch-fonts.sh — 下载项目字体。
 - fetch-mpv-windows.ps1 — 下载锁定的 Windows 播放库。
 - fetch-mpvkit.sh — 下载 Apple 播放库。

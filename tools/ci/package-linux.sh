@@ -45,6 +45,14 @@ cp "$runtime/lib/libmpv.so.2" "$stage/opt/patina/lib/"
 patchelf --set-rpath "\$ORIGIN/lib" "$stage/opt/patina/$exe"
 python3 tools/mpv-runtime-unix/runtime.py notices --runtime "$runtime" \
   --output "$stage/opt/patina/notices/mpv-runtime"
+# Bundle pinned static FFmpeg (GPLv3) under bin/ so live captions and 24-band FFT
+# work out of the box without altering the single top-level executable check.
+ffmpeg_runtime="$root/target/ffmpeg-runtime-linux"
+python3 "$root/tools/fetch-ffmpeg.py" --platform linux-x64 --dest "$ffmpeg_runtime"
+mkdir -p "$stage/opt/patina/bin" "$stage/opt/patina/notices/ffmpeg"
+cp "$ffmpeg_runtime/ffmpeg" "$stage/opt/patina/bin/ffmpeg"
+chmod 755 "$stage/opt/patina/bin/ffmpeg"
+cp -R "$ffmpeg_runtime/notices/." "$stage/opt/patina/notices/ffmpeg/"
 printf '#!/bin/sh\nset -e\ncd /opt/patina\nexec "./%s" "$@"\n' "$exe" > "$stage/usr/bin/patina"
 chmod +x "$stage/usr/bin/patina"
 cp "$native/$id.png" "$icon_dir/"
@@ -164,4 +172,8 @@ python3 tools/ci/linux-native-notices.py "$appdir" "$VERSION" "$runtime"
 python3 tools/ci/check-notices.py "$appdir" mpv-runtime/components.json
 python3 tools/ci/check-notices.py "$appdir" native/components.json
 python3 tools/ci/check-notices.py "$appdir" native/sources.json
+mkdir -p "$appdir/usr/bin/bin" "$appdir/usr/bin/notices/ffmpeg"
+cp "$ffmpeg_runtime/ffmpeg" "$appdir/usr/bin/bin/ffmpeg"
+chmod 755 "$appdir/usr/bin/bin/ffmpeg"
+cp -R "$ffmpeg_runtime/notices/." "$appdir/usr/bin/notices/ffmpeg/"
 linuxdeploy --appdir "$appdir" --output appimage

@@ -318,6 +318,7 @@ class PlayerComponent(
                             ?: return null
                     return DelayedAudioSink(base).also {
                         it.delayUs = audioDelayUs
+                        it.muted = mutedByApp
                         sink = it
                     }
                 }
@@ -443,6 +444,7 @@ class PlayerComponent(
 
     private fun applyVolume() {
         player.volume = if (mutedByApp || silenced) 0f else 1f
+        sink?.muted = mutedByApp
     }
 
     /**

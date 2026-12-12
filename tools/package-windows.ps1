@@ -60,6 +60,15 @@ try {
         $trLicenses = Join-Path $transcribeCache 'licenses'
         if (Test-Path $trLicenses) { Copy-Item -Path (Join-Path $trLicenses '*') -Destination $transcribeNotices -Recurse -Force }
     }
+    # Bundle pinned static FFmpeg (GPLv3, Gyan.dev 6.1.1-essentials) next to the app
+    # executable so live captions and 24-band FFT spectrum work without winget/PATH ffmpeg.
+    $ffmpegCache = Join-Path $root 'target/ffmpeg-runtime-windows'
+    & python "$PSScriptRoot/fetch-ffmpeg.py" --platform windows-x64 --dest $ffmpegCache
+    if ($LASTEXITCODE -ne 0) { throw 'Failed to fetch Windows static FFmpeg.' }
+    Copy-Item -LiteralPath (Join-Path $ffmpegCache 'ffmpeg.exe') -Destination (Join-Path $stage 'ffmpeg.exe')
+    $ffmpegNotices = Join-Path $stage 'notices/ffmpeg'
+    New-Item -ItemType Directory -Force $ffmpegNotices | Out-Null
+    Copy-Item -Path (Join-Path $ffmpegCache 'notices/*') -Destination $ffmpegNotices -Recurse -Force
     $out = Join-Path $root 'dist'
     New-Item -ItemType Directory -Force $out | Out-Null
     & $compiler "/DAppVersion=$version" "/DStageDir=$stage" "/DOutputDir=$out" "$PSScriptRoot/ci/windows-installer.iss"

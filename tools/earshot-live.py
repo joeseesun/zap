@@ -977,6 +977,19 @@ def run_daemon(args, ffmpeg: str, out_path: pathlib.Path, target_lang: str, mode
     return 0
 
 
+def find_ffmpeg() -> Optional[str]:
+    exe_name = "ffmpeg.exe" if os.name == "nt" else "ffmpeg"
+    script_dir = pathlib.Path(__file__).resolve().parent
+    for candidate in (
+        script_dir.parent / "MacOS" / exe_name,
+        script_dir / exe_name,
+        script_dir / "bin" / exe_name,
+    ):
+        if candidate.is_file() and os.access(candidate, os.X_OK):
+            return str(candidate)
+    return shutil.which("ffmpeg")
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(
         description="Zap Persistent Warm Qwen3-ASR-0.6B Live Captions & 24-Band FFT Engine"
@@ -1006,7 +1019,7 @@ def main() -> int:
         emit_event(out_path, args.stream_jsonl, "live", text, translated, lang, target_lang)
         return 0
 
-    ffmpeg = shutil.which("ffmpeg")
+    ffmpeg = find_ffmpeg()
     if not ffmpeg:
         emit_event(
             out_path,
