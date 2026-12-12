@@ -1,35 +1,32 @@
-# App icon, banner and splash masters
+# Zap app icons, banner and splash
 
-Patina's mark is a vintage TV set: rounded screen, feet and rabbit-ear
-antennas tipped in the Blue accent. The masters are SVG, drawn in the
-default theme's colors (Dark ground `#141C21`, text `#E8EDF0`, Blue accent
-`#9CCBEB`; `crates/iptv-app/src/theme.rs`):
+## macOS
 
-- `glyph.svg`: the set with a lowercase "p" on screen and the power light
-  in the corner, transparent, in a 100×100 box. Every app icon draws it.
-- `banner.svg`: the Android TV banner (320×180): the whole wordmark on the
-  set, on the Dark ground.
-- `splash.svg`: the same wordmark on a transparent ground. The startup
-  splash draws it as a vector (`host::splash_artwork`) centered on the
-  window's color: on a TV, 28% of the screen's width (270 dp of 960);
-  elsewhere 60% of a narrow screen's width and at most 360 dp wide (on
-  screens over about 1540 dp, 23.4% of the width: 450 dp at 1920). It
-  keeps its shape on every screen and orientation.
-- `variants/`: the icon on the Blue and light grounds, for use outside
-  the app.
+`AppIcon.icon/Assets/Ember.png` is the original orange lightning artwork.
+`AppIcon.icon/icon.json` scales and centers the orange face under the system mask.
+Keep the pale rim and transparent margins outside the mask.
+With Xcode 26 or later, `tools/package-macos.sh` compiles the document to
+`Assets.car` and `AppIcon.icns` before signing and sets `CFBundleIconName`.
 
-`tools/make-icons.py` builds every icon from them (desktop, iOS, Android
-adaptive and themed layers, TV banner, `play-512.png` for the Play
-listing), rendering each size from the vectors with `rsvg-convert`:
+`zap-logo-master.png` is the 1024×1024 macOS rendering of that document,
+including transparent system spacing. Refresh it from the compiled app
+using `NSWorkspace.icon(forFile:)` when the artwork changes. The Dock uses
+it when switching back from `zap-logo-crimson.png`. NSH uses the same
+rendering as its fallback. Sync it with
 
-    uv run --no-project --with pillow python -I tools/make-icons.py
+    uv run --no-project --with pillow python -I tools/make-icons.py --only macos
+
+## Other targets
+
+`glyph.svg` supplies the vector mark. `banner.svg` supplies the Android TV
+banner. The startup splash uses `splash.svg` directly. `variants/` holds
+alternate artwork.
 
 The Android themed icon is a VectorDrawable converted from `glyph.svg`, so
 keep that file to rectangles, circles, paths and groups whose transform is
 `translate(...) scale(...)`.
 
-macOS uses `crates/iptv-app/icon.png` with an 824 px tile on a 1024 px
-canvas. Linux uses `icon-linux.png` with a 480 px tile on a 512 px canvas
+Linux uses `icon-linux.png` with a 480 px tile on a 512 px canvas
 for the hicolor icon theme's `512x512/apps` directory. The installed
 Windows application uses `icon.ico` with a 1008 px tile on a 1024 px canvas,
 rendered directly at seven sizes. Rebuild it with `--only windows`. NSH's

@@ -1,9 +1,12 @@
-"""Builds the app's icons and TV banner from the SVG masters in art/icon.
+"""[INPUT]: art/icon 中的 Zap 位图与矢量图。
+[OUTPUT]: 为 NSH 和各平台生成图标与电视横幅。
+[POS]: macOS 复制预渲染图标。打包脚本单独编译系统图标。
+[PROTOCOL]: Update this header on change, then check AGENTS.md
 
 Masters (see art/icon/README.md):
-  glyph.svg   the TV set with its antennas and the "p" on screen, 100x100,
-              transparent: every icon draws it on the Dark ground
-  banner.svg  the TV banner, 320x180: the whole wordmark on the set
+  zap-logo-master.png  macOS fallback and alternate Dock icon reset
+  glyph.svg            vector mark for other platforms
+  banner.svg           TV banner
 
 Writes:
   crates/iptv-app/icon.png                     macOS icon, 1024
@@ -24,6 +27,7 @@ import argparse
 import io
 import pathlib
 import re
+import shutil
 import subprocess
 import xml.etree.ElementTree as ET
 
@@ -107,8 +111,7 @@ def tile_svg(n=1024):
 
 
 def macos():
-    # The macOS Big Sur grid uses an 824 px body.
-    render(desktop_svg(100), 1024).save(APP / "icon.png", optimize=True)
+    shutil.copyfile(ART / "zap-logo-master.png", APP / "icon.png")
 
 
 def linux():

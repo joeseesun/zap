@@ -412,29 +412,46 @@ pub(super) fn browse(
             when(
                 move || mode.get() == BrowseMode::Discover,
                 move || {
-                    let previewing = signal(crate::host::active_discover_preview());
-                    let sub_tick = signal(0u64);
+                    let session = super::discover::DiscoverSession::new();
+                    let on_play = move || (store.hooks().tune_channel)(usize::MAX);
+                    let stage_hooks = super::discover::DiscoverStageHooks {
+                        is_discover_playing: Rc::new(move || {
+                            (store.hooks().has_active_playback)()
+                                && (store.hooks().playing_channel)().is_none()
+                        }),
+                        paused: Rc::new(move || (store.hooks().paused)()),
+                        play_pause: Rc::new(move || {
+                            (store.hooks().player_action)(
+                                iptv_presentation::play_bar::Control::PlayPause,
+                            );
+                        }),
+                        mute: Rc::new(move || {
+                            (store.hooks().player_action)(
+                                iptv_presentation::play_bar::Control::Mute,
+                            );
+                        }),
+                    };
                     view()
                         .flex_1()
                         .min_w(px(0.0))
                         .min_h(px(0.0))
                         .flex_row()
                         .child(super::discover::column(
-                            move || (store.hooks().tune_channel)(usize::MAX),
+                            on_play,
                             kit,
                             touch,
-                            previewing,
-                            sub_tick,
+                            session,
                             light_mode,
                         ))
                         .child(split_divider(kit, light_mode))
                         .child(super::discover::stage(
-                            crate::guide::header::preview_stage(store, kit, touch),
+                            move || crate::guide::header::preview_stage(store, kit, touch),
+                            stage_hooks,
+                            on_play,
                             move || (store.hooks().tap_rail)(usize::MAX),
                             kit,
                             touch,
-                            previewing,
-                            sub_tick,
+                            session,
                             light_mode,
                         ))
                 },

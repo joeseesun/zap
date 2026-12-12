@@ -637,7 +637,6 @@ iptv-app/src/screens/settings_view/ai_models_card.rs	<svg xmlns="http://www.w3.o
 iptv-app/src/screens/settings_view/ai_models_card.rs	macOS System TTS
 iptv-app/src/screens/settings_view/ai_models_card.rs	sk-...
 # Discover live preview stage badges & HTTP stream headers.
-iptv-app/src/guide/grid/discover.rs	FM
 iptv-app/src/guide/grid/discover.rs	LIVE
 iptv-app/src/playback/player.rs	Referer
 iptv-app/src/playback/player.rs	User-Agent

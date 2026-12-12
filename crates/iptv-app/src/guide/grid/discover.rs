@@ -1,9 +1,9 @@
-// [INPUT]: depends on `nsh_core::prelude`, `nsh_base::input`, `crate::host::{ChannelHealthEntry, DiscoverCatalogSnapshot, DiscoverEntry, HealthProbeSnapshot, HealthStatus}`, `Kit`, `TouchHook`, `super::cards::search_icon_svg`, `super::channel::{monogram_color, monogram_text}`, `crate::kit::content_image`, `crate::kit::fonts::EDITORIAL_SANS`, `crate::kit::i18n::{tr, trf}`, and `crate::theme`.
-// [OUTPUT]: exports `column` and `stage` — refined borderless 3-column Discover workspace with For You taste ranking, icon-only batch health probing + non-jarring post-probe sorting, official logos, normalized tags, and quiet icon-only subscriptions.
-// [POS]: desktop Discover browse column & live preview stage under `crates/iptv-app/src/guide/grid`.
+// [INPUT]: depends on `nsh_core::prelude`, `nsh_base::input`, `crate::host::{ChannelHealthEntry, DiscoverCatalogSnapshot, DiscoverEntry, HealthProbeSnapshot, HealthStatus}`, `Kit`, `TouchHook`, `super::cards::search_icon_svg`, `super::channel::{monogram_color, monogram_text, no_logo}`, `super::radio_stage::{RadioStageModel, render_stage}`, `crate::kit::content_image`, `crate::kit::fonts::EDITORIAL_SANS`, `crate::kit::i18n::{tr, trf}`, and `crate::theme`.
+// [OUTPUT]: exports `DiscoverSession`, `DiscoverStageHooks`, `column`, and `stage` — refined borderless 3-column Discover workspace with unified audio radio stage (shared with Zap Radio) and live video stage with prev/next stepping, For You taste ranking, icon-only batch health probing, official logos, normalized tags, and quiet icon-only subscriptions.
+// [POS]: desktop Discover browse column & unified live preview stage under `crates/iptv-app/src/guide/grid`.
 // [PROTOCOL]: Update this header on change, then check ../../../../GEMINI.md
 
-use std::cell::{Cell, RefCell};
+use std::cell::Cell;
 use std::rc::Rc;
 use std::time::Duration;
 
@@ -11,7 +11,8 @@ use nsh_base::input;
 use nsh_core::prelude::*;
 
 use super::cards::search_icon_svg;
-use super::channel::{monogram_color, monogram_text};
+use super::channel::{monogram_color, monogram_text, no_logo};
+use super::radio_stage::{RadioStageModel, render_stage};
 use crate::host::{
     ChannelHealthEntry, DiscoverCatalogSnapshot, DiscoverEntry, HealthProbeSnapshot, HealthStatus,
 };
@@ -148,6 +149,62 @@ fn is_zh_ui() -> bool {
     tr("Discover") == "发现"
 }
 
+/// Shared reactive state connecting the Discover browse column and live playback stage.
+#[derive(Clone, Copy)]
+pub(super) struct DiscoverSession {
+    pub(super) source: Signal<&'static str>,
+    pub(super) previewing: Signal<Option<DiscoverEntry>>,
+    pub(super) visible_items: Signal<Vec<DiscoverEntry>>,
+    pub(super) sub_tick: Signal<u64>,
+}
+
+impl DiscoverSession {
+    pub(super) fn new() -> Self {
+        let active = crate::host::active_discover_preview();
+        let initial_source = if active.as_ref().is_some_and(|e| e.is_radio) {
+            "iprd"
+        } else {
+            "iptv_org"
+        };
+        Self {
+            source: signal(initial_source),
+            previewing: signal(active),
+            visible_items: signal(Vec::new()),
+            sub_tick: signal(0u64),
+        }
+    }
+}
+
+fn step_discover_entry_in(
+    items: &[DiscoverEntry],
+    current_url: Option<&str>,
+    prefer_radio: Option<bool>,
+    delta: isize,
+) -> Option<DiscoverEntry> {
+    if items.is_empty() {
+        return None;
+    }
+    let filtered_pool: Vec<&DiscoverEntry> = match prefer_radio {
+        Some(want_radio) => items
+            .iter()
+            .filter(|entry| entry.is_radio == want_radio)
+            .collect(),
+        None => Vec::new(),
+    };
+    let pool: Vec<&DiscoverEntry> = if filtered_pool.is_empty() {
+        items.iter().collect()
+    } else {
+        filtered_pool
+    };
+    let len = pool.len();
+    let next_idx = match current_url.and_then(|url| pool.iter().position(|e| e.stream_url == url)) {
+        Some(cur_idx) => (cur_idx as isize + delta).rem_euclid(len as isize) as usize,
+        None if delta < 0 => len - 1,
+        None => 0,
+    };
+    Some(pool[next_idx].clone())
+}
+
 /// Middle column of the 3-column desktop Discover workspace: For You recommendation,
 /// borderless icon health probing with non-jarring post-probe sorting, real station artwork,
 /// normalized tags, and quiet icon-only subscriptions.
@@ -155,12 +212,13 @@ pub(super) fn column(
     on_play: impl Fn() + Copy + 'static,
     kit: Kit,
     touch: TouchHook,
-    previewing: Signal<Option<DiscoverEntry>>,
-    sub_tick: Signal<u64>,
+    session: DiscoverSession,
     light_mode: Signal<bool>,
 ) -> impl IntoElement {
     let pal = move || kit.with_theme(|t| t.desktop_palette(light_mode.get()));
-    let source = signal("iptv_org");
+    let source = session.source;
+    let previewing = session.previewing;
+    let sub_tick = session.sub_tick;
     let query = signal(String::new());
     let editing = signal(false);
     let filter = signal(QuickFilter::ForYou);
@@ -168,7 +226,8 @@ pub(super) fn column(
     let scroll_y = signal(0.0_f32);
     let sort_applied = signal(0u64);
     let sort_pending_banner = signal(false);
-    let snap = signal(crate::host::discover_catalog_snapshot("iptv_org"));
+    let initial_src = source.get_untracked();
+    let snap = signal(crate::host::discover_catalog_snapshot(initial_src));
     let health = signal(crate::host::health_probe_snapshot());
 
     let alive = Rc::new(Cell::new(true));
@@ -224,8 +283,8 @@ pub(super) fn column(
     }
 
     crate::host::refresh_community_health();
-    crate::host::load_discover_catalog("iptv_org", false);
-    snap.set(crate::host::discover_catalog_snapshot("iptv_org"));
+    crate::host::load_discover_catalog(initial_src, false);
+    snap.set(crate::host::discover_catalog_snapshot(initial_src));
     if snap.with_untracked(|s| s.loading) {
         poll_catalog(Rc::clone(&alive), source, snap);
     }
@@ -277,6 +336,10 @@ pub(super) fn column(
             ranked.sort_by_key(|it| health_rank_key(h_snap.lookup(&it.stream_url)));
         }
         ranked
+    });
+
+    effect(move || {
+        session.visible_items.set(filtered.get());
     });
 
     let scope_counts = computed(move || {
@@ -1062,389 +1125,575 @@ pub(super) fn column(
         ))
 }
 
-/// Right-hand live player stage for Discover: pixel-aligned libmpv video/audio viewport on top +
-/// borderless elevated channel/station card & 1-click Subscribe / Import bar directly underneath.
-pub(super) fn stage(
-    preview_view: impl IntoElement,
+/// Playback callbacks injected from `desktop.rs` so `discover.rs` stays decoupled from `GuideStore`.
+#[derive(Clone)]
+pub(super) struct DiscoverStageHooks {
+    pub(super) is_discover_playing: Rc<dyn Fn() -> bool>,
+    pub(super) paused: Rc<dyn Fn() -> bool>,
+    pub(super) play_pause: Rc<dyn Fn()>,
+    pub(super) mute: Rc<dyn Fn()>,
+}
+
+/// Right-hand live player stage for Discover:
+/// - Radio sources reuse the exact full-stage `radio_stage::render_stage` (GPU ambient visualizer,
+///   rotating vinyl + tonearm, live rolling bilingual transcript, and Prev / Play·Pause / Next /
+///   Captions / Visualizer / Mute transport dock) with Discover Subscribe & Import actions.
+/// - Video sources reuse `header::preview_stage` with Prev / Next channel stepping, Subscribe,
+///   and 1-click Import directly underneath.
+pub(super) fn stage<P: IntoElement>(
+    render_preview: impl Fn() -> P + Copy + 'static,
+    hooks: DiscoverStageHooks,
+    on_play: impl Fn() + Copy + 'static,
     on_sync_import: impl Fn() + Copy + 'static,
     kit: Kit,
     touch: TouchHook,
-    previewing: Signal<Option<DiscoverEntry>>,
-    sub_tick: Signal<u64>,
+    session: DiscoverSession,
     light_mode: Signal<bool>,
 ) -> impl IntoElement {
     let pal = move || kit.with_theme(|t| t.desktop_palette(light_mode.get()));
-    let viz_mode = signal(crate::kit::audio_shader::AudioVizMode::SilkAurora);
-    let audio = signal(crate::kit::audio_shader::AudioUniforms::default());
-    let audio_buf = Rc::new(RefCell::new(crate::kit::audio_shader::AudioUniforms::default()));
-    let dark_only = signal(false);
-    let compiled_shader = if cfg!(feature = "test-support") {
-        None
-    } else {
-        crate::kit::audio_shader::compile_radio_shader()
-    };
-    let tick = signal(0u64);
-    let alive = Rc::new(Cell::new(true));
-    let cleanup_alive = Rc::clone(&alive);
-    cleanup(move || cleanup_alive.set(false));
-    if !cfg!(feature = "test-support") && crate::host::DESKTOP {
-        fn poll_discover_viz(
-            alive: Rc<Cell<bool>>,
-            previewing: Signal<Option<DiscoverEntry>>,
-            audio: Signal<crate::kit::audio_shader::AudioUniforms>,
-            buf: Rc<RefCell<crate::kit::audio_shader::AudioUniforms>>,
-            tick: Signal<u64>,
-        ) {
-            let is_radio = previewing.with_untracked(|p| p.as_ref().is_some_and(|e| e.is_radio));
-            let delay = Duration::from_millis(if is_radio { 55 } else { 220 });
-            let _t = set_timeout(delay, move || {
-                if !alive.get() {
-                    return;
-                }
-                let is_radio_now =
-                    previewing.with_untracked(|p| p.as_ref().is_some_and(|e| e.is_radio));
-                if is_radio_now {
-                    let levels = crate::host::caption_snapshot().audio_levels;
-                    let t = tick.get_untracked().wrapping_add(1);
-                    tick.set(t);
-                    let (changed, updated) = {
-                        let mut st = buf.borrow_mut();
-                        let prev = *st;
-                        crate::kit::audio_shader::step_audio_uniforms(&mut st, &levels, t, true);
-                        (*st != prev, *st)
-                    };
-                    if changed {
-                        audio.set(updated);
-                    }
-                }
-                poll_discover_viz(alive, previewing, audio, buf, tick);
-            });
-        }
-        poll_discover_viz(Rc::clone(&alive), previewing, audio, Rc::clone(&audio_buf), tick);
-    }
+    let previewing = session.previewing;
+    let sub_tick = session.sub_tick;
+
     let sub_info = computed(move || {
         let _ = sub_tick.get();
         let snap = crate::host::discover_catalog_snapshot("iptv_org");
         (snap.subscribed_count, snap.subscribed_urls)
     });
-    let active_is_sub = move || {
-        previewing.with(|p| {
-            p.as_ref()
-                .is_some_and(|e| sub_info.with(|(_, set)| set.contains(&e.stream_url)))
+
+    let show_radio_stage = computed(move || {
+        previewing.with(|p| match p {
+            Some(entry) => entry.is_radio,
+            None => session.source.get() != "iptv_org",
         })
+    });
+
+    let active_radio_entry = computed(move || {
+        previewing
+            .with(|p| p.clone().filter(|e| e.is_radio))
+            .or_else(|| {
+                session
+                    .visible_items
+                    .with(|items| items.iter().find(|e| e.is_radio).cloned())
+            })
+    });
+
+    let play_entry = move |entry: DiscoverEntry| {
+        previewing.set(Some(entry.clone()));
+        crate::host::stage_discover_preview(entry);
+        on_play();
+    };
+
+    let step_entry = move |prefer_radio: Option<bool>, delta: isize| {
+        let current_url = previewing.with_untracked(|p| p.as_ref().map(|e| e.stream_url.clone()));
+        let next = session.visible_items.with_untracked(|items| {
+            step_discover_entry_in(items, current_url.as_deref(), prefer_radio, delta)
+        });
+        if let Some(entry) = next {
+            play_entry(entry);
+        }
+    };
+
+    let import_button = move || {
+        when(
+            move || sub_info.with(|(n, _)| *n > 0),
+            move || {
+                view()
+                    .test_id("discover-sync-library-btn")
+                    .role(AccessibilityRole::Button)
+                    .accessible(true)
+                    .label(move || tr("Import subscribed").to_owned())
+                    .cursor(Cursor::Pointer)
+                    .px(px(12.0))
+                    .h(px(30.0))
+                    .rounded(px(RADIUS_PILL))
+                    .items_center()
+                    .justify_center()
+                    .bg(move || tint(pal().accent_green, 0x22))
+                    .hover(|s| s.bg(tint(RADIO_GREEN, 0x32)))
+                    .on_press(move || {
+                        touch.notify();
+                        if crate::host::stage_discover_subscriptions_for_import() {
+                            on_sync_import();
+                        }
+                    })
+                    .child(
+                        text(move || {
+                            let n = sub_info.with(|(n, _)| *n);
+                            trf(
+                                "Import subscribed ({count})",
+                                &[("count", (&n.to_string()).into())],
+                            )
+                        })
+                        .font_family(EDITORIAL_SANS)
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .text_size(px(11.5))
+                        .text_color(move || rgb(pal().accent_green)),
+                    )
+            },
+        )
     };
 
     view()
         .test_id("discover-live-stage")
         .flex_1()
         .min_w(px(0.0))
-        .p(px(24.0))
-        .gap(px(16.0))
-        .child(
-            view()
-                .child(preview_view)
-                .child(when(
-                    move || previewing.with(|p| p.as_ref().is_some_and(|e| e.is_radio)),
-                    move || {
-                        let compiled = compiled_shader.clone();
-                        view()
-                            .absolute()
-                            .inset(px(0.0))
-                            .rounded(px(14.0))
-                            .overflow_hidden()
-                            .bg(rgb(0x0B0A0D))
-                            .cursor(Cursor::Pointer)
-                            .on_press(move || {
-                                touch.notify();
-                                viz_mode.set(viz_mode.get_untracked().next());
-                            })
-                            .px(px(24.0))
-                            .py(px(20.0))
-                            .items_center()
-                            .justify_center()
-                            .gap(px(14.0))
-                            .child(crate::kit::audio_shader::ambient_stage_shader(
-                                compiled,
-                                audio,
-                                viz_mode,
-                                dark_only,
-                                move || {
-                                    let name = previewing
-                                        .with(|p| p.as_ref().map(|e| e.name.clone()))
-                                        .unwrap_or_default();
-                                    monogram_color(&name)
-                                },
-                                [0.50, 0.42],
-                            ))
-                            .child(
-                                view()
-                                    .w(px(80.0))
-                                    .h(px(80.0))
-                                    .rounded(px(40.0))
-                                    .bg(move || {
-                                        let name = previewing
-                                            .with(|p| p.as_ref().map(|e| e.name.clone()))
-                                            .unwrap_or_default();
-                                        tint(monogram_color(&name), 0x4C)
-                                    })
-                                    .items_center()
-                                    .justify_center()
-                                    .child(
-                                        text(move || {
-                                            let name = previewing
-                                                .with(|p| p.as_ref().map(|e| e.name.clone()))
-                                                .unwrap_or_default();
-                                            monogram_text(&name)
-                                        })
-                                        .font_family(EDITORIAL_SANS)
-                                        .font_weight(FontWeight::BOLD)
-                                        .text_size(px(24.0))
-                                        .text_color(rgb(BRIGHT_TEXT)),
-                                    ),
-                            )
-                            .child(
-                                text(move || {
-                                    previewing
-                                        .with(|p| p.as_ref().map(|e| e.name.clone()))
-                                        .unwrap_or_default()
-                                })
-                                .font_family(EDITORIAL_SANS)
-                                .font_weight(FontWeight::SEMIBOLD)
-                                .text_size(px(18.0))
-                                .text_color(rgb(BRIGHT_TEXT)),
-                            )
-                    },
-                )),
-        )
+        .min_h(px(0.0))
         .child(
             when(
-                move || previewing.with(Option::is_some),
+                move || show_radio_stage.get(),
                 move || {
-                    view()
-                        .rounded(px(RADIUS_CARD))
-                        .bg(move || rgb(pal().card))
-                        .px(px(18.0))
-                        .py(px(14.0))
-                        .gap(px(8.0))
-                        .child(
-                            view()
-                                .flex_row()
-                                .flex_wrap()
-                                .items_center()
-                                .gap(px(10.0))
-                                .child(
-                                    view()
-                                        .px(px(7.0))
-                                        .py(px(2.5))
-                                        .rounded(px(5.0))
-                                        .bg(move || {
-                                            if previewing
-                                                .with(|p| p.as_ref().is_some_and(|e| e.is_radio))
-                                            {
-                                                rgb(RADIO_GREEN)
-                                            } else {
-                                                rgb(RECORDING)
-                                            }
-                                        })
-                                        .child(
-                                            text(move || {
-                                                if previewing.with(|p| {
-                                                    p.as_ref().is_some_and(|e| e.is_radio)
-                                                }) {
-                                                    "FM"
-                                                } else {
-                                                    "LIVE"
-                                                }
-                                            })
-                                            .font_family(EDITORIAL_SANS)
-                                            .font_weight(FontWeight::BOLD)
-                                            .text_size(px(10.0))
-                                            .text_color(rgb(WHITE)),
-                                        ),
-                                )
-                                .child(
-                                    text(move || {
-                                        previewing
-                                            .with(|p| p.as_ref().map(|e| e.name.clone()))
-                                            .unwrap_or_default()
-                                    })
-                                    .flex_1()
-                                    .min_w(px(0.0))
-                                    .number_of_lines(1)
-                                    .font_family(EDITORIAL_SANS)
-                                    .font_weight(FontWeight::SEMIBOLD)
-                                    .text_size(px(17.5))
-                                    .text_color(move || rgb(pal().text_primary)),
-                                )
-                                .child(
-                                    view()
-                                        .test_id("discover-stage-subscribe-btn")
-                                        .role(AccessibilityRole::Button)
-                                        .accessible(true)
-                                        .label(move || {
-                                            if active_is_sub() {
-                                                tr("Subscribed").to_owned()
-                                            } else {
-                                                tr("Subscribe").to_owned()
-                                            }
-                                        })
-                                        .cursor(Cursor::Pointer)
-                                        .px(px(14.0))
-                                        .py(px(7.0))
-                                        .rounded(px(9.0))
-                                        .bg(move || {
-                                            let p = pal();
-                                            if active_is_sub() {
-                                                tint(p.accent_green, 0x24)
-                                            } else {
-                                                rgb(p.accent_cyan)
-                                            }
-                                        })
-                                        .hover(|s| s.opacity(0.9))
-                                        .on_press(move || {
-                                            touch.notify();
-                                            if let Some(entry) = previewing.get_untracked() {
-                                                crate::host::toggle_discover_subscribe(entry);
-                                                sub_tick.set(
-                                                    sub_tick.get_untracked().wrapping_add(1),
-                                                );
-                                            }
-                                        })
-                                        .child(
-                                            text(move || {
-                                                if active_is_sub() {
-                                                    format!("✓ {}", tr("Subscribed"))
-                                                } else {
-                                                    format!("+ {}", tr("Subscribe"))
-                                                }
-                                            })
-                                            .font_family(EDITORIAL_SANS)
-                                            .font_weight(FontWeight::SEMIBOLD)
-                                            .text_size(px(12.0))
-                                            .text_color(move || {
-                                                if active_is_sub() {
-                                                    rgb(pal().accent_green)
-                                                } else {
-                                                    rgb(WHITE)
-                                                }
-                                            }),
-                                        ),
-                                )
-                                .child(when(
-                                    move || sub_info.with(|(n, _)| *n > 0),
-                                    move || {
-                                        view()
-                                            .test_id("discover-sync-library-btn")
-                                            .role(AccessibilityRole::Button)
-                                            .accessible(true)
-                                            .label(move || tr("Import subscribed").to_owned())
-                                            .cursor(Cursor::Pointer)
-                                            .px(px(13.0))
-                                            .py(px(7.0))
-                                            .rounded(px(9.0))
-                                            .bg(move || tint(pal().accent_green, 0x22))
-                                            .hover(|s| s.bg(tint(RADIO_GREEN, 0x32)))
-                                            .on_press(move || {
-                                                touch.notify();
-                                                if crate::host::stage_discover_subscriptions_for_import()
-                                                {
-                                                    on_sync_import();
-                                                }
-                                            })
-                                            .child(
-                                                text(move || {
-                                                    let n = sub_info.with(|(n, _)| *n);
-                                                    trf(
-                                                        "Import subscribed ({count})",
-                                                        &[("count", (&n.to_string()).into())],
-                                                    )
-                                                })
-                                                .font_family(EDITORIAL_SANS)
-                                                .font_weight(FontWeight::SEMIBOLD)
-                                                .text_size(px(12.0))
-                                                .text_color(move || rgb(pal().accent_green)),
-                                            )
-                                    },
-                                )),
-                        )
+                    let is_discover_playing = Rc::clone(&hooks.is_discover_playing);
+                    let is_playing_radio: Rc<dyn Fn() -> bool> = Rc::new(move || {
+                        (is_discover_playing)()
+                            && previewing.with(|p| p.as_ref().is_some_and(|e| e.is_radio))
+                    });
+                    let radio_is_sub = move || {
+                        active_radio_entry.with(|e| {
+                            e.as_ref().is_some_and(|entry| {
+                                sub_info.with(|(_, set)| set.contains(&entry.stream_url))
+                            })
+                        })
+                    };
+                    let subscribe_dock_btn = view()
+                        .test_id("discover-stage-subscribe-btn")
+                        .role(AccessibilityRole::Button)
+                        .accessible(true)
+                        .label(move || {
+                            if radio_is_sub() {
+                                tr("Subscribed").to_owned()
+                            } else {
+                                tr("Subscribe").to_owned()
+                            }
+                        })
+                        .cursor(Cursor::Pointer)
+                        .h(px(32.0))
+                        .px(px(12.0))
+                        .rounded(px(RADIUS_PILL))
+                        .items_center()
+                        .justify_center()
+                        .bg(move || {
+                            let p = pal();
+                            if radio_is_sub() {
+                                tint(p.accent_green, 0x24)
+                            } else {
+                                rgb(p.accent_cyan)
+                            }
+                        })
+                        .hover(|s| s.opacity(0.9))
+                        .on_press(move || {
+                            touch.notify();
+                            if let Some(entry) = active_radio_entry.get_untracked() {
+                                crate::host::toggle_discover_subscribe(entry);
+                                sub_tick.set(sub_tick.get_untracked().wrapping_add(1));
+                            }
+                        })
                         .child(
                             text(move || {
-                                previewing
-                                    .with(|p| {
-                                        p.as_ref().map(|e| {
+                                if radio_is_sub() {
+                                    format!("✓ {}", tr("Subscribed"))
+                                } else {
+                                    format!("+ {}", tr("Subscribe"))
+                                }
+                            })
+                            .font_family(EDITORIAL_SANS)
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .text_size(px(11.5))
+                            .text_color(move || {
+                                if radio_is_sub() {
+                                    rgb(pal().accent_green)
+                                } else {
+                                    rgb(WHITE)
+                                }
+                            }),
+                        );
+
+                    let toggle_playing = Rc::clone(&is_playing_radio);
+                    let play_pause = Rc::clone(&hooks.play_pause);
+                    render_stage(
+                        kit,
+                        touch,
+                        light_mode,
+                        RadioStageModel {
+                            test_id: "discover-radio-stage",
+                            station_name: Rc::new(move || {
+                                active_radio_entry
+                                    .with(|e| e.as_ref().map(|entry| entry.name.clone()))
+                                    .unwrap_or_else(|| tr("Zap Radio").to_owned())
+                            }),
+                            station_subtitle: Rc::new(move || {
+                                active_radio_entry
+                                    .with(|e| {
+                                        e.as_ref().map(|entry| {
                                             iptv_runtime::radio::discover::format_discover_subtitle(
-                                                &e.country,
-                                                &e.group,
-                                                &e.tags,
-                                                (!e.quality.is_empty()).then_some(e.quality.as_str()),
+                                                &entry.country,
+                                                &entry.group,
+                                                &entry.tags,
+                                                (!entry.quality.is_empty())
+                                                    .then_some(entry.quality.as_str()),
                                                 is_zh_ui(),
                                             )
                                         })
                                     })
-                                    .unwrap_or_default()
-                            })
-                            .number_of_lines(1)
-                            .font_family(EDITORIAL_SANS)
-                            .text_size(px(12.0))
-                            .text_color(move || rgb(pal().text_secondary)),
-                        )
+                                    .filter(|s| !s.is_empty())
+                                    .unwrap_or_else(|| tr("Zap Radio").to_owned())
+                            }),
+                            has_logo: Rc::new(move || {
+                                active_radio_entry
+                                    .with(|e| e.as_ref().is_some_and(|entry| !entry.logo_url.is_empty()))
+                            }),
+                            logo_url: Rc::new(move || {
+                                active_radio_entry
+                                    .with(|e| {
+                                        e.as_ref()
+                                            .map(|entry| entry.logo_url.clone())
+                                            .filter(|u| !u.is_empty())
+                                    })
+                                    .unwrap_or_else(no_logo)
+                            }),
+                            is_playing_this: is_playing_radio,
+                            is_paused: Rc::clone(&hooks.paused),
+                            on_play_pause: Rc::new(move || {
+                                if (toggle_playing)() {
+                                    (play_pause)();
+                                } else if let Some(entry) = active_radio_entry.get_untracked() {
+                                    play_entry(entry);
+                                }
+                            }),
+                            on_prev: Rc::new(move || step_entry(Some(true), -1)),
+                            on_next: Rc::new(move || step_entry(Some(true), 1)),
+                            on_mute: Rc::clone(&hooks.mute),
+                        },
+                        import_button(),
+                        subscribe_dock_btn,
+                    )
                 },
             )
             .otherwise(move || {
-                view()
-                    .rounded(px(RADIUS_CARD))
-                    .bg(move || rgb(pal().card))
-                    .px(px(18.0))
-                    .py(px(14.0))
-                    .flex_row()
-                    .flex_wrap()
-                    .items_center()
-                    .gap(px(12.0))
-                    .child(
-                        text(move || {
-                            tr("Click any channel or station on the left to watch or listen live before subscribing.")
+                let active_is_sub = move || {
+                    previewing.with(|p| {
+                        p.as_ref().is_some_and(|e| {
+                            sub_info.with(|(_, set)| set.contains(&e.stream_url))
                         })
-                        .flex_1()
-                        .min_w(px(200.0))
-                        .font_family(EDITORIAL_SANS)
-                        .text_size(px(13.0))
-                        .text_color(move || rgb(pal().text_secondary)),
-                    )
-                    .child(when(
-                        move || sub_info.with(|(n, _)| *n > 0),
-                        move || {
+                    })
+                };
+                view()
+                    .flex_1()
+                    .min_w(px(0.0))
+                    .p(px(24.0))
+                    .gap(px(16.0))
+                    .child(render_preview())
+                    .child(
+                        when(
+                            move || previewing.with(Option::is_some),
+                            move || {
+                                view()
+                                    .rounded(px(RADIUS_CARD))
+                                    .bg(move || rgb(pal().card))
+                                    .px(px(18.0))
+                                    .py(px(14.0))
+                                    .gap(px(8.0))
+                                    .child(
+                                        view()
+                                            .flex_row()
+                                            .flex_wrap()
+                                            .items_center()
+                                            .gap(px(8.0))
+                                            .child(
+                                                view()
+                                                    .px(px(7.0))
+                                                    .py(px(2.5))
+                                                    .rounded(px(5.0))
+                                                    .bg(rgb(RECORDING))
+                                                    .child(
+                                                        text("LIVE")
+                                                            .font_family(EDITORIAL_SANS)
+                                                            .font_weight(FontWeight::BOLD)
+                                                            .text_size(px(10.0))
+                                                            .text_color(rgb(WHITE)),
+                                                    ),
+                                            )
+                                            .child(
+                                                text(move || {
+                                                    previewing
+                                                        .with(|p| p.as_ref().map(|e| e.name.clone()))
+                                                        .unwrap_or_default()
+                                                })
+                                                .flex_1()
+                                                .min_w(px(0.0))
+                                                .number_of_lines(1)
+                                                .font_family(EDITORIAL_SANS)
+                                                .font_weight(FontWeight::SEMIBOLD)
+                                                .text_size(px(17.5))
+                                                .text_color(move || rgb(pal().text_primary)),
+                                            )
+                                            .child(when(
+                                                move || session.visible_items.with(|v| !v.is_empty()),
+                                                move || {
+                                                    view()
+                                                        .flex_row()
+                                                        .items_center()
+                                                        .gap(px(5.0))
+                                                        .child(
+                                                            view()
+                                                                .test_id("discover-video-prev")
+                                                                .role(AccessibilityRole::Button)
+                                                                .accessible(true)
+                                                                .label(move || {
+                                                                    tr("Previous channel").to_owned()
+                                                                })
+                                                                .cursor(Cursor::Pointer)
+                                                                .w(px(30.0))
+                                                                .h(px(30.0))
+                                                                .rounded(px(15.0))
+                                                                .bg(move || {
+                                                                    let p = pal();
+                                                                    tint(
+                                                                        p.resting_rgb,
+                                                                        p.resting_alpha,
+                                                                    )
+                                                                })
+                                                                .hover(|s| {
+                                                                    s.bg(tint(0x888888, 0x1A))
+                                                                })
+                                                                .items_center()
+                                                                .justify_center()
+                                                                .on_press(move || {
+                                                                    touch.notify();
+                                                                    step_entry(Some(false), -1);
+                                                                })
+                                                                .child(
+                                                                    text("⏮")
+                                                                        .font_family(EDITORIAL_SANS)
+                                                                        .text_size(px(11.5))
+                                                                        .text_color(move || {
+                                                                            rgb(pal().text_primary)
+                                                                        }),
+                                                                ),
+                                                        )
+                                                        .child(
+                                                            view()
+                                                                .test_id("discover-video-next")
+                                                                .role(AccessibilityRole::Button)
+                                                                .accessible(true)
+                                                                .label(move || {
+                                                                    tr("Next channel").to_owned()
+                                                                })
+                                                                .cursor(Cursor::Pointer)
+                                                                .w(px(30.0))
+                                                                .h(px(30.0))
+                                                                .rounded(px(15.0))
+                                                                .bg(move || {
+                                                                    let p = pal();
+                                                                    tint(
+                                                                        p.resting_rgb,
+                                                                        p.resting_alpha,
+                                                                    )
+                                                                })
+                                                                .hover(|s| {
+                                                                    s.bg(tint(0x888888, 0x1A))
+                                                                })
+                                                                .items_center()
+                                                                .justify_center()
+                                                                .on_press(move || {
+                                                                    touch.notify();
+                                                                    step_entry(Some(false), 1);
+                                                                })
+                                                                .child(
+                                                                    text("⏭")
+                                                                        .font_family(EDITORIAL_SANS)
+                                                                        .text_size(px(11.5))
+                                                                        .text_color(move || {
+                                                                            rgb(pal().text_primary)
+                                                                        }),
+                                                                ),
+                                                        )
+                                                },
+                                            ))
+                                            .child(
+                                                view()
+                                                    .test_id("discover-stage-subscribe-btn")
+                                                    .role(AccessibilityRole::Button)
+                                                    .accessible(true)
+                                                    .label(move || {
+                                                        if active_is_sub() {
+                                                            tr("Subscribed").to_owned()
+                                                        } else {
+                                                            tr("Subscribe").to_owned()
+                                                        }
+                                                    })
+                                                    .cursor(Cursor::Pointer)
+                                                    .px(px(14.0))
+                                                    .h(px(30.0))
+                                                    .rounded(px(9.0))
+                                                    .items_center()
+                                                    .justify_center()
+                                                    .bg(move || {
+                                                        let p = pal();
+                                                        if active_is_sub() {
+                                                            tint(p.accent_green, 0x24)
+                                                        } else {
+                                                            rgb(p.accent_cyan)
+                                                        }
+                                                    })
+                                                    .hover(|s| s.opacity(0.9))
+                                                    .on_press(move || {
+                                                        touch.notify();
+                                                        if let Some(entry) =
+                                                            previewing.get_untracked()
+                                                        {
+                                                            crate::host::toggle_discover_subscribe(
+                                                                entry,
+                                                            );
+                                                            sub_tick.set(
+                                                                sub_tick
+                                                                    .get_untracked()
+                                                                    .wrapping_add(1),
+                                                            );
+                                                        }
+                                                    })
+                                                    .child(
+                                                        text(move || {
+                                                            if active_is_sub() {
+                                                                format!("✓ {}", tr("Subscribed"))
+                                                            } else {
+                                                                format!("+ {}", tr("Subscribe"))
+                                                            }
+                                                        })
+                                                        .font_family(EDITORIAL_SANS)
+                                                        .font_weight(FontWeight::SEMIBOLD)
+                                                        .text_size(px(12.0))
+                                                        .text_color(move || {
+                                                            if active_is_sub() {
+                                                                rgb(pal().accent_green)
+                                                            } else {
+                                                                rgb(WHITE)
+                                                            }
+                                                        }),
+                                                    ),
+                                            )
+                                            .child(import_button()),
+                                    )
+                                    .child(
+                                        text(move || {
+                                            previewing
+                                                .with(|p| {
+                                                    p.as_ref().map(|e| {
+                                                        iptv_runtime::radio::discover::format_discover_subtitle(
+                                                            &e.country,
+                                                            &e.group,
+                                                            &e.tags,
+                                                            (!e.quality.is_empty())
+                                                                .then_some(e.quality.as_str()),
+                                                            is_zh_ui(),
+                                                        )
+                                                    })
+                                                })
+                                                .unwrap_or_default()
+                                        })
+                                        .number_of_lines(1)
+                                        .font_family(EDITORIAL_SANS)
+                                        .text_size(px(12.0))
+                                        .text_color(move || rgb(pal().text_secondary)),
+                                    )
+                            },
+                        )
+                        .otherwise(move || {
                             view()
-                                .test_id("discover-sync-library-btn")
-                                .role(AccessibilityRole::Button)
-                                .accessible(true)
-                                .label(move || tr("Import subscribed").to_owned())
-                                .cursor(Cursor::Pointer)
-                                .px(px(13.0))
-                                .py(px(7.0))
-                                .rounded(px(9.0))
-                                .bg(move || tint(pal().accent_green, 0x22))
-                                .hover(|s| s.bg(tint(RADIO_GREEN, 0x32)))
-                                .on_press(move || {
-                                    touch.notify();
-                                    if crate::host::stage_discover_subscriptions_for_import() {
-                                        on_sync_import();
-                                    }
-                                })
+                                .rounded(px(RADIUS_CARD))
+                                .bg(move || rgb(pal().card))
+                                .px(px(18.0))
+                                .py(px(14.0))
+                                .flex_row()
+                                .flex_wrap()
+                                .items_center()
+                                .gap(px(12.0))
                                 .child(
                                     text(move || {
-                                        let n = sub_info.with(|(n, _)| *n);
-                                        trf(
-                                            "Import subscribed ({count})",
-                                            &[("count", (&n.to_string()).into())],
-                                        )
+                                        tr("Click any channel or station on the left to watch or listen live before subscribing.")
                                     })
+                                    .flex_1()
+                                    .min_w(px(200.0))
                                     .font_family(EDITORIAL_SANS)
-                                    .font_weight(FontWeight::SEMIBOLD)
-                                    .text_size(px(12.0))
-                                    .text_color(move || rgb(pal().accent_green)),
+                                    .text_size(px(13.0))
+                                    .text_color(move || rgb(pal().text_secondary)),
                                 )
-                        },
-                    ))
+                                .child(import_button())
+                        }),
+                    )
             }),
         )
+}
+
+#[cfg(test)]
+mod stage_stepping_tests {
+    use super::*;
+
+    fn sample(url: &str, is_radio: bool) -> DiscoverEntry {
+        DiscoverEntry {
+            id: url.to_owned(),
+            name: url.to_owned(),
+            stream_url: url.to_owned(),
+            logo_url: String::new(),
+            country: "CN".to_owned(),
+            language: "zh".to_owned(),
+            group: "News".to_owned(),
+            tags: Vec::new(),
+            quality: String::new(),
+            user_agent: String::new(),
+            referrer: String::new(),
+            is_radio,
+            source: if is_radio { "iprd" } else { "iptv_org" }.to_owned(),
+            votes: 0,
+            click_count: 0,
+            codec: String::new(),
+            bitrate: 0,
+            geo_blocked: false,
+        }
+    }
+
+    #[test]
+    fn steps_forward_backward_and_wraps_within_matching_media_kind() {
+        let items = vec![
+            sample("https://a.fm/1", true),
+            sample("https://a.fm/2", true),
+            sample("https://a.fm/3", true),
+        ];
+        assert_eq!(
+            step_discover_entry_in(&items, Some("https://a.fm/1"), Some(true), 1)
+                .map(|e| e.stream_url),
+            Some("https://a.fm/2".to_owned())
+        );
+        assert_eq!(
+            step_discover_entry_in(&items, Some("https://a.fm/3"), Some(true), 1)
+                .map(|e| e.stream_url),
+            Some("https://a.fm/1".to_owned())
+        );
+        assert_eq!(
+            step_discover_entry_in(&items, Some("https://a.fm/1"), Some(true), -1)
+                .map(|e| e.stream_url),
+            Some("https://a.fm/3".to_owned())
+        );
+        assert_eq!(
+            step_discover_entry_in(&items, None, Some(true), 1).map(|e| e.stream_url),
+            Some("https://a.fm/1".to_owned())
+        );
+        assert_eq!(
+            step_discover_entry_in(&items, None, Some(true), -1).map(|e| e.stream_url),
+            Some("https://a.fm/3".to_owned())
+        );
+    }
+
+    #[test]
+    fn falls_back_to_visible_list_when_source_tab_changed_kind() {
+        let tv_items = vec![
+            sample("https://tv.example/1.m3u8", false),
+            sample("https://tv.example/2.m3u8", false),
+        ];
+        assert_eq!(
+            step_discover_entry_in(&tv_items, Some("https://old.fm/1"), Some(true), 1)
+                .map(|e| e.stream_url),
+            Some("https://tv.example/1.m3u8".to_owned())
+        );
+        assert!(step_discover_entry_in(&[], None, Some(true), 1).is_none());
+    }
 }

@@ -15,7 +15,9 @@
   },
   "rust": ".",
   "root": "App",
-  "features": ["shader"],
+  "features": [
+    "shader"
+  ],
   "window": {
     "defaultSize": {
       "width": 1280,
@@ -62,7 +64,7 @@
       }
     }
   },
-  "version": "0.2.4-beta.1",
+  "version": "0.2.4-beta.2",
   "schemes": [
     "zap"
   ]

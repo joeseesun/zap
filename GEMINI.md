@@ -33,7 +33,7 @@ crates/iptv-tui/ - 终端界面调试入口
 services/health-telemetry/ - Cloudflare Workers + D1 + KV 匿名流媒体健康度众包聚合后端（`https://zap-health-telemetry.vista8.workers.dev`，仅存 URL SHA-256 与投票延迟，零 PII）
 hosts/android/ - Android TV 与 Android 平板/手机宿主（applicationId: ai.qiaomu.zap）
 hosts/tizen/ + hosts/tizen-nsh/ - Samsung Tizen TV 宿主
-art/icon/ - 烈焰闪电 3D 主图标母版（zap-logo-master.png）与绯红折纸 3D 可替换图标母版（zap-logo-crimson.png）及精简矢量标记（glyph.svg / splash.svg）
+art/icon/ - 烈焰闪电 macOS 原图与系统遮罩（AppIcon.icon）、Dock 回退图（zap-logo-master.png）与绯红折纸 3D 可替换图标母版（zap-logo-crimson.png）及精简矢量标记（glyph.svg / splash.svg）
 docs/spec/ - 跨平台身份、能力对齐与电台/字幕架构契约（CROSS_PLATFORM.md）
 scripts/ - 本机构建与安装脚本（install_local.sh）
 tools/ - CI 校验、libmpv 锁定运行时拉取、多端打包脚本（package-macos.sh / make-icons.py）与桌面端常驻热加载 `Qwen3-ASR-0.6B-8bit` 单流双路 3.5s 预读 HLS+PCM 实时字幕与 24 段 FFT 频谱守护引擎（earshot-live.py）

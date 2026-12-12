@@ -1,4 +1,8 @@
 #!/usr/bin/env bash
+# [INPUT]: NSH、锁定的播放运行时和 art/icon 中的图标。
+# [OUTPUT]: 自包含且通过本地签名检查的 Zap.app。
+# [POS]: 本地安装和发布签名前共用的 macOS 组包入口。
+# [PROTOCOL]: Update this header on change, then check AGENTS.md
 # The macOS app, self-contained: NSH's release runner as an ad hoc signed
 # .app (nsh package --target macos), linked against Patina's pinned libmpv
 # runtime (tools/mpv-runtime-unix: LGPL-only FFmpeg linked into one
@@ -11,6 +15,7 @@
 # Usage: tools/package-macos.sh [output directory, default target/package]
 set -euo pipefail
 root=$(cd "$(dirname "$0")/.." && pwd)
+# shellcheck source=tools/ci/locked-build-env.sh
 source "$root/tools/ci/locked-build-env.sh"
 nsh=${NSH:-$root/../nsh-patina/target/release/nsh}
 out=$(mkdir -p "${1:-$root/target/package}" && cd "${1:-$root/target/package}" && pwd)
@@ -49,7 +54,19 @@ cp "$root/THIRD_PARTY_NOTICES.md" "$out/Zap.app/Contents/Resources/THIRD_PARTY_N
 cp "$root/crates/iptv-app/fonts/OFL.txt" "$out/Zap.app/Contents/Resources/OFL.txt"
 cp "$root/tools/earshot-live.py" "$out/Zap.app/Contents/Resources/earshot-live.py"
 chmod +x "$out/Zap.app/Contents/Resources/earshot-live.py"
-cp "$root/art/icon/zap-logo-master.png" "$out/Zap.app/Contents/Resources/AppIconEmber.png"
+# 新系统会给单独的旧式 ICNS 加底板。由系统从原图裁出一层圆角。
+resources="$out/Zap.app/Contents/Resources"
+if [[ $(xcodebuild -version | awk 'NR == 1 {print int($2)}') -ge 26 ]]; then
+  xcrun actool "$root/art/icon/AppIcon.icon" --compile "$resources" \
+    --platform macosx --minimum-deployment-target 14.0 --target-device mac \
+    --app-icon AppIcon --output-partial-info-plist "$out/AppIcon.plist"
+  test -s "$resources/Assets.car" && test -s "$resources/AppIcon.icns" || {
+    echo "error: missing compiled Zap icon" >&2
+    exit 1
+  }
+  plutil -replace CFBundleIconName -string AppIcon "$out/Zap.app/Contents/Info.plist"
+fi
+cp "$root/art/icon/zap-logo-master.png" "$resources/AppIconEmber.png"
 cp "$root/art/icon/zap-logo-crimson.png" "$out/Zap.app/Contents/Resources/AppIconCrimson.png"
 python3 "$root/tools/ci/macos-sparkle.py" "$out/Zap.app"
 python3 -I "$root/tools/bundle-macos.py" --runtime "$runtime" "$out/Zap.app"

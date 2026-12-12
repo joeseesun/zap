@@ -1,5 +1,5 @@
 // [INPUT]: depends on `GuideStore`, `Kit`, `TouchHook`, `crate::host::{CaptionMode, CaptionSnapshot}`, `crate::kit::audio_shader::{AudioUniforms, AudioVizMode, ambient_stage_shader, compile_radio_shader, step_audio_uniforms}`, `super::cards::{is_radio_channel, short_group_label}`, `super::channel::{monogram_color, monogram_text, no_logo}`, `crate::kit::fonts::EDITORIAL_SANS`, `crate::kit::i18n::tr`, and `crate::theme`.
-// [OUTPUT]: exports `stage` — full-stage 60/120fps Metal/WGPU WGSL ambient audio radio stage with GPU-rotated static vinyl + articulated tonearm, frameless editorial rolling transcript protected by an optical readability sanctuary, and Vercel-minimalist floating transport dock.
+// [OUTPUT]: exports `RadioStageModel`, `render_stage`, and `stage` — shared full-stage 60/120fps Metal/WGPU WGSL ambient audio radio stage (GPU-rotated static vinyl + articulated tonearm, frameless editorial rolling transcript, and floating transport dock) reused by both Subscribed Zap Radio and Discover Radio.
 // [POS]: ambient audio/radio listening surface under `crates/iptv-app/src/guide/grid`, keeping `iptv-radio` 100% portable and wasm32-clean.
 // [PROTOCOL]: Update this header on change, then check ../../../../GEMINI.md
 
@@ -131,11 +131,27 @@ fn viz_icon_svg(light: bool) -> nsh_core::element::ImageSrc {
     nsh_core::element::ImageSrc::svg_markup(&m)
 }
 
-pub(super) fn stage(
-    store: GuideStore,
+pub(super) struct RadioStageModel {
+    pub(super) test_id: &'static str,
+    pub(super) station_name: Rc<dyn Fn() -> String>,
+    pub(super) station_subtitle: Rc<dyn Fn() -> String>,
+    pub(super) has_logo: Rc<dyn Fn() -> bool>,
+    pub(super) logo_url: Rc<dyn Fn() -> String>,
+    pub(super) is_playing_this: Rc<dyn Fn() -> bool>,
+    pub(super) is_paused: Rc<dyn Fn() -> bool>,
+    pub(super) on_play_pause: Rc<dyn Fn()>,
+    pub(super) on_prev: Rc<dyn Fn()>,
+    pub(super) on_next: Rc<dyn Fn()>,
+    pub(super) on_mute: Rc<dyn Fn()>,
+}
+
+pub(super) fn render_stage(
     kit: Kit,
     touch: TouchHook,
     light_mode: Signal<bool>,
+    model: RadioStageModel,
+    header_extra: impl IntoElement,
+    dock_left_action: impl IntoElement,
 ) -> impl IntoElement {
     let pal = move || kit.with_theme(|t| t.desktop_palette(light_mode.get()));
     let snap = signal(crate::host::caption_snapshot());
@@ -154,53 +170,24 @@ pub(super) fn stage(
         compile_radio_shader()
     };
 
-    let all_radio_stations = computed(move || {
-        (store.hooks().guide_data)();
-        let len = store.list_len();
-        let catalog = (store.hooks().catalog)();
-        (0..len)
-            .filter_map(|row| {
-                let ch = store.list_channel(row)?;
-                let name = catalog.channel_name(ch);
-                let grp = catalog
-                    .channel_group_label(ch)
-                    .map(crate::kit::listing_labels::group)
-                    .unwrap_or_default();
-                if is_radio_channel(&grp, &name) {
-                    Some((row, ch))
-                } else {
-                    None
-                }
-            })
-            .collect::<Vec<_>>()
-    });
+    let RadioStageModel {
+        test_id,
+        station_name,
+        station_subtitle,
+        has_logo,
+        logo_url,
+        is_playing_this,
+        is_paused,
+        on_play_pause,
+        on_prev,
+        on_next,
+        on_mute,
+    } = model;
 
-    let active_ch = computed(move || {
-        (store.hooks().guide_data)();
-        let catalog = (store.hooks().catalog)();
-        (store.hooks().playing_channel)()
-            .filter(|&ch| {
-                let name = catalog.channel_name(ch);
-                let grp = catalog
-                    .channel_group_label(ch)
-                    .map(crate::kit::listing_labels::group)
-                    .unwrap_or_default();
-                is_radio_channel(&grp, &name)
-            })
-            .or_else(|| all_radio_stations.with(|s| s.first().map(|(_, ch)| *ch)))
-    });
-    let is_playing_this = move || {
-        (store.hooks().has_active_playback)()
-            && active_ch.get().is_some()
-            && active_ch.get() == (store.hooks().playing_channel)()
-    };
-    let is_paused = move || (store.hooks().paused)();
-    let is_actively_sounding = move || is_playing_this() && !is_paused();
-    let is_favorite = move || {
-        active_ch
-            .get()
-            .is_some_and(|ch| (store.hooks().favorites_contains)(ch))
-    };
+    let sounding_playing = Rc::clone(&is_playing_this);
+    let sounding_paused = Rc::clone(&is_paused);
+    let is_actively_sounding: Rc<dyn Fn() -> bool> =
+        Rc::new(move || (sounding_playing)() && !(sounding_paused)());
 
     // Lightweight 50ms FFT/uniform feeder while Metal CVDisplayLink renders at native 60/120fps.
     // Automatically relaxes to 240ms sleep cadence once idle/paused to keep CPU near 0%.
@@ -212,9 +199,9 @@ pub(super) fn stage(
             audio: Signal<AudioUniforms>,
             buf: Rc<RefCell<AudioUniforms>>,
             tick: Signal<u64>,
-            sounding: impl Fn() -> bool + Copy + 'static,
+            sounding: Rc<dyn Fn() -> bool>,
         ) {
-            let playing_now = untracked(sounding);
+            let playing_now = untracked(|| (sounding)());
             let settled_idle = !playing_now && buf.borrow().playing_mix < 0.01;
             let delay = Duration::from_millis(if settled_idle { 240 } else { 50 });
             let _t = set_timeout(delay, move || {
@@ -228,7 +215,7 @@ pub(super) fn stage(
                 }
                 let t = tick.get_untracked().wrapping_add(1);
                 tick.set(t);
-                let playing = untracked(sounding);
+                let playing = untracked(|| (sounding)());
                 let (changed, updated) = {
                     let mut st = buf.borrow_mut();
                     let prev = *st;
@@ -247,90 +234,40 @@ pub(super) fn stage(
             audio,
             poll_buf,
             tick,
-            is_actively_sounding,
+            Rc::clone(&is_actively_sounding),
         );
     }
 
-    let ch_name = move || {
-        (store.hooks().guide_data)();
-        active_ch
-            .get()
-            .map(|ch| (store.hooks().catalog)().channel_name(ch))
-            .unwrap_or_else(|| tr("Zap Radio").to_owned())
-    };
-    let ch_group_raw = move || {
-        (store.hooks().guide_data)();
-        active_ch
-            .get()
-            .and_then(|ch| (store.hooks().catalog)().channel_group_label(ch))
-            .map(crate::kit::listing_labels::group)
-            .unwrap_or_default()
-    };
-    let ch_group = move || {
-        let raw = ch_group_raw();
-        if raw.is_empty() {
-            tr("Zap Radio").to_owned()
-        } else {
-            short_group_label(&raw)
-        }
-    };
-    let ch_lang = move || {
-        crate::kit::listing_labels::detect_channel_language(&ch_group_raw(), &ch_name())
-    };
-    let has_logo = move || {
-        (store.hooks().guide_data)();
-        active_ch
-            .get()
-            .and_then(|ch| (store.hooks().catalog)().channel_logo(ch))
-            .is_some_and(|u| !u.is_empty())
-    };
-    let logo_url = move || {
-        (store.hooks().guide_data)();
-        active_ch
-            .get()
-            .and_then(|ch| (store.hooks().catalog)().channel_logo(ch))
-            .unwrap_or_else(no_logo)
-    };
-    let station_hue = move || monogram_color(&ch_name());
+    let hue_name = Rc::clone(&station_name);
+    let station_hue = computed(move || monogram_color(&(hue_name)()));
+    let mono_name = Rc::clone(&station_name);
+    let title_name = Rc::clone(&station_name);
     let cap_on = move || snap.with(|s| s.enabled);
     let cap_mode_label = move || match snap.with(|s| s.mode) {
         CaptionMode::Bilingual => tr("Bilingual"),
         CaptionMode::ChineseOnly => tr("Chinese only"),
         CaptionMode::OriginalOnly => tr("Original only"),
     };
-    let tune_station_at = move |row: usize, ch: usize| {
-        touch.notify();
-        (store.hooks().forgo_preview)();
-        let list_view = (store.hooks().list_view)();
-        let now = store.focus_now_untracked();
-        store.command(GuideCommand::Tap {
-            row,
-            minute: now,
-            view: list_view,
-        });
-        (store.hooks().tune_channel)(ch);
-    };
-    let step_station = move |delta: isize| {
-        let stations = all_radio_stations.get_untracked();
-        if stations.is_empty() {
-            return;
-        }
-        let cur = active_ch.get_untracked();
-        let cur_idx = cur
-            .and_then(|c| stations.iter().position(|(_, ch)| *ch == c))
-            .unwrap_or(0);
-        let len = stations.len() as isize;
-        let next_idx = (cur_idx as isize + delta).rem_euclid(len) as usize;
-        let (row, ch) = stations[next_idx];
-        tune_station_at(row, ch);
-    };
 
     // Memoize tonearm degrees quantized to 0.5° so SVG stops updating completely once settled
     let quantized_arm_deg = computed(move || (audio.with(|a| a.arm_deg) * 2.0).round() * 0.5);
 
+    let live_dot_sounding = Rc::clone(&is_actively_sounding);
+    let label_sounding = Rc::clone(&is_actively_sounding);
+    let text_sounding = Rc::clone(&is_actively_sounding);
+    let prev_cap_playing = Rc::clone(&is_playing_this);
+    let main_cap_playing = Rc::clone(&is_playing_this);
+    let size_cap_playing = Rc::clone(&is_playing_this);
+    let color_cap_playing = Rc::clone(&is_playing_this);
+    let bi_cap_playing = Rc::clone(&is_playing_this);
+    let next_cap_playing = Rc::clone(&is_playing_this);
+    let logo_check = Rc::clone(&has_logo);
+    let logo_src = Rc::clone(&logo_url);
+
     view()
-        .test_id("zap-radio-stage")
+        .test_id(test_id)
         .flex_1()
+        .min_w(px(0.0))
         .min_h(px(0.0))
         .overflow_hidden()
         .bg(move || rgb(pal().window))
@@ -340,7 +277,7 @@ pub(super) fn stage(
             audio,
             viz_mode,
             light_mode,
-            station_hue,
+            move || station_hue.get(),
             [0.23, 0.42],
         ))
         .child(
@@ -378,26 +315,32 @@ pub(super) fn stage(
                                         // GPU layer transform rotation: zero CPU SVG rasterization!
                                         .rotate(move || deg(audio.with(|a| a.vinyl_deg)))
                                         .child(
-                                            svg(move || static_vinyl_disc_svg(station_hue()))
+                                            svg(move || static_vinyl_disc_svg(station_hue.get()))
                                                 .absolute()
                                                 .inset_0(),
                                         )
                                         .child(
-                                            text(move || monogram_text(&ch_name()))
+                                            text(move || monogram_text(&(mono_name)()))
                                                 .number_of_lines(1)
                                                 .font_family(EDITORIAL_SANS)
                                                 .font_weight(FontWeight::BOLD)
                                                 .text_size(px(23.0))
                                                 .text_color(rgb(BRIGHT_TEXT)),
                                         )
-                                        .child(when(has_logo, move || {
-                                            image(crate::kit::content_image::source(logo_url))
+                                        .child(when(
+                                            move || (logo_check)(),
+                                            move || {
+                                                let src = Rc::clone(&logo_src);
+                                                image(crate::kit::content_image::source(move || {
+                                                    (src)()
+                                                }))
                                                 .absolute()
                                                 .w(px(64.0))
                                                 .h(px(64.0))
                                                 .rounded(px(32.0))
                                                 .object_fit(ResizeMode::Contain)
-                                        })),
+                                            },
+                                        )),
                                 )
                                 .child(
                                     svg(move || tonearm_svg(quantized_arm_deg.get(), light_mode.get()))
@@ -421,7 +364,7 @@ pub(super) fn stage(
                                     view()
                                         .gap(px(6.0))
                                         .child(
-                                            text(ch_name)
+                                            text(move || (title_name)())
                                                 .number_of_lines(1)
                                                 .text_overflow(nsh_core::EllipsizeMode::Tail)
                                                 .font_family(EDITORIAL_SANS)
@@ -432,26 +375,28 @@ pub(super) fn stage(
                                         .child(
                                             view()
                                                 .flex_row()
+                                                .flex_wrap()
                                                 .items_center()
-                                                .gap(px(7.0))
-                                                .child(when(is_actively_sounding, move || {
-                                                    view()
-                                                        .w(px(7.0))
-                                                        .h(px(7.0))
-                                                        .rounded(px(3.5))
-                                                        .bg(move || rgb(pal().accent_green))
-                                                }))
+                                                .gap(px(8.0))
+                                                .child(when(
+                                                    move || (live_dot_sounding)(),
+                                                    move || {
+                                                        view()
+                                                            .w(px(7.0))
+                                                            .h(px(7.0))
+                                                            .rounded(px(3.5))
+                                                            .bg(move || rgb(pal().accent_green))
+                                                    },
+                                                ))
                                                 .child(
-                                                    text(move || {
-                                                        let badge = crate::kit::listing_labels::language_badge(
-                                                            ch_lang(),
-                                                        );
-                                                        format!("{} · {}", ch_group(), badge)
-                                                    })
-                                                    .font_family(EDITORIAL_SANS)
-                                                    .text_size(px(12.5))
-                                                    .text_color(move || rgb(pal().text_secondary)),
-                                                ),
+                                                    text(move || (station_subtitle)())
+                                                        .font_family(EDITORIAL_SANS)
+                                                        .text_size(px(12.5))
+                                                        .text_color(move || {
+                                                            rgb(pal().text_secondary)
+                                                        }),
+                                                )
+                                                .child(header_extra),
                                         ),
                                 )
                                 // Quiet neutral hairline divider
@@ -472,7 +417,7 @@ pub(super) fn stage(
                                         .gap(px(10.0))
                                         .child(when(
                                             move || {
-                                                is_playing_this()
+                                                (prev_cap_playing)()
                                                     && snap.with(|s| {
                                                         s.enabled && !s.prev_target.is_empty()
                                                     })
@@ -491,7 +436,7 @@ pub(super) fn stage(
                                         ))
                                         .child(
                                             text(move || {
-                                                if !is_playing_this() {
+                                                if !(main_cap_playing)() {
                                                     return tr("Listening to live audio…")
                                                         .to_owned();
                                                 }
@@ -521,7 +466,7 @@ pub(super) fn stage(
                                             .font_family(EDITORIAL_SANS)
                                             .font_weight(FontWeight::BOLD)
                                             .text_size(move || {
-                                                px(if is_playing_this() && cap_on() {
+                                                px(if (size_cap_playing)() && cap_on() {
                                                     23.0
                                                 } else {
                                                     15.0
@@ -529,7 +474,7 @@ pub(super) fn stage(
                                             })
                                             .text_color(move || {
                                                 let p = pal();
-                                                if is_playing_this() && cap_on() {
+                                                if (color_cap_playing)() && cap_on() {
                                                     rgb(p.text_primary)
                                                 } else {
                                                     rgb(p.text_secondary)
@@ -538,7 +483,7 @@ pub(super) fn stage(
                                         )
                                         .child(when(
                                             move || {
-                                                is_playing_this()
+                                                (bi_cap_playing)()
                                                     && snap.with(|s| {
                                                         s.enabled
                                                             && s.mode == CaptionMode::Bilingual
@@ -558,7 +503,7 @@ pub(super) fn stage(
                                         ))
                                         .child(when(
                                             move || {
-                                                is_playing_this()
+                                                (next_cap_playing)()
                                                     && snap.with(|s| {
                                                         s.enabled && !s.next_target.is_empty()
                                                     })
@@ -601,7 +546,7 @@ pub(super) fn stage(
                         .flex_row()
                         .items_center()
                         .gap(px(10.0))
-                        // Left Cluster: Favorite + Live Captions Switch + Language Mode
+                        // Left Cluster: Contextual Primary Action (Favorite / Subscribe) + Live Captions + Mode
                         .child(
                             view()
                                 .flex_1()
@@ -609,52 +554,7 @@ pub(super) fn stage(
                                 .flex_row()
                                 .items_center()
                                 .gap(px(6.0))
-                                .child(
-                                    view()
-                                        .test_id("radio-stage-favorite")
-                                        .role(AccessibilityRole::Button)
-                                        .accessible(true)
-                                        .label(move || tr("Favorites").to_owned())
-                                        .cursor(Cursor::Pointer)
-                                        .w(px(34.0))
-                                        .h(px(34.0))
-                                        .rounded(px(17.0))
-                                        .bg(move || {
-                                            if is_favorite() {
-                                                tint(ZAP_GOLD, 0x20)
-                                            } else {
-                                                let p = pal();
-                                                tint(p.resting_rgb, p.resting_alpha)
-                                            }
-                                        })
-                                        .hover(|s| s.bg(tint(0x888888, 0x1A)))
-                                        .items_center()
-                                        .justify_center()
-                                        .on_press(move || {
-                                            touch.notify();
-                                            if !is_playing_this()
-                                                && let Some(ch) = active_ch.get_untracked()
-                                            {
-                                                let row = all_radio_stations
-                                                    .get_untracked()
-                                                    .iter()
-                                                    .find(|(_, c)| *c == ch)
-                                                    .map(|(r, _)| *r)
-                                                    .unwrap_or(0);
-                                                tune_station_at(row, ch);
-                                            }
-                                            (store.hooks().player_action)(
-                                                iptv_presentation::play_bar::Control::Favorite,
-                                            );
-                                        })
-                                        .child(
-                                            svg(move || {
-                                                star_btn_svg(is_favorite(), light_mode.get())
-                                            })
-                                            .w(px(15.0))
-                                            .h(px(15.0)),
-                                        ),
-                                )
+                                .child(dock_left_action)
                                 .child(
                                     view()
                                         .role(AccessibilityRole::Button)
@@ -732,6 +632,7 @@ pub(super) fn stage(
                                 .gap(px(8.0))
                                 .child(
                                     view()
+                                        .test_id("radio-stage-prev")
                                         .role(AccessibilityRole::Button)
                                         .accessible(true)
                                         .label(move || tr("Previous station").to_owned())
@@ -746,7 +647,10 @@ pub(super) fn stage(
                                         .hover(|s| s.bg(tint(0x888888, 0x1A)))
                                         .items_center()
                                         .justify_center()
-                                        .on_press(move || step_station(-1))
+                                        .on_press(move || {
+                                            touch.notify();
+                                            (on_prev)();
+                                        })
                                         .child(
                                             text("⏮")
                                                 .font_family(EDITORIAL_SANS)
@@ -760,7 +664,7 @@ pub(super) fn stage(
                                         .role(AccessibilityRole::Button)
                                         .accessible(true)
                                         .label(move || {
-                                            if is_actively_sounding() {
+                                            if (label_sounding)() {
                                                 tr("Pause").to_owned()
                                             } else {
                                                 tr("Play").to_owned()
@@ -776,23 +680,11 @@ pub(super) fn stage(
                                         .justify_center()
                                         .on_press(move || {
                                             touch.notify();
-                                            if is_playing_this() {
-                                                (store.hooks().player_action)(
-                                                    iptv_presentation::play_bar::Control::PlayPause,
-                                                );
-                                            } else if let Some(ch) = active_ch.get_untracked() {
-                                                let row = all_radio_stations
-                                                    .get_untracked()
-                                                    .iter()
-                                                    .find(|(_, c)| *c == ch)
-                                                    .map(|(r, _)| *r)
-                                                    .unwrap_or(0);
-                                                tune_station_at(row, ch);
-                                            }
+                                            (on_play_pause)();
                                         })
                                         .child(
                                             text(move || {
-                                                if is_actively_sounding() {
+                                                if (text_sounding)() {
                                                     format!("⏸  {}", tr("Pause"))
                                                 } else {
                                                     format!("▶  {}", tr("Play"))
@@ -806,6 +698,7 @@ pub(super) fn stage(
                                 )
                                 .child(
                                     view()
+                                        .test_id("radio-stage-next")
                                         .role(AccessibilityRole::Button)
                                         .accessible(true)
                                         .label(move || tr("Next station").to_owned())
@@ -820,7 +713,10 @@ pub(super) fn stage(
                                         .hover(|s| s.bg(tint(0x888888, 0x1A)))
                                         .items_center()
                                         .justify_center()
-                                        .on_press(move || step_station(1))
+                                        .on_press(move || {
+                                            touch.notify();
+                                            (on_next)();
+                                        })
                                         .child(
                                             text("⏭")
                                                 .font_family(EDITORIAL_SANS)
@@ -875,6 +771,7 @@ pub(super) fn stage(
                                 )
                                 .child(
                                     view()
+                                        .test_id("radio-stage-mute")
                                         .role(AccessibilityRole::Button)
                                         .accessible(true)
                                         .label(move || tr("Mute").to_owned())
@@ -891,9 +788,7 @@ pub(super) fn stage(
                                         .justify_center()
                                         .on_press(move || {
                                             touch.notify();
-                                            (store.hooks().player_action)(
-                                                iptv_presentation::play_bar::Control::Mute,
-                                            );
+                                            (on_mute)();
                                         })
                                         .child(
                                             svg(move || volume_btn_svg(light_mode.get()))
@@ -904,4 +799,201 @@ pub(super) fn stage(
                         ),
                 ),
         )
+}
+
+pub(super) fn stage(
+    store: GuideStore,
+    kit: Kit,
+    touch: TouchHook,
+    light_mode: Signal<bool>,
+) -> impl IntoElement {
+    let pal = move || kit.with_theme(|t| t.desktop_palette(light_mode.get()));
+    let all_radio_stations = computed(move || {
+        (store.hooks().guide_data)();
+        let len = store.list_len();
+        let catalog = (store.hooks().catalog)();
+        (0..len)
+            .filter_map(|row| {
+                let ch = store.list_channel(row)?;
+                let name = catalog.channel_name(ch);
+                let grp = catalog
+                    .channel_group_label(ch)
+                    .map(crate::kit::listing_labels::group)
+                    .unwrap_or_default();
+                if is_radio_channel(&grp, &name) {
+                    Some((row, ch))
+                } else {
+                    None
+                }
+            })
+            .collect::<Vec<_>>()
+    });
+
+    let active_ch = computed(move || {
+        (store.hooks().guide_data)();
+        let catalog = (store.hooks().catalog)();
+        (store.hooks().playing_channel)()
+            .filter(|&ch| {
+                let name = catalog.channel_name(ch);
+                let grp = catalog
+                    .channel_group_label(ch)
+                    .map(crate::kit::listing_labels::group)
+                    .unwrap_or_default();
+                is_radio_channel(&grp, &name)
+            })
+            .or_else(|| all_radio_stations.with(|s| s.first().map(|(_, ch)| *ch)))
+    });
+    let is_playing_this = move || {
+        (store.hooks().has_active_playback)()
+            && active_ch.get().is_some()
+            && active_ch.get() == (store.hooks().playing_channel)()
+    };
+    let is_favorite = move || {
+        active_ch
+            .get()
+            .is_some_and(|ch| (store.hooks().favorites_contains)(ch))
+    };
+    let ch_name = move || {
+        (store.hooks().guide_data)();
+        active_ch
+            .get()
+            .map(|ch| (store.hooks().catalog)().channel_name(ch))
+            .unwrap_or_else(|| tr("Zap Radio").to_owned())
+    };
+    let ch_group_raw = move || {
+        (store.hooks().guide_data)();
+        active_ch
+            .get()
+            .and_then(|ch| (store.hooks().catalog)().channel_group_label(ch))
+            .map(crate::kit::listing_labels::group)
+            .unwrap_or_default()
+    };
+    let ch_group = move || {
+        let raw = ch_group_raw();
+        if raw.is_empty() {
+            tr("Zap Radio").to_owned()
+        } else {
+            short_group_label(&raw)
+        }
+    };
+    let ch_lang = move || {
+        crate::kit::listing_labels::detect_channel_language(&ch_group_raw(), &ch_name())
+    };
+    let tune_station_at = move |row: usize, ch: usize| {
+        touch.notify();
+        (store.hooks().forgo_preview)();
+        let list_view = (store.hooks().list_view)();
+        let now = store.focus_now_untracked();
+        store.command(GuideCommand::Tap {
+            row,
+            minute: now,
+            view: list_view,
+        });
+        (store.hooks().tune_channel)(ch);
+    };
+    let step_station = move |delta: isize| {
+        let stations = all_radio_stations.get_untracked();
+        if stations.is_empty() {
+            return;
+        }
+        let cur = active_ch.get_untracked();
+        let cur_idx = cur
+            .and_then(|c| stations.iter().position(|(_, ch)| *ch == c))
+            .unwrap_or(0);
+        let len = stations.len() as isize;
+        let next_idx = (cur_idx as isize + delta).rem_euclid(len) as usize;
+        let (row, ch) = stations[next_idx];
+        tune_station_at(row, ch);
+    };
+
+    let fav_button = view()
+        .test_id("radio-stage-favorite")
+        .role(AccessibilityRole::Button)
+        .accessible(true)
+        .label(move || tr("Favorites").to_owned())
+        .cursor(Cursor::Pointer)
+        .w(px(34.0))
+        .h(px(34.0))
+        .rounded(px(17.0))
+        .bg(move || {
+            if is_favorite() {
+                tint(ZAP_GOLD, 0x20)
+            } else {
+                let p = pal();
+                tint(p.resting_rgb, p.resting_alpha)
+            }
+        })
+        .hover(|s| s.bg(tint(0x888888, 0x1A)))
+        .items_center()
+        .justify_center()
+        .on_press(move || {
+            touch.notify();
+            if !is_playing_this()
+                && let Some(ch) = active_ch.get_untracked()
+            {
+                let row = all_radio_stations
+                    .get_untracked()
+                    .iter()
+                    .find(|(_, c)| *c == ch)
+                    .map(|(r, _)| *r)
+                    .unwrap_or(0);
+                tune_station_at(row, ch);
+            }
+            (store.hooks().player_action)(iptv_presentation::play_bar::Control::Favorite);
+        })
+        .child(
+            svg(move || star_btn_svg(is_favorite(), light_mode.get()))
+                .w(px(15.0))
+                .h(px(15.0)),
+        );
+
+    render_stage(
+        kit,
+        touch,
+        light_mode,
+        RadioStageModel {
+            test_id: "zap-radio-stage",
+            station_name: Rc::new(ch_name),
+            station_subtitle: Rc::new(move || {
+                let badge = crate::kit::listing_labels::language_badge(ch_lang());
+                format!("{} · {}", ch_group(), badge)
+            }),
+            has_logo: Rc::new(move || {
+                (store.hooks().guide_data)();
+                active_ch
+                    .get()
+                    .and_then(|ch| (store.hooks().catalog)().channel_logo(ch))
+                    .is_some_and(|u| !u.is_empty())
+            }),
+            logo_url: Rc::new(move || {
+                (store.hooks().guide_data)();
+                active_ch
+                    .get()
+                    .and_then(|ch| (store.hooks().catalog)().channel_logo(ch))
+                    .unwrap_or_else(no_logo)
+            }),
+            is_playing_this: Rc::new(is_playing_this),
+            is_paused: Rc::new(move || (store.hooks().paused)()),
+            on_play_pause: Rc::new(move || {
+                if is_playing_this() {
+                    (store.hooks().player_action)(iptv_presentation::play_bar::Control::PlayPause);
+                } else if let Some(ch) = active_ch.get_untracked() {
+                    let row = all_radio_stations
+                        .get_untracked()
+                        .iter()
+                        .find(|(_, c)| *c == ch)
+                        .map(|(r, _)| *r)
+                        .unwrap_or(0);
+                    tune_station_at(row, ch);
+                }
+            }),
+            on_prev: Rc::new(move || step_station(-1)),
+            on_next: Rc::new(move || step_station(1)),
+            on_mute: Rc::new(move || {
+                (store.hooks().player_action)(iptv_presentation::play_bar::Control::Mute);
+            }),
+        },
+        view(),
+        fav_button,
+    )
 }
