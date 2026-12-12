@@ -659,15 +659,12 @@ fn ensure_daemon_started(guard: &mut EngineState) -> bool {
                                     .unwrap_or("")
                                     .trim()
                                     .to_owned();
-                                let target = if is_chinese_lang(&guard.stream_lang) {
-                                    String::new()
-                                } else {
-                                    val.get("translatedText")
-                                        .and_then(|v| v.as_str())
-                                        .unwrap_or("")
-                                        .trim()
-                                        .to_owned()
-                                };
+                                let target = val
+                                    .get("translatedText")
+                                    .and_then(|v| v.as_str())
+                                    .unwrap_or("")
+                                    .trim()
+                                    .to_owned();
                                 let detected_lang = val
                                     .get("detectedLang")
                                     .and_then(|v| v.as_str())
@@ -894,11 +891,6 @@ fn handle_native_event(ev: NativeEvent) {
             if (generation != 0 && generation != guard.generation) || !guard.enabled {
                 return;
             }
-            let target = if is_chinese_lang(&guard.stream_lang) {
-                String::new()
-            } else {
-                target
-            };
             if !source.is_empty() || !target.is_empty() {
                 guard.push_cue(
                     TimedCue {
@@ -981,7 +973,6 @@ fn sync_worker_locked(guard: &mut EngineState, tee: bool) -> Option<mpsc::Receiv
         return None;
     };
 
-    let chinese = is_chinese_lang(&guard.stream_lang);
     let source = guard.stream_lang.clone();
     let cfg = translator::CaptionsConfig::load(config_file_path().as_deref());
     let override_model = (!cfg.asr_model.is_empty()).then_some(cfg.asr_model.as_str());
@@ -1005,7 +996,7 @@ fn sync_worker_locked(guard: &mut EngineState, tee: bool) -> Option<mpsc::Receiv
         };
         let path_env = enriched_path();
         if let Some(ref mut daemon) = guard.native_daemon {
-            match daemon.switch_stream(run_gen, &url, &source, true, !chinese, tee, &path_env) {
+            match daemon.switch_stream(run_gen, &url, &source, true, true, tee, &path_env) {
                 Ok(()) => {
                     guard.active_is_native = true;
                     guard.status = CaptionStatus::Starting;
@@ -1077,7 +1068,7 @@ fn sync_worker_locked(guard: &mut EngineState, tee: bool) -> Option<mpsc::Receiv
         "url": url,
         "source": source,
         "asr": true,
-        "translate": !chinese,
+        "translate": true,
         "tee": tee,
     });
     if !send_daemon_json(guard, &cmd) && ensure_daemon_started(guard) {

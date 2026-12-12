@@ -277,7 +277,6 @@ pub(super) fn stage(
     let ch_lang = move || {
         crate::kit::listing_labels::detect_channel_language(&ch_group_raw(), &ch_name())
     };
-    let is_chinese_station = move || ch_lang() == "zh";
     let has_logo = move || {
         (store.hooks().guide_data)();
         active_ch
@@ -294,16 +293,10 @@ pub(super) fn stage(
     };
     let station_hue = move || monogram_color(&ch_name());
     let cap_on = move || snap.with(|s| s.enabled);
-    let cap_mode_label = move || {
-        if is_chinese_station() {
-            tr("Single language")
-        } else {
-            match snap.with(|s| s.mode) {
-                CaptionMode::Bilingual => tr("Bilingual"),
-                CaptionMode::ChineseOnly => tr("Chinese only"),
-                CaptionMode::OriginalOnly => tr("Original only"),
-            }
-        }
+    let cap_mode_label = move || match snap.with(|s| s.mode) {
+        CaptionMode::Bilingual => tr("Bilingual"),
+        CaptionMode::ChineseOnly => tr("Chinese only"),
+        CaptionMode::OriginalOnly => tr("Original only"),
     };
     let tune_station_at = move |row: usize, ch: usize| {
         touch.notify();
@@ -707,13 +700,7 @@ pub(super) fn stage(
                                         .role(AccessibilityRole::Button)
                                         .accessible(true)
                                         .label(move || cap_mode_label().to_owned())
-                                        .cursor(move || {
-                                            if is_chinese_station() {
-                                                Cursor::Default
-                                            } else {
-                                                Cursor::Pointer
-                                            }
-                                        })
+                                        .cursor(Cursor::Pointer)
                                         .h(px(32.0))
                                         .px(px(10.0))
                                         .rounded(px(RADIUS_PILL))
@@ -725,11 +712,9 @@ pub(super) fn stage(
                                         })
                                         .hover(|s| s.bg(tint(0x888888, 0x1A)))
                                         .on_press(move || {
-                                            if !is_chinese_station() {
-                                                touch.notify();
-                                                crate::host::cycle_caption_mode();
-                                                snap.set(crate::host::caption_snapshot());
-                                            }
+                                            touch.notify();
+                                            crate::host::cycle_caption_mode();
+                                            snap.set(crate::host::caption_snapshot());
                                         })
                                         .child(
                                             text(cap_mode_label)

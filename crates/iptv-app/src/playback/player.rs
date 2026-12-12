@@ -1391,7 +1391,11 @@ fn load_authorized(
             })
             .or_else(|| {
                 crate::host::active_discover_preview().map(|entry| {
-                    match entry.language.trim().to_ascii_lowercase().as_str() {
+                    let inferred = crate::kit::listing_labels::detect_channel_language(
+                        &entry.group,
+                        &entry.name,
+                    );
+                    let declared = match entry.language.trim().to_ascii_lowercase().as_str() {
                         "zh" => "zh",
                         "en" => "en",
                         "ja" => "ja",
@@ -1403,7 +1407,14 @@ fn load_authorized(
                         "ru" => "ru",
                         "pt" => "pt",
                         "ar" => "ar",
-                        _ => "auto",
+                        _ => "",
+                    };
+                    if inferred != "zh" && (declared.is_empty() || declared == "zh") {
+                        inferred
+                    } else if !declared.is_empty() {
+                        declared
+                    } else {
+                        "auto"
                     }
                 })
             })

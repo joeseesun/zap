@@ -110,7 +110,6 @@ pub(crate) fn subtitle_text(
                                 move || {
                                     snap.with(|s| {
                                         s.mode == CaptionMode::Bilingual
-                                            && s.source_lang != "zh"
                                             && !s.source.is_empty()
                                             && !s.target.is_empty()
                                             && s.source != s.target
@@ -189,7 +188,6 @@ pub(crate) fn subtitle_text(
             move || menu.get(),
             move || {
                 let is_enabled = move || snap.with(|s| s.enabled);
-                let is_chinese = move || snap.with(|s| s.source_lang == "zh");
                 let cur_mode = move || snap.with(|s| s.mode);
                 let cur_font = move || snap.with(|s| s.font_scale);
                 view()
@@ -283,201 +281,83 @@ pub(crate) fn subtitle_text(
                                             .text_size(px(11.0))
                                             .text_color(tint(0xFFFFFF, 0x8C)),
                                     )
-                                    .child(when(is_chinese, move || {
-                                        view()
-                                            .flex_row()
-                                            .gap(px(6.0))
-                                            .child(
-                                                view()
-                                                    .flex_1()
-                                                    .role(AccessibilityRole::Button)
-                                                    .accessible(true)
-                                                    .label(move || tr("Off"))
-                                                    .cursor(Cursor::Pointer)
-                                                    .py(px(6.5))
-                                                    .px(px(6.0))
-                                                    .rounded(px(8.0))
-                                                    .border(px(1.0))
-                                                    .border_color(move || {
-                                                        if !is_enabled() {
-                                                            rgb(FOCUSED_CELL)
-                                                        } else {
-                                                            tint(0xFFFFFF, 0x18)
+                                    .child(view().flex_row().gap(px(5.0)).children(
+                                        [
+                                            None,
+                                            Some(CaptionMode::Bilingual),
+                                            Some(CaptionMode::ChineseOnly),
+                                            Some(CaptionMode::OriginalOnly),
+                                        ]
+                                        .into_iter()
+                                        .map(move |choice| {
+                                            let label_of = move || match choice {
+                                                None => tr("Off"),
+                                                Some(CaptionMode::Bilingual) => tr("Bilingual"),
+                                                Some(CaptionMode::ChineseOnly) => {
+                                                    tr("Chinese only")
+                                                }
+                                                Some(CaptionMode::OriginalOnly) => {
+                                                    tr("Original only")
+                                                }
+                                            };
+                                            let active = move || match choice {
+                                                None => !is_enabled(),
+                                                Some(m) => is_enabled() && cur_mode() == m,
+                                            };
+                                            view()
+                                                .flex_1()
+                                                .role(AccessibilityRole::Button)
+                                                .accessible(true)
+                                                .label(label_of)
+                                                .cursor(Cursor::Pointer)
+                                                .py(px(6.5))
+                                                .px(px(4.0))
+                                                .rounded(px(8.0))
+                                                .border(px(1.0))
+                                                .border_color(move || {
+                                                    if active() {
+                                                        rgb(FOCUSED_CELL)
+                                                    } else {
+                                                        tint(0xFFFFFF, 0x18)
+                                                    }
+                                                })
+                                                .bg(move || {
+                                                    if active() {
+                                                        rgb(FOCUSED_CELL)
+                                                    } else {
+                                                        tint(0xFFFFFF, 0x0C)
+                                                    }
+                                                })
+                                                .hover(|s| s.border_color(tint(ZAP_CYAN, 0x88)))
+                                                .items_center()
+                                                .justify_center()
+                                                .on_press(move || {
+                                                    match choice {
+                                                        None => {
+                                                            crate::host::set_captions_enabled(false);
                                                         }
-                                                    })
-                                                    .bg(move || {
-                                                        if !is_enabled() {
-                                                            rgb(FOCUSED_CELL)
-                                                        } else {
-                                                            tint(0xFFFFFF, 0x0C)
+                                                        Some(mode) => {
+                                                            crate::host::set_caption_mode(mode);
+                                                            crate::host::set_captions_enabled(true);
                                                         }
-                                                    })
-                                                    .hover(|s| {
-                                                        s.border_color(tint(ZAP_CYAN, 0x88))
-                                                    })
-                                                    .items_center()
-                                                    .justify_center()
-                                                    .on_press(move || {
-                                                        crate::host::set_captions_enabled(false);
-                                                        refresh();
-                                                    })
-                                                    .child(
-                                                        text(move || tr("Off"))
-                                                            .number_of_lines(1)
-                                                            .font_family(EDITORIAL_SANS)
-                                                            .font_weight(FontWeight::SEMIBOLD)
-                                                            .text_size(px(11.5))
-                                                            .text_color(move || {
-                                                                rgb(if !is_enabled() {
-                                                                    FOCUSED_TEXT
-                                                                } else {
-                                                                    BRIGHT_TEXT
-                                                                })
-                                                            }),
-                                                    ),
-                                            )
-                                            .child(
-                                                view()
-                                                    .flex_1()
-                                                    .role(AccessibilityRole::Button)
-                                                    .accessible(true)
-                                                    .label(move || tr("Single language"))
-                                                    .cursor(Cursor::Pointer)
-                                                    .py(px(6.5))
-                                                    .px(px(6.0))
-                                                    .rounded(px(8.0))
-                                                    .border(px(1.0))
-                                                    .border_color(move || {
-                                                        if is_enabled() {
-                                                            rgb(FOCUSED_CELL)
-                                                        } else {
-                                                            tint(0xFFFFFF, 0x18)
-                                                        }
-                                                    })
-                                                    .bg(move || {
-                                                        if is_enabled() {
-                                                            rgb(FOCUSED_CELL)
-                                                        } else {
-                                                            tint(0xFFFFFF, 0x0C)
-                                                        }
-                                                    })
-                                                    .hover(|s| {
-                                                        s.border_color(tint(ZAP_CYAN, 0x88))
-                                                    })
-                                                    .items_center()
-                                                    .justify_center()
-                                                    .on_press(move || {
-                                                        crate::host::set_captions_enabled(true);
-                                                        refresh();
-                                                    })
-                                                    .child(
-                                                        text(move || tr("Single language"))
-                                                            .number_of_lines(1)
-                                                            .font_family(EDITORIAL_SANS)
-                                                            .font_weight(FontWeight::SEMIBOLD)
-                                                            .text_size(px(11.5))
-                                                            .text_color(move || {
-                                                                rgb(if is_enabled() {
-                                                                    FOCUSED_TEXT
-                                                                } else {
-                                                                    BRIGHT_TEXT
-                                                                })
-                                                            }),
-                                                    ),
-                                            )
-                                    }))
-                                    .child(when(
-                                        move || !is_chinese(),
-                                        move || {
-                                            view().flex_row().gap(px(5.0)).children(
-                                                [
-                                                    None,
-                                                    Some(CaptionMode::Bilingual),
-                                                    Some(CaptionMode::ChineseOnly),
-                                                    Some(CaptionMode::OriginalOnly),
-                                                ]
-                                                .into_iter()
-                                                .map(move |choice| {
-                                                    let label_of = move || match choice {
-                                                        None => tr("Off"),
-                                                        Some(CaptionMode::Bilingual) => {
-                                                            tr("Bilingual")
-                                                        }
-                                                        Some(CaptionMode::ChineseOnly) => {
-                                                            tr("Chinese only")
-                                                        }
-                                                        Some(CaptionMode::OriginalOnly) => {
-                                                            tr("Original only")
-                                                        }
-                                                    };
-                                                    let active = move || match choice {
-                                                        None => !is_enabled(),
-                                                        Some(m) => is_enabled() && cur_mode() == m,
-                                                    };
-                                                    view()
-                                                        .flex_1()
-                                                        .role(AccessibilityRole::Button)
-                                                        .accessible(true)
-                                                        .label(label_of)
-                                                        .cursor(Cursor::Pointer)
-                                                        .py(px(6.5))
-                                                        .px(px(4.0))
-                                                        .rounded(px(8.0))
-                                                        .border(px(1.0))
-                                                        .border_color(move || {
-                                                            if active() {
-                                                                rgb(FOCUSED_CELL)
+                                                    }
+                                                    refresh();
+                                                })
+                                                .child(
+                                                    text(label_of)
+                                                        .number_of_lines(1)
+                                                        .font_family(EDITORIAL_SANS)
+                                                        .font_weight(FontWeight::SEMIBOLD)
+                                                        .text_size(px(11.5))
+                                                        .text_color(move || {
+                                                            rgb(if active() {
+                                                                FOCUSED_TEXT
                                                             } else {
-                                                                tint(0xFFFFFF, 0x18)
-                                                            }
-                                                        })
-                                                        .bg(move || {
-                                                            if active() {
-                                                                rgb(FOCUSED_CELL)
-                                                            } else {
-                                                                tint(0xFFFFFF, 0x0C)
-                                                            }
-                                                        })
-                                                        .hover(|s| {
-                                                            s.border_color(tint(ZAP_CYAN, 0x88))
-                                                        })
-                                                        .items_center()
-                                                        .justify_center()
-                                                        .on_press(move || {
-                                                            match choice {
-                                                                None => {
-                                                                    crate::host::set_captions_enabled(
-                                                                        false,
-                                                                    );
-                                                                }
-                                                                Some(mode) => {
-                                                                    crate::host::set_caption_mode(
-                                                                        mode,
-                                                                    );
-                                                                    crate::host::set_captions_enabled(
-                                                                        true,
-                                                                    );
-                                                                }
-                                                            }
-                                                            refresh();
-                                                        })
-                                                        .child(
-                                                            text(label_of)
-                                                                .number_of_lines(1)
-                                                                .font_family(EDITORIAL_SANS)
-                                                                .font_weight(FontWeight::SEMIBOLD)
-                                                                .text_size(px(11.5))
-                                                                .text_color(move || {
-                                                                    rgb(if active() {
-                                                                        FOCUSED_TEXT
-                                                                    } else {
-                                                                        BRIGHT_TEXT
-                                                                    })
-                                                                }),
-                                                        )
-                                                }),
-                                            )
-                                        },
+                                                                BRIGHT_TEXT
+                                                            })
+                                                        }),
+                                                )
+                                        }),
                                     )),
                             )
                             // Row 3: Subtitle Size Segmented Control (Small / Medium / Large)

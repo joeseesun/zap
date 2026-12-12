@@ -588,8 +588,10 @@ fn asr_worker_main(
             continue;
         }
 
+        // Decide whether the spoken utterance is already Chinese from the ACTUAL text
+        // (`cjk_ratio`), never blindly from the static channel language hint (e.g. CGTN English).
         let already_chinese = job.target_lang.to_ascii_lowercase().starts_with("zh")
-            && (!job.translate_enabled || detected_lang == "zh" || cjk_ratio(&text) >= 0.45);
+            && (!job.translate_enabled || cjk_ratio(&text) >= 0.45);
         let translated = if already_chinese {
             String::new()
         } else if let Some(ref mut engine) = translator {
