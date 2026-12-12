@@ -50,7 +50,11 @@ const ASR_PROVIDERS: [ProviderSpec; 6] = [
     ProviderSpec {
         id: "cohere_q8",
         mode: "local",
-        title: "Cohere 2 Nano Q8 (Metal)",
+        title: if crate::host::MACOS {
+            "Cohere 2 Nano Q8 (Metal)"
+        } else {
+            "Cohere 2 Nano Q8 (Vulkan/CPU)"
+        },
         default_endpoint: "",
         default_model: "cohere-transcribe-2.0-nano-Q8_0.gguf",
         default_voice: "",
@@ -2845,7 +2849,31 @@ pub(super) fn ai_models_card(_kit: Kit, touch: TouchHook) -> impl IntoElement {
                         })
                         .on_press(move || {
                             touch.notify();
-                            let res = crate::host::save_ai_model_config(cfg.get_untracked());
+                            let mut next = cfg.get_untracked();
+                            // If the user filled in a Cloud ASR API key and hit Save while local ASR
+                            // is not ready yet, automatically promote that Cloud ASR to preferred so it works immediately.
+                            if tab.get_untracked() == ModelTab::Asr {
+                                let sp = spec_for("asr", edit_asr.get_untracked());
+                                if sp.mode == "cloud" {
+                                    let prof = read_profile(&next, "asr", sp.id);
+                                    let local_unready = next.asr_mode != "cloud"
+                                        && (!crate::host::is_asr_model_ready()
+                                            || (!crate::host::MACOS
+                                                && matches!(
+                                                    next.asr_provider.as_str(),
+                                                    "qwen3_mlx" | "whisper_mlx"
+                                                )));
+                                    if !prof.api_key.trim().is_empty() && local_unready {
+                                        next.asr_mode = "cloud".to_owned();
+                                        next.asr_provider = sp.id.to_owned();
+                                        next.asr_endpoint = prof.endpoint;
+                                        next.asr_api_key = prof.api_key;
+                                        next.asr_model = prof.model;
+                                        cfg.set(next.clone());
+                                    }
+                                }
+                            }
+                            let res = crate::host::save_ai_model_config(next);
                             save_note.set(Some(res));
                             bump();
                         })

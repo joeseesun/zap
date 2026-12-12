@@ -202,8 +202,10 @@ impl NativeCaptionDaemon {
         let queue = Arc::new(JobQueue::new());
         let backend_label = Arc::new(Mutex::new(if cfg.has_cloud_asr() {
             "Cloud ASR".to_owned()
-        } else {
+        } else if cfg!(target_os = "macos") {
             "Metal".to_owned()
+        } else {
+            "Vulkan/CPU".to_owned()
         }));
 
         let worker_queue = Arc::clone(&queue);
@@ -269,8 +271,15 @@ impl NativeCaptionDaemon {
         self.stop_stream();
         self.queue.set_active_gen(generation);
 
-        let ffmpeg = find_ffmpeg(path_env)
-            .ok_or_else(|| "缺少 ffmpeg（请运行 brew install ffmpeg）".to_owned())?;
+        let ffmpeg = find_ffmpeg(path_env).ok_or_else(|| {
+            if cfg!(windows) {
+                "缺少 ffmpeg（请在终端执行 winget install Gyan.FFmpeg 后重启）".to_owned()
+            } else if cfg!(target_os = "macos") {
+                "缺少 ffmpeg（请运行 brew install ffmpeg）".to_owned()
+            } else {
+                "缺少 ffmpeg（请先通过系统包管理器安装 ffmpeg）".to_owned()
+            }
+        })?;
 
         let mut cmd = Command::new(&ffmpeg);
         cmd.args([
@@ -338,6 +347,12 @@ impl NativeCaptionDaemon {
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::null());
+        #[cfg(windows)]
+        {
+            use std::os::windows::process::CommandExt;
+            const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+            cmd.creation_flags(CREATE_NO_WINDOW);
+        }
 
         let mut child = cmd.spawn().map_err(|e| format!("无法启动 ffmpeg: {e}"))?;
         let stdout = child
@@ -661,6 +676,21 @@ fn hls_buffered_duration_ms(m3u8_text: &str) -> i64 {
 
 fn find_ffmpeg(path_env: &str) -> Option<PathBuf> {
     let name = if cfg!(windows) { "ffmpeg.exe" } else { "ffmpeg" };
+    if let Ok(exe) = std::env::current_exe()
+        && let Some(dir) = exe.parent()
+    {
+        for cand in [dir.join(name), dir.join("bin").join(name)] {
+            if cand.is_file() {
+                return Some(cand);
+            }
+        }
+    }
+    if let Ok(data_dir) = super::super::platform_data::resolve_data_dir() {
+        let bundled = data_dir.join("runtime").join("ffmpeg").join(name);
+        if bundled.is_file() {
+            return Some(bundled);
+        }
+    }
     for dir in std::env::split_paths(path_env) {
         let cand = dir.join(name);
         if cand.is_file() {

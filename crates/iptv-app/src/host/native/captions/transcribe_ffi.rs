@@ -1,5 +1,5 @@
-// [INPUT]: depends on `libc` (Unix `dlopen`/`dlsym`), `std::ffi`, `std::path`, and `super::super::platform_data`.
-// [OUTPUT]: exports dynamic FFI loader for `transcribe.cpp` (`libtranscribe`), ABI verification, GGUF discovery, and `NativeAsrSession` for Cohere Transcribe 2.0 Nano Q8_0.
+// [INPUT]: depends on `libc` (Unix `dlopen`/`dlsym`) or Win32 `kernel32` (`LoadLibraryExW`/`GetProcAddress`), `std::ffi`, `std::path`, and `super::super::platform_data`.
+// [OUTPUT]: exports cross-platform dynamic FFI loader for `transcribe.cpp` (`libtranscribe` / `transcribe.dll`), ABI verification, GGUF discovery, and `NativeAsrSession` for Cohere Transcribe 2.0 Nano Q8_0.
 // [POS]: pure-Rust zero-Python native ASR backend under `crates/iptv-app/src/host/native/captions`.
 // [PROTOCOL]: Update this header on change, then check ../../../../../GEMINI.md
 
@@ -175,6 +175,7 @@ pub(super) fn find_runtime_dir() -> Option<PathBuf> {
     {
         candidates.push(dir.join("../Frameworks/transcribe"));
         candidates.push(dir.join("transcribe"));
+        candidates.push(dir.to_path_buf());
     }
     if let Ok(data_dir) = super::super::platform_data::resolve_data_dir() {
         candidates.push(data_dir.join("runtime/transcribe"));
@@ -244,10 +245,57 @@ fn library_filename() -> Option<&'static str> {
     {
         Some("libtranscribe.so")
     }
-    #[cfg(not(any(target_os = "macos", target_os = "linux")))]
+    #[cfg(target_os = "windows")]
+    {
+        Some("transcribe.dll")
+    }
+    #[cfg(not(any(target_os = "macos", target_os = "linux", target_os = "windows")))]
     {
         None
     }
+}
+
+fn verify_and_init_api(api: TranscribeApi, runtime_dir: &Path) -> Result<TranscribeApi, String> {
+    // Runtime ABI struct size verification before any struct crosses FFI.
+    let checks = [
+        (
+            "model_load_params",
+            TRANSCRIBE_ABI_MODEL_LOAD_PARAMS,
+            std::mem::size_of::<TranscribeModelLoadParams>(),
+        ),
+        (
+            "session_params",
+            TRANSCRIBE_ABI_SESSION_PARAMS,
+            std::mem::size_of::<TranscribeSessionParams>(),
+        ),
+        (
+            "run_params",
+            TRANSCRIBE_ABI_RUN_PARAMS,
+            std::mem::size_of::<TranscribeRunParams>(),
+        ),
+    ];
+    for (label, which, rust_size) in checks {
+        // SAFETY: `abi_struct_size` takes a plain enum id and returns a `size_t`.
+        let c_size = unsafe { (api.abi_struct_size)(which) };
+        if c_size != rust_size {
+            return Err(format!(
+                "libtranscribe ABI mismatch on {label}: library={c_size} != rust={rust_size}"
+            ));
+        }
+    }
+
+    let c_dir = CString::new(runtime_dir.to_string_lossy().as_bytes())
+        .map_err(|_| "invalid runtime dir".to_owned())?;
+    // SAFETY: `c_dir` is NUL-terminated; registers dynamic ggml backends (`ggml-vulkan`/`ggml-metal`/`ggml-cpu`).
+    let init_rc = unsafe { (api.init_backends)(c_dir.as_ptr()) };
+    if init_rc != TRANSCRIBE_OK {
+        return Err(format!(
+            "transcribe_init_backends failed: {}",
+            api.status_msg(init_rc)
+        ));
+    }
+
+    Ok(api)
 }
 
 #[cfg(unix)]
@@ -308,52 +356,90 @@ fn open_library(runtime_dir: &Path) -> Result<TranscribeApi, String> {
             detected_language: load_symbol(handle, c"transcribe_detected_language")?,
         }
     };
+    verify_and_init_api(api, runtime_dir)
+}
 
-    // Runtime ABI struct size verification before any struct crosses FFI.
-    let checks = [
-        (
-            "model_load_params",
-            TRANSCRIBE_ABI_MODEL_LOAD_PARAMS,
-            std::mem::size_of::<TranscribeModelLoadParams>(),
-        ),
-        (
-            "session_params",
-            TRANSCRIBE_ABI_SESSION_PARAMS,
-            std::mem::size_of::<TranscribeSessionParams>(),
-        ),
-        (
-            "run_params",
-            TRANSCRIBE_ABI_RUN_PARAMS,
-            std::mem::size_of::<TranscribeRunParams>(),
-        ),
-    ];
-    for (label, which, rust_size) in checks {
-        // SAFETY: `abi_struct_size` takes a plain enum id and returns a `size_t`.
-        let c_size = unsafe { (api.abi_struct_size)(which) };
-        if c_size != rust_size {
-            return Err(format!(
-                "libtranscribe ABI mismatch on {label}: library={c_size} != rust={rust_size}"
-            ));
-        }
+#[cfg(windows)]
+unsafe extern "system" {
+    fn LoadLibraryExW(
+        lp_lib_file_name: *const u16,
+        h_file: *mut c_void,
+        dw_flags: u32,
+    ) -> *mut c_void;
+    fn GetProcAddress(h_module: *mut c_void, lp_proc_name: *const c_char) -> *mut c_void;
+    fn GetLastError() -> u32;
+}
+
+#[cfg(windows)]
+unsafe fn load_symbol_win<T: Copy>(handle: *mut c_void, name: &CStr) -> Result<T, String> {
+    // SAFETY: Caller passes a valid HMODULE from `LoadLibraryExW` and a NUL-terminated ASCII symbol name.
+    let ptr = unsafe { GetProcAddress(handle, name.as_ptr()) };
+    if ptr.is_null() {
+        return Err(format!("missing symbol {}", name.to_string_lossy()));
     }
+    // SAFETY: Caller specifies the exact C ABI function pointer type matching `transcribe.h`.
+    Ok(unsafe { std::mem::transmute_copy(&ptr) })
+}
 
-    let c_dir = CString::new(runtime_dir.to_string_lossy().as_bytes())
-        .map_err(|_| "invalid runtime dir".to_owned())?;
-    // SAFETY: `c_dir` is NUL-terminated; registers dynamic ggml backends (`libggml-metal`, `libggml-cpu`).
-    let init_rc = unsafe { (api.init_backends)(c_dir.as_ptr()) };
-    if init_rc != TRANSCRIBE_OK {
+#[cfg(windows)]
+fn open_library(runtime_dir: &Path) -> Result<TranscribeApi, String> {
+    use std::os::windows::ffi::OsStrExt;
+    const LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR: u32 = 0x0000_0100;
+    const LOAD_LIBRARY_SEARCH_DEFAULT_DIRS: u32 = 0x0000_1000;
+
+    let lib_name = library_filename().ok_or_else(|| "unsupported OS for libtranscribe".to_owned())?;
+    let lib_path = runtime_dir.join(lib_name);
+    let wide: Vec<u16> = lib_path
+        .as_os_str()
+        .encode_wide()
+        .chain(std::iter::once(0))
+        .collect();
+    // SAFETY: `wide` is NUL-terminated UTF-16; search flags resolve sibling `ggml*.dll` in `runtime_dir`.
+    let handle = unsafe {
+        LoadLibraryExW(
+            wide.as_ptr(),
+            ptr::null_mut(),
+            LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR | LOAD_LIBRARY_SEARCH_DEFAULT_DIRS,
+        )
+    };
+    if handle.is_null() {
+        // SAFETY: `GetLastError` reads thread-local Win32 error code.
+        let code = unsafe { GetLastError() };
         return Err(format!(
-            "transcribe_init_backends failed: {}",
-            api.status_msg(init_rc)
+            "failed to load {} (win32 error {code})",
+            lib_path.display()
         ));
     }
 
-    Ok(api)
+    // SAFETY: All symbol names and signatures match `include/transcribe.h` v0.6.0.
+    let api = unsafe {
+        if let Ok(log_set) = load_symbol_win::<FnLogSet>(handle, c"transcribe_log_set") {
+            log_set(Some(quiet_transcribe_log), ptr::null_mut());
+        }
+        TranscribeApi {
+            _handle: handle,
+            version: load_symbol_win(handle, c"transcribe_version")?,
+            status_string: load_symbol_win(handle, c"transcribe_status_string")?,
+            abi_struct_size: load_symbol_win(handle, c"transcribe_abi_struct_size")?,
+            init_backends: load_symbol_win(handle, c"transcribe_init_backends")?,
+            model_load_params_init: load_symbol_win(handle, c"transcribe_model_load_params_init")?,
+            session_params_init: load_symbol_win(handle, c"transcribe_session_params_init")?,
+            run_params_init: load_symbol_win(handle, c"transcribe_run_params_init")?,
+            open: load_symbol_win(handle, c"transcribe_open")?,
+            session_free: load_symbol_win(handle, c"transcribe_session_free")?,
+            get_model: load_symbol_win(handle, c"transcribe_get_model")?,
+            model_backend: load_symbol_win(handle, c"transcribe_model_backend")?,
+            run: load_symbol_win(handle, c"transcribe_run")?,
+            full_text: load_symbol_win(handle, c"transcribe_full_text")?,
+            detected_language: load_symbol_win(handle, c"transcribe_detected_language")?,
+        }
+    };
+    verify_and_init_api(api, runtime_dir)
 }
 
-#[cfg(not(unix))]
+#[cfg(not(any(unix, windows)))]
 fn open_library(_runtime_dir: &Path) -> Result<TranscribeApi, String> {
-    Err("native libtranscribe dynamic loader is only enabled on Unix targets".to_owned())
+    Err("native libtranscribe dynamic loader is not enabled on this target".to_owned())
 }
 
 impl TranscribeApi {

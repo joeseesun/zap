@@ -27,6 +27,7 @@ try {
         }
     }
     Copy-Item -LiteralPath (Join-Path $root 'crates/iptv-app/icon.ico') -Destination $stage
+    Copy-Item -LiteralPath (Join-Path $root 'tools/earshot-live.py') -Destination (Join-Path $stage 'earshot-live.py')
     # App-local VC runtime: installation must not require Visual Studio or elevation.
     $vswhere = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
     $vs = & $vswhere -latest -products '*' -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
@@ -38,6 +39,27 @@ try {
     }
     & python "$PSScriptRoot/ci/windows-notices.py" $stage
     if ($LASTEXITCODE -ne 0) { throw 'Windows package notices failed.' }
+    # Bundle prebuilt transcribe.cpp v0.6.0 Windows x64 CPU+Vulkan runtime so local
+    # Cohere Transcribe 2.0 Nano Q8_0 runs natively on Windows without Python.
+    $transcribeCache = Join-Path $root 'target/transcribe-runtime-windows'
+    if (!(Test-Path (Join-Path $transcribeCache 'transcribe.dll'))) {
+        New-Item -ItemType Directory -Force $transcribeCache | Out-Null
+        $transcribeArchive = Join-Path $transcribeCache 'transcribe-native-0.6.0-windows-x86_64-cpu-vulkan.tar.gz'
+        Invoke-WebRequest -UseBasicParsing -Uri 'https://github.com/handy-computer/transcribe.cpp/releases/download/v0.6.0/transcribe-native-0.6.0-windows-x86_64-cpu-vulkan.tar.gz' -OutFile $transcribeArchive
+        & tar -xzf $transcribeArchive --strip-components=1 -C $transcribeCache
+        if ($LASTEXITCODE -ne 0) { throw 'Failed to extract Windows transcribe.cpp runtime.' }
+        Remove-Item -LiteralPath $transcribeArchive -Force -ErrorAction SilentlyContinue
+    }
+    if (Test-Path (Join-Path $transcribeCache 'transcribe.dll')) {
+        $transcribeStage = Join-Path $stage 'transcribe'
+        $transcribeNotices = Join-Path $stage 'notices/transcribe-cpp'
+        New-Item -ItemType Directory -Force $transcribeStage, $transcribeNotices | Out-Null
+        Get-ChildItem -Path $transcribeCache -Filter '*.dll' | Copy-Item -Destination $transcribeStage
+        $contract = Join-Path $transcribeCache 'contract.json'
+        if (Test-Path $contract) { Copy-Item -LiteralPath $contract -Destination $transcribeNotices }
+        $trLicenses = Join-Path $transcribeCache 'licenses'
+        if (Test-Path $trLicenses) { Copy-Item -Path (Join-Path $trLicenses '*') -Destination $transcribeNotices -Recurse -Force }
+    }
     $out = Join-Path $root 'dist'
     New-Item -ItemType Directory -Force $out | Out-Null
     & $compiler "/DAppVersion=$version" "/DStageDir=$stage" "/DOutputDir=$out" "$PSScriptRoot/ci/windows-installer.iss"

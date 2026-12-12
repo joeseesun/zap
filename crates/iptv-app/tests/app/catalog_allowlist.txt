@@ -464,7 +464,6 @@ iptv-app/src/host/native/captions/transcribe_ffi.rs	invalid library path
 iptv-app/src/host/native/captions/transcribe_ffi.rs	invalid runtime dir
 iptv-app/src/host/native/captions/transcribe_ffi.rs	libtranscribe ABI mismatch on {label}: library={c_size} != rust={rust_size}
 iptv-app/src/host/native/captions/transcribe_ffi.rs	missing symbol {}
-iptv-app/src/host/native/captions/transcribe_ffi.rs	native libtranscribe dynamic loader is only enabled on Unix targets
 iptv-app/src/host/native/captions/transcribe_ffi.rs	transcribe_init_backends failed: {}
 iptv-app/src/host/native/captions/transcribe_ffi.rs	transcribe_open({}) failed: {}
 iptv-app/src/host/native/captions/transcribe_ffi.rs	transcribe_run failed: {}
@@ -646,3 +645,16 @@ iptv-app/src/playback/player.rs	User-Agent
 iptv-app/src/host/native/captions/native_runner.rs	context/generation cap
 iptv-app/src/host/native/captions/native_runner.rs	output truncated
 iptv-app/src/kit/ui_kit.rs	<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">\n  <defs>\n    <linearGradient id="zb" x1="0" y1="0" x2="1" y2="1">\n      <stop offset="0%" stop-color="{bolt_b}"/>\n      <stop offset="100%" stop-color="{bolt_a}"/>\n    </linearGradient>\n  </defs>\n  <circle cx="32" cy="32" r="{r1:.1}" fill="none" stroke="{ring}" stroke-opacity="{op1:.2}" stroke-width="1.6"/>\n  <circle cx="32" cy="32" r="{r2:.1}" fill="none" stroke="{ring}" stroke-opacity="{op2:.2}" stroke-width="1.6"/>\n  <path d="M35.5 14 L21 34 H31.5 L28.5 50 L43 30 H32.5 Z" fill="url(#zb)"/>\n</svg>
+# Cross-platform Windows/Linux native transcribe.dll loader, PATH entries, and ASR diagnostics.
+iptv-app/src/host/native/captions.rs	C:\\Program Files\\ffmpeg\\bin
+iptv-app/src/host/native/captions.rs	MLX 引擎仅支持 Apple Silicon Mac，请切换 Cohere 本地模型或云端 ASR
+iptv-app/src/host/native/captions.rs	Microsoft\\WinGet\\Links
+iptv-app/src/host/native/captions.rs	未检测到本地 transcribe 运行时，请重新安装最新版本或切换云端 ASR
+iptv-app/src/host/native/captions.rs	请先在「设置 → AI 模型」一键下载本地语音模型，或切换云端 ASR
+iptv-app/src/host/native/captions.rs	请先在「设置 → AI 模型」填写云端 ASR 的 API Key 与地址
+iptv-app/src/host/native/captions/native_runner.rs	Vulkan/CPU
+iptv-app/src/host/native/captions/native_runner.rs	缺少 ffmpeg（请先通过系统包管理器安装 ffmpeg）
+iptv-app/src/host/native/captions/native_runner.rs	缺少 ffmpeg（请在终端执行 winget install Gyan.FFmpeg 后重启）
+iptv-app/src/host/native/captions/transcribe_ffi.rs	failed to load {} (win32 error {code})
+iptv-app/src/host/native/captions/transcribe_ffi.rs	native libtranscribe dynamic loader is not enabled on this target
+iptv-app/src/screens/settings_view/ai_models_card.rs	Cohere 2 Nano Q8 (Vulkan/CPU)

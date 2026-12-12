@@ -572,6 +572,12 @@ fn ensure_daemon_started(guard: &mut EngineState) -> bool {
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::null());
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+        cmd.creation_flags(CREATE_NO_WINDOW);
+    }
 
     match cmd.spawn() {
         Ok(mut child) => {
@@ -708,6 +714,8 @@ fn ensure_daemon_started(guard: &mut EngineState) -> bool {
     }
 }
 
+const EMBEDDED_EARSHOT_SCRIPT: &str = include_str!("../../../../../tools/earshot-live.py");
+
 fn find_script_path() -> Option<PathBuf> {
     if let Ok(exe) = std::env::current_exe()
         && let Some(macos_dir) = exe.parent()
@@ -726,44 +734,105 @@ fn find_script_path() -> Option<PathBuf> {
     if workspace_dev.exists() {
         return Some(workspace_dev);
     }
+    if let Ok(data_dir) = super::platform_data::resolve_data_dir() {
+        let runtime_dir = data_dir.join("runtime");
+        let materialized = runtime_dir.join("earshot-live.py");
+        let needs_write = std::fs::metadata(&materialized)
+            .map(|m| m.len() != EMBEDDED_EARSHOT_SCRIPT.len() as u64)
+            .unwrap_or(true);
+        if needs_write {
+            let _ = std::fs::create_dir_all(&runtime_dir);
+            let tmp = runtime_dir.join("earshot-live.py.tmp");
+            if std::fs::write(&tmp, EMBEDDED_EARSHOT_SCRIPT).is_ok() {
+                let _ = std::fs::rename(&tmp, &materialized);
+            }
+        }
+        if materialized.is_file() {
+            return Some(materialized);
+        }
+    }
     None
 }
 
 fn find_python_for_mlx() -> String {
-    for candidate in [
-        "/opt/homebrew/bin/mlx_whisper",
-        "/usr/local/bin/mlx_whisper",
-    ] {
-        if let Ok(content) = std::fs::read_to_string(candidate)
-            && let Some(first_line) = content.lines().next()
-            && let Some(shebang) = first_line.strip_prefix("#!")
-        {
-            let interp = shebang.trim().split_whitespace().next().unwrap_or("");
-            if !interp.is_empty() && PathBuf::from(interp).exists() {
-                return interp.to_owned();
+    #[cfg(windows)]
+    {
+        return "python".to_owned();
+    }
+    #[cfg(not(windows))]
+    {
+        for candidate in [
+            "/opt/homebrew/bin/mlx_whisper",
+            "/usr/local/bin/mlx_whisper",
+        ] {
+            if let Ok(content) = std::fs::read_to_string(candidate)
+                && let Some(first_line) = content.lines().next()
+                && let Some(shebang) = first_line.strip_prefix("#!")
+            {
+                let interp = shebang.trim().split_whitespace().next().unwrap_or("");
+                if !interp.is_empty() && PathBuf::from(interp).exists() {
+                    return interp.to_owned();
+                }
             }
         }
-    }
-    for py in [
-        "/opt/homebrew/bin/python3",
-        "/usr/local/bin/python3",
-        "/usr/bin/python3",
-    ] {
-        if PathBuf::from(py).exists() {
-            return py.to_owned();
+        for py in [
+            "/opt/homebrew/bin/python3",
+            "/usr/local/bin/python3",
+            "/usr/bin/python3",
+        ] {
+            if PathBuf::from(py).exists() {
+                return py.to_owned();
+            }
         }
+        "python3".to_owned()
     }
-    "python3".to_owned()
 }
 
 fn enriched_path() -> String {
-    let base = std::env::var("PATH").unwrap_or_default();
-    let extra = "/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin";
-    if base.is_empty() {
-        extra.to_owned()
-    } else {
-        format!("{extra}:{base}")
+    let mut dirs: Vec<PathBuf> = Vec::new();
+    if let Ok(exe) = std::env::current_exe()
+        && let Some(dir) = exe.parent()
+    {
+        dirs.push(dir.to_path_buf());
+        dirs.push(dir.join("bin"));
     }
+    #[cfg(windows)]
+    {
+        if let Ok(local) = std::env::var("LOCALAPPDATA") {
+            let links = PathBuf::from(&local).join("Microsoft\\WinGet\\Links");
+            if links.is_dir() {
+                dirs.push(links);
+            }
+        }
+        if let Ok(home) = std::env::var("USERPROFILE") {
+            let scoop = PathBuf::from(&home).join("scoop\\shims");
+            if scoop.is_dir() {
+                dirs.push(scoop);
+            }
+        }
+        for common in [
+            "C:\\ProgramData\\chocolatey\\bin",
+            "C:\\ffmpeg\\bin",
+            "C:\\Program Files\\ffmpeg\\bin",
+        ] {
+            let p = PathBuf::from(common);
+            if p.is_dir() {
+                dirs.push(p);
+            }
+        }
+    }
+    #[cfg(not(windows))]
+    {
+        for p in ["/opt/homebrew/bin", "/usr/local/bin", "/usr/bin", "/bin"] {
+            dirs.push(PathBuf::from(p));
+        }
+    }
+    if let Some(existing) = std::env::var_os("PATH") {
+        dirs.extend(std::env::split_paths(&existing));
+    }
+    std::env::join_paths(dirs)
+        .map(|s| s.to_string_lossy().into_owned())
+        .unwrap_or_else(|_| std::env::var("PATH").unwrap_or_default())
 }
 
 fn handle_native_event(ev: NativeEvent) {
@@ -952,11 +1021,41 @@ fn sync_worker_locked(guard: &mut EngineState, tee: bool) -> Option<mpsc::Receiv
     }
 
     // Fallback path: Python `earshot-live.py` (`Qwen3-ASR-0.6B-8bit` / `mlx_whisper`)
-    // for non-14 languages (e.g. `ru`) or environments without the GGUF model installed yet.
+    // for non-14 languages (e.g. `ru`) on macOS, or surface an actionable error instead of a cryptic script failure.
     if let Some(ref mut daemon) = guard.native_daemon {
         daemon.stop_stream();
     }
     guard.active_is_native = false;
+
+    if cfg.asr_mode == "cloud" && !want_cloud_asr {
+        guard.status = CaptionStatus::Error("请先在「设置 → AI 模型」填写云端 ASR 的 API Key 与地址".to_owned());
+        return None;
+    }
+    if cfg!(not(target_os = "macos"))
+        && matches!(cfg.asr_provider.as_str(), "qwen3_mlx" | "whisper_mlx")
+    {
+        guard.status = CaptionStatus::Error(
+            "MLX 引擎仅支持 Apple Silicon Mac，请切换 Cohere 本地模型或云端 ASR".to_owned(),
+        );
+        return None;
+    }
+    if cfg.asr_mode != "cloud"
+        && (cfg.asr_provider.is_empty() || cfg.asr_provider == "cohere_q8")
+        && transcribe_ffi::is_cohere_supported_lang(&source)
+    {
+        if transcribe_ffi::find_gguf_model_path(override_model).is_none() {
+            guard.status = CaptionStatus::Error(
+                "请先在「设置 → AI 模型」一键下载本地语音模型，或切换云端 ASR".to_owned(),
+            );
+            return None;
+        }
+        if transcribe_ffi::find_runtime_dir().is_none() {
+            guard.status = CaptionStatus::Error(
+                "未检测到本地 transcribe 运行时，请重新安装最新版本或切换云端 ASR".to_owned(),
+            );
+            return None;
+        }
+    }
 
     if !ensure_daemon_started(guard) {
         return None;
@@ -2106,5 +2205,14 @@ mod tests {
         assert!(st.active_cue.is_none());
         st.advance_clock(t0 + Duration::from_millis(500));
         assert_eq!(st.active_cue.as_ref().unwrap().target, "突发新闻");
+    }
+
+    #[test]
+    fn find_script_path_and_enriched_path_resolve_cleanly() {
+        let script = find_script_path().expect("earshot-live.py should always resolve or materialize");
+        assert!(script.is_file());
+        let path_val = enriched_path();
+        assert!(!path_val.is_empty());
+        assert!(std::env::split_paths(&path_val).next().is_some());
     }
 }
