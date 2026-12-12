@@ -84,7 +84,7 @@ type FnFullText = unsafe extern "C" fn(*const c_void) -> *const c_char;
 type FnDetectedLanguage = unsafe extern "C" fn(*const c_void) -> *const c_char;
 
 struct TranscribeApi {
-    #[cfg(unix)]
+    #[cfg(any(unix, windows))]
     _handle: *mut c_void,
     version: FnVersion,
     status_string: FnStatusString,
